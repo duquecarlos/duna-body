@@ -19,6 +19,11 @@ N_VISTAS = 16
 # grey value, divided by 10, is the index into this list -- research/avatar-giro/regiones_render.py
 # writes the masks this way, research/avatar-giro/regiones_ajustar.py fits them to each frame).
 # Index 0 names no muscle at all.
+# BODY-CUERPO-GIRO-MASCARAS-1: frames 00/02/14 have their abdomen snapped to the painted blocks
+# (research/avatar-giro/regiones_pintura.py); 01/15/03/13 have it carried onto their frame by
+# optical flow from those (research/avatar-giro/regiones_flujo.py) -- the model's own geometric
+# box, with no rectus abdominis, used to paint the abdomen as a straight-edged rectangle, landing
+# on the painted obliques (the flank) on every one of those turned frames.
 GIRO_REGIONES: tuple[str | None, ...] = (
     None, "pecho", "hombros", "deltoides_post", "biceps", "triceps", "antebrazos", "abdomen",
     "oblicuos", "trapecio", "cuello", "espalda_alta", "dorsales", "lumbares", "gluteos",
