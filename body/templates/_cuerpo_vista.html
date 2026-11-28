@@ -18,13 +18,10 @@
         {% if v.nitida %}
         <img class="cuerpo-vista-img" alt="{{ v.alt }}" sizes="{{ sizes }}"
              data-claro="{{ static_url('anatomia/' + v.imagen + '-claro-800.webp') }}"
-             data-oscuro="{{ static_url('anatomia/' + v.imagen + '-oscuro-800.webp') }}"
-             data-claro-srcset="{{ static_url('anatomia/' + v.imagen + '-claro-800.webp') }} 800w, {{ static_url('anatomia/' + v.imagen + '-claro-1440.webp') }} 1440w"
-             data-oscuro-srcset="{{ static_url('anatomia/' + v.imagen + '-oscuro-800.webp') }} 800w, {{ static_url('anatomia/' + v.imagen + '-oscuro-1440.webp') }} 1440w">
+             data-claro-srcset="{{ static_url('anatomia/' + v.imagen + '-claro-800.webp') }} 800w, {{ static_url('anatomia/' + v.imagen + '-claro-1440.webp') }} 1440w">
         {% else %}
         <img class="cuerpo-vista-img" alt="{{ v.alt }}"
-             data-claro="{{ static_url('anatomia/' + v.imagen + '-claro.webp') }}"
-             data-oscuro="{{ static_url('anatomia/' + v.imagen + '-oscuro.webp') }}">
+             data-claro="{{ static_url('anatomia/' + v.imagen + '-claro.webp') }}">
         {% endif %}
         {% for e in v.glow %}
         <span class="cuerpo-vista-glow" aria-hidden="true"

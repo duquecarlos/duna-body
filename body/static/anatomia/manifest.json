@@ -20,26 +20,6 @@
   "sha256": "06dcc52c1fe8352d6709dd3a22cbf68f4c4c98959d5bb04bc03695b7eb1f985a"
  },
  {
-  "id": "cerebro",
-  "tema": "oscuro",
-  "archivo": "cerebro-oscuro-800.webp",
-  "fuente": "04-cerebro-v3-oscuro.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 28134,
-  "sha256": "cccc498935d967fbe7c97fc9c34d65e6eba75c21ac1df625d66b6d6dcff27922"
- },
- {
-  "id": "cerebro",
-  "tema": "oscuro",
-  "archivo": "cerebro-oscuro-1440.webp",
-  "fuente": "04-cerebro-v3-oscuro.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 64984,
-  "sha256": "321b753861cc3623c9e8798e2dc45d3a545e139d64486a7eca4a1fad0d8b74ae"
- },
- {
   "id": "corazon",
   "tema": "claro",
   "archivo": "corazon-claro-800.webp",
@@ -58,26 +38,6 @@
   "alto": 2580,
   "bytes": 148442,
   "sha256": "8179c10d069034ab11a6ffafe0bc3207ff16bc2f349d83fb60a533edfd33c1c4"
- },
- {
-  "id": "corazon",
-  "tema": "oscuro",
-  "archivo": "corazon-oscuro-800.webp",
-  "fuente": "02-corazon-oscuro.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 49742,
-  "sha256": "4dec8039a17e21ed5cf2229c591c03ae9c6f8544c65eae62e3f3897e8c580458"
- },
- {
-  "id": "corazon",
-  "tema": "oscuro",
-  "archivo": "corazon-oscuro-1440.webp",
-  "fuente": "02-corazon-oscuro.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 113842,
-  "sha256": "f64658575e5c6123ab0b348e8d8744c38aca427110e06bc09992a53caf315879"
  },
  {
   "id": "espalda",
@@ -100,26 +60,6 @@
   "sha256": "57e11cd02eb93657e44619136e8e7869e028c6e033853491fb9ef1e6abb060f7"
  },
  {
-  "id": "espalda",
-  "tema": "oscuro",
-  "archivo": "espalda-oscuro-800.webp",
-  "fuente": "10-espalda-osc.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 64544,
-  "sha256": "7d578179f27ce4f5b9c596f7910dbbb071818a20c5b45738868da014c608f30f"
- },
- {
-  "id": "espalda",
-  "tema": "oscuro",
-  "archivo": "espalda-oscuro-1440.webp",
-  "fuente": "10-espalda-osc.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 163086,
-  "sha256": "5eb916c994a508ff75b791b298623ba3a6d2c2ccbd1ebfd75af6120462513b48"
- },
- {
   "id": "espalda-columna",
   "tema": "claro",
   "archivo": "espalda-columna-claro-800.webp",
@@ -138,26 +78,6 @@
   "alto": 2580,
   "bytes": 99110,
   "sha256": "8a62f59832df0614d3f593543c926d880caf8d5aad15a2b3ad3a5c5eaf4953b0"
- },
- {
-  "id": "espalda-columna",
-  "tema": "oscuro",
-  "archivo": "espalda-columna-oscuro-800.webp",
-  "fuente": "12-espalda-columna-osc.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 40538,
-  "sha256": "b7ddcb9920b23c431aa629f022b686c53266fb5e28dd7b9bfe7d09cdf496d0d6"
- },
- {
-  "id": "espalda-columna",
-  "tema": "oscuro",
-  "archivo": "espalda-columna-oscuro-1440.webp",
-  "fuente": "12-espalda-columna-osc.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 93848,
-  "sha256": "0faa7ad7dd3e3ec43c63a7816033a45e91eec14af06812d3dfdfda41001318b0"
  },
  {
   "id": "espalda-musculos",
@@ -180,26 +100,6 @@
   "sha256": "99f4f744eb65ea4c3cecfc541fcf08ff19629f1a4e696509e2914a5f894779b0"
  },
  {
-  "id": "espalda-musculos",
-  "tema": "oscuro",
-  "archivo": "espalda-musculos-oscuro-800.webp",
-  "fuente": "11-espalda-musculos-osc.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 37956,
-  "sha256": "9cd6a057749e59420d57dcf5e3d8293c34ac78a11a57ffe204894217de6c6752"
- },
- {
-  "id": "espalda-musculos",
-  "tema": "oscuro",
-  "archivo": "espalda-musculos-oscuro-1440.webp",
-  "fuente": "11-espalda-musculos-osc.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 96998,
-  "sha256": "50bab68b8e278daf4a7571d2a371e29da1af8a1a757742a4f12223bf27d9d5b6"
- },
- {
   "id": "esqueleto",
   "tema": "claro",
   "archivo": "esqueleto-claro-800.webp",
@@ -218,26 +118,6 @@
   "alto": 2580,
   "bytes": 131970,
   "sha256": "91321f1e446b8f2457738a35a5f613165ebf84f0060a9faddf40fce7107be2ce"
- },
- {
-  "id": "esqueleto",
-  "tema": "oscuro",
-  "archivo": "esqueleto-oscuro-800.webp",
-  "fuente": "07-esqueleto-oscuro.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 57658,
-  "sha256": "03d46e7574e169a55abddbef1643ab292f6293a559e00a8ac95698882023c93c"
- },
- {
-  "id": "esqueleto",
-  "tema": "oscuro",
-  "archivo": "esqueleto-oscuro-1440.webp",
-  "fuente": "07-esqueleto-oscuro.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 123038,
-  "sha256": "fef7be6b5cc05e3f5cbb35512e062b083b31eb4ed5a26aa7bebf8e67f03edc92"
  },
  {
   "id": "frente",
@@ -260,26 +140,6 @@
   "sha256": "7dd0c8d7e69f3d85b05ca323e12316f1dfe49159333d1c9ece44327258ae7f4e"
  },
  {
-  "id": "frente",
-  "tema": "oscuro",
-  "archivo": "frente-oscuro-800.webp",
-  "fuente": "01-frente-2k-v3-osc.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 51564,
-  "sha256": "53d01a902b1a2ab840aaaf0d90f588048742fa759b29f2e8d5019a250e09ad12"
- },
- {
-  "id": "frente",
-  "tema": "oscuro",
-  "archivo": "frente-oscuro-1440.webp",
-  "fuente": "01-frente-2k-v3-osc.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 128990,
-  "sha256": "8acf9aba395ad9649af3b5d07b652d15f8933d688efdf3cdc7b2c01b8283ec14"
- },
- {
   "id": "musculos",
   "tema": "claro",
   "archivo": "musculos-claro-800.webp",
@@ -298,26 +158,6 @@
   "alto": 2580,
   "bytes": 126526,
   "sha256": "f39f40a40e61ee6b8a3188f3f5a8f17f424654e461f4a693c43745df9df1ef57"
- },
- {
-  "id": "musculos",
-  "tema": "oscuro",
-  "archivo": "musculos-oscuro-800.webp",
-  "fuente": "06-musculos-V2-osc.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 52790,
-  "sha256": "caf5237075acfbce33e2e093c53d4acac692b140b276da538f19bff5d24b2620"
- },
- {
-  "id": "musculos",
-  "tema": "oscuro",
-  "archivo": "musculos-oscuro-1440.webp",
-  "fuente": "06-musculos-V2-osc.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 129776,
-  "sha256": "1566394a02b0e443fa4b72f629b0d0f23fc65f677885ab51de213df5dffa534c"
  },
  {
   "id": "nervios",
@@ -340,26 +180,6 @@
   "sha256": "229b377d16f362ca956f248a7ef0c0428bcfc9c17b4a719a702514b175989e1f"
  },
  {
-  "id": "nervios",
-  "tema": "oscuro",
-  "archivo": "nervios-oscuro-800.webp",
-  "fuente": "03-nervios-OSCURO.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 50720,
-  "sha256": "50ffdeee19658d428ae88a0549d169f1474d87b3b09ab5f1c366b9e1b6aba05a"
- },
- {
-  "id": "nervios",
-  "tema": "oscuro",
-  "archivo": "nervios-oscuro-1440.webp",
-  "fuente": "03-nervios-OSCURO.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 114020,
-  "sha256": "7744616a28d8ff3a1cf9877bc34868c1f7c178ade70dc8631e5ba515605c4ed8"
- },
- {
   "id": "perfil",
   "tema": "claro",
   "archivo": "perfil-claro-800.webp",
@@ -378,26 +198,6 @@
   "alto": 2580,
   "bytes": 99668,
   "sha256": "832f61c9140bf2f11b5602ecdb0fcd001ffc0d236761e854e8cf27b2815a45c4"
- },
- {
-  "id": "perfil",
-  "tema": "oscuro",
-  "archivo": "perfil-oscuro-800.webp",
-  "fuente": "20-perfil-oscuro.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 37358,
-  "sha256": "98e91ee2e4d12f256a41851bdc932cef0312b9a049142f3cd488251b3114e1ba"
- },
- {
-  "id": "perfil",
-  "tema": "oscuro",
-  "archivo": "perfil-oscuro-1440.webp",
-  "fuente": "20-perfil-oscuro.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 101316,
-  "sha256": "bec86ae88a71dc7e009904f43088e5cf928c9d1b9a5623d76503939b273576ea"
  },
  {
   "id": "perfil-columna",
@@ -420,26 +220,6 @@
   "sha256": "5a0a8a29b47e25ea2799e59ae21cd819ab307ace070891783123e93687c05c99"
  },
  {
-  "id": "perfil-columna",
-  "tema": "oscuro",
-  "archivo": "perfil-columna-oscuro-800.webp",
-  "fuente": "21-perfil-columna-oscuro.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 25516,
-  "sha256": "e47eb72234acd2ff1e06b342503b6de2d1479664d58dfd15f4aed15a1be0b42a"
- },
- {
-  "id": "perfil-columna",
-  "tema": "oscuro",
-  "archivo": "perfil-columna-oscuro-1440.webp",
-  "fuente": "21-perfil-columna-oscuro.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 57990,
-  "sha256": "23811526b4fdcab7653cc8a69ba4a86ea2420abae832eb374b88f420b7e7f784"
- },
- {
   "id": "pulmones",
   "tema": "claro",
   "archivo": "pulmones-claro-800.webp",
@@ -460,26 +240,6 @@
   "sha256": "89cd952852d8ec63ce53f3338f896ad0f1f691a4bedb84237d829589599b6200"
  },
  {
-  "id": "pulmones",
-  "tema": "oscuro",
-  "archivo": "pulmones-oscuro-800.webp",
-  "fuente": "05-pulmones-osc.jpg",
-  "ancho": 800,
-  "alto": 1433,
-  "bytes": 31522,
-  "sha256": "dfb274a134260234cf562810eeb418990bd2a4efc96c541349f5ffe23b3b53fe"
- },
- {
-  "id": "pulmones",
-  "tema": "oscuro",
-  "archivo": "pulmones-oscuro-1440.webp",
-  "fuente": "05-pulmones-osc.jpg",
-  "ancho": 1440,
-  "alto": 2580,
-  "bytes": 74482,
-  "sha256": "42e2ec59bd093e10de1130028786ad4668cf32847a38632cb39702663fd65a46"
- },
- {
   "id": "vias-aereas",
   "tema": "claro",
   "archivo": "vias-aereas-claro.webp",
@@ -488,15 +248,5 @@
   "alto": 1080,
   "bytes": 65282,
   "sha256": "4bfd1105bf68b9326ad54961b84682753669e13ec01f2940cc6a1daa23bb4540"
- },
- {
-  "id": "vias-aereas",
-  "tema": "oscuro",
-  "archivo": "vias-aereas-oscuro.webp",
-  "fuente": "30-vias-aereas-OSC.jpg",
-  "ancho": 1080,
-  "alto": 1080,
-  "bytes": 59912,
-  "sha256": "fcd833becedb7e6037449e078ee9227d2176a90fd23cdc3b2444cd80688915cb"
  }
 ]

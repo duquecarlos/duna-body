@@ -1,5 +1,5 @@
 {
- "_nota": "Body view data for mock round 2 (approved by Carlos 2026-11-10). Glow regions are ellipses as PERCENT of the image (centre x, centre y, width, height), taken from the mock generator (genmock.py G table) that drew them over these same images; the front (musculos/corazon/cerebro) and back (espalda-musculos) sets share their framing. Same for claro and oscuro.",
+ "_nota": "Body view data for mock round 2 (approved by Carlos 2026-11-10). Glow regions are ellipses as PERCENT of the image (centre x, centre y, width, height), taken from the mock generator (genmock.py G table) that drew them over these same images; the front (musculos/corazon/cerebro) and back (espalda-musculos) sets share their framing. BODY-CUERPO-VISTA-TEMA-OSCURO-1: one art set now (claro only), so this no longer needs a per-theme note.",
  "vistas_por_pantalla": {
   "hoy":       [{"id": "musculos", "imagen": "musculos"}, {"id": "espalda", "imagen": "espalda-musculos"}, {"id": "corazon", "imagen": "corazon"}],
   "tendencias":[{"id": "corazon", "imagen": "corazon"}, {"id": "pulmones", "imagen": "pulmones"}, {"id": "cuerpo", "imagen": "frente"}],

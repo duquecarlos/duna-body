@@ -1,21 +1,19 @@
-/* Body view component (BODY-CUERPO-VISTA-1): cross-fades between a screen's own views, loads the
-   active theme's image for the active view only -- the rest load on first use, never both themes
-   -- and turns a horizontal swipe on the image into the next/previous view (the 2D stand-in for
-   the mock's "drag to turn"). tema.js already sets `data-theme` on <html> before paint, so this
-   deferred script reads it once; theme does not change without a page reload in this app
-   (settings.html's own theme row navigates there, it never flips <html> on this page).
-   BODY-CUERPO-NITIDEZ-1: a view the template marked "nitida" also carries a per-theme
-   `data-claro-srcset`/`data-oscuro-srcset` (the 800w/1440w pair) alongside its plain `src`
-   fallback -- set here the same way, right after `src`, for whichever view no such pair exists
-   (vias-aereas) that attribute is simply absent and this is a no-op. */
+/* Body view component (BODY-CUERPO-VISTA-1): cross-fades between a screen's own views, loading
+   the active view's image only -- the rest load on first use -- and turns a horizontal swipe on
+   the image into the next/previous view (the 2D stand-in for the mock's "drag to turn").
+   BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 2: one art set, always `-claro` (the figure's own light
+   paper stage carries it in both themes) -- the per-theme switch this file used to do is gone.
+   BODY-CUERPO-NITIDEZ-1: a view the template marked "nitida" also carries `data-claro-srcset`
+   (the 800w/1440w pair) alongside its plain `src` fallback -- set here the same way, right after
+   `src`; whichever view has no such pair (vias-aereas) that attribute is simply absent and this
+   is a no-op. */
 (function(){
-function tema(){return document.documentElement.dataset.theme==='dark'?'oscuro':'claro'}
 function cargar(capa){
   var img=capa.querySelector('.cuerpo-vista-img')
   if(!img||img.getAttribute('src'))return
-  var src=img.dataset[tema()]
+  var src=img.dataset.claro
   if(src)img.src=src
-  var srcset=img.dataset[tema()+'Srcset']
+  var srcset=img.dataset.claroSrcset
   if(srcset)img.srcset=srcset
 }
 document.querySelectorAll('.cuerpo-vista').forEach(function(root){

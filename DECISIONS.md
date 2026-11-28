@@ -37366,3 +37366,94 @@ from `main` at `6f29a96da3a42d4369855dcc456aa3c8e1db65c3`). Merged into `main` w
 `bf676a9f49206eef1dc66ad633d5f089265dc2a1`; its tree (`7a91362ea7752468ec015928f34e97af33ab1ff4`) matches
 the slice branch's own tip tree exactly (`git diff` empty), so the gate run above, taken on the final tree
 before the merge, carries over. Branch deleted, repository left on `main`.
+
+## BODY-CUERPO-VISTA-TEMA-OSCURO-1: the 2D figure's own dark-theme bug, the one BODY-CUERPO-SPIN-TINTE-OSCURO-1 left standing
+
+Carlos, relayed by the desk 28 Nov, after that slice's fix went live at `90a7dc7`: *"body avatar in colors
+still has a bug ... double check again, because why you keep like not seeing the color bug?"* The
+orchestrator's own 375px pass on invented demo data of the deployed sha found it in the 2D figure -- the
+DEFAULT view on Hoy, Turnos and Tendencias, never the 3D spin that slice already fixed.
+
+**Cause 1.** `body/static/body.css`'s own `.cuerpo-vista-glow` (the trained-muscle glow, a radial of
+`var(--body)`) carried `:root[data-theme="dark"] .cuerpo-vista-glow{mix-blend-mode:screen}` -- the exact
+shape of bug the spin already had: the art is painted for a light ground, so `screen` turns the glow into a
+flat light-green block that spills off the figure onto whatever sits under it. Carlos had trained legs that
+day, so his Hoy showed exactly that.
+
+**Cause 2.** `.cuerpo-vista-track`'s own `background:var(--wash)` followed dark theme into its own dark grey,
+and `body/static/cuerpo-vista.js`'s `tema()` switched the whole figure to a second, muddier `-oscuro` art
+variant in dark theme -- a greyed-down copy of the light painting that reads as "the avatar's general colour
+is wrong" on its own, with no training glow lit at all.
+
+**Ruling 1, as built -- one stage.** `--giro-lienzo` (the spin's own light-paper stage variable,
+BODY-CUERPO-SPIN-TINTE-OSCURO-1) renamed to `--figura-lienzo` everywhere (its two declarations, both
+standalone track rules, the comments naming it) now that the 2D figure shares it: `.cuerpo-vista-track{back
+ground:var(--figura-lienzo)}`, same two hex values as before (`#FBF3EA` light, `#ECE4D9` dark), never
+`var(--wash)`. `.cuerpo-vista-track` also pins `--muted:#6B6863;--body:#406F45` (the light theme's own two
+hex values) on itself, the same way the spin's `.giro-escena` pins `--muted` for its own hint/loading text --
+so the lesion hatch (`.cuerpo-vista-glow.limitada`), the plan's dashed outline (`.pendiente`) and the trained
+glow itself all read the light theme's own colours on this now-always-light stage, in both themes. Controls
+outside the track (the 2D/3D switch, the view-selector pills, the swipe hint) keep following the theme,
+unchanged.
+
+**Ruling 2, as built -- one art set.** The figure always loads the `-claro` art now. Deleted from
+`body/static/cuerpo-vista.js`: the `tema()` function and every `dataset[tema()...]` read, replaced by plain
+`dataset.claro`/`dataset.claroSrcset` reads -- there is no theme switch left to remove a listener from (this
+script never flips `data-theme` itself; it only read it once per page load). Deleted from
+`body/templates/_cuerpo_vista.html`: both `data-oscuro` and `data-oscuro-srcset` attributes on the `<img>`.
+Deleted from disk, `git rm`, **25 files, 1,850,324 bytes (~1.76 MiB)**: every `*-oscuro*` file under
+`body/static/anatomia/` (12 basenames x 2 widths, plus `vias-aereas-oscuro.webp`'s own single file) -- git
+keeps them in history. `manifest.json`'s own 25 `"tema": "oscuro"` rows removed (50 rows -> 25); `anclajes.json`'s
+own `_nota` field no longer claims a per-theme pair. Grepped `body/` for `oscuro`: no Python module, template
+or script names it any more (`tests/test_avatar_tema.py`'s own guard, check (c), holds this down). No
+service-worker precache list names art by filename (BODY's own `body/rutas/pwa.py` caches on fetch, no
+fixed list to update).
+
+**Ruling 3, as built -- one blend.** Deleted the `:root[data-theme="dark"] .cuerpo-vista-glow{mix-blend-
+mode:screen}` override; `.cuerpo-vista-glow` is `multiply` in every theme now, with a one-line comment citing
+this ID (the same shape BODY-CUERPO-SPIN-TINTE-OSCURO-1 gave `.giro-tinte`). Fixed the stale comment near
+`.pendiente` that said "multiply light / screen dark" -- it now reads "multiply in every theme". Grepped
+`body.css`, `cuerpo-vista.js` and `giro.js` for every other selector naming `cuerpo-vista`, `cuerpo3d` or
+`giro`: no `mix-blend-mode:screen` remains anywhere on an avatar layer (2D figure, spin, 3D track), confirmed
+by the new guard's check (a).
+
+**Ruling 4, as built -- the guard.** `tests/test_avatar_tema.py` (`tests/_isolate.py` first, no request, no
+database), four checks: (a) no rule naming `cuerpo-vista`/`cuerpo3d`/`giro` sets `mix-blend-mode:screen`, and
+no `[data-theme="dark"]`-scoped rule for one of those layers sets a blend at all; (b) `.cuerpo-vista-track`
+and `.cuerpo3d-track` resolve their background to the SAME variable, and that variable's dark-theme value is
+a lighter colour (by luma) than the light theme's own `--ink` -- i.e. it is provably a light paper, not a
+dark one; (c) the template, the script and every Python module under `body/` name no `-oscuro` art, and no
+`*-oscuro*` file exists on disk; (d) every file `anatomia.contexto()` can ever ask the template for, across
+every screen, exists. 9 cases, all green. This venv has no headless browser, so it cannot pixel-diff the
+page -- the module's own docstring says so and names the visual check the orchestrator runs instead: Hoy,
+Turnos and Tendencias at 375px, light and dark theme, 2D figure and 3D spin, looking for the trained glow
+reading as a soft shadow inside the figure (never a flat block spilling onto the background) and the same
+warm paper colour behind the figure in both themes.
+
+**Tests outside the guard, fixed to restore their subject on the one art set (rule 5), never weakened:**
+`tests/test_cuerpo_nitidez.py` (`FilesOnDiskMatchTheManifestTest`, `EveryScreenViewHasItsFilesTest`,
+`ResponsiveMarkupTest`, `JsSetsSrcsetForTheThemeTest` renamed `JsSetsSrcsetTest`) and `tests/test_cuerpo_vista.py`
+(`ManifestTest.test_every_manifest_file_matches_its_sha256`, now asserting 25 rows not 50;
+`AnatomiaDataTest.test_every_view_image_exists_in_both_themes` renamed, no theme loop) dropped their
+per-theme loop -- every view still has its sharp 800w/1440w pair (or single file for vías aéreas), the
+srcset is still served, the layers (views) still switch. `tests/test_giro.py`'s own
+`TinteYLienzoOscuroTest` renamed its variable assertions to `--figura-lienzo` and flipped
+`test_cuerpo_vista_track_still_uses_wash` to `test_cuerpo_vista_track_uses_the_same_stage_variable` (ruling 1
+is exactly what that old test asserted against).
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`, run on the final tree in 29
+foreground chunks (GARMIN split 5+4, HOST alone at 3, the rest ~10 modules each): every chunk green (no
+failures, no errors -- one pre-existing `expected failures=1` and one pre-existing `skipped=1`, neither
+touched by this slice), summing to exactly **6099** tests across all chunks, matching a collect-only count
+of **6099** taken independently on the same tree via `unittest.TestLoader().discover('tests',
+top_level_dir='.').countTestCases()` (6090 before this slice, +9 for `test_avatar_tema.py`'s own new cases).
+
+No schema or migration change (`body/db.py` untouched). No customer-facing byte: no string added, removed or
+reworded, no caption, label or copy changed -- the fix is a CSS stage/blend, a script, a template's own data
+attributes, and an art-file deletion. No cross-repo contract touched. Merge policy A's three conditions all
+pass; merged on green per the approval reason (`ORCH-CARLOS-DELEGATES-TIER-1-1`, "CSS, one script and a
+template on a live view, plus removing a dark art variant that git keeps; reversible, no schema, no Tier 1
+path, no customer string. You may merge.").
+
+No password, token, session secret or health figure of a real person was read, printed, or written anywhere
+in this slice's own work.

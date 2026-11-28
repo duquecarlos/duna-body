@@ -41,10 +41,11 @@
      cap (below) still left it filling the first screen there. One value, named once, never three
      literals repeated at each of its two call sites (`.hoy-figura-compacta`'s track/3d-track rules). */
   --hoy-figura-compacta-max:min(46svh,420px);
-  /* BODY-CUERPO-SPIN-TINTE-OSCURO-1 ruling 2: the spin's own paper stage, same value in both
+  /* BODY-CUERPO-SPIN-TINTE-OSCURO-1 ruling 2, renamed by BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1
+     once the 2D figure started sharing it too: the figure's own paper stage, same value in both
      themes (research/avatar-3d-mock's --lienzo) -- the painted frames are shaded for a light
      ground, so the stage never follows --wash into dark theme's grey. */
-  --giro-lienzo:#FBF3EA;
+  --figura-lienzo:#FBF3EA;
   color-scheme: light;
 }
 :root[data-theme="dark"]{
@@ -52,7 +53,7 @@
   --ink:#F2F1EC; --ink2:#C9C6BF; --muted:#A09D95; --amber-deep:#E0A33A; --amber-tint:#3A2E17;
   --night-tint:#26313C; --day-tint:#3A2E17; --ok:#7DB282; --body:#7DB282; --danger:#E07A5F; --est:#D9B26A;
   --viaje:#B79CE8;
-  --giro-lienzo:#ECE4D9;
+  --figura-lienzo:#ECE4D9;
   --focus:#9DB7CF; color-scheme: dark;
 }
 *{box-sizing:border-box}
@@ -527,8 +528,14 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    rule needed here. ---------- */
 .cuerpo-card{padding:16px}
 .cuerpo-vista-track,.cuerpo3d-track{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:1080/1935;touch-action:pan-y}
-.cuerpo-vista-track{background:var(--wash)}
-.cuerpo3d-track{background:var(--giro-lienzo)}
+/* BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1: the 2D figure sits on its own light paper in both
+   themes too, now the same --figura-lienzo variable the 3D spin's stage already used (its own
+   art is painted for a light ground, same reason the spin never followed --wash into dark
+   theme's grey). --muted/--body are pinned here to their light-theme values as well, so anything
+   drawn on this stage (the trained glow, the lesion hatch, the plan's dashed outline) keeps
+   reading right in dark theme, the way .giro-escena pins --muted for the spin's own text. */
+.cuerpo-vista-track{background:var(--figura-lienzo);--muted:#6B6863;--body:#406F45}
+.cuerpo3d-track{background:var(--figura-lienzo)}
 .cuerpo-vista[data-recorte="torso"] .cuerpo-vista-track{aspect-ratio:343/260}
 .cuerpo-vista[data-recorte="cabeza"] .cuerpo-vista-track{aspect-ratio:343/240}
 .cuerpo-vista-capa{position:absolute;inset:0;opacity:0;transition:opacity .25s}
@@ -536,12 +543,15 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .cuerpo-vista-img{width:100%;height:100%;object-fit:cover;object-position:50% 0%;display:block}
 .cuerpo-vista[data-recorte="torso"] .cuerpo-vista-img{object-position:50% 30%}
 .cuerpo-vista[data-recorte="cabeza"] .cuerpo-vista-img{object-position:50% 8%}
+/* BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 3: the art is painted on a light ground, so `screen`
+   (this rule's old dark-theme override) turned the glow into a flat block spilling off the
+   figure -- multiply in every theme now, like the spin's own tint. */
 .cuerpo-vista-glow{position:absolute;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,color-mix(in srgb,var(--body) 85%,transparent),transparent);mix-blend-mode:multiply;z-index:1}
-:root[data-theme="dark"] .cuerpo-vista-glow{mix-blend-mode:screen}
 /* BODY-LESION-ZONA-1-M: moved out of body/templates/_cuerpo_vista.html's own <style> block, which
    the page's style-src 'self' CSP silently dropped (BODY-LESION-ZONA-1's one defect). A quiet
    hatch for a zona an open lesion period names -- never the training glow's own color/blend,
-   legible in both themes through the same --muted token the rest of the page already uses.
+   legible in both themes through the same --muted token the rest of the page already uses (now
+   pinned to its light value on this stage, BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1 above).
    z-index:2 draws it above a same-spot training glow (z-index:1) so a group that is both trained
    today and recovering still reads as recovering. */
 .cuerpo-vista-glow.limitada{
@@ -553,9 +563,9 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
   mix-blend-mode: normal;
 }
 /* BODY-HOY-ESCRITORIO-1 ruling 3: "still to come" -- a planned group not yet trained. Drawn with
-   the solid glow's own class, so its mix-blend-mode (multiply light / screen dark, the rule two
-   lines above) still applies unchanged ("honours the theme like the solid one") -- only the fill
-   and border are overridden here, to a dashed outline instead of a filled disc. */
+   the solid glow's own class, so its mix-blend-mode (multiply in every theme,
+   BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 3) still applies unchanged -- only the fill and border
+   are overridden here, to a dashed outline instead of a filled disc. */
 .cuerpo-vista-glow.pendiente{
   background: transparent;
   border: 1.5px dashed var(--body);
@@ -580,8 +590,9 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 /* The spin's own layered scene (two frames for the crossfade, the tint canvas, the pulsing-plan
    canvas) -- every layer fills `.cuerpo3d-track` the same way, `object-fit:contain` so a shorter
    canvas still lines up with the frame under it. */
-/* The spin's stage is always the light paper (--giro-lienzo above), so the hint and loading text
-   drawn on it keep the light theme's own --muted rather than following dark theme's lighter one. */
+/* The spin's stage is always the light paper (--figura-lienzo above), so the hint and loading
+   text drawn on it keep the light theme's own --muted rather than following dark theme's
+   lighter one. */
 .giro-escena{all:unset;display:block;position:relative;width:100%;height:100%;touch-action:pan-y;cursor:grab;--muted:#6B6863}
 .giro-escena.arrastrando{cursor:grabbing}
 .giro-escena img,.giro-escena canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
@@ -598,7 +609,7 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
   .giro-tinte{transition:none}
 }
 .giro-pista{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:12px;color:var(--muted);pointer-events:none}
-.giro-cargando{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:14px;background:var(--giro-lienzo)}
+.giro-cargando{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:14px;background:var(--figura-lienzo)}
 
 /* Six layer buttons never fit one row at 375px -- a 3x2 grid, full width, same reason
    `.seg.capas` in the mock is a grid instead of `.cuerpo3d-seg`'s own pill row. */
