@@ -37463,3 +37463,52 @@ from `main` at `90a7dc7e6b0c98f20d6857972aa720a4a613d672`). Merged into `main` w
 `e7470f27fd0d524f9a84b8638f5350f4653e5507`; its tree (`f7b5556608646a454cc535dee596890c61173759`) matches
 the slice branch's own tip tree exactly (`git diff` empty), so the gate run above, taken on the final tree
 before the merge, carries over. Branch deleted, repository left on `main`.
+
+## BODY-CUERPO-GIRO-MASCARAS-1: the spin's abdomen tint was a geometric box, now the painted six-pack
+
+Carlos, relayed by the desk on 28 Nov after `ca26304` went live: *"the muscles still look bad."* The desk saw in
+the orchestrator's own 3D shot that the abdomen tint is a hard straight-edged rectangle. The orchestrator traced
+it to the spin's region masks (`body/static/giro/giro-regiones-NN.png`): `research/avatar-giro/regiones_render.py`
+builds the abdomen from a geometric box because the anatomy model has no rectus abdominis, so on the front frame
+the tint sits as a rectangle across the painted six-pack. On the turned frames 01, 15, 03 and 13 the model-to-
+painting fit puts that same box on the flank -- the painted obliques carry it, with a straight vertical edge,
+while the painted six-pack itself stays untinted.
+
+**Fix, as built (ruling 1).** Seven region masks replaced with new ones built from the painting itself, in the
+spin's existing mask encoding (grey value / 10 = `GIRO_REGIONES` index), copied byte-for-byte with
+`shutil.copyfile`, no re-encoding, from `research/avatar-giro/regiones-v2/` in dev-protocol:
+- `giro-regiones-00.png` (13,970 -> 33,674 bytes), `-02.png` (13,394 -> 32,403), `-14.png` (13,695 -> 32,325):
+  abdomen snapped to the painted blocks directly (`research/avatar-giro/regiones_pintura.py`).
+- `giro-regiones-01.png` (14,268 -> 33,531), `-15.png` (14,212 -> 32,826), `-03.png` (12,454 -> 27,518),
+  `-13.png` (12,960 -> 27,581): abdomen carried onto each turned frame by optical flow from those three
+  (`research/avatar-giro/regiones_flujo.py`).
+
+Each copied file verified on read-back (stdlib `zlib`/`struct`, no new dependency): 8-bit greyscale, 816x1432,
+every pixel value a multiple of 10 within `GIRO_REGIONES`' own range (0-190). `body/giro.py`'s provenance comment
+beside `GIRO_REGIONES` gained one line naming both scripts and this ID; no code path, schema, string or Tier 1
+path touched. No other region and no other frame changed.
+
+**Guard, `tests/test_giro.py`'s new `MascarasAbdomenTest` (ruling 3; `tests/_isolate.py` first, stdlib PNG
+decoding, no new dependency).** (a) On frame 00, the abdomen's own pixels form at least 4 separate 4-connected
+blocks of >=150px each -- the six-pack; a single box fails it (checked against the pre-fix frame 00: 1 block of
+24,087px, 2 total, so the old rectangle would have failed this same test). (b) On frames 01 and 15, the abdomen's
+horizontal centre lies within 12% of the figure's own width of the figure's own centre, read on the abdomen's own
+rows -- a box landed on the flank fails it. (c) Every one of the 16 masks keeps its 816x1432 size and only valid
+(multiple-of-10, in-range) values. The orchestrator's own research had already checked these replacement masks in
+a real browser at 375px on invented demo data, front and turned, before this slice copied them in.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`, run on the final tree in 28
+foreground chunks (GARMIN split 5+4, HOST + `test_deploy_host` at 5, the rest ~10 modules each): every chunk
+green (no failures, no errors -- one pre-existing `expected failures=1` and one pre-existing `skipped=1`, neither
+touched by this slice), summing to exactly **6102** tests across all chunks, matching a collect-only count of
+**6102** taken independently on the same tree via `unittest.TestLoader().discover('tests',
+top_level_dir='.').countTestCases()`.
+
+No schema or migration change. No customer-facing byte: no string added, removed or reworded -- the fix is seven
+art files and a comment. No cross-repo contract touched. Merge policy A's three conditions all pass; merged on
+green per the approval reason (`ORCH-CARLOS-DELEGATES-TIER-1-1`, "Seven replacement art files in the spin's
+existing mask encoding, a provenance comment and a guard test; no code path, schema, string or Tier 1 path
+changes; reversible (git keeps the old masks). You may merge.").
+
+No password, token, session secret or health figure of a real person was read, printed, or written anywhere in
+this slice's own work.

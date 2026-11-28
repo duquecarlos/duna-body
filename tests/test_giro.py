@@ -5,8 +5,10 @@ database -- body/rutas/hoy.py is the one caller, tested separately in tests/test
 """
 import pathlib
 import re
+import struct
 import tempfile
 import unittest
+import zlib
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
@@ -24,6 +26,83 @@ client = TestClient(web.app, follow_redirects=False)
 
 def _T(lang="es"):
     return T(lang)
+
+
+def _leer_mascara_png(ruta):
+    """Stdlib PNG reader for the spin's region masks -- 8-bit greyscale, no interlace, no new
+    dependency (BODY-CUERPO-GIRO-MASCARAS-1 ruling 1/3). Returns (width, height, filas), filas
+    one bytes object per row, already un-filtered."""
+    with open(ruta, "rb") as f:
+        data = f.read()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", ruta
+    pos = 8
+    idat = b""
+    bit_depth = color_type = interlace = width = height = None
+    while pos < len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        tipo = data[pos + 4:pos + 8]
+        cuerpo = data[pos + 8:pos + 8 + length]
+        pos += 8 + length + 4
+        if tipo == b"IHDR":
+            width, height, bit_depth, color_type, _, _, interlace = struct.unpack(">IIBBBBB", cuerpo)
+        elif tipo == b"IDAT":
+            idat += cuerpo
+        elif tipo == b"IEND":
+            break
+    assert (bit_depth, color_type, interlace) == (8, 0, 0), ruta
+    crudo = zlib.decompress(idat)
+    filas = []
+    anterior = bytearray(width)
+    i = 0
+    for _ in range(height):
+        tipo_filtro = crudo[i]
+        i += 1
+        fila = bytearray(crudo[i:i + width])
+        i += width
+        if tipo_filtro == 1:
+            for x in range(1, width):
+                fila[x] = (fila[x] + fila[x - 1]) & 0xFF
+        elif tipo_filtro == 2:
+            for x in range(width):
+                fila[x] = (fila[x] + anterior[x]) & 0xFF
+        elif tipo_filtro == 3:
+            for x in range(width):
+                a = fila[x - 1] if x else 0
+                fila[x] = (fila[x] + (a + anterior[x]) // 2) & 0xFF
+        elif tipo_filtro == 4:
+            for x in range(width):
+                a = fila[x - 1] if x else 0
+                b = anterior[x]
+                c = anterior[x - 1] if x else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pred = a if pa <= pb and pa <= pc else (b if pb <= pc else c)
+                fila[x] = (fila[x] + pred) & 0xFF
+        filas.append(bytes(fila))
+        anterior = fila
+    return width, height, filas
+
+
+def _bloques_4_conectados(filas, width, height, valor):
+    """Connected-component sizes (4-neighbour flood fill) of the pixels equal to valor."""
+    visitado = [bytearray(width) for _ in range(height)]
+    tamanos = []
+    for y in range(height):
+        fila = filas[y]
+        for x in range(width):
+            if fila[x] == valor and not visitado[y][x]:
+                pila = [(x, y)]
+                visitado[y][x] = 1
+                tam = 0
+                while pila:
+                    cx, cy = pila.pop()
+                    tam += 1
+                    for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                        if 0 <= nx < width and 0 <= ny < height and not visitado[ny][nx] and filas[ny][nx] == valor:
+                            visitado[ny][nx] = 1
+                            pila.append((nx, ny))
+                tamanos.append(tam)
+    return tamanos
 
 
 class GiroRegionesTest(unittest.TestCase):
@@ -177,6 +256,52 @@ class ArteEnElRepoTest(unittest.TestCase):
         base = pathlib.Path(__file__).resolve().parent.parent / "body" / "static" / "giro"
         archivos = sorted(p.name for p in base.iterdir() if p.is_file())
         self.assertEqual(len(archivos), 112)
+
+
+class MascarasAbdomenTest(unittest.TestCase):
+    """BODY-CUERPO-GIRO-MASCARAS-1 ruling 3: the anatomy model has no rectus abdominis, so the
+    old masks painted the abdomen as a single straight-edged box -- on the front frame it sat
+    across the painted six-pack, and on the turned frames it landed on the painted flank instead.
+    Both regressions must stay impossible."""
+
+    RUTA_GIRO = pathlib.Path(__file__).resolve().parent.parent / "body" / "static" / "giro"
+    VALOR_ABDOMEN = giro.GIRO_REGIONES.index("abdomen") * 10
+
+    def test_frame_00_abdomen_is_the_six_packs_separate_blocks_not_one_box(self):
+        w, h, filas = _leer_mascara_png(self.RUTA_GIRO / "giro-regiones-00.png")
+        grandes = [b for b in _bloques_4_conectados(filas, w, h, self.VALOR_ABDOMEN) if b >= 150]
+        self.assertGreaterEqual(len(grandes), 4,
+                                 "frame 00's abdomen is not the painted six-pack's separate blocks")
+
+    def test_frames_01_and_15_abdomen_centre_tracks_the_figures_own_centre_not_the_flank(self):
+        for nombre in ("01", "15"):
+            w, h, filas = _leer_mascara_png(self.RUTA_GIRO / f"giro-regiones-{nombre}.png")
+            filas_con_abdomen = [(y, min(xs), max(xs)) for y in range(h)
+                                  for xs in ([x for x in range(w) if filas[y][x] == self.VALOR_ABDOMEN],) if xs]
+            self.assertTrue(filas_con_abdomen, f"frame {nombre} has no abdomen pixels")
+            centro_abdomen = (min(a for _, a, _ in filas_con_abdomen) +
+                              max(b for _, _, b in filas_con_abdomen)) / 2
+            minimo = maximo = None
+            for y, _, _ in filas_con_abdomen:
+                xs = [x for x in range(w) if filas[y][x] != 0]
+                if xs:
+                    minimo = min(xs) if minimo is None else min(minimo, min(xs))
+                    maximo = max(xs) if maximo is None else max(maximo, max(xs))
+            centro_figura = (minimo + maximo) / 2
+            ancho_figura = maximo - minimo
+            self.assertLessEqual(abs(centro_abdomen - centro_figura), 0.12 * ancho_figura,
+                                  f"frame {nombre}'s abdomen centre has drifted onto the flank")
+
+    def test_every_mask_still_has_the_right_size_and_only_valid_values(self):
+        valor_maximo = (len(giro.GIRO_REGIONES) - 1) * 10
+        for i in range(giro.N_VISTAS):
+            ruta = self.RUTA_GIRO / giro.nombre_mascara(i)
+            w, h, filas = _leer_mascara_png(ruta)
+            self.assertEqual((w, h), (816, 1432), ruta.name)
+            for fila in filas:
+                for valor in set(fila):
+                    self.assertEqual(valor % 10, 0, f"{ruta.name}: value {valor} not a multiple of 10")
+                    self.assertLessEqual(valor, valor_maximo, f"{ruta.name}: value {valor} out of range")
 
 
 class HiddenGlobalRuleTest(unittest.TestCase):
