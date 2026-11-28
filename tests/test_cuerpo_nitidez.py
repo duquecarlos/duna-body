@@ -1,9 +1,11 @@
 """BODY-CUERPO-NITIDEZ-1: the 24 over-compressed anatomy images (1080x1935, 36-83 KB) replaced by
 sharp 800w/1440w pairs re-encoded from the original 1536x2752 source art (same framing, so every
-glow position in body/anatomia.py stays valid), plus the responsive img markup (srcset+sizes) and
-theme-switch wiring that serves them -- except vias-aereas, whose source crop was never found and
-which keeps its single-file src, chosen by body/anatomia.py's own "nitida" field, never a filename
-test in the template or JS.
+glow position in body/anatomia.py stays valid), plus the responsive img markup (srcset+sizes)
+that serves them -- except vias-aereas, whose source crop was never found and which keeps its
+single-file src, chosen by body/anatomia.py's own "nitida" field, never a filename test in the
+template or JS. BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 2 later dropped the per-theme pair down to
+one art set (claro only, the figure's own light paper stage carries it in both themes) -- this
+module's own per-theme loop went with it.
 """
 import json
 import unittest
@@ -38,22 +40,20 @@ class FilesOnDiskMatchTheManifestTest(unittest.TestCase):
         en_disco = {p.name for p in ART_DIR.glob("*.webp")}
         self.assertEqual(en_disco, declarados)
 
-    def test_every_nitida_basename_has_both_themes_and_both_widths(self):
+    def test_every_nitida_basename_has_both_widths(self):
         ids = sorted({row["id"] for row in self.manifest})
         for basename in ids:
             if basename in anatomia._SIN_SRCSET:
                 continue
-            for tema in ("claro", "oscuro"):
-                for ancho in ("800", "1440"):
-                    nombre = f"{basename}-{tema}-{ancho}.webp"
-                    self.assertTrue((ART_DIR / nombre).exists(), f"missing {nombre}")
+            for ancho in ("800", "1440"):
+                nombre = f"{basename}-claro-{ancho}.webp"
+                self.assertTrue((ART_DIR / nombre).exists(), f"missing {nombre}")
 
-    def test_vias_aereas_keeps_its_single_file_per_theme(self):
-        for tema in ("claro", "oscuro"):
-            nombre = f"vias-aereas-{tema}.webp"
-            self.assertTrue((ART_DIR / nombre).exists(), f"missing {nombre}")
-            self.assertFalse((ART_DIR / f"vias-aereas-{tema}-800.webp").exists())
-            self.assertFalse((ART_DIR / f"vias-aereas-{tema}-1440.webp").exists())
+    def test_vias_aereas_keeps_its_single_file(self):
+        nombre = "vias-aereas-claro.webp"
+        self.assertTrue((ART_DIR / nombre).exists(), f"missing {nombre}")
+        self.assertFalse((ART_DIR / "vias-aereas-claro-800.webp").exists())
+        self.assertFalse((ART_DIR / "vias-aereas-claro-1440.webp").exists())
 
 
 class EveryScreenViewHasItsFilesTest(unittest.TestCase):
@@ -64,14 +64,13 @@ class EveryScreenViewHasItsFilesTest(unittest.TestCase):
         for pantalla, vistas in anatomia.VISTAS_POR_PANTALLA.items():
             for v in vistas:
                 nitida = v["imagen"] not in anatomia._SIN_SRCSET
-                for tema in ("claro", "oscuro"):
-                    if nitida:
-                        for ancho in ("800", "1440"):
-                            path = ART_DIR / f"{v['imagen']}-{tema}-{ancho}.webp"
-                            self.assertTrue(path.exists(), f"{pantalla}/{v['id']}: missing {path.name}")
-                    else:
-                        path = ART_DIR / f"{v['imagen']}-{tema}.webp"
+                if nitida:
+                    for ancho in ("800", "1440"):
+                        path = ART_DIR / f"{v['imagen']}-claro-{ancho}.webp"
                         self.assertTrue(path.exists(), f"{pantalla}/{v['id']}: missing {path.name}")
+                else:
+                    path = ART_DIR / f"{v['imagen']}-claro.webp"
+                    self.assertTrue(path.exists(), f"{pantalla}/{v['id']}: missing {path.name}")
 
 
 class ContextoNitidaFieldTest(unittest.TestCase):
@@ -112,14 +111,12 @@ class ResponsiveMarkupTest(unittest.TestCase):
         self.assertIn("800w", html)
         self.assertIn('/static/anatomia/musculos-claro-1440.webp', html)
         self.assertIn("1440w", html)
-        self.assertIn('data-oscuro-srcset="/static/anatomia/musculos-oscuro-800.webp', html)
         self.assertIn('data-claro="/static/anatomia/musculos-claro-800.webp', html)
         self.assertIn("sizes=", html)
 
     def test_non_nitida_view_keeps_the_single_file_src(self):
         html = _render_cuerpo_vista([_vista("vias-aereas", False)])
         self.assertIn('data-claro="/static/anatomia/vias-aereas-claro.webp', html)
-        self.assertIn('data-oscuro="/static/anatomia/vias-aereas-oscuro.webp', html)
         self.assertNotIn("vias-aereas-claro-800", html)
         self.assertNotIn("data-claro-srcset", html)
         self.assertNotIn("sizes=", html)
@@ -141,13 +138,16 @@ class HoyRouteRendersSrcsetTest(unittest.TestCase):
         self.assertIn("sizes='(min-width: 768px) 400px, 80vw'", text)
 
 
-class JsSetsSrcsetForTheThemeTest(unittest.TestCase):
-    """The theme switch keeps working: cuerpo-vista.js sets `srcset` right where it sets `src`."""
+class JsSetsSrcsetTest(unittest.TestCase):
+    """cuerpo-vista.js sets `srcset` right where it sets `src` -- BODY-CUERPO-VISTA-TEMA-OSCURO-1
+    ruling 2 dropped the theme switch, so both now read the plain `claro` dataset keys."""
 
-    def test_js_sets_srcset_from_the_theme_dataset(self):
+    def test_js_sets_srcset_from_the_claro_dataset(self):
         text = JS_PATH.read_text(encoding="utf-8")
-        self.assertIn("img.dataset[tema()+'Srcset']", text)
+        self.assertIn("img.dataset.claroSrcset", text)
         self.assertIn("img.srcset=srcset", text)
+        self.assertNotIn("tema()", text)
+        self.assertNotIn("dataset.oscuro", text)
 
 
 class TemplateHasNoFilenameTestTest(unittest.TestCase):

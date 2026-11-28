@@ -314,9 +314,10 @@ class ValueTextAnguloTest(unittest.TestCase):
 
 class TinteYLienzoOscuroTest(unittest.TestCase):
     """BODY-CUERPO-SPIN-TINTE-OSCURO-1 ruling 1/2: the tint multiplies in both themes (no dark-theme
-    `screen` override left in body.css), and the spin's own stage colour (`--giro-lienzo`) is
-    declared with the mock's two paper values and used by `.cuerpo3d-track`, never `.cuerpo-vista-
-    track` (the 2D viewer keeps `var(--wash)`, its art has its own light/dark variants)."""
+    `screen` override left in body.css), and the spin's own stage colour, declared with the mock's
+    two paper values, is used by `.cuerpo3d-track`. BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1 renamed
+    that variable to `--figura-lienzo` once `.cuerpo-vista-track` (the 2D figure) started sharing it
+    too -- both tracks now resolve to the same light paper in both themes."""
 
     def setUp(self):
         self.css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
@@ -333,10 +334,10 @@ class TinteYLienzoOscuroTest(unittest.TestCase):
         self.assertNotRegex(self.css, r'data-theme="dark"\]\s*\.giro-tinte')
 
     def test_stage_variable_declared_with_both_paper_values(self):
-        m_light = re.search(r':root\{[^}]*--giro-lienzo:\s*(#[0-9A-Fa-f]{6})', self.css)
-        m_dark = re.search(r':root\[data-theme="dark"\]\{[^}]*--giro-lienzo:\s*(#[0-9A-Fa-f]{6})', self.css)
-        self.assertIsNotNone(m_light, "--giro-lienzo not declared in the light :root block")
-        self.assertIsNotNone(m_dark, "--giro-lienzo not declared in the dark :root[data-theme=dark] block")
+        m_light = re.search(r':root\{[^}]*--figura-lienzo:\s*(#[0-9A-Fa-f]{6})', self.css)
+        m_dark = re.search(r':root\[data-theme="dark"\]\{[^}]*--figura-lienzo:\s*(#[0-9A-Fa-f]{6})', self.css)
+        self.assertIsNotNone(m_light, "--figura-lienzo not declared in the light :root block")
+        self.assertIsNotNone(m_dark, "--figura-lienzo not declared in the dark :root[data-theme=dark] block")
         self.assertEqual(m_light.group(1).upper(), "#FBF3EA")
         self.assertEqual(m_dark.group(1).upper(), "#ECE4D9")
         self.assertNotEqual(m_light.group(1).upper(), m_dark.group(1).upper())
@@ -344,13 +345,15 @@ class TinteYLienzoOscuroTest(unittest.TestCase):
     def test_cuerpo3d_track_uses_the_stage_variable(self):
         m = re.search(r'(?<![,\w-])\.cuerpo3d-track\{([^}]*)\}', self.css)
         self.assertIsNotNone(m, "no standalone .cuerpo3d-track rule found")
-        self.assertIn("var(--giro-lienzo)", m.group(1))
+        self.assertIn("var(--figura-lienzo)", m.group(1))
 
-    def test_cuerpo_vista_track_still_uses_wash(self):
+    def test_cuerpo_vista_track_uses_the_same_stage_variable(self):
+        # BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1: the 2D figure now sits on the same light paper
+        # as the spin, never `var(--wash)` (dark theme's grey).
         m = re.search(r'(?<![,\w-])\.cuerpo-vista-track\{([^}]*)\}', self.css)
         self.assertIsNotNone(m, "no standalone .cuerpo-vista-track rule found")
-        self.assertIn("var(--wash)", m.group(1))
-        self.assertNotIn("--giro-lienzo", m.group(1))
+        self.assertIn("var(--figura-lienzo)", m.group(1))
+        self.assertNotIn("var(--wash)", m.group(1))
 
 
 if __name__ == "__main__":
