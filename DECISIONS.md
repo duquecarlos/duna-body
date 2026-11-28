@@ -37457,3 +37457,9 @@ path, no customer string. You may merge.").
 
 No password, token, session secret or health figure of a real person was read, printed, or written anywhere
 in this slice's own work.
+
+Slice commit `683c17c4f6a804837cff755bc738ada5ba5b05a5` on `feat/body-cuerpo-vista-tema-oscuro-1` (branched
+from `main` at `90a7dc7e6b0c98f20d6857972aa720a4a613d672`). Merged into `main` with `--no-ff` at
+`e7470f27fd0d524f9a84b8638f5350f4653e5507`; its tree (`f7b5556608646a454cc535dee596890c61173759`) matches
+the slice branch's own tip tree exactly (`git diff` empty), so the gate run above, taken on the final tree
+before the merge, carries over. Branch deleted, repository left on `main`.
