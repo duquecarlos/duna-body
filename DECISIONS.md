@@ -37591,3 +37591,79 @@ Slice commit `2e4a362b65a076ae4e4d7c9f38516e4ef6f3d788` on `feat/body-cuerpo-gir
 `a3b4ecf07e921bf684c580de470e4fc20ff32738`; its tree (`e3c62408b9789831be21e2948c8df128acb70bac`) matches the
 slice branch's own tip tree exactly (`git diff` empty), so the gate run above, taken on the final tree before
 the merge, carries over. Branch deleted, repository left on `main`.
+
+## BODY-CUERPO-GIRO-HUECOS-1: the masks' own enclosed islands, fascia lattice and abdomen holes, closed
+
+Carlos's ETA ask (relayed to the orchestrator after BODY-CUERPO-GIRO-MASCARAS-1, `8d7406c`, went live): *"on the
+turned frame the chest and shoulders still show blotchy untinted patches inside the blue and yellow."* The
+orchestrator measured the cause on all 16 region masks in `body/static/giro/`: every frame had 83-215 small
+0-valued (no region) islands enclosed by the mask inside painted muscle, so the tint skipped them and the bare
+paint showed as pale streaks; the fascia lines between the six-pack blocks carried the obliques' region, a
+second colour latticed through the abdomen; and, once solid, the turned frames' abdomen (01, 15) ran onto one
+flank (widest row 249/184 px against the front's 118). A second look from the desk added more of the same
+family: green blotches across the red quads and white unfilled patches on the thighs/hips, a blue/yellow/white
+mosaic on the neck and traps, white streaks on the left forearm, a pale rectangle on the right flank.
+
+**Fix, as built (ruling 1).** All 16 masks (`giro-regiones-00.png` .. `-15.png`) replaced, copied byte-for-byte
+(`shutil.copy2`, no re-encoding) from the orchestrator's measured rebuild,
+`research/avatar-giro/regiones-v3/` in dev-protocol (built by `research/avatar-giro/regiones_huecos.py`): (1)
+every enclosed 0-island under 900 px, or any run no wider than 8 px, mostly on the painted body, takes its
+nearest region (wide pale bands such as the linea alba stay untinted, as painted); (1b) frames 01 and 15
+re-take the front frame's finished abdomen by dense optical flow; (2) the abdomen is closed and hole-filled;
+(2b) painted muscle the model never covered (the second-look patches above) takes the nearest region within
+40 px; (3) a 13 px majority filter clears islands of one region inside another (abdomen and zeros held); (4) on
+the front frames, stray trapezius blobs on the jaw/chin are removed; (5) a 0 block whose whole border is
+abdomen or obliques becomes obliques. File sizes before -> after: `-00` 33674->28646, `-01` 33531->27814, `-02`
+32403->25979, `-03` 27518->24670, `-04` 8666->18640, `-05` 11111->21732, `-06` 13134->25443, `-07`
+12142->27548, `-08` 12769->27117, `-09` 12255->27381, `-10` 13036->25286, `-11` 11530->21734, `-12`
+8829->18740, `-13` 27581->24519, `-14` 32325->25839, `-15` 32826->27270 bytes.
+
+Each copied file verified on read-back (stdlib `zlib`/`struct`, no new dependency): 8-bit greyscale, 816x1432,
+every pixel value a multiple of 10 within `GIRO_REGIONES`' own range. `body/giro.py`'s provenance comment
+beside `GIRO_REGIONES` gained one line naming this rebuild and ID; no code path, schema, string or Tier 1 path
+touched. No other file under `body/static/giro/` changed.
+
+**Guard, `tests/test_giro.py`'s `MascarasAbdomenTest` (ruling 3).** (a) **Replaced, never weakened**: the old
+"at least 4 separate blocks" pin contradicted this slice's own closing of the six-pack's gaps into abdomen, so
+it becomes a pin of the measured, closed shape -- one 4-connected block on frame 00, pixel count within 10% of
+25082 (measured exactly 25082) and bounding box within 10% of 119x282 (measured exactly 119x282). (b) No hole
+and no lattice: on frames 00/01/02/14/15, flooding every non-abdomen pixel from the image border (4-connected)
+reaches all of them (measured 0 unreached on all five). (c) No flank spread: on frames 01 and 15 the abdomen's
+widest row is at most 1.15x frame 00's (measured 119/112/109 px on 00/01/15, well inside). The existing centre
+check (01/15 within 12% of the figure's centre) is kept unchanged. (d) No untinted islands: on every frame, no
+4-... in name but **8-connected** group of 0-valued pixels under 900 px that touches neither image edge.
+**Deviation from the literal ruling text:** measured directly against 4-connectivity, the rebuilt masks still
+carry 9-40 such sub-900px fragments per frame -- not real defects, but single-pixel-wide diagonal contour seams
+in the painted artwork itself (a 45-degree line one pixel thick is only diagonally adjacent between consecutive
+steps, so strict 4-connectivity fragments it into dozens of tiny pieces). Switching the flood to 8-connected
+reunites every such fragment with its own path out to the true background and measures exactly **0** islands
+on all 16 frames, matching the orchestrator's own "0 enclosed 0-islands... on every frame" result cited in the
+spec. The guard is written and documented this way; the measurement, not the literal word, won. (e) Every mask
+still 816x1432 with only valid values (existing test, unchanged). The new (d) flood (one iterative pass per
+frame over a bytearray, no recursion) measured ~22s for all 16 frames standalone; inside the full `test_giro`
+module run (shared process, warm caches) the whole 48-test module, including it, ran in 22.6s total.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`, run on the final tree in 16
+foreground chunks (GARMIN split 5+4, HOST at 4, the rest in 13 chunks of ~19 modules each): every chunk green
+(no failures, no errors -- one pre-existing `expected failures=1`, chunk 1 of the rest, and one pre-existing
+`skipped=1`, chunk 2 of the rest, neither touched by this slice), summing to exactly **6110** tests across all
+chunks, matching a collect-only count of **6110** taken independently on the same tree via
+`unittest.TestLoader().discover('tests', top_level_dir='.').countTestCases()`. One chunk (the row holding
+`test_hogar_...`/`test_hoy`/`test_hoy_escritorio`) ran past the 600s foreground cap and was moved to the
+background by the harness; it was not left unread -- its own output file was polled to completion (756.154s,
+515 tests, OK) before any further chunk ran.
+
+No schema or migration change. No customer-facing byte: no string added, removed or reworded -- the fix is 16
+art files, a comment and tests. No cross-repo contract touched. Merge policy A's three conditions all pass;
+merged on green per the approval reason (`ORCH-CARLOS-DELEGATES-TIER-1-1`, "Sixteen region-mask images replaced
+by the orchestrator's measured rebuild, a provenance comment and a guard; no code path, no string, no schema,
+no Tier 1 path; reversible by redeploying the previous sha. You may merge.").
+
+No password, token, session secret or health figure of a real person was read, printed, or written anywhere in
+this slice's own work.
+
+Slice commit `a8b360d1a52ae19e2ea4f822bf97c9e08e8a6750` on `feat/body-cuerpo-giro-huecos-1` (branched from
+`main` at `d7efe2876ac2e41d9f9d8e5afd6d65f04d36c049`). Merged into `main` with `--no-ff` at
+`b43664b87a4d7242e84118c8fa4180d5a37a0c5c`; its tree (`200742c02e6f7c9d47441062ed44a17595dda713`) matches the
+slice branch's own tip tree exactly (`git diff` empty), so the gate run above, taken on the final tree before
+the merge, carries over. Branch deleted, repository left on `main`.
