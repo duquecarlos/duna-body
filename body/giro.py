@@ -24,6 +24,9 @@ N_VISTAS = 16
 # optical flow from those (research/avatar-giro/regiones_flujo.py) -- the model's own geometric
 # box, with no rectus abdominis, used to paint the abdomen as a straight-edged rectangle, landing
 # on the painted obliques (the flank) on every one of those turned frames.
+# BODY-CUERPO-GIRO-HUECOS-1: all sixteen masks have their holes and uncovered painted muscle
+# filled, islands cleared by a majority filter and the abdomen made solid, and frames 01/15 take
+# the front's abdomen by optical flow (research/avatar-giro/regiones_huecos.py).
 GIRO_REGIONES: tuple[str | None, ...] = (
     None, "pecho", "hombros", "deltoides_post", "biceps", "triceps", "antebrazos", "abdomen",
     "oblicuos", "trapecio", "cuello", "espalda_alta", "dorsales", "lumbares", "gluteos",
