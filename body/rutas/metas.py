@@ -715,23 +715,57 @@ def _practica_prefill(conn, person_id: int, raw) -> dict | None:
     return {"id": pid, "titulo": row["titulo"]}
 
 
-@router.get("/goals/new")
-@comun._cierra_conexion
-def goal_new_form(request: Request, person_id: int = Depends(identity.current_person_id)):
-    conn, person, t = comun._ctx(person_id)
-    defs = comun._defs(conn)
-    today = comun._today_local(person).isoformat()
+def _goal_new_metrics(conn, t: T, defs: dict, person_id: int, today: str) -> list[dict]:
     bases = baselines(conn, list(defs), today, person_id=person_id)
     metrics = []
     for k, d in defs.items():
         b = bases[k]
         metrics.append({"key": k, "label": t("metric." + k), "unit": comun._unit(t, d),
                         "direction": BETTER_TO_DIRECTION[d["better"]], "baseline": b.mean if b else None})
+    return metrics
+
+
+def _goal_new_values(f: dict | None) -> dict:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1: every goal_new.html field, read off a submitted form (or
+    None, a fresh GET) -- the single source goal_new_form and goal_new_create's failure branch both
+    render from, so a failed POST shows back exactly what the person typed instead of the form's
+    plain defaults."""
+    f = f or {}
+    return {
+        "kind": f.get("kind") if f.get("kind") in ("metric", "milestone") else "metric",
+        "title": f.get("title") or "",
+        "why": f.get("why") or "",
+        "area": f.get("area") if f.get("area") in AREAS else "body",
+        "metric_key": f.get("metric_key") or "",
+        "direction": f.get("direction") or "",
+        "target_value": f.get("target_value") or "",
+        "baseline_value": f.get("baseline_value") or "",
+        "deadline": f.get("deadline") or "",
+        "visibility": f.get("visibility") if f.get("visibility") in ("private", "household") else "private",
+        "habit_title": f.get("habit_title") or "",
+        "habit_times": f.get("habit_times") or "1",
+        "habit_per": f.get("habit_per") if f.get("habit_per") in ("day", "week", "month") else "week",
+        "habit_context": f.get("habit_context") or "",
+        "habit_practica_id": f.get("habit_practica_id") or "",
+    }
+
+
+@router.get("/goals/new")
+@comun._cierra_conexion
+def goal_new_form(request: Request, person_id: int = Depends(identity.current_person_id)):
+    conn, person, t = comun._ctx(person_id)
+    defs = comun._defs(conn)
+    today = comun._today_local(person).isoformat()
     hh = household.household_of(conn, person_id)
     practica_prefill = _practica_prefill(conn, person_id, request.query_params.get("practica_id"))
-    return comun._render("goal_new.html", t=t, tab="goals", metrics=metrics, areas=AREAS, directions=DIRECTIONS,
-                   has_household=bool(hh and len(hh.member_ids) > 1), turnos=db.trabaja_turnos_si(conn, person_id),
-                   practica_prefill=practica_prefill)
+    seed = {}
+    if practica_prefill:
+        seed = {"title": t("goals.retomar_titulo", titulo=practica_prefill["titulo"]),
+                "habit_title": practica_prefill["titulo"], "habit_practica_id": str(practica_prefill["id"])}
+    return comun._render("goal_new.html", t=t, tab="goals", metrics=_goal_new_metrics(conn, t, defs, person_id, today),
+                   areas=AREAS, directions=DIRECTIONS, has_household=bool(hh and len(hh.member_ids) > 1),
+                   turnos=db.trabaja_turnos_si(conn, person_id), practica_prefill=practica_prefill,
+                   values=_goal_new_values(seed), errors={})
 
 
 @router.post("/goals/new")
@@ -739,11 +773,49 @@ def goal_new_form(request: Request, person_id: int = Depends(identity.current_pe
 async def goal_new_create(request: Request, person_id: int = Depends(identity.current_person_id)):
     conn, person, t = comun._ctx(person_id)
     f = await comun._form(request)
-    kind = f.get("kind")
-    title = (f.get("title") or "").strip()
-    if not title or kind not in ("metric", "milestone"):
-        return RedirectResponse("/goals/new", status_code=303)
     today = comun._today_local(person).isoformat()
+    defs = comun._defs(conn)
+    kind = f.get("kind") if f.get("kind") in ("metric", "milestone") else None
+    title = (f.get("title") or "").strip()
+
+    # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: every branch collected, not short-circuited, so a
+    # person who got two things wrong sees both at once -- each on its own field, never a single
+    # combined redirect that drops whatever they already typed.
+    errors: dict[str, str] = {}
+    if not title:
+        errors["title"] = t("goals.error.title")
+    if kind is None:
+        errors["kind"] = t("goals.error.kind")
+    metric_key = direction = None
+    target_value = baseline_value = None
+    if kind == "metric":
+        metric_key = f.get("metric_key")
+        if metric_key not in defs:
+            errors["metric_key"] = t("goals.error.metric_key")
+        direction = f.get("direction")
+        if direction not in DIRECTIONS:
+            errors["direction"] = t("goals.error.direction")
+        try:
+            target_value = float(f.get("target_value", ""))
+        except ValueError:
+            errors["target_value"] = t("goals.error.target_value")
+        try:
+            baseline_value = float(f.get("baseline_value", ""))
+        except ValueError:
+            errors["baseline_value"] = t("goals.error.baseline_value")
+    if kind is not None and not f.get("deadline"):
+        errors["deadline"] = t("goals.error.deadline")
+
+    if errors:
+        hh = household.household_of(conn, person_id)
+        resp = comun._render(
+            "goal_new.html", t=t, tab="goals", metrics=_goal_new_metrics(conn, t, defs, person_id, today),
+            areas=AREAS, directions=DIRECTIONS, has_household=bool(hh and len(hh.member_ids) > 1),
+            turnos=db.trabaja_turnos_si(conn, person_id), practica_prefill=None,
+            values=_goal_new_values(f), errors=errors)
+        resp.status_code = 400
+        return resp
+
     why = (f.get("why") or "").strip() or None
     area = f.get("area") if f.get("area") in AREAS else "body"
     hh = household.household_of(conn, person_id)
@@ -753,22 +825,11 @@ async def goal_new_create(request: Request, person_id: int = Depends(identity.cu
     visibility = "household" if kind == "milestone" and f.get("visibility") == "household" and hh else "private"
     hogar_id = hh.id if visibility == "household" else None
     if kind == "metric":
-        defs = comun._defs(conn)
-        metric_key, direction = f.get("metric_key"), f.get("direction")
-        if metric_key not in defs or direction not in DIRECTIONS or not f.get("deadline"):
-            return RedirectResponse("/goals/new", status_code=303)
-        try:
-            target_value = float(f.get("target_value", ""))
-            baseline_value = float(f.get("baseline_value", ""))
-        except ValueError:
-            return RedirectResponse("/goals/new", status_code=303)
         gid = goals.propose(conn, person_id, title, today, area=area, why=why, kind="metric",
                             metric_key=metric_key, direction=direction, target_value=target_value,
                             baseline_value=baseline_value, deadline=f["deadline"], hogar_id=hogar_id,
                             visibility=visibility)
     else:
-        if not f.get("deadline"):
-            return RedirectResponse("/goals/new", status_code=303)
         gid = goals.propose(conn, person_id, title, today, area=area, why=why, kind="milestone",
                             deadline=f["deadline"], hogar_id=hogar_id, visibility=visibility)
     habit_title, habit_cadence = _parse_new_habit(f, "habit_")
