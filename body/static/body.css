@@ -652,6 +652,14 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .giro-leyenda{display:flex;flex-wrap:wrap;gap:6px 12px;font-size:13px;color:var(--ink2);margin-top:8px}
 .giro-leyenda span{display:inline-flex;align-items:center;gap:6px}
 .giro-leyenda i{width:12px;height:12px;border-radius:3px;display:inline-block;border:1px solid var(--line)}
+/* BODY-CUERPO-GIRO-LESION-1 ruling 3: the legend's own lesion swatch, a hatch (never the training
+   states' own flat fill) through the same --muted token the 2D figure's own `.limitada` hatch
+   uses -- tokens only, no inline style, since this one is a plain CSS class giro.js only toggles. */
+.giro-leyenda i.lesion{
+  background: repeating-linear-gradient(45deg,
+    color-mix(in srgb, var(--muted) 55%, transparent) 0 2px, transparent 2px 6px);
+  border-color: color-mix(in srgb, var(--muted) 70%, transparent);
+}
 
 /* ---------- Hoy's own top block (BODY-HOY-ESCRITORIO-1 rulings 1-2): phone keeps plain DOM order
    (score hero, "El día por delante", THEN the figure -- Carlos's own words: the figure filling the

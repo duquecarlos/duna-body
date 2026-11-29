@@ -392,5 +392,51 @@ class VenceTextoCoberturaTest(unittest.TestCase):
         self.assertEqual(hoy._vence_texto(EN, linea), "Still to log today: protein")
 
 
+class CuerpoGiroLesionTest(unittest.TestCase):
+    """BODY-CUERPO-GIRO-LESION-1 ruling 1: the 3D spin's own `lesion` key -- built from the SAME
+    `zonas` read `_cuerpo_hoy_ctx` already took for the 2D hatch, mapped by the SAME categoria-
+    >region function the plan's `objetivo` already uses (`anatomia.objetivo_regiones`), never a
+    second read or a second mapping. `lesion` follows `objetivo`'s own contract: None for nothing
+    to show, never an empty list (test_estados_vacios.py's leak sweep would catch a bare "[]")."""
+
+    def setUp(self):
+        self.conn = _mkconn(self)
+        self.day = date(2026, 11, 10)
+
+    def test_open_lesion_period_names_its_region_in_lesion(self):
+        db.crear_periodo(self.conn, 1, "lesion", self.day.isoformat(), None, zonas=["hombro"])
+        self.conn.commit()
+        ctx = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
+        self.assertEqual(ctx["giro"]["lesion"], ["hombros"])
+
+    def test_the_2d_hatch_is_unchanged_by_the_new_3d_key(self):
+        db.crear_periodo(self.conn, 1, "lesion", self.day.isoformat(), None, zonas=["hombro"])
+        self.conn.commit()
+        ctx = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
+        limitadas = [e for v in ctx["vistas"] for e in v["limitada"]]
+        self.assertTrue(limitadas, "the 2D figure's own .limitada hatch is empty")
+        self.assertIsNotNone(ctx["caption_limitada"])
+
+    def test_no_open_period_leaves_lesion_absent(self):
+        ctx = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
+        self.assertIsNone(ctx["giro"]["lesion"])
+        limitadas = [e for v in ctx["vistas"] for e in v["limitada"]]
+        self.assertEqual(limitadas, [])
+
+    def test_closed_period_contributes_nothing(self):
+        db.crear_periodo(self.conn, 1, "lesion", "2026-10-01", "2026-10-05", zonas=["hombro"])
+        self.conn.commit()
+        ctx = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
+        self.assertIsNone(ctx["giro"]["lesion"])
+
+    def test_two_people_never_mix(self):
+        db.crear_periodo(self.conn, 1, "lesion", self.day.isoformat(), None, zonas=["hombro"])
+        self.conn.commit()
+        ctx1 = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
+        ctx2 = hoy._cuerpo_hoy_ctx(ES, self.conn, 2, self.day)
+        self.assertEqual(ctx1["giro"]["lesion"], ["hombros"])
+        self.assertIsNone(ctx2["giro"]["lesion"])
+
+
 if __name__ == "__main__":
     unittest.main()

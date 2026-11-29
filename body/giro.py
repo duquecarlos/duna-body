@@ -134,6 +134,18 @@ def etiquetas_estado(t: T) -> dict[str, str]:
     }
 
 
+def etiqueta_leyenda_lesion(t: T) -> str:
+    """BODY-CUERPO-GIRO-LESION-1 ruling 3: the legend's own lesion entry, its `{n}` placeholder
+    filled in by giro.js with the count of regions `lesion` names -- one literal t() call, same
+    reason etiquetas_regiones above gives one per region."""
+    return t("cuerpo.giro.leyenda.lesion")
+
+
+def etiqueta_detalle_lesion(t: T) -> str:
+    """ruling 3: the tap card's own second line for a region the person marked as injured."""
+    return t("cuerpo.giro.detalle.lesion")
+
+
 def etiquetas_capas(t: T) -> dict[str, str]:
     return {
         "giro": t("cuerpo.giro.capa.musculos"),
