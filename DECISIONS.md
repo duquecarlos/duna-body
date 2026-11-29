@@ -37802,3 +37802,119 @@ Merged into `main` with `--no-ff` at `8e8e0b1e7564705cd9e61b347e3a7df01fb81d79`;
 (`3ea2f7ab1b4ce05ede438e427f4c809eb4b1a62b`) matches the slice branch's own tip tree exactly (`git diff` empty),
 so the gate run above, taken on the final tree before the merge, carries over. Branch deleted, repository left
 on `main`.
+
+## BODY-ENTRENO-BLOQUE-MUSCULO-1: a 4/8/12-week block, numbers against a per-muscle plan
+
+Carlos's own idea, typed in Main on 2026-11-06, asks for plans and adjustments against different health goals,
+read against his own numbers. This slice gives a training block's plan a target per muscle, the same way a
+weekly target already exists for a whole plan.
+
+**Ruling 1, the table.** `horizonte_meta_musculo` (Tier 1, `body/db.py`), guarded-CREATE in `_migrate()`:
+`id INTEGER PRIMARY KEY, horizonte_goal_id INTEGER NOT NULL REFERENCES goal(id), person_id INTEGER NOT NULL
+REFERENCES person(id), region TEXT NOT NULL, fase_id INTEGER REFERENCES horizonte_fase(id), series_semana REAL
+NOT NULL CHECK (series_semana > 0), vigente INTEGER NOT NULL DEFAULT 1 CHECK (vigente IN (0, 1)), creado_en TEXT
+NOT NULL` -- no `reemplaza_id`/`nota`/`origen` column, exactly the ruling's own literal list. A partial UNIQUE
+index on `(horizonte_goal_id, region, IFNULL(fase_id, 0)) WHERE vigente = 1` is the one DB-level guard for
+"exactly one current row per key"; `fase_id` NULL means the whole block, a phase row overrides that phase's own
+weeks only. `region` is validated in `body/horizonte.py`'s new `validar_region_musculo` (a MUSCLE key of
+`anatomia.REGIONES`, never an organ or an unknown key), called from the tool layer before a proposal is even
+created -- `db.py`'s own writer trusts pre-validated input, the same split `validar_medida` already uses.
+Changes supersede (`vigente = 0` on the old row, a new row inserted) -- `escribir_meta_musculo` never `UPDATE`s
+`series_semana` itself. `db.objetivo_musculo_por_region(conn, person_id, day)` resolves the person's own one
+active horizon goal spanning `day`, then the phase row covering `day` if any, else the NULL (whole-block) row,
+in a bounded number of statements regardless of how many regions have a target (ruling 6's own "grows by a
+constant, never per region").
+
+**Ruling 2, musculo-v2.** `body/musculo.py`'s `VERSION` becomes `"musculo-v2"`. `MODELO` gains
+`ratio_meta_corto=0.8` and `ratio_meta_pasado=1.3`. For a region WITH a target: `subentrenado` when
+`series_7d < ratio_meta_corto * objetivo`, `sobrecargado` when `series_7d > ratio_meta_pasado * objetivo`, else
+`en_rango` -- recovery keeps its v1 precedence ahead of this branch, unchanged. A region with NO target keeps
+v1's own branch byte-for-byte (pinned against the v1 fixture in `ComputeSinMetaTest`). Each `Estado` gained
+`objetivo_series: float | None` and `base_tipo: 'meta' | 'historial'`. `_series_por_dia` is renamed to the public
+`series_por_dia` (`horizonte.series_por_musculo_semana` reuses it rather than re-deriving the count).
+
+**Ruling 3, the week view.** `horizonte.series_por_musculo_semana(conn, horizonte_goal_id, person_id,
+week_start, day)` returns, for every region with a target that week, `{region, hechas, meta, estado}` --
+`hechas` is the effective count Monday through `day` (musculo's own counting, reused), `estado` is
+`'corto' | 'en_meta' | 'pasado'`, a vocabulary DISTINCT from `musculo.compute`'s own `estado` field (the two
+answer different questions: "where does the muscle sit against its history" vs. "where does the week sit
+against its target"). Pure and parametrized -- never "today" specially. `horizonte_meta_musculo` joined
+`_PLAN_ROW_HORIZONTES`'s own UNION, so a goal with only a muscle target still counts as a horizon.
+
+**Ruling 4, the tool.** `proponer_meta_musculo` (tipo `propuesta`, nivel `ninguno`, like every other proposal
+tool -- it stages a change for the person to apply, never reading health data itself). Params: `goal_id`,
+`region` (enum of `anatomia.REGIONES`'s muscle keys), `series_semana`, optional `fase_id`. Refuses another
+person's goal, an unknown region, and a phase that is not one of that same goal's own. Insert-shaped like
+`proponer_meta` -- no `antes`, the insert-vs-supersede choice made at apply time by `db.escribir_meta_musculo`
+itself. Nothing is stored until the proposal is applied. Approved description (ES, stored; EN, the model-facing
+translation Carlos's own bilingual review covers) names every region key with its display label and explains
+the supersede/phase behaviour in plain words, exactly as rulings 4-5 drafted it.
+
+**Ruling 5, the card.** The goal plan screen gains "Esta semana, series por músculo" / "This week, sets per
+muscle" under the existing weekly-targets card: one row per targeted region, its label, "`{hechas} / {meta}
+series`" / "`sets`" text, and an SVG `.barra` fill width (never inline `style`, the same CSP-safe two-rect
+pattern `day.html`/`today.html` already use) at `min(100%, hechas/meta)`, in `--body`/`--amber`/`--danger` for
+`en_meta`/`corto`/`pasado`. Empty state (a horizon with no muscle target at all): "Este plan aún no tiene metas
+por músculo. Pídeselas al asistente." / "This plan has no per-muscle targets yet. Ask the assistant to set
+them." New i18n keys: `goals.plan.musculo_title`, `musculo_vacio`, `musculo_series`, `musculo_corto`,
+`musculo_pasado` (card), plus `asistente.propuesta.titulo.proponer_meta_musculo`,
+`asistente.propuesta.meta_musculo_resumen` and `asistente.propuesta.meta_musculo_fase` (the proposal's own
+confirmation card, `body/rutas/asistente.py` -- outside this slice's declared `touches`, same standing reason
+`ORCH-PROPUESTAS-TABLA-NUTRIENTE-1` already gives: `tests/test_propuestas_tabla.py`'s own static census pins the
+tool list across `TABLA`, `TARJETAS` and `HERRAMIENTAS`, and a census test that pins a tool list is extended to
+the new truth, never loosened).
+
+**Touched outside the declared surface, each a mechanical consequence of the new tool/table, not a scope
+change.** `body/privacidad.py`'s own person-table census (`tests/test_experimentos_esquema.py`) needed
+`horizonte_meta_musculo` in `FULLY_HANDLED_TABLES` with a real export query and a real delete (ordered before
+`horizonte_fase`, since a row here can reference one of the person's own phases) -- wired for a real reason, not
+only to silence the test. `body/mudanza.py`'s own migration registry (`tests/test_mudanza.py`) needed a
+`TableSpec` (and its "older schema" fixture needed the table in its drop list, with the "N tablas nuevas" count
+moving 5 -> 6). `tests/test_persona_fuga.py`'s seed needed one row in the new table (it carries no free-text
+column, so no marker joins its leak-sweep list). Four more literal-list tests needed the new tool's name:
+`test_agente_registro.py` (`len(HERRAMIENTAS)` 63 -> 64), `test_agente_conformidad.py` (`ARGUMENTOS`),
+`test_agente_bucle.py` (the `nivel_datos='ninguno'` expected set) and `test_propuestas_tabla.py` (via the new
+`TARJETAS` entry above).
+
+**Tests.** `tests/test_meta_musculo.py` (new, 27 tests, invented demo data only, `tests/_isolate.py` first):
+table CHECK and partial-unique-index refuse a non-positive value and a second vigente row at the same key; region
+validation refuses an organ and an unknown key, accepts every muscle key; supersede keeps exactly one vigente
+row and a different phase is a different key, never superseded; a phase row overrides the block row inside the
+phase only; musculo-v2 states at both ratio edges (`en_rango` exactly at each ratio, `subentrenado`/
+`sobrecargado` just past it); a region with no target pins the v1 fixture byte-for-byte; `objetivo_series`/
+`base_tipo` present; the week view counts Monday through `day` only and leaves out a region with no target; the
+tool creates a proposal and stores nothing until applied, a fresh proposal undoes with a plain delete and a
+superseding one with another append, and it refuses another person's goal and another goal's phase; the card
+renders in both languages across all three states plus the empty line, and two people never mix.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`, run module-by-module across many
+foreground chunks (each inside its own 600s call) on the final tree: every one of the 259 `tests/test_*.py`
+modules ran to a clean `OK` at least once after this slice's own fixes (one pre-existing `expected failures=1`
+and one pre-existing `skipped=1`, neither touched here), and the set of modules run was checked against
+`unittest.TestLoader().discover('tests', top_level_dir='.').countTestCases()` taken independently on the same
+tree (**6158**) -- every discovered module appears in the run set with no module left out and no module typo'd
+in, so the discovered total is exactly what ran, reconciled by full module coverage rather than by summing
+chunk totals (several modules were re-run more than once, after a fix, so a raw sum would double-count).
+
+**Customer bytes.** New strings: the five `goals.plan.musculo_*` keys (the card and its empty line) and the
+three `asistente.propuesta.*` keys (the proposal's own title and confirmation-card text), ES and EN, listed in
+ruling 5 above. **Schema.** One new table, `horizonte_meta_musculo` (ruling 1). Merge policy A's first two
+conditions both apply -- stopped on exactly the terms this spec's own approval reason addresses: "The
+orchestrator approves the strings and the tool description drafted in rulings 4-5: you may merge." No
+cross-repo contract touched.
+
+No password, token, session secret or health figure of a real person was read, printed, or written anywhere in
+this slice's own work.
+
+Slice commit `b6defaaf82362b6266cafc12dd77795edcad6901` (code and tests) on
+`feat/body-entreno-bloque-musculo-1` (branched from `main` at `f33fffbb36aaa5b9df8e1709893c95011d3a45b6`).
+
+Merged into `main` with `--no-ff` at `087a379052b79ba8a01e951217806ddffcbeb915`; its tree
+(`6a20939e258e64044850fda7adbd6d54eb72e9f4`) matches the slice branch's own tip tree exactly (`git diff` empty),
+so the gate run above, taken on the final tree before the merge, carries over. Branch deleted, repository left
+on `main`.
+
+Open follow-ups: **BODY-CUERPO-REPORTE-BLOQUE-1** -- a report screen reading this slice's own week view is now
+unblocked (`horizonte.series_por_musculo_semana` exists to read). **BODY-ENTRENO-BLOQUE-TIPO-1** -- a typed
+block (4/8/12-week, with its own named phases) waits on Carlos's own vocabulary for block types, not re-derived
+here.
