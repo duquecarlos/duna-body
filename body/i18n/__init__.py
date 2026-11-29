@@ -32,6 +32,17 @@ def _table(lang: str) -> dict:
     return json.loads((_DIR / f"{lang}.json").read_text(encoding="utf-8"))
 
 
+def capitalizar(s: str) -> str:
+    """BODY-ENTRENO-BLOQUE-TIPO-1 ruling 9: upper-cases ONLY the first character -- never
+    `.capitalize()` (lower-cases the rest too: "cuádriceps" -> "Cuádriceps" is fine, but
+    "espalda alta" -> "Espalda alta" is what this must do, not "Espalda Alta", and a word
+    `.capitalize()` would mangle like "deltoides_post" never goes through this unescaped anyway)
+    and never `.title()` (would also upper-case a second word). Used wherever a catalogue string
+    that is normally lowercase (meant to sit mid-sentence, like `cuerpo.grupo.*`) STARTS a line
+    on its own instead -- the catalogue strings themselves stay lowercase, untouched."""
+    return s[:1].upper() + s[1:] if s else s
+
+
 class T:
     def __init__(self, lang: str):
         self.lang = lang if lang in LANGS else DEFAULT

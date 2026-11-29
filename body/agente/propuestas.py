@@ -1819,6 +1819,36 @@ def _deshacer_meta_musculo(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
                                   despues["series_semana_anterior"], fase_id=despues.get("fase_id"))
 
 
+# -- proponer_tipo_bloque (BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: update-shaped like corregir_fase
+# -- db.establecer_bloque_tipo is a plain UPDATE, antes_json carries the goal's own bloque_tipo as
+# it stood before this proposal, so undo is another plain write, never a rewrite of a history
+# this single column never had) ---------------------------------------------------------------
+
+def _drift_aplicar_tipo_bloque(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    antes = json.loads(row["antes_json"])
+    actual = conn.execute("SELECT bloque_tipo FROM goal WHERE id = ? AND person_id = ?",
+                          (antes["goal_id"], row["person_id"])).fetchone()
+    return actual is None or actual["bloque_tipo"] != antes["tipo"]
+
+
+def _aplicar_tipo_bloque(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    despues = json.loads(row["despues_json"])
+    db.establecer_bloque_tipo(conn, row["person_id"], despues["goal_id"], despues["tipo"])
+    return {}
+
+
+def _drift_deshacer_tipo_bloque(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    despues = json.loads(row["despues_json"])
+    actual = conn.execute("SELECT bloque_tipo FROM goal WHERE id = ? AND person_id = ?",
+                          (despues["goal_id"], row["person_id"])).fetchone()
+    return actual is None or actual["bloque_tipo"] != despues["tipo"]
+
+
+def _deshacer_tipo_bloque(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+    antes = json.loads(row["antes_json"])
+    db.establecer_bloque_tipo(conn, row["person_id"], antes["goal_id"], antes["tipo"])
+
+
 # -- ampliar_plan (BODY-PLAN-PROPUESTAS-1 ruling 4: insert-only growth of an existing horizon,
 # through db.ampliar_plan_horizonte -- undo deletes EXACTLY the rows that call returned, never a
 # row the original plan or a different ampliar_plan call wrote) -----------------------------------
@@ -1841,6 +1871,14 @@ def _drift_deshacer_ampliar_plan(conn: sqlite3.Connection, row: sqlite3.Row) -> 
         fila = conn.execute("SELECT vigente FROM horizonte_meta_semanal WHERE id = ?", (rid,)).fetchone()
         if fila is None or not fila["vigente"]:
             return True
+    # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: "bloque_tipo_anterior" only appears when THIS call
+    # also set the goal's own type (db.ampliar_plan_horizonte) -- drift when the goal no longer
+    # carries the value this call wrote, the same rule corregir_fase's own undo follows for a
+    # plain-UPDATE column.
+    if "bloque_tipo_anterior" in despues:
+        fila = conn.execute("SELECT bloque_tipo FROM goal WHERE id = ?", (despues["goal_id"],)).fetchone()
+        if fila is None or fila["bloque_tipo"] != despues.get("bloque_tipo"):
+            return True
     return False
 
 
@@ -1855,6 +1893,9 @@ def _deshacer_ampliar_plan(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
             if ids:
                 placeholders = ",".join("?" * len(ids))
                 conn.execute(f"DELETE FROM {tabla} WHERE id IN ({placeholders})", ids)
+        if "bloque_tipo_anterior" in despues:
+            conn.execute("UPDATE goal SET bloque_tipo = ? WHERE id = ? AND person_id = ?",
+                         (despues["bloque_tipo_anterior"], despues["goal_id"], row["person_id"]))
 
 
 # -- importar_desplazamiento (BODY-DESPLAZAMIENTO-ASISTENTE-1: this module is the one caller of
@@ -1995,6 +2036,8 @@ TABLA: dict[str, _Accion] = {
                                    _aplicar_corregir_meta_plan, _deshacer_corregir_meta_plan),
     "proponer_meta_musculo": _Accion(_sin_drift, _drift_deshacer_meta_musculo, _aplicar_meta_musculo,
                                       _deshacer_meta_musculo),
+    "proponer_tipo_bloque": _Accion(_drift_aplicar_tipo_bloque, _drift_deshacer_tipo_bloque,
+                                     _aplicar_tipo_bloque, _deshacer_tipo_bloque),
     "corregir_fase": _Accion(_drift_aplicar_corregir_fase, _drift_deshacer_corregir_fase,
                               _aplicar_corregir_fase, _deshacer_corregir_fase),
     "ampliar_plan": _Accion(_sin_drift, _drift_deshacer_ampliar_plan, _aplicar_ampliar_plan,

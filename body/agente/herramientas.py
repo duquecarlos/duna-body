@@ -983,6 +983,9 @@ _PARAM_PROPONER_PLAN = {
         "metas_semanales": {"type": "array", "items": _PARAM_META_SEMANAL_PLAN,
                              "maxItems": _PLAN_MAX_METAS_SEMANALES},
         "checkpoints": {"type": "array", "items": _PARAM_CHECKPOINT_PLAN, "maxItems": _PLAN_MAX_CHECKPOINTS},
+        # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: no "enum" here either, same reasoning as
+        # _PARAM_PROPONER_TIPO_BLOQUE above.
+        "bloque_tipo": {"type": "string"},
     },
     "required": ["titulo", "start_day", "deadline"],
     "additionalProperties": False,
@@ -997,6 +1000,7 @@ _PARAM_AMPLIAR_PLAN = {
         "metas_semanales": {"type": "array", "items": _PARAM_META_SEMANAL_PLAN,
                              "maxItems": _PLAN_MAX_METAS_SEMANALES},
         "checkpoints": {"type": "array", "items": _PARAM_CHECKPOINT_PLAN, "maxItems": _PLAN_MAX_CHECKPOINTS},
+        "bloque_tipo": {"type": "string"},
     },
     "required": ["goal_id"],
     "additionalProperties": False,
@@ -1039,6 +1043,27 @@ _PARAM_PROPONER_META_MUSCULO = {
     "required": ["goal_id", "region", "series_semana"],
     "additionalProperties": False,
 }
+# BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: `tipo` carries NO "enum" here, on purpose -- unlike
+# `region` above (a fixed anatomy, genuinely code-defined), a bloque_tipo clave is DATA
+# (ruling 1: "a fifth type later is one row, never a code branch"); an enum here would make
+# `_validar_parametros` itself reject a type added only to the table, before this tool's own
+# horizonte.validar_bloque_tipo_clave (a live table read) ever ran. The description below still
+# NAMES the seeded types, generated from db.BLOQUE_TIPOS, so the model sees them without a
+# hand-typed list to drift from that data.
+_PARAM_PROPONER_TIPO_BLOQUE = {
+    "type": "object",
+    "properties": {
+        "goal_id": {"type": "integer"},
+        "tipo": {"type": "string"},
+    },
+    "required": ["goal_id", "tipo"],
+    "additionalProperties": False,
+}
+_IDIOMA_DESCRIPCION = "es"  # a variable, never a literal T(...)/t(...) call -- tests/test_i18n_paridad.py's
+# own literal-key scanner would otherwise read this construction as a lookup of the KEY "es".
+_T_ES_TIPO_BLOQUE = T(_IDIOMA_DESCRIPCION)
+_TIPOS_BLOQUE_TXT = ", ".join(
+    f"{clave} ({_T_ES_TIPO_BLOQUE(nombre_i18n)})" for clave, nombre_i18n, *_ in db.BLOQUE_TIPOS)
 _PARAM_LEER_PLAN = {
     "type": "object",
     "properties": {
@@ -4235,12 +4260,16 @@ def _proponer_plan(conn: sqlite3.Connection, person_id: int, conversacion_id: in
                     deadline: str, why: str | None = None, metas_finales: list | None = None,
                     habitos: list | None = None, fases: list | None = None, reglas: list | None = None,
                     semanas: list | None = None, metas_semanales: list | None = None,
-                    checkpoints: list | None = None) -> dict:
+                    checkpoints: list | None = None, bloque_tipo: str | None = None) -> dict:
     """Ruling 1: a whole plan is ONE card. Validates every part BEFORE the proposal is stored
     (every list defaults to empty), so a bad plan is a ToolError, never a card the person could
     tap Aplicar on. Apply writes all of it in one transaction (`db.crear_plan_horizonte`).
     BODY-PLAN-FASES-2 ruling 3: fases are validated FIRST, so reglas[i].fase_index can be checked
-    against their own count."""
+    against their own count. BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: `bloque_tipo` is optional --
+    the new plan is always horizon-SHAPED by construction (a fresh milestone with no
+    horizonte_goal_id), so only the clave itself needs checking, through
+    horizonte.validar_bloque_tipo_clave (never the goal-shape half of validar_bloque_tipo, there
+    is no goal row yet)."""
     titulo = (titulo or "").strip()
     if not titulo:
         raise ToolError("falta el título del plan")
@@ -4251,6 +4280,11 @@ def _proponer_plan(conn: sqlite3.Connection, person_id: int, conversacion_id: in
         raise ToolError("start_day/deadline deben ser fechas ISO (AAAA-MM-DD)")
     if deadline <= start_day:
         raise ToolError("deadline debe ser posterior a start_day")
+    if bloque_tipo is not None:
+        try:
+            horizonte.validar_bloque_tipo_clave(conn, bloque_tipo)
+        except ValueError as e:
+            raise ToolError(e.args[0])
     fases_v = _validar_fases_plan(fases, start_day, deadline)
     despues = {
         "titulo": titulo, "why": (why or "").strip() or None, "start_day": start_day, "deadline": deadline,
@@ -4261,6 +4295,7 @@ def _proponer_plan(conn: sqlite3.Connection, person_id: int, conversacion_id: in
         "semanas": _validar_semanas_plan(semanas, start_day, deadline),
         "metas_semanales": _validar_metas_semanales_plan(conn, metas_semanales, start_day, deadline),
         "checkpoints": _validar_checkpoints_plan(conn, checkpoints, start_day, deadline),
+        "bloque_tipo": bloque_tipo,
     }
     registro = propuestas.crear(conn, person_id, conversacion_id, "proponer_plan", despues)
     return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
@@ -4268,20 +4303,30 @@ def _proponer_plan(conn: sqlite3.Connection, person_id: int, conversacion_id: in
 
 def _ampliar_plan(conn: sqlite3.Connection, person_id: int, conversacion_id: int, goal_id: int,
                    fases: list | None = None, reglas: list | None = None, semanas: list | None = None,
-                   metas_semanales: list | None = None, checkpoints: list | None = None) -> dict:
+                   metas_semanales: list | None = None, checkpoints: list | None = None,
+                   bloque_tipo: str | None = None) -> dict:
     """Ruling 4: insert-only additions to an existing owned horizon. A duplicate (week, medida)
     against an existing vigente weekly line is refused, naming `corregir_meta_plan` instead.
     BODY-PLAN-FASES-2 ruling 3: a new phase must also clear the plan's EXISTING phases (never just
     the other new ones) -- `_validar_fases_plan` checks the new list is internally sound, then this
     checks it against what the plan already has, through the same ONE validator. reglas[i].fase_index
     names a position in THIS call's own fases list only, never an older phase (db.ampliar_plan_horizonte's
-    own rule)."""
+    own rule). BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: `bloque_tipo` is optional, validated through
+    horizonte.validar_bloque_tipo against this SAME goal row -- the query's own `kind = 'milestone'`
+    filter already guarantees the shape half, `horizonte_goal_id` is read here only so that
+    validator can check it."""
     goal = conn.execute(
-        "SELECT start_day, deadline FROM goal WHERE id = ? AND person_id = ? AND kind = 'milestone'",
+        "SELECT start_day, deadline, kind, horizonte_goal_id FROM goal WHERE id = ? AND person_id = ? "
+        "AND kind = 'milestone'",
         (goal_id, person_id)).fetchone()
     if goal is None:
         raise ToolError(f"plan desconocido: {goal_id!r}")
     start_day, deadline = goal["start_day"], goal["deadline"]
+    if bloque_tipo is not None:
+        try:
+            horizonte.validar_bloque_tipo(conn, goal, bloque_tipo)
+        except ValueError as e:
+            raise ToolError(e.args[0])
     fases_v = _validar_fases_plan(fases, start_day, deadline)
     if fases_v:
         existentes_fases = [dict(f) for f in conn.execute(
@@ -4298,10 +4343,10 @@ def _ampliar_plan(conn: sqlite3.Connection, person_id: int, conversacion_id: int
     metas_semanales_v = _validar_metas_semanales_plan(conn, metas_semanales, start_day, deadline,
                                                         existentes=existentes)
     checkpoints_v = _validar_checkpoints_plan(conn, checkpoints, start_day, deadline)
-    if not (fases_v or reglas_v or semanas_v or metas_semanales_v or checkpoints_v):
+    if not (fases_v or reglas_v or semanas_v or metas_semanales_v or checkpoints_v or bloque_tipo):
         raise ToolError("no hay nada para añadir")
     despues = {"goal_id": goal_id, "fases": fases_v, "reglas": reglas_v, "semanas": semanas_v,
-               "metas_semanales": metas_semanales_v, "checkpoints": checkpoints_v}
+               "metas_semanales": metas_semanales_v, "checkpoints": checkpoints_v, "bloque_tipo": bloque_tipo}
     registro = propuestas.crear(conn, person_id, conversacion_id, "ampliar_plan", despues, objetivo_id=goal_id)
     return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
 
@@ -4363,6 +4408,29 @@ def _proponer_meta_musculo(conn: sqlite3.Connection, person_id: int, conversacio
     despues = {"goal_id": goal_id, "region": region, "series_semana": float(series_semana), "fase_id": fase_id}
     registro = propuestas.crear(conn, person_id, conversacion_id, "proponer_meta_musculo", despues,
                                  objetivo_id=goal_id)
+    return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
+
+
+def _proponer_tipo_bloque(conn: sqlite3.Connection, person_id: int, conversacion_id: int, goal_id: int,
+                           tipo: str) -> dict:
+    """BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: update-shaped like `_corregir_fase` below -- `antes`
+    carries the goal's own bloque_tipo as it stands now (possibly None, "no type"), so undo is
+    another plain write, never a rewrite of a history this single column never had. `goal_id`
+    must be this person's own horizon-SHAPED goal and `tipo` an ACTIVE bloque_tipo clave, both
+    refused through horizonte.validar_bloque_tipo."""
+    goal = conn.execute(
+        "SELECT kind, horizonte_goal_id, bloque_tipo FROM goal WHERE id = ? AND person_id = ?",
+        (goal_id, person_id)).fetchone()
+    if goal is None:
+        raise ToolError(f"plan desconocido: {goal_id!r}")
+    try:
+        horizonte.validar_bloque_tipo(conn, goal, tipo)
+    except ValueError as e:
+        raise ToolError(e.args[0])
+    antes = {"goal_id": goal_id, "tipo": goal["bloque_tipo"]}
+    despues = {"goal_id": goal_id, "tipo": tipo}
+    registro = propuestas.crear(conn, person_id, conversacion_id, "proponer_tipo_bloque", despues,
+                                 objetivo_id=goal_id, antes=antes)
     return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
 
 
@@ -4760,6 +4828,13 @@ HERRAMIENTAS = [
                      "vigente para ese mismo bloque o fase, esta herramienta la reemplaza, nunca crea "
                      "una segunda.",
      "parametros": _PARAM_PROPONER_META_MUSCULO, "funcion": _proponer_meta_musculo},
+    {"nombre": "proponer_tipo_bloque", "tipo": "propuesta", "nivel": "ninguno",
+     "descripcion": "Propone el tipo de un bloque de entrenamiento (cómo se mueven sus metas semana "
+                     "a semana). La persona lo aprueba antes de guardarse. tipo es la clave de una "
+                     f"de las filas ACTIVAS de bloque_tipo, hoy: {_TIPOS_BLOQUE_TXT} (una fila "
+                     "añadida más tarde también es válida, sin cambiar esta herramienta). "
+                     "proponer_plan y ampliar_plan también aceptan bloque_tipo, validado igual.",
+     "parametros": _PARAM_PROPONER_TIPO_BLOQUE, "funcion": _proponer_tipo_bloque},
     {"nombre": "corregir_fase", "tipo": "propuesta", "nivel": "ninguno",
      "descripcion": "Propone corregir el título, las fechas o la nota de una fase de un plan, o quitarla "
                      "(quitar: true, sin ningún otro campo). Quitar una fase nunca borra sus reglas: quedan "

@@ -13,7 +13,7 @@ from fastapi.responses import RedirectResponse
 from .. import cuenta, db, enlaces, fechas, goals, horizonte, household, identity, practicas, profile, \
     registro_cobertura
 from ..baselines import baselines
-from ..i18n import T
+from ..i18n import T, capitalizar
 from . import comun, experimentos
 
 router = APIRouter()
@@ -452,6 +452,8 @@ def _build_plan_ctx(conn, t: T, defs: dict, g, person_id: int, today: date, sema
         "experiments": experiments,
         "fases": _plan_fases_ctx(conn, t, goal_id, today),
         "musculo": _plan_musculo_ctx(conn, t, goal_id, person_id, this_monday, today),
+        "bloque": _plan_bloque_ctx(t, info_bloque) if (info_bloque := horizonte.info_bloque(
+            conn, goal_id, today.isoformat())) else None,
     }
 
 
@@ -498,11 +500,45 @@ def _plan_musculo_ctx(conn, t: T, goal_id: int, person_id: int, this_monday: dat
         else:
             bar_cls, chip, chip_cls = "c-body", None, None
         out.append({
-            "label": t("cuerpo.grupo." + f["region"]),
+            # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 9: this row's label STARTS the line ("Chest",
+            # "Pecho"), unlike cuerpo.grupo.*'s own mid-sentence uses (hoy.py's lists), which stay
+            # lowercase and untouched.
+            "label": capitalizar(t("cuerpo.grupo." + f["region"])),
             "texto": t("goals.plan.musculo_series", hechas=t.num(f["hechas"]), meta=t.num(f["meta"])),
             "pct": pct, "bar_cls": bar_cls, "chip": chip, "chip_cls": chip_cls,
         })
     return out
+
+
+def _plan_bloque_ctx(t: T, info: dict) -> dict:
+    """BODY-ENTRENO-BLOQUE-TIPO-1 ruling 6: the plan screen's subtitle, the deload chip/line on
+    the per-muscle card, and the block's own week strip (done weeks, this week outlined, deload
+    weeks in the night tint) -- all built from horizonte.info_bloque's own data, never
+    recomputed here. The strip's own aria text picks ONE word per week (descarga > actual >
+    hecha > futura) -- a week can visually carry both a fill (hecha) and the night tint
+    (descarga) at once, but the accessible label says only the more notable one."""
+    pct = round(info["factor"] * 100)
+    palabras = {
+        "hecha": t("goals.plan.bloque_semana_hecha"), "actual": t("goals.plan.bloque_semana_actual"),
+        "futura": t("goals.plan.bloque_semana_futura"), "descarga": t("goals.plan.bloque_semana_descarga"),
+    }
+    strip = []
+    for s in info["semanas"]:
+        clases = [s["estado"]]
+        palabra = palabras[s["estado"]]
+        if s["es_descarga"]:
+            clases.append("descarga")
+            palabra = palabras["descarga"]
+        strip.append({"clase": " ".join(clases),
+                      "aria": t("goals.plan.bloque_semana_aria", n=t.num(s["n"]), estado=palabra)})
+    return {
+        "subtitulo": t("goals.plan.bloque_subtitulo", tipo=t(info["nombre_i18n"]), n=t.num(info["semana_n"]),
+                       total=t.num(info["semana_total"])),
+        "es_descarga": info["es_descarga"],
+        "chip": t("goals.plan.bloque_descarga_chip") if info["es_descarga"] else None,
+        "descarga_texto": t("goals.plan.bloque_descarga_pct", pct=t.num(pct)) if info["es_descarga"] else None,
+        "strip": strip,
+    }
 
 
 # BODY-REGISTRO-COBERTURA-2 (ORCH-CARLOS-DELEGATES-TIER-1-1): the SCREEN side of

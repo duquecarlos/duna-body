@@ -85,6 +85,7 @@ def _producto_rows_alcanzados_por_comida(conn: sqlite3.Connection, person_id: in
 SKIPPED_TABLES = {
     "metric_def": "catalog",
     "period_kind": "catalog",
+    "bloque_tipo": "catalog",
     "precio_modelo": "catalog",
     "sesion": "session",
     "inicio_sesion": "session",

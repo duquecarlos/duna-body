@@ -25,7 +25,7 @@ from ..agente import conversacion as agente_conversacion
 from ..agente import herramientas as agente_herramientas
 from ..agente import propuestas as agente_propuestas
 from ..agente import uso as agente_uso
-from ..i18n import T
+from ..i18n import T, capitalizar
 from . import comun
 
 router = APIRouter()
@@ -1011,7 +1011,10 @@ def _tarjeta_proponer_meta_musculo(t: T, defs: dict, despues: dict, antes_json: 
     (body/rutas/metas.py's `_plan_musculo_ctx`). ORCH-PROPUESTAS-TABLA-NUTRIENTE-1: this function
     and its TARJETAS entry below are this slice's one necessary file outside its declared
     `touches`, same reasoning as `_tarjeta_proponer_objetivo_nutriente`'s own docstring."""
-    region_txt = t("cuerpo.grupo." + despues["region"])
+    # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 9: this summary STARTS with the region name
+    # ("Quads: ...", "Cuádriceps: ..."), unlike cuerpo.grupo.*'s own mid-sentence uses, which stay
+    # lowercase and untouched.
+    region_txt = capitalizar(t("cuerpo.grupo." + despues["region"]))
     n = despues["series_semana"]
     n_txt = t.num(n, 0 if n == int(n) else 1)
     despues_txt = t("asistente.propuesta.meta_musculo_resumen", region=region_txt, n=n_txt)
@@ -1020,6 +1023,23 @@ def _tarjeta_proponer_meta_musculo(t: T, defs: dict, despues: dict, antes_json: 
         if fila is not None:
             despues_txt += t("asistente.propuesta.meta_musculo_fase", fase=fila["titulo"])
     return None, despues_txt, None
+
+
+def _tarjeta_proponer_tipo_bloque(t: T, defs: dict, despues: dict, antes_json: dict | None, conn,
+                                   person_id: int) -> tuple:
+    """BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: update-shaped like `_tarjeta_corregir_fase` -- antes_json
+    always carries the goal's own bloque_tipo as it stood before (None reads as "no type"), so the
+    card shows "before -> after" the same way a correction's own card does. Each type's own display
+    name comes from its `nombre_i18n` key, read from the bloque_tipo table (never a copied list),
+    the same i18n indirection period_kind/metric_def already use."""
+    def _nombre(tipo):
+        if tipo is None:
+            return t("asistente.propuesta.tipo_bloque_ninguno")
+        fila = conn.execute("SELECT nombre_i18n FROM bloque_tipo WHERE clave = ?", (tipo,)).fetchone()
+        return t(fila["nombre_i18n"]) if fila else tipo
+    antes_txt = _nombre(antes_json["tipo"]) if antes_json else None
+    despues_txt = _nombre(despues["tipo"])
+    return antes_txt, despues_txt, None
 
 
 def _tarjeta_corregir_despertar(t: T, defs: dict, despues: dict, antes_json: dict | None, conn,
@@ -1106,6 +1126,7 @@ TARJETAS = {
     "proponer_practica": _tarjeta_proponer_practica,
     "corregir_despertar": _tarjeta_corregir_despertar,
     "proponer_meta_musculo": _tarjeta_proponer_meta_musculo,
+    "proponer_tipo_bloque": _tarjeta_proponer_tipo_bloque,
 }
 
 

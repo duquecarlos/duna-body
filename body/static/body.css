@@ -164,6 +164,16 @@ a.card:active{background:var(--wash)}
 .habit-week-cell.hecho{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 .habit-week-cell.hoy{background:var(--card);border-color:var(--ink2)}
 .habit-week-cell.futuro{opacity:.45}
+/* BODY-ENTRENO-BLOQUE-TIPO-1 ruling 6: a typed block's own week strip, mirroring .habit-week's
+   shape -- as many cells as the block has weeks, so a wider block wraps the same way a 7-cell
+   habit week never needs to. .descarga uses the SAME night tint .strip-cell.night already uses
+   elsewhere, so a deload week reads the same way a night shift already does on this screen. */
+.bloque-semanas{display:grid;grid-template-columns:repeat(auto-fit,minmax(18px,1fr));gap:4px;margin:8px 0}
+.bloque-semana-cell{aspect-ratio:1;min-height:14px;border-radius:4px;background:var(--wash);
+  border:1.5px solid transparent}
+.bloque-semana-cell.hecha{background:color-mix(in srgb,var(--body) 55%,transparent)}
+.bloque-semana-cell.actual{border-color:var(--ink2)}
+.bloque-semana-cell.descarga{background:var(--night-tint)}
 .box{width:20px;height:20px;border:1.5px solid var(--line);border-radius:5px;flex:none;position:relative}
 .box.done{background:var(--body);border-color:var(--body)}
 .box.done::after{content:"";position:absolute;left:6px;top:2px;width:5px;height:10px;border:solid var(--card);border-width:0 2px 2px 0;transform:rotate(45deg)}

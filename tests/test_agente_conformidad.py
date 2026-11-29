@@ -241,6 +241,7 @@ def _argumentos(ids: dict) -> dict:
         "registrar_altitud": {"es_casa": True, "start_day": "2020-05-20", "altitud_m": 1200},
         "crear_producto": {"nombre": "Producto conformidad"},
         "proponer_meta_musculo": {"goal_id": ids["plan_goal_id"], "region": "pecho", "series_semana": 10},
+        "proponer_tipo_bloque": {"goal_id": ids["plan_goal_id"], "tipo": "lineal"},
     }
 
 

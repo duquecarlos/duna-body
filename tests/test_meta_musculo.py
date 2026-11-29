@@ -163,9 +163,9 @@ class LecturaTest(unittest.TestCase):
         db.escribir_meta_musculo(conn, 1, gid, "pecho", 10.0)
         db.escribir_meta_musculo(conn, 1, gid, "pecho", 14.0, fase_id=fid)
         dentro = db.metas_musculo_vigentes_de_goal(conn, gid, "2027-04-05")
-        self.assertEqual(dentro["pecho"], 14.0)
+        self.assertEqual(dentro["pecho"]["series_semana"], 14.0)
         fuera = db.metas_musculo_vigentes_de_goal(conn, gid, "2027-05-01")
-        self.assertEqual(fuera["pecho"], 10.0)
+        self.assertEqual(fuera["pecho"]["series_semana"], 10.0)
 
     def test_no_target_at_all_is_left_out_of_the_dict(self):
         conn = _mkconn(self)
@@ -180,8 +180,8 @@ class LecturaTest(unittest.TestCase):
         gid2 = _horizonte(conn, person_id=2)
         db.escribir_meta_musculo(conn, 1, gid1, "pecho", 10.0)
         db.escribir_meta_musculo(conn, 2, gid2, "pecho", 20.0)
-        self.assertEqual(db.metas_musculo_vigentes_de_goal(conn, gid1, "2027-04-05")["pecho"], 10.0)
-        self.assertEqual(db.metas_musculo_vigentes_de_goal(conn, gid2, "2027-04-05")["pecho"], 20.0)
+        self.assertEqual(db.metas_musculo_vigentes_de_goal(conn, gid1, "2027-04-05")["pecho"]["series_semana"], 10.0)
+        self.assertEqual(db.metas_musculo_vigentes_de_goal(conn, gid2, "2027-04-05")["pecho"]["series_semana"], 20.0)
 
 
 class ComputeConMetaTest(unittest.TestCase):

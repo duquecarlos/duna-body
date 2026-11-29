@@ -3,6 +3,10 @@ BODY-CUERPO-ESTADO-INV's lead). Version 1, 2026-11-26; musculo-v2 (BODY-ENTRENO-
 ORCH-CARLOS-DELEGATES-TIER-1-1) judges a region against its own training-block target
 (horizonte_meta_musculo, read through db.objetivo_musculo_por_region) when one applies on `day`,
 instead of its 28-day baseline -- a region with no target keeps v1's behaviour, byte for byte.
+musculo-v3 (BODY-ENTRENO-BLOQUE-TIPO-1): the meaning of "a region's target" changed -- when the
+block carries a bloque_tipo, db.objetivo_musculo_por_region's own number already has that type's
+week/phase factor applied, so the SAME branching below now follows the type with no code change
+of its own.
 
 Carlos's own direction, relayed: each muscle on the (hidden) 3D avatar lights on its own from his
 history -- undertrained, well trained, overtrained, recovering -- not today's glow alone.
@@ -28,7 +32,7 @@ from datetime import date, timedelta
 
 from . import anatomia, db
 
-VERSION = "musculo-v2"
+VERSION = "musculo-v3"
 
 # Every constant the model uses, together, so a later version change changes data here, not code
 # -- the same promise CATEGORIA_GRUPOS makes in anatomia.py.
@@ -154,7 +158,10 @@ def compute(conn, day: str, person_id: int) -> dict[str, "Estado"]:
     dias_counts = series_por_dia(conn, person_id, base_start, d)
     marcados = db.dias_marcados(conn, person_id, base_start.isoformat(), base_end.isoformat())
     # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 2: every region's applicable training-block target for
-    # `day`, read ONCE here -- never once per region.
+    # `day`, read ONCE here -- never once per region. BODY-ENTRENO-BLOQUE-TIPO-1 ruling 4: each
+    # value is a dict (series_semana already carrying the block's own type factor, plus
+    # semana_n/es_descarga/factor this function never needs) -- only "series_semana" is read
+    # below, the same number v2 read directly when there was no type yet.
     objetivos = db.objetivo_musculo_por_region(conn, person_id, day)
 
     hay_datos = any(dias_counts[dia] for dia in dias_counts)
@@ -183,7 +190,8 @@ def compute(conn, day: str, person_id: int) -> dict[str, "Estado"]:
         base_semanal = (total_base / 4) if len(semanas) >= MODELO["min_semanas_base"] else None
 
         dias_desde_ultima = (d - date.fromisoformat(ultima_fecha[clave])).days if clave in ultima_fecha else None
-        objetivo = objetivos.get(clave)
+        objetivo_info = objetivos.get(clave)
+        objetivo = objetivo_info["series_semana"] if objetivo_info else None
 
         # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 2: a region with an active target is judged
         # against IT, same precedence as v1 (sobrecarga/pasado first, then recovery, then
