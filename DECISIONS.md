@@ -38568,3 +38568,55 @@ outside `touches` stops BLOCKED naming it, after the whole gate has run. It has.
 (`tests/test_patron_error_ciclo_1.py`, `tests/test_turnos_opcional_5.py`) to `400`, either as a `touches`
 amendment to this same slice or a tiny follow-up slice -- no other change needed, the other 6294 tests
 (including this slice's own 13 new ones) are green on this exact tree.
+
+## BODY-FORM-RETENCION-1.W -- the four subject tests restored at 400; whole gate green; merged (2026-11-29)
+
+Continuation of BODY-FORM-RETENCION-1 above, under `ORCH-CARLOS-DELEGATES-TIER-1-1`: "Finishing an
+orchestrator-approved form slice: restoring the subject of tests that assert the replaced status code. No
+schema, no Tier 1 path. The orchestrator approves the seven error strings the previous slice wrote (its
+customer_bytes): you may merge." Both rulings of the two commits above (5af7ab7, fd60faa) stand unchanged --
+nothing green was touched, no ruling was reconsidered.
+
+**Ruling 1** (restated, unchanged): `/goals/new`'s `goal_new_create` collects every validation branch into
+one `errors` dict and re-renders `goal_new.html` at 400 with every typed value kept and each error on its
+own field, instead of the old bare 303 redirect that dropped the form. Seven new i18n keys, es/en together:
+`goals.error.title` "Escribe un título." / "Write a title."; `goals.error.kind` "Elige un tipo de meta." /
+"Choose a goal type."; `goals.error.metric_key` "Elige una medida." / "Choose a metric."; `goals.error.
+direction` "Elige una dirección." / "Choose a direction."; `goals.error.deadline` "Elige una fecha." /
+"Choose a date."; `goals.error.target_value` "Escribe un número para la meta." / "Write a number for the
+target."; `goals.error.baseline_value` "Escribe un número para el punto de partida." / "Write a number for
+the starting point."
+
+**Ruling 2** (restated, unchanged): `/shifts/patron`'s `shifts_patron_save` already rendered the right body
+on a validation failure (every value kept, the error on its row); only its status code changed, from 200 to
+400 (`resp.status_code = 400` in `body/rutas/turnos.py`), to match ruling 1's new convention.
+
+**Ruling 3, this slice's own work.** The four cases the previous slice's gate found red all asserted the
+OLD 200 that ruling 2 replaces on purpose, in two files outside that slice's `touches`:
+`tests/test_patron_error_ciclo_1.py` (`WholeCycleErrorRenderTest.test_whole_cycle_error_renders_message_es`
+line 53, `..._en` line 63, `test_per_row_error_still_renders_on_its_row` line 72) and
+`tests/test_turnos_opcional_5.py` (`FormRenderTest.test_bad_row_rerenders_with_message_and_input_kept` line
+335). Each case's subject is unchanged by this slice: the form still re-renders with its per-row error
+(`patron.error.hora_invalida` / `patron.error.largo_invalido`) and every typed value kept
+(`value="2026-01-01"`, `value="morning" selected`), and the row count in `shift_pattern` still stays 0. Only
+the expected status code moved, literally, from `200` to `400`, in each of the four lines -- no other line
+in either file changed, and no case was deleted or weakened.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`: the whole suite, run in 29
+foreground chunks (29 because the `test_hogar_*` chunk ran at 567s, within the 600s cap but close enough that
+the remaining `test_hogar_miembro_1`..`test_i18n_paridad` chunk was pre-split into two halves of 6 and 4
+modules; garmin in 2 chunks of 5/4, host in 1 chunk of 4, the rest in chunks of 10), reconciled against an
+independent collect-only count of 6298 taken first on the same tree. The 29 chunks' own "Ran N tests" counts
+(70, 143, 232, 227, 195, 210, 354, 224, 149, 237, 251, 167, 207, 274, 168, 71, 222, 289, 283, 239, 252, 388,
+226, 159, 178, 204, 305, 205, 169) sum to exactly 6298. Every chunk reported OK (three carried
+`skipped=1`/`expected failures=1`, already accounted for on `main`, no new skip or expected-failure
+introduced by this slice). Zero reds, including both files ruling 3 restored and `test_goal_new_errores`,
+`test_goals_web`, `test_i18n_paridad`, `test_registro_tu` from ruling 1's own slice.
+
+**customer_bytes, both slices together (the seven strings ORCH-CARLOS-DELEGATES-TIER-1-1 approved for
+merge):** the seven `goals.error.*` i18n strings listed under ruling 1 above, es and en. No other
+customer-facing byte changed; `/shifts/patron`'s render body was already shipped and only its status code
+moved, which is not a customer-visible byte.
+
+No health figure appears above or in any commit on this branch. Merged `--no-ff` into `main`, branch
+`feat/body-form-retencion-1` deleted.
