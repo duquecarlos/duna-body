@@ -37667,3 +37667,46 @@ Slice commit `a8b360d1a52ae19e2ea4f822bf97c9e08e8a6750` on `feat/body-cuerpo-gir
 `b43664b87a4d7242e84118c8fa4180d5a37a0c5c`; its tree (`200742c02e6f7c9d47441062ed44a17595dda713`) matches the
 slice branch's own tip tree exactly (`git diff` empty), so the gate run above, taken on the final tree before
 the merge, carries over. Branch deleted, repository left on `main`.
+
+## BODY-CUERPO-GIRO-PISTA-1: the spin's own hint moved off the painted stage
+
+The orchestrator's 375px pass on `d7efe28` (BODY-CUERPO-GIRO-ESCENARIO-1, which made `.giro-escena` the only
+clipped box so the figure shows head to feet) found the hint line ("Drag to turn - arrow keys work too") now
+painted over the figure's feet: `.giro-pista` was `position:absolute;...;bottom:8px` inside `.giro-escena`, and
+the painting now reaches that edge (shot: `research/avatar-giro/escenario-check/3d-light-front-controls.jpg`).
+
+**Fix, as built (ruling 1).** `<span class="giro-pista">` moved in `_cuerpo_vista.html` from inside the
+`.giro-escena` button to directly after it closes, before `.giro-esfera` (the dial) -- same 3D track flow,
+same element and class, same i18n key (`cuerpo.giro.pista`). `giro.js` carries no reference to `giro-pista` at
+all (grepped), so no behaviour to preserve or add. In `body.css`, `.giro-pista`'s rule dropped
+`position:absolute;left:0;right:0;bottom:8px;pointer-events:none`'s positioning half (kept `pointer-events:none`),
+gaining `margin-top:6px` instead -- a plain centred flow line, 12px, `color:var(--muted)`. Since the hint no
+longer sits on `.giro-escena`'s own light-paper background, it now reads the ambient (theme-aware) `--muted`
+rather than the stage's pinned light-theme override; the stale comment above `.giro-escena` claiming the hint
+is drawn on it was corrected to say so. Ruling 2 checked: `.giro-escena` still carries only the frames/canvases
+(`img`, `canvas`) and the loading overlay (`.giro-cargando`, left in place on purpose) -- no other absolutely
+positioned text remains inside it.
+
+**Guard, `tests/test_giro.py`'s new `PistaFueraDeLaEscenaTest` (ruling 3).** Three tests: `.giro-pista` is not a
+substring of the markup between `.giro-escena`'s opening tag and its closing `</button>`; the first occurrence of
+`giro-pista` in the template comes after that `</button>`; `body.css`'s standalone `.giro-pista{...}` rule carries
+no `position:absolute`. All existing spin tests in the module (48 before this slice) stay green unchanged.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`, run on the final tree in 28
+foreground chunks (GARMIN split 5+4, HOST at 4, the rest in 24 chunks of 10 modules each): every chunk green (no
+failures, no errors -- one pre-existing `expected failures=1` and one pre-existing `skipped=1`, neither touched
+by this slice), summing to exactly **6113** tests across all chunks, matching a collect-only count of **6113**
+taken independently on the same tree via `unittest.TestLoader().discover('tests', top_level_dir='.')`. One chunk
+(`test_fit`/`test_fuentes_propias`/`test_get_sin_escritura`/`test_giro`/`test_goals`/`test_goals_web`/
+`test_graficos_eje`/`test_guardia_parches`/`test_habito_veces_1`/`test_history`) ran past the 600s foreground
+cap and was moved to the background by the harness; it was not left unread -- its own output file was polled to
+completion (633.096s, 195 tests, OK) before any further chunk ran.
+
+No schema or migration change. No customer-facing byte: no string added, removed or reworded -- the hint's own
+text key is unchanged, only its position in the DOM and its CSS positioning moved. No cross-repo contract
+touched. Merge policy A's three conditions all pass; merged on green per the approval reason
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`, "Moving one hint line out of the painted stage into the flow below it; no
+string change, no schema, no Tier 1 path; reversible. You may merge.").
+
+No password, token, session secret or health figure of a real person was read, printed, or written anywhere in
+this slice's own work.
