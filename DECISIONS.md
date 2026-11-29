@@ -38458,3 +38458,45 @@ code, never served to a user), no cross-repo contract. Merge policy A clear, and
 says in words "you may merge." Merged `--no-ff` into `main`, branch `feat/body-texto-pulido-1` deleted.
 
 Merged as `2e1f2839e09bd7f5242dc0f8ac0cb5194f7ab181` on `main`.
+
+## BODY-GIRO-COLOR-1 -- shade the 3D muscle colour instead of multiplying it over green (2026-11-29)
+
+Carlos's own words, 29 Nov, dictated in the Personal desk and relayed to this slice: the 3D muscles «still
+don't look like fully well ... right now it looks a bit weird» -- one of four directions from that session
+(show the muscles in different colours by week/month like Trends; delete the 2D avatars; lighten/change
+every avatar by activity). This slice answers only the first: the muscles' own look.
+
+**Measured cause.** The muscle frame images (`body/static/giro/giro-NN.webp`) are painted sage green. `giro.js`
+painted each tracked region's state colour flat onto `.giro-tinte`, a canvas body.css showed with
+`mix-blend-mode:multiply` at 0.72 opacity over that green frame -- red over green reads brown, yellow reads
+olive, and a region with no reading (`sin_datos`/`no_medido`) kept the green paint showing through, with
+nothing marking it as untracked. Mock: `research/avatar-giro/sistemas-mock/shots/1-today-vs-proposed.jpg`
+(orchestrator's repository).
+
+**Rulings applied.**
+1. Shading kept, colour replaced: `giro.js` now reads each frame's own real pixels once per frame index
+   (cached the same way the region mask already is) and, for a pixel whose mask region has a tracked state
+   colour `c`, writes `c * s` with `s = min(1.1, 0.32 + 0.86 * L)`, `L` the pixel's luminance
+   (`0.299R + 0.587G + 0.114B` over 255), each channel clamped to 255, alpha 255.
+2. No reading reads as quiet grey: a region whose state is `sin_datos` or `no_medido` is written as
+   `(232, 226, 218) * (0.3 + 0.7 * L)`, alpha 255 -- so an untracked muscle now stands out instead of
+   vanishing into the green artwork. Pixels outside every region stay untouched (alpha 0).
+3. The canvas paints normally: `.giro-tinte` loses `mix-blend-mode:multiply` (`body/static/body.css`) and
+   shows at full opacity (`tinte.style.opacity = "1"`) on the muscle layer only, still hidden on every other
+   layer. The injury hatch and the objetivo outline keep the same precedence, drawn above the new colour.
+4. Tests: `tests/test_giro.py`'s own `TinteYLienzoOscuroTest` now asserts the ABSENCE of any
+   `mix-blend-mode` on `.giro-tinte` (it asserted `multiply` before); a new `SombraDeLaMalCarnePropiaTest`
+   checks the luminance formula, the grey formula, the full-opacity toggle, and that the hatch still draws
+   after the colour.
+
+**Gate:** `.venv/Scripts/python.exe -m unittest discover tests -t .`, the whole suite, run in 16 foreground
+chunks (`test_giro`/`test_avatar_tema`/`test_guardia_parches` run first individually, then the garmin/host
+modules in chunks of 5 and the rest in chunks of ~20), reconciled against an independent collect-only count
+of 6285 -- every chunk's own "Ran N tests" summed exactly to 6285 (97 + 70 + 176 + 199 + 422 + 576 + 368 +
+481 + 326 + 528 + 523 + 532 + 605 + 371 + 450 + 469 + 92), every chunk OK (one expected failure, one skip,
+both pre-existing and unrelated to this slice). Zero red.
+
+**Merge.** Diff is `body/static/giro.js`, `body/static/body.css`, `tests/test_giro.py` -- no schema, no
+customer-facing bytes (no string changed; a rendering/CSS change to an existing layer), no cross-repo
+contract. Merge policy A clear, and the spec's approval-reason says in words "you may merge." Merged
+`--no-ff` into `main`, branch `feat/body-giro-color-1` deleted.
