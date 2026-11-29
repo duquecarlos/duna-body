@@ -188,7 +188,7 @@
   {% for b in plan_semana.bloques %}
     <li class="block">
       <a class="taplink" href="/goals/{{ b.goal_id }}">{{ b.titulo }}</a>
-      <div class="k mt-6">{{ b.semana }} · {{ b.faltan }}</div>
+      <div class="k mt-6">{{ b.semana }}&nbsp;· {{ b.faltan }}</div>
       {% if b.fase %}<div class="k mt-6">{{ b.fase }}</div>{% endif %}
       {% if b.cuentas %}
       <div class="row gap-8 justify-start flex-wrap mt-6">
@@ -325,7 +325,7 @@
     <li class="block">
       <div class="k">{{ item.metric_label }}</div>
       {% if item.sin_dato %}
-      <div class="note">{{ item.name }} · {{ t('today.hogar.sin_dato') }}</div>
+      <div class="note">{{ item.name }}&nbsp;· {{ t('today.hogar.sin_dato') }}</div>
       {% else %}
       <div class="fig">{{ item.value_text }}</div>
       <div class="note">{{ item.procedencia }}</div>

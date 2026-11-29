@@ -39,7 +39,7 @@
 {% if plan %}
 <div class="card">
   <div class="q">{{ t('goals.plan.week_title') }}</div>
-  <p class="k mt-2 mb-0">{{ plan.week.label }}{% if plan.week.titulo %} · {{ plan.week.titulo }}{% endif %}</p>
+  <p class="k mt-2 mb-0">{{ plan.week.label }}{% if plan.week.titulo %}&nbsp;· {{ plan.week.titulo }}{% endif %}</p>
   {% if plan.week.nota %}<p class="read mt-4 mb-0">{{ plan.week.nota }}</p>{% endif %}
 
   {% if plan.week.lineas %}
@@ -65,7 +65,7 @@
       <div class="k">{{ d.label }}</div>
       {% for it in d.sesiones %}
       <div class="row py-2">
-        <div>{{ it.title }}{% if it.time %} · {{ it.time }}{% endif %}</div>
+        <div>{{ it.title }}{% if it.time %}&nbsp;· {{ it.time }}{% endif %}</div>
         <span class="chip {{ 'ok' if it.done else 'off' }}">
           {{ t('goals.plan.session_done') if it.done else t('goals.plan.session_pending') }}</span>
       </div>
@@ -79,7 +79,7 @@
   <div class="q mt-10 mb-0">{{ t('goals.plan.rules_title') }}</div>
   <ul class="plan">
     {% for r in plan.week.reglas %}
-    <li class="block">{{ r.texto }}{% if r.progreso %} · {{ r.progreso }}{% endif %}</li>
+    <li class="block">{{ r.texto }}{% if r.progreso %}&nbsp;· {{ r.progreso }}{% endif %}</li>
     {% endfor %}
   </ul>
   {% endif %}
@@ -148,7 +148,7 @@
   <div class="q">{{ t('goals.plan.checkpoint_title') }}</div>
   {% if plan.checkpoint_next %}
   {% set cp = plan.checkpoint_next %}
-  <div class="row"><div>{{ cp.date }} · {{ cp.titulo }}</div><span class="chip {{ cp.cls }}">{{ cp.chip }}</span></div>
+  <div class="row"><div>{{ cp.date }}&nbsp;· {{ cp.titulo }}</div><span class="chip {{ cp.cls }}">{{ cp.chip }}</span></div>
   {% if cp.nota %}<p class="read mt-4 mb-0">{{ cp.nota }}</p>{% endif %}
   <ul class="plan mt-6">
     {% for cr in cp.criterios %}
@@ -162,10 +162,10 @@
   <details class="files mt-10">
     <summary class="k">{{ t('goals.plan.checkpoints_past_title') }}</summary>
     {% for cp in plan.checkpoints_past %}
-    <div class="row mt-6"><div>{{ cp.date }} · {{ cp.titulo }}</div><span class="chip {{ cp.cls }}">{{ cp.chip }}</span></div>
+    <div class="row mt-6"><div>{{ cp.date }}&nbsp;· {{ cp.titulo }}</div><span class="chip {{ cp.cls }}">{{ cp.chip }}</span></div>
     <ul class="plan">
       {% for cr in cp.criterios %}
-      <li><div class="row"><div>{{ cr.target }}{% if cr.real %} · {{ cr.real }}{% endif %}</div>
+      <li><div class="row"><div>{{ cr.target }}{% if cr.real %}&nbsp;· {{ cr.real }}{% endif %}</div>
         <span class="chip {{ cr.cls }}">{{ cr.chip }}</span></div></li>
       {% endfor %}
     </ul>
@@ -239,7 +239,7 @@
       {% endif %}
       <div>{{ h.title }}{% if h.context %} <span class="chip {{ h.context_cls }}">{{ h.context }}</span>{% endif %}
         {% if h.mine %}
-        <div class="k">{{ h.cadence }} · {{ h.progress }}</div>
+        <div class="k">{{ h.cadence }}&nbsp;· {{ h.progress }}</div>
         {% if h.week_strip %}
         <div class="habit-week">
           {% for c in h.week_strip %}<span class="habit-week-cell {{ c.state }}" aria-label="{{ c.aria }}">{{ c.letter }}</span>{% endfor %}
@@ -247,7 +247,7 @@
         {% endif %}
         {% if h.evidencia %}<div class="k c-muted">{{ h.evidencia }}</div>{% endif %}
         {% else %}
-        <div class="k">{{ h.cadence }} · <span class="chip">{{ h.assignee_name }}</span></div>
+        <div class="k">{{ h.cadence }}&nbsp;· <span class="chip">{{ h.assignee_name }}</span></div>
         {% endif %}
       </div>
     </li>

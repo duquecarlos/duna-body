@@ -165,7 +165,7 @@ class RulesCardTest(unittest.TestCase):
         r = _get(f"/goals/{ids['horizonte']}")
         self.assertEqual(r.status_code, 200)
         self.assertIn("Reglas de esta semana", r.text)
-        self.assertIn("Duerme al menos 7 horas. ·", r.text)
+        self.assertIn("Duerme al menos 7 horas.&nbsp;· ", r.text)
         self.assertNotIn("Duerme cuando puedas. ·", r.text)
         self.assertIn("Duerme cuando puedas.", r.text)
 
@@ -302,7 +302,7 @@ class MinuteUnitTargetCardTest(unittest.TestCase):
         conn.commit()
         r = _get(f"/goals/{gid}")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("sueño: al menos 7 h", r.text)
+        self.assertIn("Sueño: al menos 7 h", r.text)
         self.assertIn("6 h 51 de media", r.text)
         self.assertNotIn("7 h 00", r.text)
         self.assertNotIn("420 min", r.text)
@@ -318,7 +318,7 @@ class MinuteUnitTargetCardTest(unittest.TestCase):
         conn.commit()
         r = _get(f"/goals/{gid}")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("sleep: at least 7 h", r.text)
+        self.assertIn("Sleep: at least 7 h", r.text)
         self.assertIn("6 h 51 on average", r.text)
 
     def test_minutos_intensidad_keeps_minutes_above_and_below_an_hour(self):
@@ -331,7 +331,7 @@ class MinuteUnitTargetCardTest(unittest.TestCase):
         conn.commit()
         r = _get(f"/goals/{gid}")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("minutos de intensidad: al menos 1 h 30", r.text)
+        self.assertIn("Minutos de intensidad: al menos 1 h 30", r.text)
         self.assertIn("45 min de media", r.text)
 
 

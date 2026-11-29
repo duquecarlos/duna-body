@@ -5,7 +5,7 @@
   <div>
     <a class="btn" href="/day/{{ day }}" aria-label="{{ t('entreno_sesion.volver_dia') }}">‹</a>
     <h1 class="mt-6">{{ nombre }}</h1>
-    <p class="sub">{% if tipo_label %}{{ tipo_label }} · {% endif %}{{ date_long }}</p>
+    <p class="sub">{% if tipo_label %}{{ tipo_label }}&nbsp;· {% endif %}{{ date_long }}</p>
   </div>
 </div>
 {% if dolor_msg %}<p class="note" role="status">{{ dolor_msg }}</p>{% endif %}
@@ -76,9 +76,9 @@
         {% if s.corregida %}<span class="chip ok">{{ t('entreno_sesion.set_corregida') }}</span>{% endif %}
         {% if s.excluida %}<span class="chip">{{ t('entreno_sesion.set_excluida') }}</span>{% endif %}
       </div>
-      <span class="note">{% if s.hora %}{{ s.hora }}{% endif %}{% if s.duracion %} · {{ s.duracion }}{% endif %}</span>
+      <span class="note">{% if s.hora %}{{ s.hora }}{% endif %}{% if s.duracion %}&nbsp;· {{ s.duracion }}{% endif %}</span>
       {% if s.pico %}<br><span class="note">{{ s.pico }}</span>{% endif %}
-      {% if s.descanso %}<br><span class="note">{{ s.descanso }}{% if s.caida %} · {{ s.caida }}{% endif %}</span>{% endif %}
+      {% if s.descanso %}<br><span class="note">{{ s.descanso }}{% if s.caida %}&nbsp;· {{ s.caida }}{% endif %}</span>{% endif %}
     </div>
   </li>
 {% if loop.last %}</ul></div>{% endif %}

@@ -66,7 +66,7 @@
   <p class="read {{ 'mt-0' if loop.first else 'mt-10' }} mb-0">{{ tp.resumen }}</p>
   {% if tp.contexto %}<p class="note mt-2 mb-0">{{ tp.contexto }}</p>{% endif %}
   <p class="note mt-2 mb-0">
-    <a class="taplink" href="/day/{{ tp.primer_dia }}">{{ tp.primer_dia }}</a> · <a class="taplink" href="/day/{{ tp.ultimo_dia }}">{{ tp.ultimo_dia }}</a>
+    <a class="taplink" href="/day/{{ tp.primer_dia }}">{{ tp.primer_dia }}</a>&nbsp;· <a class="taplink" href="/day/{{ tp.ultimo_dia }}">{{ tp.ultimo_dia }}</a>
   </p>
   {% endfor %}
 </div>
