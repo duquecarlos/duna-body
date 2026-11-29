@@ -105,6 +105,112 @@ def _bloques_4_conectados(filas, width, height, valor):
     return tamanos
 
 
+def _caja_valor(filas, width, height, valor):
+    """Bounding box (minx, maxx, miny, maxy) of every pixel equal to valor."""
+    minx = miny = None
+    maxx = maxy = None
+    for y in range(height):
+        fila = filas[y]
+        for x in range(width):
+            if fila[x] == valor:
+                if minx is None or x < minx:
+                    minx = x
+                if maxx is None or x > maxx:
+                    maxx = x
+                if miny is None or y < miny:
+                    miny = y
+                if maxy is None or y > maxy:
+                    maxy = y
+    return minx, maxx, miny, maxy
+
+
+def _fila_mas_ancha(filas, width, height, valor):
+    """The widest row's pixel span (max x - min x + 1) among rows holding valor."""
+    mejor = 0
+    for y in range(height):
+        fila = filas[y]
+        xs = [x for x in range(width) if fila[x] == valor]
+        if xs:
+            ancho = xs[-1] - xs[0] + 1
+            if ancho > mejor:
+                mejor = ancho
+    return mejor
+
+
+def _huecos_sin_alcanzar(filas, width, height, valor):
+    """Flood every pixel != valor from the image border (4-connected, iterative, no recursion).
+    Returns the count of != valor pixels the flood never reaches -- pixels of another value fully
+    enclosed by valor (BODY-CUERPO-GIRO-HUECOS-1 ruling 3b)."""
+    visitado = bytearray(width * height)
+    pila = []
+    for x in range(width):
+        for y in (0, height - 1):
+            idx = y * width + x
+            if filas[y][x] != valor and not visitado[idx]:
+                visitado[idx] = 1
+                pila.append((x, y))
+    for y in range(height):
+        for x in (0, width - 1):
+            idx = y * width + x
+            if filas[y][x] != valor and not visitado[idx]:
+                visitado[idx] = 1
+                pila.append((x, y))
+    while pila:
+        cx, cy = pila.pop()
+        for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+            if 0 <= nx < width and 0 <= ny < height:
+                idx = ny * width + nx
+                if not visitado[idx] and filas[ny][nx] != valor:
+                    visitado[idx] = 1
+                    pila.append((nx, ny))
+    no_alcanzados = 0
+    for y in range(height):
+        base = y * width
+        fila = filas[y]
+        for x in range(width):
+            if fila[x] != valor and not visitado[base + x]:
+                no_alcanzados += 1
+    return no_alcanzados
+
+
+def _islas_sin_tinte(filas, width, height, techo):
+    """Every 0-valued (no region) pixel group under `techo` pixels that never reaches the image
+    border -- an island the mask encloses, where bare paint shows through untinted
+    (BODY-CUERPO-GIRO-HUECOS-1 ruling 3d). 8-connected rather than 4: a single-pixel-wide diagonal
+    contour seam in the painted artwork is only diagonally adjacent between consecutive steps, so
+    under strict 4-connectivity it fragments into dozens of sub-900px pieces that are not real
+    defects -- measured, those fragments disappear once 8-connectivity reunites the seam with its
+    own path out to the true background, matching the measured 0-islands result on these same
+    files. One iterative flood per frame, no recursion."""
+    visitado = bytearray(width * height)
+    violaciones = 0
+    vecinos = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1), (1, -1), (-1, 1))
+    for y0 in range(height):
+        base0 = y0 * width
+        fila0 = filas[y0]
+        for x0 in range(width):
+            if fila0[x0] == 0 and not visitado[base0 + x0]:
+                pila = [(x0, y0)]
+                visitado[base0 + x0] = 1
+                tam = 0
+                toca_borde = False
+                while pila:
+                    cx, cy = pila.pop()
+                    tam += 1
+                    if cx == 0 or cy == 0 or cx == width - 1 or cy == height - 1:
+                        toca_borde = True
+                    for dx, dy in vecinos:
+                        nx, ny = cx + dx, cy + dy
+                        if 0 <= nx < width and 0 <= ny < height:
+                            idx = ny * width + nx
+                            if not visitado[idx] and filas[ny][nx] == 0:
+                                visitado[idx] = 1
+                                pila.append((nx, ny))
+                if not toca_borde and tam < techo:
+                    violaciones += 1
+    return violaciones
+
+
 class GiroRegionesTest(unittest.TestCase):
     """Ruling 5: GIRO_REGIONES is the mock's own REGION order, index 0 kept as None."""
 
@@ -262,16 +368,53 @@ class MascarasAbdomenTest(unittest.TestCase):
     """BODY-CUERPO-GIRO-MASCARAS-1 ruling 3: the anatomy model has no rectus abdominis, so the
     old masks painted the abdomen as a single straight-edged box -- on the front frame it sat
     across the painted six-pack, and on the turned frames it landed on the painted flank instead.
-    Both regressions must stay impossible."""
+    BODY-CUERPO-GIRO-HUECOS-1 ruling 3 then closed and hole-filled the abdomen, so the six-pack's
+    own gaps are abdomen too now -- the regression pins below are updated for that shape."""
 
     RUTA_GIRO = pathlib.Path(__file__).resolve().parent.parent / "body" / "static" / "giro"
     VALOR_ABDOMEN = giro.GIRO_REGIONES.index("abdomen") * 10
 
-    def test_frame_00_abdomen_is_the_six_packs_separate_blocks_not_one_box(self):
+    def test_frame_00_abdomen_is_one_closed_region_of_the_measured_shape(self):
+        """BODY-CUERPO-GIRO-HUECOS-1 ruling 3(a): replaces the old "at least 4 separate blocks"
+        pin, which contradicted this slice's own closing of the six-pack's gaps into abdomen --
+        its subject (the tint follows the painted six-pack, never a box) becomes a tighter pin of
+        the measured, closed shape: one 4-connected block, ~25082 px, in a ~119x282 box."""
         w, h, filas = _leer_mascara_png(self.RUTA_GIRO / "giro-regiones-00.png")
-        grandes = [b for b in _bloques_4_conectados(filas, w, h, self.VALOR_ABDOMEN) if b >= 150]
-        self.assertGreaterEqual(len(grandes), 4,
-                                 "frame 00's abdomen is not the painted six-pack's separate blocks")
+        tamanos = [t for t in _bloques_4_conectados(filas, w, h, self.VALOR_ABDOMEN) if t >= 10]
+        self.assertEqual(len(tamanos), 1, "frame 00's abdomen is not one closed region")
+        self.assertAlmostEqual(tamanos[0], 25082, delta=0.10 * 25082)
+        minx, maxx, miny, maxy = _caja_valor(filas, w, h, self.VALOR_ABDOMEN)
+        self.assertAlmostEqual(maxx - minx + 1, 119, delta=0.10 * 119)
+        self.assertAlmostEqual(maxy - miny + 1, 282, delta=0.10 * 282)
+
+    def test_abdomen_has_no_hole_and_no_lattice_on_the_five_solid_frames(self):
+        """ruling 3(b): no pixel of another value is enclosed by the abdomen on frames
+        00/01/02/14/15 -- flooding everything that is not abdomen from the image border must
+        reach every such pixel, or the obliques' fascia lattice (or a hole) survives inside it."""
+        for nombre in ("00", "01", "02", "14", "15"):
+            w, h, filas = _leer_mascara_png(self.RUTA_GIRO / f"giro-regiones-{nombre}.png")
+            no_alcanzados = _huecos_sin_alcanzar(filas, w, h, self.VALOR_ABDOMEN)
+            self.assertEqual(no_alcanzados, 0, f"frame {nombre}'s abdomen encloses another value")
+
+    def test_turned_frames_abdomen_does_not_spread_onto_the_flank(self):
+        """ruling 3(c): the turned frames' widest abdomen row stays close to the front frame's --
+        before this slice's rebuild the orchestrator measured 249/184 px (01/15) against the
+        front's 118."""
+        w0, h0, filas0 = _leer_mascara_png(self.RUTA_GIRO / "giro-regiones-00.png")
+        ancho_00 = _fila_mas_ancha(filas0, w0, h0, self.VALOR_ABDOMEN)
+        for nombre in ("01", "15"):
+            w, h, filas = _leer_mascara_png(self.RUTA_GIRO / f"giro-regiones-{nombre}.png")
+            ancho = _fila_mas_ancha(filas, w, h, self.VALOR_ABDOMEN)
+            self.assertLessEqual(ancho, 1.15 * ancho_00,
+                                  f"frame {nombre}'s abdomen widest row spread onto the flank")
+
+    def test_no_untinted_islands_on_any_frame(self):
+        """ruling 3(d): no 0-valued pixel group under 900 px is enclosed by the mask on any
+        frame -- the bare paint behind it would otherwise show through untinted."""
+        for i in range(giro.N_VISTAS):
+            w, h, filas = _leer_mascara_png(self.RUTA_GIRO / giro.nombre_mascara(i))
+            violaciones = _islas_sin_tinte(filas, w, h, 900)
+            self.assertEqual(violaciones, 0, f"frame {i:02d} has an untinted island under 900 px")
 
     def test_frames_01_and_15_abdomen_centre_tracks_the_figures_own_centre_not_the_flank(self):
         for nombre in ("01", "15"):
