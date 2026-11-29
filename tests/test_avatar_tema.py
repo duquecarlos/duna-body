@@ -66,9 +66,11 @@ class NingunaCapaUsaScreenTest(unittest.TestCase):
 
 
 class UnaSolaTarimaClaraTest(unittest.TestCase):
-    """Check (b): `.cuerpo-vista-track` and `.cuerpo3d-track` share one background variable, and
-    that variable's dark-theme value is a light colour (lighter than the light theme's own --ink),
-    so neither track ever goes dark in dark theme."""
+    """Check (b): `.cuerpo-vista-track` and `.giro-escena` share one background variable (the 3D
+    stage's background moved from the unclipped `.cuerpo3d-track` container to `.giro-escena`
+    itself, BODY-CUERPO-GIRO-ESCENARIO-1 ruling 1), and that variable's dark-theme value is a light
+    colour (lighter than the light theme's own --ink), so neither stage ever goes dark in dark
+    theme."""
 
     def setUp(self):
         self.css = CSS_PATH.read_text(encoding="utf-8")
@@ -84,9 +86,9 @@ class UnaSolaTarimaClaraTest(unittest.TestCase):
 
     def test_both_tracks_share_the_same_background_variable(self):
         claro_var = self._background_var(".cuerpo-vista-track")
-        giro_var = self._background_var(".cuerpo3d-track")
+        giro_var = self._background_var(".giro-escena")
         self.assertEqual(claro_var, giro_var,
-                          ".cuerpo-vista-track and .cuerpo3d-track must resolve to the same stage")
+                          ".cuerpo-vista-track and .giro-escena must resolve to the same stage")
 
     def test_the_shared_variables_dark_value_is_a_light_colour(self):
         varname = self._background_var(".cuerpo-vista-track")

@@ -283,8 +283,10 @@ class ShiftsTrendsFiguraCompactaCssTest(unittest.TestCase):
         self.assertIn(
             ".hoy-figura-compacta.cuerpo-vista-track{max-height:var(--hoy-figura-compacta-max)}",
             self.compact)
+        # BODY-CUERPO-GIRO-ESCENARIO-1 ruling 2: the 3D cap now names the stage (.giro-escena),
+        # not the unclipped container (.cuerpo3d-track).
         self.assertIn(
-            ".hoy-figura-compacta.cuerpo3d-track{max-height:var(--hoy-figura-compacta-max)}",
+            ".hoy-figura-compacta.giro-escena{max-height:var(--hoy-figura-compacta-max)}",
             self.compact)
 
     def test_desktop_cap_sits_inside_the_768_query(self):
