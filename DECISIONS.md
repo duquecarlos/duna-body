@@ -37710,3 +37710,9 @@ string change, no schema, no Tier 1 path; reversible. You may merge.").
 
 No password, token, session secret or health figure of a real person was read, printed, or written anywhere in
 this slice's own work.
+
+Slice commits `387ff49` (code) and `8acdf15` (this ledger entry) on `feat/body-cuerpo-giro-pista-1` (branched
+from `main` at `5163db3dfdb0a3244e8d4808e7c8a112441cbe29`). Merged into `main` with `--no-ff` at
+`406565bc0c2b2b5fb7af59c1439ceb1c22cc0890`; its tree (`0f56056a9225075c14a075f9278c9d7473100422`) matches the
+slice branch's own tip tree exactly (`git diff` empty), so the gate run above, taken on the final tree before
+the merge, carries over. Branch deleted, repository left on `main`.
