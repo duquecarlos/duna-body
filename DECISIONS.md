@@ -37518,3 +37518,76 @@ Slice commit `11cc105340c7632ee96d998458b9c176239cd92b` on `feat/body-cuerpo-gir
 `d062b827aa960e3b546fafc4618da887dd7a80b2`; its tree (`480b6c5ed4ac79d2ec5f8cf23972fa8e36d25615`) matches the
 slice branch's own tip tree exactly (`git diff` empty), so the gate run above, taken on the final tree before
 the merge, carries over. Branch deleted, repository left on `main`.
+
+## BODY-CUERPO-GIRO-ESCENARIO-1 -- the 3D spin's clip moves from the container to the stage
+
+The orchestrator's 375px pass on `main` `8d7406c` found the 3D spin cutting the figure at the shins and hiding
+its own controls: `.cuerpo3d-track` (body.css:530, `overflow:hidden;aspect-ratio:1080/1935`, plus the
+`max-height` caps) was the clipped box, but `body/templates/_cuerpo_vista.html` put the whole 3D view inside
+it -- the six-button layer picker, the scene, the dial, the angle line, the Front/Side/Back buttons, the legend
+and the captions. At 375px the track was 488px tall, the layer picker pushed the scene 107px down, and the
+bottom 107px of the painting (shins, feet) plus every control below the scene were clipped away. Present since
+BODY-CUERPO-SPIN-HOY-1 (`d66c912`).
+
+**The move (ruling 1-3).** `.cuerpo3d-track` stays the 3D view's container -- its name, its `hidden` toggle
+(`giro-interruptor.js`) and giro.js's own `querySelector(".cuerpo3d-track")` are unchanged -- but now carries
+only `position:relative;touch-action:pan-y`: no `overflow:hidden`, no `aspect-ratio`, no `border-radius`, no
+background, no `max-height`. Those move to `.giro-escena` (the button holding the frames and canvases), which
+now carries `overflow:hidden;border-radius:12px;aspect-ratio:816/1432` (the frames' own size, not the old
+three.js viewer's 1080/1935) and `background:var(--figura-lienzo)` (ruling 2). Every `max-height` cap that
+named `.cuerpo3d-track` (the desktop `min(78vh,720px)`, the Shifts/Trends `--hoy-figura-compacta-max`, the
+phone `60vh;60svh`) now names `.giro-escena` instead, in the same three media queries. `.cuerpo-vista-track`
+(the 2D figure) keeps every rule it had, in effect unchanged -- it was merged into one rule from the shared
+selector list at body.css:530 and a separate background-only rule, same cascade result.
+
+The template needed no change: the layer picker, the dial, the vista buttons, the legend and the captions were
+already siblings of `.giro-escena` inside `.cuerpo3d-track`, never its descendants, so moving the clip to the
+stage alone un-clips them (ruling 3). giro.js already read sizes from `.giro-escena` (`escena.clientWidth` at
+line 201; the tint canvas's `getBoundingClientRect()` at line 263, which fills `.giro-escena` exactly) --
+confirmed, nothing changed there (ruling 4).
+
+**Guards follow the stage (ruling 5).** `tests/test_avatar_tema.py`'s `UnaSolaTarimaClaraTest` and
+`tests/test_giro.py`'s `TinteYLienzoOscuroTest` now check `.giro-escena`'s background variable (renamed from
+`.cuerpo3d-track`'s), still required to resolve to the same `--figura-lienzo` as `.cuerpo-vista-track`.
+`tests/test_hoy_escritorio.py`'s `ShiftsTrendsFiguraCompactaCssTest` now asserts the compacta cap on
+`.giro-escena`. New `tests/test_giro.py::EscenaEsLaTarimaTest`: `.cuerpo3d-track`'s own rule carries no
+`overflow:hidden`/`aspect-ratio`/`max-height`/`border-radius`; `.giro-escena` carries `overflow:hidden` and
+`aspect-ratio:816/1432`; no rule naming `.cuerpo3d-track` sets `max-height` any more; all three former track
+max-height caps now name `.giro-escena`; and, in the template, `.giro-capas`, the giro `.cuerpo-vista-btns`,
+`.giro-leyenda` and `.cuerpo3d-detalle` are confirmed NOT descendants of `.giro-escena` (found by counting
+`<div>` open/close tags around `.cuerpo3d-track`, not by the first literal `{% endif %}`, since the layer
+button's own inline `{% if loop.first %}` sits inside that block and would land well short of its real end).
+Every existing marker test in `test_avatar3d.py` and `test_hoy_escritorio.py` that only checks presence by name
+stayed green unchanged.
+
+**Before/after**, as rendered CSS text: `.cuerpo3d-track{position:relative;border-radius:12px;overflow:hidden;
+aspect-ratio:1080/1935;touch-action:pan-y}` (shared with `.cuerpo-vista-track`) plus
+`.cuerpo3d-track{background:var(--figura-lienzo)}`, and three `.hoy-figura[-compacta] .cuerpo3d-track{max-height:
+...}` rules -> now `.cuerpo3d-track{position:relative;touch-action:pan-y}` alone, with `.giro-escena{all:unset;
+display:block;position:relative;width:100%;height:100%;overflow:hidden;border-radius:12px;aspect-ratio:816/1432;
+touch-action:pan-y;cursor:grab;background:var(--figura-lienzo);--muted:#6B6863}` and the same three max-height
+rules renamed to `.giro-escena`.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`, run on the final merged tree in
+16 foreground chunks (two chunks of 5/4 for `test_garmin_*`, one chunk of 4 for `test_host_*`, thirteen chunks
+of ~20 modules each for the rest): every chunk green, no failures, no errors, one pre-existing
+`expected failures=1` (chunk 1) and one pre-existing `skipped=1` (chunk 2), neither touched by this slice --
+summing to exactly **6107** tests across all chunks, matching a collect-only count of **6107** taken
+independently on the pre-slice tree via `unittest.TestLoader().discover('tests',
+top_level_dir='.').countTestCases()`.
+
+No schema or migration change. No customer-facing byte: no string added, removed or reworded -- the fix is a
+CSS box moved from the 3D container to the stage inside it, plus comments and tests. No cross-repo contract
+touched. Merge policy A's three conditions all pass; merged on green per the approval reason
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`, "A layout fix on the live Hoy figure (CSS box moved from the 3D container to
+the stage inside it); no schema, no string, no Tier 1 path; reversible by redeploying the previous sha. You may
+merge.").
+
+No password, token, session secret or health figure of a real person was read, printed, or written anywhere in
+this slice's own work.
+
+Slice commit `2e4a362b65a076ae4e4d7c9f38516e4ef6f3d788` on `feat/body-cuerpo-giro-escenario-1` (branched from
+`main` at `8d7406c36ef5362926d7da1dc172d33bc65a7c9e`). Merged into `main` with `--no-ff` at
+`a3b4ecf07e921bf684c580de470e4fc20ff32738`; its tree (`e3c62408b9789831be21e2948c8df128acb70bac`) matches the
+slice branch's own tip tree exactly (`git diff` empty), so the gate run above, taken on the final tree before
+the merge, carries over. Branch deleted, repository left on `main`.
