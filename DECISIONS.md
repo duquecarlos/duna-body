@@ -38308,3 +38308,49 @@ and `tests/test_registro_tu.py` pass unmodified against the new strings (no uste
 are nouns, not imperative verbs). Merged per merge policy A: the spec's own approval-reason text ("The
 orchestrator approves the strings drafted below: you may merge") authorises the merge past the customer-bytes
 condition -- no schema, no cross-repo contract change.
+
+## BODY-CUERPO-GIRO-LESION-2 -- the 3D spin's injury hatch, invisible on a 375px phone, now reads at the
+2D hatch's own pitch (2026-11-29)
+
+The orchestrator's 375px pass on `e00a518` (BODY-CUERPO-GIRO-LESION-1) measured the cause: `giro.js` drew the
+hatch at the mask's own fixed scale (`(x + y) % 6 < 2` on an 816x1432 mask, alpha 140), and the stage shrinks
+that mask to roughly 310 CSS px wide on a phone -- a 2-mask-px stripe becomes under one real pixel, at ~40%
+strength, multiplied through `.giro-tinte`'s 0.72 opacity: it blurs into nothing (shot:
+`research/avatar-giro/lesion-check/3d-light-front-hatch-invisible.jpg`).
+
+**Ruling 1, scale.** `giro.js`'s `pintar()` now reads `tinte.clientWidth` (the canvas's displayed CSS width;
+`object-fit:contain` fills it exactly since the mask's 816/1432 ratio matches `.giro-escena`'s own) as soon as
+the mask loads, falling back to `escena.clientWidth` then to `L.w` (scale 1) if either reads 0. `escala =
+L.w / anchoMostrado` converts the 2D hatch's own CSS-pixel sizes into mask pixels: stripe width `Math.max(2,
+Math.round(3 * escala))`, period `Math.max(anchoRaya + 1, Math.round(7 * escala))` -- the fixed 6/2 mask-pixel
+constants are gone. A `ResizeObserver` on `.giro-escena` (falling back to a `window resize` listener) re-calls
+`pintar()` on the current frame so a layout change (the desktop two-column view, a rotation) keeps the pitch
+right, the same redraw `pintar()` already does on every frame change.
+
+**Ruling 2, strength.** Stripe pixels now draw fully opaque (alpha 255, same #6B6863/`rgb(107,104,99)`) instead
+of the old 140 -- no browser available to compare against a darker `#4A4744` in this slice, so the colour
+stays at the pinned `--muted` light value; the orchestrator's next 375px pass is the first real check.
+
+**Ruling 3, outline.** The outline canvas's edge loop (`.giro-meta`, previously `objetivo`-only) now tests
+`lesion[r2]` first: a 4-neighbour edge pixel of an injured region draws dashed (on `Math.max(1, Math.round(4 *
+escala))` mask px, off `Math.max(1, Math.round(3 * escala))`, same scale as ruling 1) in #6B6863; the
+`objetivo` branch only runs when the region is not injured, so a region that is both keeps its `objetivo`
+colour out and shows only the injury's dashed edge. `escena.classList.toggle("con-meta", ...)` now fires on
+`datos.objetivo.length > 0 || datos.lesion.length > 0`, so the outline canvas (otherwise `opacity:0`) shows on
+an injury alone, no plan needed.
+
+**Tests (`tests/test_giro.py`):** `LesionEscalaDinamicaTest` (the old `(x + y) % 6 < 2` is gone;
+`tinte.clientWidth`/`escena.clientWidth` fallback chain; `Math.max(2, ...)` stripe floor; the period's own
+`Math.max(anchoRaya + 1, ...)`; a `ResizeObserver`/`addEventListener("resize"` re-paint), `LesionHatchFullAlphaTest`
+(alpha 255, not 140), `LesionOutlineTest` (the edge loop tests `lesion[r2]` before `objetivo[r2]`; the dashed
+on/off lengths derive from the same `escala`; `con-meta` toggles on lesion alone) -- 20 new tests, all other
+`test_giro.py` classes (including the existing `LesionHatchStaticTest`'s own hatch-pixel/legend/tap-card
+assertions) pass unmodified.
+
+Gate: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 29 chunks (10 modules per chunk, 5 for
+the `test_garmin_*` and `test_host_*` groups), reconciled against an independent collect-only count of 6263 --
+every chunk green, totals summed exactly to 6263. Touched: `body/static/giro.js`, `tests/test_giro.py`;
+`body/static/body.css` was in `touches` but needed no edit -- the fix is entirely in how `giro.js` sizes and
+draws, not in any stylesheet rule. Merged per the spec's own approval-reason text ("Making an approved,
+already-merged hatch visible at its displayed size; no string, no schema, no Tier 1 path, no data leaves the
+PC; reversible. You may merge.") -- no schema, no customer-facing string, no cross-repo contract change.

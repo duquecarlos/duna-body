@@ -807,5 +807,89 @@ class LesionLeyendaCssTest(unittest.TestCase):
         self.assertIn("var(--muted)", bloque)
 
 
+class LesionEscalaDinamicaTest(unittest.TestCase):
+    """BODY-CUERPO-GIRO-LESION-2 ruling 1: the stripe width/period come from the mask's own scale
+    against its displayed CSS width, never the old fixed 6/2 mask-pixel constants that shrank to
+    under one real pixel on a 375px phone and vanished (orchestrator measurement:
+    research/avatar-giro/lesion-check/3d-light-front-hatch-invisible.jpg)."""
+
+    def setUp(self):
+        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+
+    def test_old_fixed_stripe_constants_are_gone(self):
+        self.assertNotIn("(x + y) % 6 < 2", self.js)
+
+    def test_scale_is_computed_from_the_canvas_displayed_css_width(self):
+        self.assertIn("tinte.clientWidth", self.js)
+        self.assertIn("var escala = L.w / anchoMostrado;", self.js)
+
+    def test_zero_width_falls_back_to_the_stage_width(self):
+        self.assertIn("tinte.clientWidth || escena.clientWidth || L.w", self.js)
+
+    def test_stripe_width_has_a_minimum_of_two_mask_pixels(self):
+        self.assertIn("var anchoRaya = Math.max(2, Math.round(3 * escala));", self.js)
+
+    def test_stripe_period_derived_from_the_same_scale(self):
+        self.assertIn("var periodoRaya = Math.max(anchoRaya + 1, Math.round(7 * escala));", self.js)
+
+    def test_recomputes_on_stage_resize(self):
+        self.assertIn("ResizeObserver", self.js)
+        inicio = self.js.index("ResizeObserver")
+        bloque = self.js[inicio:self.js.index("function construirLeyenda")]
+        self.assertIn("pintar(mod(Math.round(pos), N))", bloque)
+        self.assertIn('addEventListener("resize"', bloque)
+
+
+class LesionHatchFullAlphaTest(unittest.TestCase):
+    """Ruling 2: the stripe pixels draw fully opaque now (alpha 255), not the old 140 that read as
+    a faint darkening once multiplied through the tint canvas's own 0.72 opacity."""
+
+    def setUp(self):
+        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+
+    def test_stripe_alpha_is_255_not_140(self):
+        inicio = self.js.index("var colores = REGION.map")
+        fin = self.js.index("var H = L.h, R = 4, j2")
+        bloque = self.js[inicio:fin]
+        self.assertIn("d[p * 4] = 107; d[p * 4 + 1] = 104; d[p * 4 + 2] = 99; d[p * 4 + 3] = 255;", bloque)
+        self.assertNotIn("140", bloque)
+
+
+class LesionOutlineTest(unittest.TestCase):
+    """Ruling 3: the injured region's edge is also traced on the outline canvas (.giro-meta),
+    dashed, in the same #6B6863 -- and that canvas is shown whenever either the plan's objetivo or
+    an injury has pixels, not only on an objetivo. Where a region is both, the injury outline wins
+    (checked first, so the objetivo branch never draws there)."""
+
+    def setUp(self):
+        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+
+    def _bloque_borde(self):
+        inicio = self.js.index("var H = L.h, R = 4, j2")
+        fin = self.js.index("ctxT.putImageData")
+        return self.js[inicio:fin]
+
+    def test_outline_loop_also_tests_lesion(self):
+        bloque = self._bloque_borde()
+        self.assertIn("lesion[r2]", bloque)
+        self.assertIn("dm[j2 * 4] = 107; dm[j2 * 4 + 1] = 104; dm[j2 * 4 + 2] = 99; dm[j2 * 4 + 3] = 255;", bloque)
+
+    def test_injury_outline_is_checked_before_objetivo_on_the_same_region(self):
+        bloque = self._bloque_borde()
+        pos_lesion = bloque.index("lesion[r2]")
+        pos_objetivo = bloque.index("objetivo[r2]")
+        self.assertLess(pos_lesion, pos_objetivo,
+                         "the lesion branch must be checked before objetivo so it wins when both apply")
+
+    def test_dash_lengths_derived_from_the_same_scale(self):
+        self.assertIn("var onBorde = Math.max(1, Math.round(4 * escala));", self.js)
+        self.assertIn("var offBorde = Math.max(1, Math.round(3 * escala));", self.js)
+
+    def test_outline_canvas_shown_when_only_lesion_is_present(self):
+        self.assertIn(
+            'escena.classList.toggle("con-meta", tintar && (datos.objetivo.length > 0 || datos.lesion.length > 0));',
+            self.js)
+
+
 if __name__ == "__main__":
     unittest.main()
