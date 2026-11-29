@@ -38415,3 +38415,44 @@ stops BLOCKED naming it, after the whole gate has run. It has. Work is committed
 `tests/test_plan_hoy.py`, `tests/test_plan_pantalla.py`) to the new capitalised/` ` text, either as a
 `touches` amendment to this same slice or a tiny follow-up slice -- no other change needed, the other 6271
 tests (and this slice's own 15 new ones) are green on this exact tree.
+
+## BODY-TEXTO-PULIDO-1.W -- finishes BODY-TEXTO-PULIDO-1, the 7 tests restored, merged (2026-11-29)
+
+ORCH-CARLOS-DELEGATES-TIER-1-1 authorised this follow-up: restore the subject of the 7 tests that asserted
+the pre-ruling bytes BODY-TEXTO-PULIDO-1 changed on purpose, then merge. No ruling from that slice was
+reconsidered -- the bytes stay exactly as `d7587ab` and `052a97d` left them.
+
+**The three rulings (unchanged, for reference):** (1) `body/rutas/metas.py`'s `_build_plan_ctx` (weekly
+plan row) and `_plan_checkpoint_ctx` (checkpoint criterion row) wrap `_plan_target_txt`'s output with
+`capitalizar` -- both start a line on the goal-detail screen; the same vocabulary used mid-sentence by
+`asistente.py` stays lowercase. (2) every body-content middle-dot separator in the nine touched templates now
+carries `&nbsp;` instead of a plain space before the dot (`<title>` text exempt). (3) a percent sign now
+sticks to its number (a non-breaking space) wherever the string already carried a breakable space before
+'%' (`es.json`'s `today.dia.reentrada`/`asistente.propuesta.reentrada`, `body/rutas/hoy.py`'s readiness
+part-weight line); sites that never had a space stay glued.
+
+**Tests restored, each only on its expected-text literal, same subject asserted throughout:**
+
+* `tests/test_agente_propuestas.py:583,605` (`EstadoYEventosTest`) -- the "volumen al 90 %." /
+  "volumen al 60 %." literal now carries a non-breaking space before '%' (ruling 3).
+* `tests/test_plan_hoy.py:317` (`DiaPorDelanteSenalesTest.test_reentrada_shows_on_the_planned_session_line`)
+  -- the same `asistente.propuesta.reentrada`-derived sentence, same fix.
+* `tests/test_plan_pantalla.py:168` (`RulesCardTest.test_measurable_rule_is_judged_text_only_rule_is_not`)
+  -- the rules-card row's own separator literal now carries `&nbsp;` before the dot (ruling 2).
+* `tests/test_plan_pantalla.py:305,321,334` (`MinuteUnitTargetCardTest`, three methods) -- the weekly-plan-row
+  literals ("sueno: al menos 7 h", "sleep: at least 7 h", "minutos de intensidad: al menos 1 h 30") now start
+  capitalized ("Sueno...", "Sleep...", "Minutos...") (ruling 1).
+
+No case was deleted, weakened, or had its subject changed -- each still asserts that the row renders, in
+the right language, with the right figures; only the expected text's bytes moved to match the approved
+rulings. Each of the 7 was confirmed red on the pre-fix tree for the exact reason the previous slice named,
+and nothing else, before its literal was fixed.
+
+**Gate:** `.venv/Scripts/python.exe -m unittest discover tests -t .`, the whole suite, run in 28 chunks (5
+for `test_garmin_*` and `test_host_*`, 10 for the rest) in the foreground, reconciled against an independent
+collect-only count of 6278 -- every chunk's own "Ran N tests" summed exactly to 6278, every chunk OK (one
+expected failure, one skip, both pre-existing and unrelated to this slice). Zero red.
+
+**Merge.** Diff is three test files, seven literal-text edits -- no schema, no customer-facing bytes (test
+code, never served to a user), no cross-repo contract. Merge policy A clear, and the spec's approval-reason
+says in words "you may merge." Merged `--no-ff` into `main`, branch `feat/body-texto-pulido-1` deleted.
