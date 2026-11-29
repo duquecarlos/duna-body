@@ -119,6 +119,28 @@ def validar_region_musculo(region: str) -> None:
         raise ValueError(f"region: unknown {region!r}")
 
 
+def validar_bloque_tipo_clave(conn, tipo: str) -> None:
+    """BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: `tipo` must be an ACTIVE row of bloque_tipo, read
+    directly from the table so a type added later (or deactivated) is valid (or refused) for
+    free, never a copied enum. Raises ValueError naming the field first, the same convention
+    validar_region_musculo already follows."""
+    row = conn.execute("SELECT activo FROM bloque_tipo WHERE clave = ?", (tipo,)).fetchone()
+    if row is None:
+        raise ValueError(f"tipo: unknown {tipo!r}")
+    if not row["activo"]:
+        raise ValueError(f"tipo: inactive {tipo!r}")
+
+
+def validar_bloque_tipo(conn, goal, tipo: str) -> None:
+    """BODY-ENTRENO-BLOQUE-TIPO-1 ruling 3/5: `goal` (a `goal` row carrying `kind` and
+    `horizonte_goal_id`) must be horizon-SHAPED -- a milestone that is not itself a child goal of
+    another horizon -- before it may carry a bloque_tipo at all; then `tipo` through
+    validar_bloque_tipo_clave above. Raises ValueError naming the field first."""
+    if goal["kind"] != "milestone" or goal["horizonte_goal_id"] is not None:
+        raise ValueError("goal_id: not a horizon goal")
+    validar_bloque_tipo_clave(conn, tipo)
+
+
 def validar_chequeo(chequeo) -> None:
     """None is valid -- solo_texto (ruling 6). Raises ValueError naming the invalid field first;
     the proposal slice calls this before writing a horizonte_regla row -- db.crear_regla_horizonte
@@ -609,7 +631,10 @@ def series_por_musculo_semana(conn, horizonte_goal_id: int, person_id: int, week
     orden = {r["clave"]: i for i, r in enumerate(anatomia.REGIONES)}
     out = []
     for region in sorted(metas, key=lambda r: orden.get(r, len(orden))):
-        meta = metas[region]
+        # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 4: metas[region]["series_semana"] is already the
+        # type's own week/phase factor applied (db.metas_musculo_vigentes_de_goal) -- a block
+        # with no type carries factor=1.0, so this is exactly MUSCULO-1's own number either way.
+        meta = metas[region]["series_semana"]
         hechas = sum(dias_counts.get(d, {}).get(region, 0) for d in dias_contar)
         if hechas < musculo.MODELO["ratio_meta_corto"] * meta:
             estado = "corto"
@@ -619,6 +644,47 @@ def series_por_musculo_semana(conn, horizonte_goal_id: int, person_id: int, week
             estado = "en_meta"
         out.append({"region": region, "hechas": hechas, "meta": meta, "estado": estado})
     return out
+
+
+def info_bloque(conn, horizonte_goal_id: int, day: str) -> dict | None:
+    """BODY-ENTRENO-BLOQUE-TIPO-1 ruling 6: the plan screen's own subtitle/strip/deload-chip
+    data for a typed horizon -- None when the goal carries no bloque_tipo at all (the screen then
+    renders exactly as before this slice). `nombre_i18n` is the i18n KEY (never a translated
+    string: this module never touches `t`, the screen layer does). `semanas` is one entry per
+    week of the whole block (1..semana_total), each carrying the SAME `factor_bloque_tipo` call
+    the muscle reader uses, so the strip's own deload weeks always agree with the card's. Pure
+    and parametrised by `day` -- never "today" specially."""
+    goal = conn.execute("SELECT start_day, deadline, bloque_tipo FROM goal WHERE id = ?",
+                         (horizonte_goal_id,)).fetchone()
+    if goal is None or goal["bloque_tipo"] is None:
+        return None
+    tipo = conn.execute("SELECT nombre_i18n, progresion_json FROM bloque_tipo WHERE clave = ?",
+                         (goal["bloque_tipo"],)).fetchone()
+    progresion = json.loads(tipo["progresion_json"])
+    inicio_monday = fechas.lunes_de(_parse(goal["start_day"]))
+    deadline_monday = fechas.lunes_de(_parse(goal["deadline"]))
+    semana_total = (deadline_monday - inicio_monday).days // 7 + 1
+    semana_n = db.semana_n_bloque(goal["start_day"], day)
+
+    fase = conn.execute(
+        "SELECT orden FROM horizonte_fase WHERE horizonte_goal_id = ? AND start_day <= ? AND end_day >= ?",
+        (horizonte_goal_id, day, day)).fetchone()
+    factor, es_descarga = db.factor_bloque_tipo(progresion, semana_n, fase["orden"] if fase else None)
+
+    semanas = []
+    for n in range(1, semana_total + 1):
+        # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 6: the strip never deloads by phase (a 'fases' type
+        # has no descarga_cada), so fase_orden is irrelevant to es_descarga here -- passed as
+        # None, same as this function's own call above would with no phase covering the week.
+        _, semana_es_descarga = db.factor_bloque_tipo(progresion, n, None)
+        semanas.append({
+            "n": n,
+            "estado": "hecha" if n < semana_n else ("actual" if n == semana_n else "futura"),
+            "es_descarga": semana_es_descarga,
+        })
+
+    return {"nombre_i18n": tipo["nombre_i18n"], "semana_n": semana_n, "semana_total": semana_total,
+            "factor": factor, "es_descarga": es_descarga, "semanas": semanas}
 
 
 def checkpoints(conn, horizonte_goal_id: int, person_id: int, hoy: date | None = None) -> list[dict]:

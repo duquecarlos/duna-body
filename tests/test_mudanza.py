@@ -1455,15 +1455,18 @@ class OrigenAntiguoMudanzaTest(MudanzaTestCase):
     """BODY-MUDANZA-ORIGEN-ANTIGUO-1: the uploaded source can be at an OLDER schema than this
     process's own code -- any person's PC can be behind the host's code. `importar` must bring a
     COPY of it to today's schema before reading a single row, never the upload itself. The
-    fixture here is the current schema minus exactly what BODY-PLAN-ESQUEMA-1, BODY-PLAN-FASES-2
-    and BODY-ENTRENO-BLOQUE-MUSCULO-1 added: the six horizonte_* tables (the fifth, horizonte_fase,
-    BODY-PLAN-FASES-2's own; the sixth, horizonte_meta_musculo, this slice's own) and the two
-    additive columns goal.horizonte_goal_id and experimento.goal_id."""
+    fixture here is the current schema minus exactly what BODY-PLAN-ESQUEMA-1, BODY-PLAN-FASES-2,
+    BODY-ENTRENO-BLOQUE-MUSCULO-1 and BODY-ENTRENO-BLOQUE-TIPO-1 added: the six horizonte_*
+    tables (the fifth, horizonte_fase, BODY-PLAN-FASES-2's own; the sixth, horizonte_meta_musculo,
+    BODY-ENTRENO-BLOQUE-MUSCULO-1's own) plus `bloque_tipo` (this slice's own, a catalog table,
+    never a horizonte_* one) and the three additive columns goal.horizonte_goal_id,
+    experimento.goal_id and goal.bloque_tipo."""
 
     def _new_older_source(self) -> sqlite3.Connection:
         conn = db.connect(path=self.source_path)
         db.init(conn)
         conn.execute("PRAGMA foreign_keys = OFF")
+        conn.execute("DROP TABLE bloque_tipo")
         for table in ("horizonte_checkpoint", "horizonte_meta_semanal", "horizonte_semana",
                       "horizonte_regla", "horizonte_fase", "horizonte_meta_musculo"):
             conn.execute(f"DROP TABLE {table}")
@@ -1517,8 +1520,10 @@ class OrigenAntiguoMudanzaTest(MudanzaTestCase):
             "SELECT name FROM sqlite_master WHERE type = 'table'"
         )}
         self.assertFalse(any(t.startswith("horizonte_") for t in live_tables))
+        self.assertNotIn("bloque_tipo", live_tables)
         goal_cols = {r[1] for r in conn.execute("PRAGMA table_info(goal)")}
         self.assertNotIn("horizonte_goal_id", goal_cols)
+        self.assertNotIn("bloque_tipo", goal_cols)
         exp_cols = {r[1] for r in conn.execute("PRAGMA table_info(experimento)")}
         self.assertNotIn("goal_id", exp_cols)
         return conn
@@ -1533,7 +1538,7 @@ class OrigenAntiguoMudanzaTest(MudanzaTestCase):
         reports, ok = mudanza.importar(self.source_path, CUENTA_SUB, apply=False)
         self.assertTrue(ok)
         by_name = self._reports_by_name(reports)
-        self.assertEqual(by_name["origen"].origen_tablas_nuevas, 6)
+        self.assertEqual(by_name["origen"].origen_tablas_nuevas, 7)
 
         goal = by_name["goal"].counts
         self.assertEqual((goal.rows_source, goal.insert, goal.other_person), (2, 1, 1))
@@ -1572,7 +1577,7 @@ class OrigenAntiguoMudanzaTest(MudanzaTestCase):
         out = []
         with mock.patch("builtins.print", out.append):
             mudanza._print_report(reports, apply=False)
-        self.assertEqual(out[0], "origen: esquema actualizado en la copia (6 tablas nuevas)")
+        self.assertEqual(out[0], "origen: esquema actualizado en la copia (7 tablas nuevas)")
 
     def test_uploaded_file_bytes_are_unchanged_after_apply(self):
         before = self.source_path.read_bytes()

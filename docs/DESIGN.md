@@ -197,6 +197,11 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     same mechanism as the theme (localStorage `body.ancho`, read before paint by `tema.js`, changed in Ajustes
     by `ajustes_tema.js`): a centred 820 px reading column, no columns. The phone layout and the 768 px band are
     unchanged; the assistant panel still takes its width from the content, never the other way round.*
+20. **A vocabulary is data, not a code branch** (BODY-PERIODO-1, BODY-ENTRENO-BLOQUE-TIPO-1). *A closed set of
+    named things a person picks from -- a period kind, a training-block type -- is rows in its own small table
+    (`period_kind`, `bloque_tipo`), each with an i18n key for its label and whatever small, typed properties the
+    reader needs (a flag, a JSON rule); the reader is ONE interpreter of that shape. Adding a new one later is a
+    row and its i18n strings, never a new `if`/`elif` branch or a new CHECK value.*
 
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with

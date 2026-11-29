@@ -76,6 +76,13 @@ _GOAL_COLUMNS = """
     -- BODY-PLAN-ESQUEMA-1: when this goal belongs to a plan, the plan's own horizon goal (an
     -- end-date metric target, or a sub-milestone) -- additive, nullable.
     horizonte_goal_id INTEGER REFERENCES goal(id),
+    -- BODY-ENTRENO-BLOQUE-TIPO-1 ruling 3: which bloque_tipo row sets how this block's per-muscle
+    -- targets (horizonte_meta_musculo) move week by week -- NULL = no type, every reader behaves
+    -- exactly as BODY-ENTRENO-BLOQUE-MUSCULO-1 left it. Meaningful only on a horizon goal
+    -- (kind='milestone', horizonte_goal_id NULL); validated in Python
+    -- (horizonte.validar_bloque_tipo), never CHECK-constrained here since that needs a second
+    -- table lookup.
+    bloque_tipo    TEXT REFERENCES bloque_tipo(clave),
     CHECK (
         (kind = 'metric' AND metric_key IS NOT NULL AND direction IS NOT NULL)
         OR
@@ -112,7 +119,7 @@ _PROPUESTA_AGENTE_COLUMNS = """
                          'proponer_plan', 'corregir_meta_plan', 'ampliar_plan', 'anotar_sesion',
                          'corregir_entreno', 'importar_desplazamiento', 'proponer_practica',
                          'corregir_despertar', 'registrar_dolor', 'corregir_fase', 'registrar_altitud',
-                         'crear_producto', 'proponer_meta_musculo')),
+                         'crear_producto', 'proponer_meta_musculo', 'proponer_tipo_bloque')),
     objetivo_id     INTEGER REFERENCES goal(id),
     antes_json      TEXT CHECK (antes_json IS NULL OR json_valid(antes_json)),
     despues_json    TEXT NOT NULL CHECK (json_valid(despues_json)),
@@ -1001,6 +1008,28 @@ CREATE TABLE IF NOT EXISTS horizonte_checkpoint (
 CREATE INDEX IF NOT EXISTS idx_horizonte_checkpoint_goal ON horizonte_checkpoint(horizonte_goal_id);
 CREATE INDEX IF NOT EXISTS idx_horizonte_checkpoint_person ON horizonte_checkpoint(person_id);
 
+-- BODY-ENTRENO-BLOQUE-TIPO-1 ruling 1 (ORCH-CARLOS-DELEGATES-TIER-1-1, Carlos's own choice,
+-- relayed by the desk: "Just A, whatever we need later."): the training-block TYPE vocabulary,
+-- data like period_kind below -- a block's own per-muscle targets (horizonte_meta_musculo) move
+-- week by week according to this row's progresion_json, read by ONE interpreter of a small
+-- closed set of `modo` values (db.factor_bloque_tipo) -- a fifth type later is one row and two
+-- i18n strings, never a code branch. nombre_i18n is an i18n key ("bloque_tipo." + clave), so
+-- es/en strings live in the catalogues, the same convention metric_def/period_kind use. Placed
+-- here, after every horizonte_* table rather than beside horizonte_fase: a test fixture
+-- (tests/test_plan_esquema.py's `_pre_fases_schema`) splices db.SCHEMA's own text to rebuild the
+-- shape main had right before BODY-PLAN-FASES-2, between that slice's own two markers -- a table
+-- that sits inside that span would vanish from the "older" fixture along with horizonte_fase,
+-- even though this slice's own goal.bloque_tipo column (added via _GOAL_COLUMNS, outside that
+-- span) would still reference it.
+CREATE TABLE IF NOT EXISTS bloque_tipo (
+    clave           TEXT PRIMARY KEY,
+    nombre_i18n     TEXT NOT NULL,
+    progresion_json TEXT NOT NULL CHECK (json_valid(progresion_json)),
+    version         INTEGER NOT NULL DEFAULT 1,
+    activo          INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)),
+    orden           INTEGER NOT NULL
+);
+
 -- BODY-PERIODO-1: a kind the person can mark across days (illness, travel, injury) so a baseline's
 -- usual range and an experiment's counted days leave those days out, never re-weight them. Seeded
 -- with 'malestar', 'viaje', 'lesion', 'molestia' below -- a kind added later is a row here, never a
@@ -1519,6 +1548,29 @@ PERIOD_KINDS = [
     ("molestia", 3, 0, 1),
 ]
 
+# BODY-ENTRENO-BLOQUE-TIPO-1 ruling 1-2 (ORCH-CARLOS-DELEGATES-TIER-1-1, Carlos's own choice,
+# relayed by the desk: "Just A, whatever we need later."): the four seeded types, data like
+# PERIOD_KINDS above -- (clave, nombre_i18n, progresion_json, version, activo, orden). Each
+# progresion is read by factor_bloque_tipo's own small closed set of `modo` values; a fifth type
+# later is one more row here (and its own "bloque_tipo.<clave>" i18n entry), never a code branch.
+BLOQUE_TIPOS = [
+    # lineal: +5%/week, a deload (factor 0.6) every 4th week -- a plain linear progression, the
+    # most common block shape, so it is the first row.
+    ("lineal", "bloque_tipo.lineal",
+     json.dumps({"modo": "lineal", "incremento_semana": 0.05, "descarga_cada": 4, "factor_descarga": 0.6}),
+     1, 1, 0),
+    # ondulante: a 3-week wave (100% / 85% / 110%) repeating between the same every-4th-week
+    # deloads -- varies load week to week instead of only climbing.
+    ("ondulante", "bloque_tipo.ondulante",
+     json.dumps({"modo": "patron", "patron": [1.0, 0.85, 1.1], "descarga_cada": 4, "factor_descarga": 0.6}),
+     1, 1, 1),
+    # bloques: three named phases (accumulate/intensify/peak), their own factor read from the
+    # goal's own horizonte_fase covering the week -- no deload concept of its own, phases carry it.
+    ("bloques", "bloque_tipo.bloques", json.dumps({"modo": "fases", "por_fase": [1.15, 0.9, 0.7]}), 1, 1, 2),
+    # mantenimiento: a flat 80% every week -- a deload/maintenance block, never climbing.
+    ("mantenimiento", "bloque_tipo.mantenimiento", json.dumps({"modo": "plano", "factor": 0.8}), 1, 1, 3),
+]
+
 
 def kind_excluye_del_rango(kind: str) -> bool:
     """BODY-PLAN-FASES-4 ruling 4: whether `kind` (any live PERIOD_KINDS row) leaves its days OUT of
@@ -1761,6 +1813,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
     goalcols = {r[1] for r in conn.execute("PRAGMA table_info(goal)")}
     if goalcols and "horizonte_goal_id" not in goalcols:
         conn.execute("ALTER TABLE goal ADD COLUMN horizonte_goal_id INTEGER REFERENCES goal(id)")
+    # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 3: a plain nullable ADD COLUMN, run after SCHEMA has
+    # already created `bloque_tipo` (this column's own REFERENCES target) on this same init()
+    # call -- every existing goal reads as bloque_tipo NULL ("no type"), never backfilled.
+    if goalcols and "bloque_tipo" not in goalcols:
+        conn.execute("ALTER TABLE goal ADD COLUMN bloque_tipo TEXT REFERENCES bloque_tipo(clave)")
     expcols = {r[1] for r in conn.execute("PRAGMA table_info(experimento)")}
     if expcols and "goal_id" not in expcols:
         conn.execute("ALTER TABLE experimento ADD COLUMN goal_id INTEGER REFERENCES goal(id)")
@@ -2263,6 +2320,13 @@ def _propuesta_agente_needs_meta_musculo_rebuild(conn: sqlite3.Connection) -> bo
     return row is not None and "proponer_meta_musculo" not in row[0]
 
 
+def _propuesta_agente_needs_tipo_bloque_rebuild(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'propuesta_agente'"
+    ).fetchone()
+    return row is not None and "proponer_tipo_bloque" not in row[0]
+
+
 def _migrate_propuestas(conn: sqlite3.Connection) -> None:
     if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_rebuild(conn):
         _rebuild_propuesta_agente_table(conn)
@@ -2350,6 +2414,11 @@ def _migrate_propuestas(conn: sqlite3.Connection) -> None:
     # BODY-ENTRENO-BLOQUE-MUSCULO-1: a twenty-first widening (proponer_meta_musculo), same
     # reusable rebuild.
     if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_meta_musculo_rebuild(conn):
+        _rebuild_propuesta_agente_table(conn)
+
+    # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: a twenty-second widening (proponer_tipo_bloque), same
+    # reusable rebuild.
+    if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_tipo_bloque_rebuild(conn):
         _rebuild_propuesta_agente_table(conn)
 
 
@@ -2679,6 +2748,14 @@ def init(conn: sqlite3.Connection) -> None:
         "ON CONFLICT(key) DO UPDATE SET sort_order=excluded.sort_order, "
         "excluye_del_rango=excluded.excluye_del_rango, lleva_zona=excluded.lleva_zona",
         PERIOD_KINDS,
+    )
+    # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 1: INSERT OR IGNORE, never ON CONFLICT DO UPDATE -- a
+    # person may have deactivated a type (activo=0) or re-ordered it; this seed never overwrites
+    # that, it only ensures the four rows exist on a fresh or upgraded database.
+    conn.executemany(
+        "INSERT OR IGNORE INTO bloque_tipo (clave, nombre_i18n, progresion_json, version, activo, orden) "
+        "VALUES (?, ?, ?, ?, ?, ?)",
+        BLOQUE_TIPOS,
     )
     # One owner row so a single-person install works; no personal details.
     conn.execute(
@@ -4136,16 +4213,75 @@ def borrar_meta_musculo(conn: sqlite3.Connection, person_id: int, meta_musculo_i
                      (meta_musculo_id, person_id))
 
 
-def metas_musculo_vigentes_de_goal(conn: sqlite3.Connection, horizonte_goal_id: int, day: str) -> dict[str, float]:
+def semana_n_bloque(start_day: str, day: str) -> int:
+    """BODY-ENTRENO-BLOQUE-TIPO-1 ruling 2: the block's own week number for `day`, 1-based,
+    Monday weeks counted from the goal's own start_day -- the SAME Monday convention
+    fechas.lunes_de uses everywhere else a week is counted in this app. Public: horizonte.py's
+    own info_bloque (the screen's subtitle/strip data) calls this too, so a plan's week number
+    never disagrees between the muscle reader and the screen."""
+    inicio = fechas.lunes_de(date.fromisoformat(start_day))
+    actual = fechas.lunes_de(date.fromisoformat(day))
+    return (actual - inicio).days // 7 + 1
+
+
+def factor_bloque_tipo(progresion: dict, semana_n: int, fase_orden: int | None) -> tuple[float, bool]:
+    """BODY-ENTRENO-BLOQUE-TIPO-1 ruling 1-2: the ONE interpreter of a bloque_tipo row's
+    progresion_json -- a small closed set of `modo` values, each read from the row's own JSON,
+    never a hardcoded constant. Returns (factor, es_descarga). Raises ValueError naming the
+    unknown modo -- never a silent default -- so a row with a modo this interpreter does not know
+    about fails loudly the moment its factor is read, rather than quietly returning 1.0.
+
+    'lineal': +incremento_semana per week, skipping deload weeks from the count (every
+    descarga_cada'th week is a deload at factor_descarga instead). 'patron': the same deload
+    rule, but a non-deload week cycles through `patron` instead of climbing. 'fases': the factor
+    of the phase containing the week, by the phase's own `orden` -- the SAME 0-based column every
+    other phase reader in this app indexes by (crear_plan_horizonte/ampliar_plan_horizonte's own
+    `orden=i` from `enumerate`), so the first phase (orden 0) is `por_fase[0]`; an orden at or past
+    the list's own length clamps to its last value; no phase, or the type has none, is factor 1.0
+    -- it never deloads. 'plano': a flat constant factor, every week."""
+    modo = progresion["modo"]
+    if modo == "lineal":
+        descarga_cada = progresion["descarga_cada"]
+        if semana_n % descarga_cada == 0:
+            return progresion["factor_descarga"], True
+        deloads_antes = (semana_n - 1) // descarga_cada
+        return 1 + progresion["incremento_semana"] * (semana_n - 1 - deloads_antes), False
+    if modo == "patron":
+        descarga_cada = progresion["descarga_cada"]
+        if semana_n % descarga_cada == 0:
+            return progresion["factor_descarga"], True
+        deloads_antes = semana_n // descarga_cada
+        patron = progresion["patron"]
+        indice = (semana_n - deloads_antes - 1) % len(patron)
+        return patron[indice], False
+    if modo == "fases":
+        por_fase = progresion["por_fase"]
+        if fase_orden is None or not por_fase:
+            return 1.0, False
+        return por_fase[min(fase_orden, len(por_fase) - 1)], False
+    if modo == "plano":
+        return progresion["factor"], False
+    raise ValueError(f"progresion.modo: unknown {modo!r}")
+
+
+def metas_musculo_vigentes_de_goal(conn: sqlite3.Connection, horizonte_goal_id: int, day: str) -> dict[str, dict]:
     """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1: every region's applicable weekly target for `day`
     within this horizon -- the phase row covering `day` overrides the NULL (whole-block) row for
     that region; a region with neither is left out of the dict entirely. Two statements, bounded
     regardless of how many regions have a target or how many phases this plan has -- never one
     query per region. Used directly by horizonte.series_por_musculo_semana (the goal is already
     known there) and, through objetivo_musculo_por_region below, by musculo.compute (which knows
-    only the person and the day)."""
+    only the person and the day).
+
+    BODY-ENTRENO-BLOQUE-TIPO-1 ruling 4: when the goal carries a bloque_tipo, each region's
+    `series_semana` returned here is ALREADY `series_semana x factor(type, week, phase)` --
+    `factor`, `semana_n` and `es_descarga` (BODY-ENTRENO-BLOQUE-TIPO-1 ruling 1) ride along so a
+    caller never recomputes them. A goal with no type (bloque_tipo NULL) returns factor=1.0,
+    es_descarga=False and the plain series_semana -- exactly MUSCULO-1's own numbers, byte for
+    byte. One more statement, only when the goal actually carries a type."""
+    goal = conn.execute("SELECT start_day, bloque_tipo FROM goal WHERE id = ?", (horizonte_goal_id,)).fetchone()
     fase = conn.execute(
-        "SELECT id FROM horizonte_fase WHERE horizonte_goal_id = ? AND start_day <= ? AND end_day >= ?",
+        "SELECT id, orden FROM horizonte_fase WHERE horizonte_goal_id = ? AND start_day <= ? AND end_day >= ?",
         (horizonte_goal_id, day, day)).fetchone()
     fase_id = fase["id"] if fase else None
     por_region: dict[str, dict] = {}
@@ -4154,17 +4290,37 @@ def metas_musculo_vigentes_de_goal(conn: sqlite3.Connection, horizonte_goal_id: 
         "AND vigente = 1", (horizonte_goal_id,)
     ):
         por_region.setdefault(f["region"], {})[f["fase_id"]] = f["series_semana"]
-    return {region: (mapa[fase_id] if fase_id in mapa else mapa[None])
-            for region, mapa in por_region.items() if fase_id in mapa or None in mapa}
+
+    factor, semana_n, es_descarga = 1.0, 0, False
+    if goal is not None and goal["bloque_tipo"] is not None:
+        tipo = conn.execute("SELECT progresion_json FROM bloque_tipo WHERE clave = ?",
+                             (goal["bloque_tipo"],)).fetchone()
+        semana_n = semana_n_bloque(goal["start_day"], day)
+        fase_orden = fase["orden"] if fase else None
+        factor, es_descarga = factor_bloque_tipo(json.loads(tipo["progresion_json"]), semana_n, fase_orden)
+
+    out: dict[str, dict] = {}
+    for region, mapa in por_region.items():
+        if fase_id in mapa:
+            base = mapa[fase_id]
+        elif None in mapa:
+            base = mapa[None]
+        else:
+            continue
+        out[region] = {"series_semana": base * factor, "factor": factor, "semana_n": semana_n,
+                        "es_descarga": es_descarga}
+    return out
 
 
-def objetivo_musculo_por_region(conn: sqlite3.Connection, person_id: int, day: str) -> dict[str, float]:
+def objetivo_musculo_por_region(conn: sqlite3.Connection, person_id: int, day: str) -> dict[str, dict]:
     """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1/2: musculo.compute's own per-region target for
     `day` -- the person's one active horizon goal whose [start_day, deadline] span contains `day`
     (never a household-shared one: a muscle target is this person's own block, the same person_id
     scope musculo.compute already reads at). Empty when there is no such goal. One extra statement
     over metas_musculo_vigentes_de_goal's own two, bounded regardless of how many horizons this
-    person has ever had -- called ONCE per compute(), never once per region."""
+    person has ever had -- called ONCE per compute(), never once per region. BODY-ENTRENO-BLOQUE-
+    TIPO-1 ruling 4: forwards metas_musculo_vigentes_de_goal's own richer per-region dict
+    unchanged -- musculo.compute reads its own "series_semana" key out of it."""
     goal = conn.execute(
         "SELECT id FROM goal WHERE person_id = ? AND kind = 'milestone' AND horizonte_goal_id IS NULL "
         "AND status = 'active' AND start_day <= ? AND deadline >= ? ORDER BY id DESC LIMIT 1",
@@ -4172,6 +4328,17 @@ def objetivo_musculo_por_region(conn: sqlite3.Connection, person_id: int, day: s
     if goal is None:
         return {}
     return metas_musculo_vigentes_de_goal(conn, goal["id"], day)
+
+
+def establecer_bloque_tipo(conn: sqlite3.Connection, person_id: int, goal_id: int, tipo: str | None) -> None:
+    """BODY-ENTRENO-BLOQUE-TIPO-1 ruling 3: the ONE writer for goal.bloque_tipo -- a plain UPDATE,
+    the same reasoning actualizar_fase_horizonte already follows for a phase's own dates (the
+    column carries no append-only history of its own). `tipo` is trusted: the caller (the
+    proposal tool, through horizonte.validar_bloque_tipo) has already validated it against the
+    goal's own shape and the bloque_tipo table's own active rows."""
+    with conn:
+        conn.execute("UPDATE goal SET bloque_tipo = ? WHERE id = ? AND person_id = ?",
+                     (tipo, goal_id, person_id))
 
 
 def crear_checkpoint_horizonte(conn: sqlite3.Connection, person_id: int, horizonte_goal_id: int, day: str,
@@ -4202,14 +4369,18 @@ def crear_plan_horizonte(conn: sqlite3.Connection, person_id: int, plan: dict) -
     duplicate (week_start, medida) pair is refused at propose time, but the table's own partial
     unique index (horizonte_meta_semanal, WHERE vigente = 1) is the last-resort guard, and writing
     it last means that guard can never discard a rule, week or checkpoint this same call already
-    wrote -- the whole transaction rolls back instead. Returns the horizon goal's own id."""
+    wrote -- the whole transaction rolls back instead. Returns the horizon goal's own id.
+    BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: `plan.get("bloque_tipo")` (already validated by
+    `_proponer_plan`) sets the new horizon's own type at creation, same column as
+    establecer_bloque_tipo's own UPDATE -- never a second writer for it."""
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with conn:
         cur = conn.execute(
             "INSERT INTO goal (person_id, hogar_id, area, title, why, kind, metric_key, direction, "
-            "target_value, baseline_value, start_day, deadline, status, visibility) "
-            "VALUES (?, NULL, 'body', ?, ?, 'milestone', NULL, NULL, NULL, NULL, ?, ?, 'proposed', 'private')",
-            (person_id, plan["titulo"], plan.get("why"), plan["start_day"], plan["deadline"]),
+            "target_value, baseline_value, start_day, deadline, status, visibility, bloque_tipo) "
+            "VALUES (?, NULL, 'body', ?, ?, 'milestone', NULL, NULL, NULL, NULL, ?, ?, 'proposed', 'private', ?)",
+            (person_id, plan["titulo"], plan.get("why"), plan["start_day"], plan["deadline"],
+             plan.get("bloque_tipo")),
         )
         horizonte_goal_id = cur.lastrowid
         for mf in plan.get("metas_finales") or []:
@@ -4277,7 +4448,12 @@ def ampliar_plan_horizonte(conn: sqlite3.Connection, person_id: int, horizonte_g
     crear_plan_horizonte above. Returns every row's own new id (regla_ids, semana_ids,
     checkpoint_ids, meta_semanal_ids) so the proposal's own undo can delete EXACTLY what this call
     inserted, never a row the original plan or a different ampliar_plan call wrote. Weekly targets
-    are written last, same reasoning as crear_plan_horizonte's own ordering."""
+    are written last, same reasoning as crear_plan_horizonte's own ordering.
+    BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: when `adiciones["bloque_tipo"]` is given (already
+    validated by `_ampliar_plan`), this call ALSO sets the horizon's own type -- the returned
+    dict then carries "bloque_tipo_anterior" (the value as it stood before this call, possibly
+    None), the proposal's own undo key, the same role every *_ids list plays for an inserted row
+    this call added instead of changing."""
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     orden_base = conn.execute(
         "SELECT COALESCE(MAX(orden), -1) + 1 FROM horizonte_regla WHERE horizonte_goal_id = ?",
@@ -4338,6 +4514,11 @@ def ampliar_plan_horizonte(conn: sqlite3.Connection, person_id: int, horizonte_g
                  m.get("nota"), now),
             )
             ids["meta_semanal_ids"].append(cur.lastrowid)
+        if adiciones.get("bloque_tipo") is not None:
+            anterior = conn.execute("SELECT bloque_tipo FROM goal WHERE id = ?", (horizonte_goal_id,)).fetchone()
+            ids["bloque_tipo_anterior"] = anterior["bloque_tipo"] if anterior else None
+            conn.execute("UPDATE goal SET bloque_tipo = ? WHERE id = ? AND person_id = ?",
+                         (adiciones["bloque_tipo"], horizonte_goal_id, person_id))
     return ids
 
 

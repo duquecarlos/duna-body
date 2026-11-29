@@ -2,9 +2,17 @@
 {% block title %}{{ goal.title }} · {{ t('app.name') }}{% endblock %}
 {% block main %}
 <div class="top">
-  <div><h1>{{ goal.title }}</h1><p class="sub">{{ area_label }}</p></div>
+  <div><h1>{{ goal.title }}</h1><p class="sub">{{ area_label }}</p>
+    {% if plan and plan.bloque %}<p class="sub mt-0">{{ plan.bloque.subtitulo }}</p>{% endif %}
+  </div>
   <span class="chip {{ cls }}">{{ verdict }}</span>
 </div>
+
+{% if plan and plan.bloque %}
+<div class="bloque-semanas" role="img" aria-label="{{ plan.bloque.subtitulo }}">
+  {% for s in plan.bloque.strip %}<span class="bloque-semana-cell {{ s.clase }}" aria-label="{{ s.aria }}"></span>{% endfor %}
+</div>
+{% endif %}
 
 {% if shared_line %}<p class="k mt-0">{{ shared_line }}</p>{% endif %}
 {% if part_of %}<p class="k mt-0">{{ t('goals.plan.part_of') }} <a class="taplink" href="/goals/{{ part_of.id }}">{{ part_of.title }}</a></p>{% endif %}
@@ -78,7 +86,9 @@
 </div>
 
 <div class="card">
-  <div class="q">{{ t('goals.plan.musculo_title') }}</div>
+  <div class="row"><div class="q">{{ t('goals.plan.musculo_title') }}</div>
+    {% if plan.bloque and plan.bloque.chip %}<span class="chip warn">{{ plan.bloque.chip }}</span>{% endif %}</div>
+  {% if plan.bloque and plan.bloque.descarga_texto %}<p class="k mt-2 mb-0">{{ plan.bloque.descarga_texto }}</p>{% endif %}
   {% if plan.musculo %}
   <ul class="plan mt-8">
     {% for m in plan.musculo %}
