@@ -22,7 +22,7 @@ from tests._db import open_conn
 
 from fastapi.testclient import TestClient
 
-from body import config, db, identity, web
+from body import config, db, garmin_adapter, identity, web
 from body.i18n import T
 from body.rutas import hoy
 
@@ -120,12 +120,25 @@ class CheckinHoyCtxTest(unittest.TestCase):
         self.assertEqual(ctx["source_id"], "new1")
         self.assertEqual(ctx["hora"], fin_nueva.strftime("%H:%M"))
 
-    def test_newest_already_answered_falls_back_to_an_older_unanswered_one(self):
+    def test_newest_already_answered_shows_nothing_even_with_an_older_unanswered_one(self):
+        """Ruling 4: answering the newest card must never surface an older one -- the search
+        STOPS at the first candidate with a stored answer, it never falls through to an older
+        session."""
         inicio_vieja, _ = self._start_for_fin(10)
         inicio_nueva, _ = self._start_for_fin(1)
         _activity(self.conn, 1, "old1", inicio_vieja, "other", "Baloncesto", 1800.0)
         _activity(self.conn, 1, "new1", inicio_nueva, "other", "Baloncesto", 1800.0)
         db.registrar_respuestas_sesion(self.conn, 1, "garmin", "new1", {"sensacion": "4"})
+        self.assertIsNone(hoy._checkin_hoy_ctx(ES, self.conn, 1, self.person))
+
+    def test_newest_with_an_empty_set_and_an_older_unanswered_one_shows_the_older(self):
+        """Ruling 4: an empty question set is skipped, never treated as an answer -- the search
+        keeps walking and still offers an older candidate."""
+        inicio_vieja, _ = self._start_for_fin(10)
+        inicio_nueva, _ = self._start_for_fin(1)
+        _activity(self.conn, 1, "old1", inicio_vieja, "other", "Baloncesto", 1800.0)
+        _activity(self.conn, 1, "new1", inicio_nueva, "cycling", None, 1800.0)
+        db.guardar_set_pregunta(self.conn, 1, "cycling", "", [])
         ctx = hoy._checkin_hoy_ctx(ES, self.conn, 1, self.person)
         self.assertIsNotNone(ctx)
         self.assertEqual(ctx["source_id"], "old1")
@@ -155,6 +168,50 @@ class CheckinHoyCtxTest(unittest.TestCase):
         _activity(self.conn, 1, "b1", inicio, "other", "Baloncesto", 1800.0)
         self.assertIsNone(hoy._checkin_hoy_ctx(ES, self.conn, 1, self.person))
 
+
+# ---- ruling 5: Body derives "enfoque" from the session's own sets, Hoy never asks it then -----
+
+class CheckinHoyEnfoqueTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = _mkconn(self)
+        self.person = db.person(self.conn, 1)
+        self.tz = ZoneInfo(self.person["timezone"])
+
+    def _start_for_fin(self, horas_atras: float, duracion_s: float = 1800.0) -> tuple[str, datetime]:
+        fin = datetime.now(self.tz) - timedelta(hours=horas_atras)
+        inicio = fin - timedelta(seconds=duracion_s)
+        return inicio.strftime("%Y-%m-%dT%H:%M:%S"), fin
+
+    def _sets(self, *categorias: str) -> None:
+        sets = [garmin_adapter.ExerciseSet(set_type="active", category=c, exercise="ejercicio", reps=8,
+                                            weight_value=40.0, weight_unit="kg", duration_s=40.0,
+                                            start_local=None) for c in categorias]
+        db.save_exercise_sets(self.conn, 1, "garmin", "s1", sets)
+
+    def test_lower_body_sets_derive_inferior_and_hide_the_question(self):
+        inicio, _ = self._start_for_fin(2)
+        _activity(self.conn, 1, "s1", inicio, "strength_training", None, 1800.0)
+        self._sets("pierna", "gluteo")
+        ctx = hoy._checkin_hoy_ctx(ES, self.conn, 1, self.person)
+        self.assertIsNotNone(ctx)
+        self.assertNotIn("enfoque", [p["clave"] for p in ctx["checkin"]["preguntas"]])
+        self.assertEqual(ctx["enfoque"], "inferior")
+        self.assertEqual(ctx["enfoque_label"], _es("checkin_sesion.opcion.enfoque.inferior").lower())
+
+    def test_upper_and_lower_sets_derive_completo(self):
+        inicio, _ = self._start_for_fin(2)
+        _activity(self.conn, 1, "s1", inicio, "strength_training", None, 1800.0)
+        self._sets("pierna", "pecho")
+        ctx = hoy._checkin_hoy_ctx(ES, self.conn, 1, self.person)
+        self.assertEqual(ctx["enfoque"], "completo")
+
+    def test_no_sets_still_asks_and_derives_nothing(self):
+        inicio, _ = self._start_for_fin(2)
+        _activity(self.conn, 1, "s1", inicio, "strength_training", None, 1800.0)
+        ctx = hoy._checkin_hoy_ctx(ES, self.conn, 1, self.person)
+        self.assertIsNotNone(ctx)
+        self.assertIn("enfoque", [p["clave"] for p in ctx["checkin"]["preguntas"]])
+        self.assertIsNone(ctx["enfoque"])
 
 # ---- route: the card renders on Hoy, saves through the shared route, and clears -------------
 
@@ -228,6 +285,41 @@ class HoyCardRouteTest(unittest.TestCase):
         r = client.get("/")
         self.assertIn(_en("checkin_hoy.chip_nueva"), r.text)
         self.assertIn(_en("checkin_hoy.ver_sesion"), r.text)
+
+
+class HoyCardEnfoqueRouteTest(unittest.TestCase):
+    """BODY-ENTRENO-BLOQUE-PULIDO-1 ruling 5: the enfoque pill is gone from Hoy's own card, the
+    header names it, and a hidden field still posts it to the shared save route."""
+
+    def setUp(self):
+        self.conn = _reset_db(self, "hoy_checkin_enfoque.db")
+        _as(self, 1)
+        person = db.person(self.conn, 1)
+        tz = ZoneInfo(person["timezone"])
+        fin = datetime.now(tz) - timedelta(hours=2)
+        inicio = fin - timedelta(seconds=1800)
+        self.day = inicio.strftime("%Y-%m-%d")
+        _activity(self.conn, 1, "s1", inicio.strftime("%Y-%m-%dT%H:%M:%S"), "strength_training", None, 1800.0)
+        db.save_exercise_sets(self.conn, 1, "garmin", "s1", [
+            garmin_adapter.ExerciseSet(set_type="active", category="pierna", exercise="sentadilla", reps=8,
+                                        weight_value=40.0, weight_unit="kg", duration_s=40.0, start_local=None)])
+        db.set_metric(self.conn, self.day, "resting_hr", 60.0, "garmin", 1)
+        self.conn.commit()
+
+    def test_question_hidden_header_labeled_hidden_field_present(self):
+        r = client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn('type="radio" name="enfoque"', r.text)
+        self.assertIn('type="hidden" name="enfoque" value="inferior"', r.text)
+        self.assertIn(_es("checkin_sesion.opcion.enfoque.inferior").lower(), r.text)
+
+    def test_posting_the_hidden_enfoque_field_stores_it(self):
+        r = client.post(f"/day/{self.day}/entreno/s1/checkin", data={
+            "enfoque": "inferior", "sensacion": "4", "volver": "/",
+        })
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(db.respuestas_de_sesion(self.conn, 1, "garmin", "s1"),
+                          {"enfoque": "inferior", "sensacion": "4"})
 
 
 class HeaderWordingTest(unittest.TestCase):

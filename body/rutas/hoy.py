@@ -984,12 +984,37 @@ def _checkin_hoy_candidatas(conn, person_id: int) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def _checkin_hoy_enfoque(checkin: dict) -> tuple[dict, str | None, str | None]:
+    """BODY-ENTRENO-BLOQUE-PULIDO-1 ruling 5: Hoy's own card never ASKS the 'enfoque' question
+    when checkin_sesion.enfoque_de_sets already answered it (`checkin["enfoque_derivado"]`,
+    computed by the SAME `_checkin_ctx` call the session page uses) -- it strikes that row from
+    `preguntas` and hands back the derived clave (for a hidden field, so saving still stores it)
+    and its own already-translated option text (read off the row `_checkin_ctx` built, never a
+    second t() call), lowercased for the header's own mid-sentence spot. `(checkin, None, None)`
+    unchanged when nothing was derived."""
+    derivado = checkin.get("enfoque_derivado")
+    if derivado is None:
+        return checkin, None, None
+    fila = next((p for p in checkin["preguntas"] if p["clave"] == "enfoque"), None)
+    if fila is None:
+        return checkin, None, None
+    texto = next(o["texto"] for o in fila["opciones"] if o["clave"] == derivado)
+    etiqueta = texto[:1].lower() + texto[1:]
+    sin_enfoque = {**checkin, "preguntas": [p for p in checkin["preguntas"] if p["clave"] != "enfoque"]}
+    return sin_enfoque, derivado, etiqueta
+
+
 def _checkin_hoy_ctx(t: T, conn, person_id: int, person: dict) -> dict | None:
     """Ruling 1: the person's own most recent activity whose check-in set is non-empty, has no
     stored answer, and ended within CHECKIN_HOY_HORAS -- at most one card. Ruling 2: reuses
     entreno_sesion_rutas._checkin_ctx exactly as the session page calls it (one builder, two
     screens, so the two cards can never disagree) -- never a second, independent read of the
-    person's own question set or saved answers."""
+    person's own question set or saved answers.
+
+    BODY-ENTRENO-BLOQUE-PULIDO-1 ruling 4: walking candidates newest first, a session that already
+    carries a stored answer STOPS the search -- answering the newest card must never surface an
+    older one. A session whose own question set is empty is still skipped, never treated as an
+    answer (it is simply not offered, so an older candidate still gets its turn)."""
     tz = ZoneInfo(person.get("timezone") or "America/Bogota")
     ahora = datetime.now(tz)
     for a in _checkin_hoy_candidatas(conn, person_id):
@@ -1000,14 +1025,17 @@ def _checkin_hoy_ctx(t: T, conn, person_id: int, person: dict) -> dict | None:
         if ahora - fin > timedelta(hours=CHECKIN_HOY_HORAS):
             continue
         checkin = entreno_sesion_rutas._checkin_ctx(t, conn, person_id, a, False)
-        if not checkin["preguntas"] or checkin["guardado"]:
+        if not checkin["preguntas"]:
             continue
+        if checkin["guardado"]:
+            return None
+        checkin, enfoque, enfoque_label = _checkin_hoy_enfoque(checkin)
         return {
             "day": a["day"], "source_id": a["source_id"],
             "titulo": entreno_sesion_rutas._nombre(t, a),
             "minutos": t.num(round(a["duration_s"] / 60)),
             "hora": fin.strftime("%H:%M"),
-            "checkin": checkin,
+            "checkin": checkin, "enfoque": enfoque, "enfoque_label": enfoque_label,
         }
     return None
 
