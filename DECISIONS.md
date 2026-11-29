@@ -38105,3 +38105,80 @@ Open follow-ups: **BODY-CUERPO-REPORTE-BLOQUE-1** -- unchanged, still unblocked 
 A live per-call read of `bloque_tipo` for the tool's own description text (deviation 2 above) waits on
 `body/agente/bucle.py`/`cliente.py` carrying a `conn` through the tool-spec call chain -- not threaded here,
 since it would touch two files outside this slice's declared surface for a cosmetic difference only.
+
+## BODY-CHECKIN-ENTRENO-GATILLO-1 -- Hoy's own read-and-answer check-in card, next open, not push (2026-11-29)
+
+Carlos's training-block idea (relayed by the desk, 28 Nov) asked that the assistant ask about a session right
+after it. BODY-BLOQUE-ENTRENO-1-INV measured that the post-session check-in (BODY-PARTIDO-2) rendered only on
+the session page (`body/rutas/entreno_sesion.py`'s `_checkin_ctx`/`entreno_sesion_view`), nothing opened it, and
+Body has no push mechanism at all. The orchestrator's ruling (ORCH-CARLOS-DELEGATES-TIER-1-1): the next time
+the person opens Today, never a push -- a read-and-answer card on Hoy that reuses the existing questions,
+storage and save route, no schema, no Tier 1 path, no data leaves the PC, reversible.
+
+**Ruling 1, as data:** `body/rutas/hoy.py`'s new `CHECKIN_HOY_HORAS = 36` (a session from yesterday evening
+still shows on this morning's first open, an older one does not nag). `_checkin_hoy_ctx` walks the newest few
+activities with a known start (`_checkin_hoy_candidatas`, one bounded query, `LIMIT 5`, never a scan per day)
+newest first, in the person's own timezone, and returns the first whose fin (start + duration) falls within
+the window AND whose check-in set is non-empty AND has no stored answer -- at most one card. A newest session
+already answered falls through to an older unanswered one still in the window (the literal reading of "the
+person's own most recent activity whose [non-empty, unanswered, in-window]", not "the most recent activity,
+shown only if eligible").
+
+**Ruling 2, one builder:** `_checkin_hoy_ctx` calls `entreno_sesion_rutas._checkin_ctx` -- the EXACT function
+the session page's own GET route already calls -- with `forzar_editar=False`, never a copy of the question-
+building logic. The precedent is `hoy.py`'s own existing `garmin_rutas._garmin_sync_ctx`/`_reloj_vivo_ctx` calls
+(a route module reaching into another route module's own private helper is already how this codebase shares a
+context builder across two screens, BODY-WEB-ESTRUCTURA-5). `checkin_sesion.py` was left untouched: its own
+docstring is explicit that it stays pure data with no `t()`, so the builder could not move there without
+breaking that rule, and the spec's own second option ("a shared helper in entreno_sesion.py") already fit.
+
+The Hoy card's `<form>` posts to the SAME route the session page posts to
+(`/day/{day}/entreno/{source_id}/checkin`), now carrying a hidden `volver=/`. `entreno_checkin_registrar`
+reads `volver` from the form and redirects through `cuenta.safe_return_to(volver)` -- the app's existing
+same-site check (already used by `hoy.py`'s own `periodo_sigue`) -- falling back to the session page's own
+prior redirect target when `volver` is absent, so the session page's own POST behaviour is byte-for-byte
+unchanged. `tests/test_seguridad.py`'s guard (f) reads `cuenta.safe_return_to(volver)` as the target expression
+directly, generically safe -- no ALLOWLIST entry needed.
+
+**Ruling 3, the card:** `body/templates/today.html`, placed right after the readiness hero and before the
+"Por vencer" strip. Header: new keys `checkin_hoy.titulo` ("{titulo} · {minutos} min · sincronizada {hora}" /
+"{titulo} · {minutos} min · synced {hora}"), `checkin_hoy.chip_nueva` ("nueva" / "new"),
+`checkin_hoy.ver_sesion` ("Ver sesión ›" / "Open session ›"). `{hora}` is the session's own end time (start +
+duration, the same fin the eligibility window is measured against) -- `activity` carries no per-row sync
+timestamp, so this is the honest figure the data actually gives, formatted the same `HH:MM` slice every other
+screen in this app uses. `{minutos}` is the bare integer (`t.num(round(duration_s/60))`); the literal " min"
+word lives in the i18n string itself, matching the ruling's own template text. The questions render with the
+SAME markup the session page uses (`.pregunta-pill`, `.pregunta-pills`, 44px targets) -- copied once into the
+new card block, not abstracted into a macro (one copy, not a third thing to keep in sync, and Jinja macros in
+this codebase are reserved for cross-TEMPLATE reuse, not reused within one file). Save button text is the
+existing `checkin_sesion.guardar`, no new key. One new CSS rule, token-only: `.chip.new` reuses `--info` (the
+same token `--night`/`--night-tint` already draw from), no magic colour.
+
+**Ruling 4, cost:** `_checkin_hoy_candidatas` is one bounded query (`LIMIT 5`); the exact 36h window is checked
+in Python, zero extra statements. `tests/test_rendimiento.py`'s `/`-route ceiling (208) held unchanged --
+this fixture carries no activity near its own "now", so the new query costs one statement and the loop exits
+immediately with no card.
+
+**Ruling 5, tests (`tests/test_checkin_hoy.py`, new; `tests/_isolate.py` first):** a session ended 2h ago with
+no answer shows the card with its own questions, for both a cardio set (basketball, `formato`/`sensacion`/
+`calentamiento`/`comida`) and a strength set (`enfoque`/`sensacion`/`calentamiento`); a session 40h old shows
+nothing; an answered session shows nothing; a session whose person-saved question set is empty (`[]`) shows
+nothing; two sessions in the window show only the newest; a newest session already answered falls back to an
+older unanswered one; another person's session never shows; a non-UTC timezone (`Pacific/Auckland`) just
+under and just over the 36h edge. Route-level: the card renders on `/` with its own pills and the "Ver sesión"
+link; posting through the Hoy-posted route with `volver=/` redirects to `/` and the card is gone on the next
+render, and the saved answers read back identically through `db.respuestas_de_sesion`; posting with no
+`volver` keeps the session page's own `#checkin` redirect, byte for byte; an external or protocol-relative
+`volver` (`https://evil.example/`, `//evil.example`) falls back to `/`; es/en parity. `tests/test_checkin_sesion.py`'s
+existing `CardRouteTest` (the session page's own POST behaviour) stayed green untouched, and
+`tests/test_i18n_paridad.py`/`tests/test_registro_tu.py` pass unmodified against the three new keys.
+
+**Open follow-up (named, not built): BODY-CHECKIN-HOY-NO-AHORA-1** -- a "not now" dismiss for this card needs
+its own record (ruling 2 of the spec: no skip button, no new storage in this slice); not picked up here.
+
+Gate: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 14 chunks reconciled against an
+independent collect-only count of 6213 -- every chunk green, totals reconciled exactly (6213). Touched:
+`body/rutas/hoy.py`, `body/rutas/entreno_sesion.py`, `body/templates/today.html`, `body/static/body.css`,
+`body/i18n/es.json`, `body/i18n/en.json`, `tests/test_checkin_hoy.py` (new). Merged per merge policy A: the
+spec's own approval-reason text ("The orchestrator approves the strings drafted in ruling 3: you may merge")
+authorises the merge past the customer-bytes condition -- no schema, no cross-repo contract change.
