@@ -580,7 +580,7 @@ class EstadoYEventosTest(unittest.TestCase):
                                  json={"pregunta": "plan de pecho", "conversacion_id": None})
         self.assertEqual(r.status_code, 200)
         datos = _evento_data(r.text, "propuesta")
-        self.assertIn("Vuelta tras 7 días sin fuerza: sesión 1, volumen al 90 %.", datos["despues"])
+        self.assertIn("Vuelta tras 7 días sin fuerza: sesión 1, volumen al 90\xa0%.", datos["despues"])
 
     def test_planear_entreno_card_says_why_after_a_long_gap(self):
         # BODY-REENTRADA-ESCALA-1: the same card, now for a gap long enough to land in the
@@ -602,7 +602,7 @@ class EstadoYEventosTest(unittest.TestCase):
                                  json={"pregunta": "plan de pecho", "conversacion_id": None})
         self.assertEqual(r.status_code, 200)
         datos = _evento_data(r.text, "propuesta")
-        self.assertIn("Vuelta tras 30 días sin fuerza: sesión 1, volumen al 60 %.", datos["despues"])
+        self.assertIn("Vuelta tras 30 días sin fuerza: sesión 1, volumen al 60\xa0%.", datos["despues"])
 
     def test_planear_entreno_card_says_why_after_a_heavy_day(self):
         for i, (day, dur) in enumerate([("2026-10-01", 600.0), ("2026-10-03", 700.0), ("2026-10-05", 800.0)]):
