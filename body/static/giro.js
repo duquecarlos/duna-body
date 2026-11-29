@@ -111,7 +111,7 @@
     function pintar(k) {
       var tintar = capa === CAPA_TINTADA;
       tinte.style.opacity = tintar ? "0.72" : "0";
-      escena.classList.toggle("con-meta", tintar && datos.objetivo.length > 0);
+      escena.classList.toggle("con-meta", tintar && (datos.objetivo.length > 0 || datos.lesion.length > 0));
       if (leyenda) leyenda.hidden = !tintar;
       if (objetivoCaption) objetivoCaption.hidden = !tintar;
       if (detalle) detalle.hidden = !tintar;
@@ -121,6 +121,20 @@
         if (!L || pedidoPintura !== k) return;
         tinte.width = meta.width = L.w;
         tinte.height = meta.height = L.h;
+        /* BODY-CUERPO-GIRO-LESION-2 ruling 1: the stripe/dash sizes are the 2D hatch's own CSS
+           pixel sizes, converted into mask pixels through the mask's own scale against its
+           DISPLAYED CSS width -- the fixed 6/2 mask-pixel stripe shrank to under one real pixel
+           on a 375px phone and vanished. tinte.clientWidth is the canvas's displayed CSS width
+           (object-fit:contain fills it exactly, since the mask's own 816/1432 ratio matches
+           .giro-escena's); a width of 0 (not yet laid out) falls back to the stage's own width,
+           and if that is 0 too, escala is 1 (mask px == CSS px, the old unscaled behaviour). */
+        var anchoMostrado = tinte.clientWidth || escena.clientWidth || L.w;
+        var escala = L.w / anchoMostrado;
+        var anchoRaya = Math.max(2, Math.round(3 * escala));
+        var periodoRaya = Math.max(anchoRaya + 1, Math.round(7 * escala));
+        var onBorde = Math.max(1, Math.round(4 * escala));
+        var offBorde = Math.max(1, Math.round(3 * escala));
+        var periodoBorde = onBorde + offBorde;
         var img = ctxT.createImageData(L.w, L.h), m = ctxM.createImageData(L.w, L.h), d = img.data, dm = m.data;
         var colores = REGION.map(function (r) {
           if (!r) return null;
@@ -136,24 +150,38 @@
           if (!r) continue;
           c = colores[r];
           if (c) { d[p * 4] = c[0]; d[p * 4 + 1] = c[1]; d[p * 4 + 2] = c[2]; d[p * 4 + 3] = 255; }
-          /* BODY-CUERPO-GIRO-LESION-1 ruling 2: a diagonal hatch, drawn above the tint set just
-             above (overwriting it on its own stripe pixels), ~2px wide every 6px at the mask's own
-             scale -- the stage's pinned --muted light value (#6B6863), never a CSS variable (a
-             canvas pixel can't read one). */
+          /* BODY-CUERPO-GIRO-LESION-2 ruling 1/2: a diagonal hatch sized to read at the same pitch
+             as the 2D `.limitada` hatch beside it, drawn above the tint set just above (overwriting
+             it on its own stripe pixels), fully opaque (ruling 2 -- the old lower alpha read as a
+             faint darkening once multiplied through the tint canvas's own 0.72 opacity) -- the
+             stage's pinned --muted light value (#6B6863), never a CSS variable (a canvas pixel
+             can't read one). */
           if (lesion[r]) {
             x = p % W; y = (p - x) / W;
-            if ((x + y) % 6 < 2) {
-              d[p * 4] = 107; d[p * 4 + 1] = 104; d[p * 4 + 2] = 99; d[p * 4 + 3] = 140;
+            if ((x + y) % periodoRaya < anchoRaya) {
+              d[p * 4] = 107; d[p * 4 + 1] = 104; d[p * 4 + 2] = 99; d[p * 4 + 3] = 255;
             }
           }
         }
+        /* Ruling 3: the injured region's edge is also traced on the outline canvas, dashed at the
+           same scale, same colour -- checked first, so a region that is both an objetivo target
+           and an injury draws only the injury's outline (the objetivo's own colour never drawn
+           there). */
         var H = L.h, R = 4, j2;
+        var r2;
         for (y = R; y < H - R; y++) {
           for (x = R; x < W - R; x++) {
             j2 = y * W + x;
-            if (!objetivo[L.a[j2]]) continue;
-            if (objetivo[L.a[j2 - R]] && objetivo[L.a[j2 + R]] && objetivo[L.a[j2 - R * W]] && objetivo[L.a[j2 + R * W]]) continue;
-            dm[j2 * 4] = 34; dm[j2 * 4 + 1] = 40; dm[j2 * 4 + 2] = 52; dm[j2 * 4 + 3] = 235;
+            r2 = L.a[j2];
+            if (!r2) continue;
+            if (lesion[r2]) {
+              if (lesion[L.a[j2 - R]] && lesion[L.a[j2 + R]] && lesion[L.a[j2 - R * W]] && lesion[L.a[j2 + R * W]]) continue;
+              if ((x + y) % periodoBorde >= onBorde) continue;
+              dm[j2 * 4] = 107; dm[j2 * 4 + 1] = 104; dm[j2 * 4 + 2] = 99; dm[j2 * 4 + 3] = 255;
+            } else if (objetivo[r2]) {
+              if (objetivo[L.a[j2 - R]] && objetivo[L.a[j2 + R]] && objetivo[L.a[j2 - R * W]] && objetivo[L.a[j2 + R * W]]) continue;
+              dm[j2 * 4] = 34; dm[j2 * 4 + 1] = 40; dm[j2 * 4 + 2] = 52; dm[j2 * 4 + 3] = 235;
+            }
           }
         }
         ctxT.putImageData(img, 0, 0);
@@ -248,6 +276,20 @@
         precargar(c).then(function () { capa = c; mostrar(Math.round(pos)); });
       });
     });
+
+    /* Ruling 1: the hatch/outline scale is fixed to the mask when it is painted, so a size change
+       of the stage (the desktop two-column layout, a rotation, a window resize) needs its own
+       repaint to stay at the 2D hatch's own pitch -- the same redraw pintar() already does on
+       every frame change, just re-triggered on resize instead of on a view change. */
+    if (window.ResizeObserver) {
+      new ResizeObserver(function () {
+        if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
+      }).observe(escena);
+    } else if (window.addEventListener) {
+      window.addEventListener("resize", function () {
+        if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
+      });
+    }
 
     function construirLeyenda() {
       var cuenta = {};
