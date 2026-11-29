@@ -25,6 +25,14 @@ PARENT_DIR="$(dirname "$(dirname "$REPO_DIR")")"
 UNITS=(body-web.service body-pull.service body-pull.timer body-pull-hoy.service body-pull-hoy.timer body-backfill.service body-backfill.timer body-backup.service body-backup.timer)
 TIMERS=(body-pull.timer body-pull-hoy.timer body-backfill.timer body-backup.timer)
 RETIRED_UNITS=(body-vida.service body-vida.timer)
+# BODY-STATUS-PULL-HOY-1: how long each job's .service may go with no fresh run before `status`
+# flags it STALE, read off each job's own .timer (ruling 2) -- never a guess.
+declare -A JOB_BOUND_MIN=(
+  [body-pull.service]=1560      # daily at 09:30 America/Bogota, Persistent=true -- 26h covers a missed wake
+  [body-backup.service]=1560    # daily at 03:30 America/Bogota, Persistent=true -- 26h covers a missed wake
+  [body-pull-hoy.service]=75    # every 30 min UTC, Persistent=false, up to 2 min RandomizedDelaySec
+  [body-backfill.service]=30    # every 10 min after boot (OnBootSec=2min, OnUnitActiveSec=10min)
+)
 
 # duna-deploy-body sources this file to read UNITS/TIMERS as the single list of Body's live
 # units (BODY-DEPLOY-HOST-1); stop here so sourcing it never runs the deploy itself.

@@ -781,17 +781,20 @@ class StatusDerivesUnitListTest(unittest.TestCase):
 
 
 class StatusJobUnitsMatchRealUnitFilesTest(unittest.TestCase):
-    """BODY-HOST-BACKUP-ESTADO-1: the three unit names status reports a result for are the same
-    three oneshot job units body-deploy.sh actually installs."""
+    """BODY-HOST-BACKUP-ESTADO-1, extended by BODY-STATUS-PULL-HOY-1 ruling 1: the job units
+    status reports a result for are derived from TIMERS -- the same array body-deploy.sh
+    installs/enables from -- not a hand-written list."""
 
-    def test_status_job_units_are_real_oneshot_services(self):
+    def test_status_job_units_derive_from_timers_not_a_hand_written_list(self):
         text = _read(ENTRY)
         status_idx = text.index("status)")
         deploy_idx = text.index("deploy)", status_idx)
         body = text[status_idx:deploy_idx]
-        for unit_file in (PULL_UNIT, BACKFILL_UNIT):
+        for unit_file in (PULL_UNIT, PULL_HOY_UNIT, BACKFILL_UNIT):
             self.assertTrue(unit_file.exists(), f"{unit_file.name} missing")
-        self.assertIn("body-backup.service body-pull.service body-backfill.service", body)
+        self.assertIn('for timer_unit in "${TIMERS[@]}"; do', body)
+        self.assertIn('job_unit="${timer_unit%.timer}.service"', body)
+        self.assertNotIn("body-backup.service body-pull.service body-backfill.service", body)
 
 
 class LineEndingTest(unittest.TestCase):
