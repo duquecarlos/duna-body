@@ -292,6 +292,10 @@ def _seed_person(conn, person_id: int, tag: str) -> dict:
     # plan section shows every phase's own titulo).
     db.crear_fase_horizonte(conn, person_id, gid_proposed, f"ZZ{tag}-FASE", horizonte_week,
                              (date.fromisoformat(horizonte_week) + timedelta(6)).isoformat())
+    # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1: horizonte_meta_musculo joins the five siblings above,
+    # same reasoning -- it carries no free-text column (just a region key and a number), so there is
+    # no marker to promote into _markers_of below.
+    db.escribir_meta_musculo(conn, person_id, gid_proposed, "pecho", 10.0)
 
     # Wave 9 (BODY-EXPERIMENTOS-ESQUEMA-1): experimento, experimento_registro and moment are all
     # directly person-keyed (each carries its own person_id column), so they are seeded here like

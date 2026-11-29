@@ -1788,6 +1788,37 @@ def _deshacer_corregir_fase(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
                                       antes["start_day"], antes["end_day"], antes.get("nota"))
 
 
+# -- proponer_meta_musculo (BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 4: insert-shaped like
+# proponer_meta -- this module calls db.escribir_meta_musculo directly, which itself supersedes a
+# vigente row rather than ever UPDATE-ing series_semana. A fresh key (no row before) is undone by
+# a plain delete, the same rule ampliar_plan's own undo follows for a weekly target it just
+# inserted; a key that already had a vigente row is undone by ANOTHER append restoring the old
+# value, the same rule corregir_meta_plan's own undo follows -- never a rewrite either way) -------
+
+def _aplicar_meta_musculo(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    despues = json.loads(row["despues_json"])
+    creado = db.escribir_meta_musculo(conn, row["person_id"], despues["goal_id"], despues["region"],
+                                       despues["series_semana"], fase_id=despues.get("fase_id"))
+    return {"meta_musculo_id": creado["id"], "reemplaza_id": creado["reemplaza_id"],
+            "series_semana_anterior": creado["series_semana_anterior"]}
+
+
+def _drift_deshacer_meta_musculo(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    despues = json.loads(row["despues_json"])
+    actual = conn.execute("SELECT vigente FROM horizonte_meta_musculo WHERE id = ? AND person_id = ?",
+                          (despues.get("meta_musculo_id"), row["person_id"])).fetchone()
+    return actual is None or not actual["vigente"]
+
+
+def _deshacer_meta_musculo(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+    despues = json.loads(row["despues_json"])
+    if despues.get("reemplaza_id") is None:
+        db.borrar_meta_musculo(conn, row["person_id"], despues["meta_musculo_id"])
+    else:
+        db.escribir_meta_musculo(conn, row["person_id"], despues["goal_id"], despues["region"],
+                                  despues["series_semana_anterior"], fase_id=despues.get("fase_id"))
+
+
 # -- ampliar_plan (BODY-PLAN-PROPUESTAS-1 ruling 4: insert-only growth of an existing horizon,
 # through db.ampliar_plan_horizonte -- undo deletes EXACTLY the rows that call returned, never a
 # row the original plan or a different ampliar_plan call wrote) -----------------------------------
@@ -1962,6 +1993,8 @@ TABLA: dict[str, _Accion] = {
                               _deshacer_proponer_plan),
     "corregir_meta_plan": _Accion(_drift_aplicar_corregir_meta_plan, _drift_deshacer_corregir_meta_plan,
                                    _aplicar_corregir_meta_plan, _deshacer_corregir_meta_plan),
+    "proponer_meta_musculo": _Accion(_sin_drift, _drift_deshacer_meta_musculo, _aplicar_meta_musculo,
+                                      _deshacer_meta_musculo),
     "corregir_fase": _Accion(_drift_aplicar_corregir_fase, _drift_deshacer_corregir_fase,
                               _aplicar_corregir_fase, _deshacer_corregir_fase),
     "ampliar_plan": _Accion(_sin_drift, _drift_deshacer_ampliar_plan, _aplicar_ampliar_plan,

@@ -1400,7 +1400,8 @@ class HorizonteExportDeleteTest(unittest.TestCase):
         self.conn.commit()
         data = privacidad.export_person(self.conn, 2)
         self.assertEqual(data["horizonte"],
-                         {"reglas": [], "semanas": [], "metas_semanales": [], "checkpoints": [], "fases": []})
+                         {"reglas": [], "semanas": [], "metas_semanales": [], "checkpoints": [], "fases": [],
+                          "metas_musculo": []})
 
     def test_delete_all_removes_the_rows(self):
         self._seed()

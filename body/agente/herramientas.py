@@ -1024,6 +1024,21 @@ _PARAM_CORREGIR_FASE = {
     "required": ["fase_id"],
     "additionalProperties": False,
 }
+# BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 4: the MUSCLE region keys, read directly off
+# anatomia.REGIONES (never a copied list), the same enum horizonte.validar_region_musculo checks
+# the value against at propose time.
+_MUSCULO_REGIONES_ENUM = tuple(r["clave"] for r in anatomia.REGIONES if r["tipo"] == "musculo")
+_PARAM_PROPONER_META_MUSCULO = {
+    "type": "object",
+    "properties": {
+        "goal_id": {"type": "integer"},
+        "region": {"type": "string", "enum": list(_MUSCULO_REGIONES_ENUM)},
+        "series_semana": {"type": "number"},
+        "fase_id": {"type": "integer"},
+    },
+    "required": ["goal_id", "region", "series_semana"],
+    "additionalProperties": False,
+}
 _PARAM_LEER_PLAN = {
     "type": "object",
     "properties": {
@@ -4322,6 +4337,35 @@ def _corregir_meta_plan(conn: sqlite3.Connection, person_id: int, conversacion_i
     return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
 
 
+def _proponer_meta_musculo(conn: sqlite3.Connection, person_id: int, conversacion_id: int, goal_id: int,
+                            region: str, series_semana, fase_id: int | None = None) -> dict:
+    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 4: insert-shaped like `_proponer_meta` -- there is no
+    'before' for a NEW target (ORCH-CARLOS-DELEGATES-TIER-1-1). `goal_id` must be this person's own
+    horizon; `fase_id`, when given, must be one of ITS phases. The actual insert-vs-supersede
+    decision is made at apply time, by db.escribir_meta_musculo itself -- never guessed here."""
+    goal = conn.execute(
+        "SELECT 1 FROM goal WHERE id = ? AND person_id = ? AND kind = 'milestone'",
+        (goal_id, person_id)).fetchone()
+    if goal is None:
+        raise ToolError(f"plan desconocido: {goal_id!r}")
+    try:
+        horizonte.validar_region_musculo(region)
+    except ValueError as e:
+        raise ToolError(e.args[0])
+    if fase_id is not None:
+        fase = conn.execute(
+            "SELECT 1 FROM horizonte_fase WHERE id = ? AND horizonte_goal_id = ?",
+            (fase_id, goal_id)).fetchone()
+        if fase is None:
+            raise ToolError(f"fase desconocida: {fase_id!r}")
+    if not isinstance(series_semana, (int, float)) or isinstance(series_semana, bool) or series_semana <= 0:
+        raise ToolError("series_semana debe ser un número mayor que 0")
+    despues = {"goal_id": goal_id, "region": region, "series_semana": float(series_semana), "fase_id": fase_id}
+    registro = propuestas.crear(conn, person_id, conversacion_id, "proponer_meta_musculo", despues,
+                                 objetivo_id=goal_id)
+    return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
+
+
 def _corregir_fase(conn: sqlite3.Connection, person_id: int, conversacion_id: int, fase_id: int,
                     titulo: str | None = None, start_day: str | None = None, end_day: str | None = None,
                     nota: str | None = None, quitar: bool = False) -> dict:
@@ -4704,6 +4748,18 @@ HERRAMIENTAS = [
                      "(hora_acostarse, hora_levantarse), valor se escribe \"HH:MM\" en formato 24 horas, por "
                      "ejemplo \"23:00\"; si no, valor es un número.",
      "parametros": _PARAM_CORREGIR_META_PLAN, "funcion": _corregir_meta_plan},
+    {"nombre": "proponer_meta_musculo", "tipo": "propuesta", "nivel": "ninguno",
+     "descripcion": "Propone una meta semanal de series efectivas para un músculo dentro de un plan "
+                     "(bloque), para todo el bloque o para una fase. La persona la aprueba antes de "
+                     "guardarse. region es una de: pecho, hombros, biceps (bíceps), cuadriceps "
+                     "(cuádriceps), abdomen, dorsales, espalda_alta (espalda alta), deltoides_post "
+                     "(deltoides posteriores), gluteos (glúteos), isquios (isquiotibiales). "
+                     "series_semana son las series efectivas por semana, el mismo conteo que ya usa "
+                     "el cuerpo en Hoy. fase_id es opcional: una fase de este mismo plan (sin ella, "
+                     "la meta aplica a todas las semanas del bloque). Si esa región ya tiene una meta "
+                     "vigente para ese mismo bloque o fase, esta herramienta la reemplaza, nunca crea "
+                     "una segunda.",
+     "parametros": _PARAM_PROPONER_META_MUSCULO, "funcion": _proponer_meta_musculo},
     {"nombre": "corregir_fase", "tipo": "propuesta", "nivel": "ninguno",
      "descripcion": "Propone corregir el título, las fechas o la nota de una fase de un plan, o quitarla "
                      "(quitar: true, sin ningún otro campo). Quitar una fase nunca borra sus reglas: quedan "

@@ -77,6 +77,23 @@
   </div>
 </div>
 
+<div class="card">
+  <div class="q">{{ t('goals.plan.musculo_title') }}</div>
+  {% if plan.musculo %}
+  <ul class="plan mt-8">
+    {% for m in plan.musculo %}
+    <li class="block">
+      <div class="row"><div>{{ m.label }}</div>{% if m.chip %}<span class="chip {{ m.chip_cls }}">{{ m.chip }}</span>{% endif %}</div>
+      <div class="k mt-2">{{ m.texto }}</div>
+      <svg class="barra" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="6" rx="3" class="c-inset"/><rect width="{{ m.pct }}" height="6" rx="3" class="{{ m.bar_cls }}"/></svg>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="note mt-8 mb-0">{{ t('goals.plan.musculo_vacio') }}</p>
+  {% endif %}
+</div>
+
 {% if plan.fases %}
 <div class="card">
   <div class="q">{{ t('goals.plan.fases_title') }}</div>

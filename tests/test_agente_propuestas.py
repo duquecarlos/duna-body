@@ -152,7 +152,7 @@ class NoProponibleTest(unittest.TestCase):
                                     "proponer_plan", "corregir_meta_plan", "ampliar_plan", "anotar_sesion",
                                     "importar_desplazamiento", "proponer_practica", "corregir_despertar",
                                     "registrar_dolor", "corregir_fase", "registrar_altitud",
-                                    "crear_producto"})
+                                    "crear_producto", "proponer_meta_musculo"})
 
 
 class UnaPropuestaPorRondaTest(unittest.TestCase):

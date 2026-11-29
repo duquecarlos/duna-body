@@ -72,6 +72,7 @@ _THIRD_PERSON_ALLOW = {
     "trends.tap_month": "'sus dias' refers to 'un mes' (the month), not the reader",
     "sin_acceso.text": "'tiene' subject is 'tu cuenta Duna' (the account), not a direct usted address",
     "goals.no_habits": "'tiene' subject is 'esta meta' (the goal), not the reader",
+    "goals.plan.musculo_vacio": "'tiene' subject is 'este plan' (the plan), not the reader",
     "ajustes.asistente.opcion.completo.desc": "'puede' subject is 'el asistente', not the reader",
     "dispositivos.new_key_intro": "'puede' subject is 'Body', not the reader",
     "asistente.propuesta.sin_deshacer": "'se puede' is an impersonal construction, not usted",

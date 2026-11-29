@@ -1002,6 +1002,26 @@ _FUENTE_EVIDENCIA_KEYS = {
 }
 
 
+def _tarjeta_proponer_meta_musculo(t: T, defs: dict, despues: dict, antes_json: dict | None, conn,
+                                    person_id: int) -> tuple:
+    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 4: insert-shaped like `_tarjeta_proponer_objetivo_nutriente`
+    above -- there is no 'before' for a new muscle target; the insert-vs-supersede decision is made
+    at apply time by db.escribir_meta_musculo, never guessed here. The region's own display label
+    comes from the same `cuerpo.grupo.<region>` dynamic prefix the plan screen's own card uses
+    (body/rutas/metas.py's `_plan_musculo_ctx`). ORCH-PROPUESTAS-TABLA-NUTRIENTE-1: this function
+    and its TARJETAS entry below are this slice's one necessary file outside its declared
+    `touches`, same reasoning as `_tarjeta_proponer_objetivo_nutriente`'s own docstring."""
+    region_txt = t("cuerpo.grupo." + despues["region"])
+    n = despues["series_semana"]
+    n_txt = t.num(n, 0 if n == int(n) else 1)
+    despues_txt = t("asistente.propuesta.meta_musculo_resumen", region=region_txt, n=n_txt)
+    if despues.get("fase_id") is not None:
+        fila = conn.execute("SELECT titulo FROM horizonte_fase WHERE id = ?", (despues["fase_id"],)).fetchone()
+        if fila is not None:
+            despues_txt += t("asistente.propuesta.meta_musculo_fase", fase=fila["titulo"])
+    return None, despues_txt, None
+
+
 def _tarjeta_corregir_despertar(t: T, defs: dict, despues: dict, antes_json: dict | None, conn,
                                  person_id: int) -> tuple:
     """BODY-DESPERTAR-REAL-4 ruling 2: the card says in plain words what will change, Garmin's own
@@ -1085,6 +1105,7 @@ TARJETAS = {
     "importar_desplazamiento": _tarjeta_importar_desplazamiento,
     "proponer_practica": _tarjeta_proponer_practica,
     "corregir_despertar": _tarjeta_corregir_despertar,
+    "proponer_meta_musculo": _tarjeta_proponer_meta_musculo,
 }
 
 
