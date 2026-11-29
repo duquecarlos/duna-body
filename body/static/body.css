@@ -132,6 +132,7 @@ a.card:active{background:var(--wash)}
 .chip.warn{background:var(--amber-tint);color:var(--amber-deep)}
 .chip.night{background:var(--night-tint);color:var(--night)}
 .chip.off{background:var(--wash);color:var(--ink2)}
+.chip.new{background:color-mix(in srgb,var(--info) 16%,transparent);color:var(--info)}
 .bar{height:6px;background:var(--inset);border-radius:999px;overflow:hidden;margin:8px 0 4px}
 .bar span{display:block;height:100%;background:var(--body)}
 .card-group{margin-bottom:10px}

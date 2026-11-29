@@ -82,6 +82,31 @@
   <span class="chev">›</span>
 </a>
 
+{% if checkin_hoy %}
+<div class="card" id="checkin-hoy">
+  <div class="q">{{ t('checkin_hoy.titulo', titulo=checkin_hoy.titulo, minutos=checkin_hoy.minutos, hora=checkin_hoy.hora) }} <span class="chip new">{{ t('checkin_hoy.chip_nueva') }}</span></div>
+  <form method="post" action="/day/{{ checkin_hoy.day }}/entreno/{{ checkin_hoy.source_id }}/checkin" class="mt-6">
+    <input type="hidden" name="volver" value="/">
+    {% if checkin_hoy.checkin.nota %}<p class="note mt-0">{{ checkin_hoy.checkin.nota }}</p>{% endif %}
+    {% for p in checkin_hoy.checkin.preguntas %}
+    <div class="q {{ 'mt-12' if not loop.first else '' }}">{{ p.texto }}</div>
+    <div class="pregunta-pills mt-6">
+    {% for o in p.opciones %}
+    <label class="pregunta-pill">
+      <input type="radio" name="{{ p.clave }}" value="{{ o.clave }}" {% if o.seleccionada %}checked{% endif %}>
+      <span>{{ o.texto }}</span>
+    </label>
+    {% endfor %}
+    </div>
+    {% endfor %}
+    <div class="row gap-8 justify-start flex-wrap mt-8">
+      <button class="btn" type="submit">{{ checkin_hoy.checkin.guardar_txt }}</button>
+      <a class="taplink" href="/day/{{ checkin_hoy.day }}/entreno/{{ checkin_hoy.source_id }}#checkin">{{ t('checkin_hoy.ver_sesion') }}</a>
+    </div>
+  </form>
+</div>
+{% endif %}
+
 {% if vence %}
 <div class="card">
   <div class="q">{{ vence.titulo }}</div>

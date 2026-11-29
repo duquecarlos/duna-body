@@ -25,6 +25,7 @@ from ..baselines import baseline
 from ..desplazamiento_import import FUENTE as _FUENTE_COMMUTE
 from ..i18n import T
 from . import comun, experimentos
+from . import entreno_sesion as entreno_sesion_rutas
 from . import garmin as garmin_rutas
 
 router = APIRouter()
@@ -957,6 +958,50 @@ def _ventana_dia_ctx(t: T, conn, person_id: int, d: date) -> dict:
     return ctx
 
 
+# ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: how long after a session ends Hoy still offers its own
+# check-in card -- a session from yesterday evening still shows on this morning's first open, an
+# older one does not nag.
+CHECKIN_HOY_HORAS = 36
+
+
+def _checkin_hoy_candidatas(conn, person_id: int) -> list[dict]:
+    """Ruling 4: one bounded query, the newest few activities with a known start -- never a scan
+    per day. The exact CHECKIN_HOY_HORAS window is checked in Python below, in the person's own
+    timezone, same merge-linked-pair fold Hoy's own `_actividades_hoy` already applies."""
+    rows = db.merge_linked_training(conn.execute(
+        "SELECT * FROM activity WHERE person_id = ? AND start_local IS NOT NULL "
+        "ORDER BY start_local DESC LIMIT 5", (person_id,)).fetchall())
+    return [dict(r) for r in rows]
+
+
+def _checkin_hoy_ctx(t: T, conn, person_id: int, person: dict) -> dict | None:
+    """Ruling 1: the person's own most recent activity whose check-in set is non-empty, has no
+    stored answer, and ended within CHECKIN_HOY_HORAS -- at most one card. Ruling 2: reuses
+    entreno_sesion_rutas._checkin_ctx exactly as the session page calls it (one builder, two
+    screens, so the two cards can never disagree) -- never a second, independent read of the
+    person's own question set or saved answers."""
+    tz = ZoneInfo(person.get("timezone") or "America/Bogota")
+    ahora = datetime.now(tz)
+    for a in _checkin_hoy_candidatas(conn, person_id):
+        if not a.get("duration_s"):
+            continue
+        inicio = datetime.fromisoformat(a["start_local"]).replace(tzinfo=tz)
+        fin = inicio + timedelta(seconds=a["duration_s"])
+        if ahora - fin > timedelta(hours=CHECKIN_HOY_HORAS):
+            continue
+        checkin = entreno_sesion_rutas._checkin_ctx(t, conn, person_id, a, False)
+        if not checkin["preguntas"] or checkin["guardado"]:
+            continue
+        return {
+            "day": a["day"], "source_id": a["source_id"],
+            "titulo": entreno_sesion_rutas._nombre(t, a),
+            "minutos": t.num(round(a["duration_s"] / 60)),
+            "hora": fin.strftime("%H:%M"),
+            "checkin": checkin,
+        }
+    return None
+
+
 @router.get("/")
 @comun._cierra_conexion
 def today(background_tasks: BackgroundTasks, person_id: int = Depends(identity.current_person_id)):
@@ -1051,7 +1096,8 @@ def today(background_tasks: BackgroundTasks, person_id: int = Depends(identity.c
                    objetivos_nutriente=_objetivos_nutriente_ctx(t, conn, defs, person_id, day, es_hoy),
                    comida_compartida_pendientes=_comida_compartida_pendientes_ctx(t, conn, defs, person_id),
                    dolor_manana=_dolor_manana_hoy_ctx(t, conn, person_id, today_local),
-                   escala_dolor=_ESCALA_DOLOR_MANANA)
+                   escala_dolor=_ESCALA_DOLOR_MANANA,
+                   checkin_hoy=_checkin_hoy_ctx(t, conn, person_id, person))
 
 
 @router.post("/periodo/{period_id}/sigue")
