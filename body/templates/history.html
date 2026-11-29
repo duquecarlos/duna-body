@@ -8,7 +8,7 @@
 
 <div class="card">
   <div class="q">{{ hero_finding or t('history.no_findings') }}</div>
-  <p class="note mt-6 mb-0">{{ gap_line }} · {{ t('history.activities_count', n=activity_count) }}</p>
+  <p class="note mt-6 mb-0">{{ gap_line }}&nbsp;· {{ t('history.activities_count', n=activity_count) }}</p>
   {% if periodo_line %}<p class="note mt-6 mb-0">{{ periodo_line }}</p>{% endif %}
 </div>
 
@@ -43,7 +43,7 @@
 
 {% macro month_row(m) %}
 <a href="{{ m.href }}" class="block mt-10 no-underline month-row">
-  <div class="row k"><span>{{ m.month }}</span><span>{{ m.minutes }} · {{ m.sessions }}</span></div>
+  <div class="row k"><span>{{ m.month }}</span><span>{{ m.minutes }}&nbsp;· {{ m.sessions }}</span></div>
   <svg class="stage" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">{% set ns = namespace(x=0) %}{% for s in m.segs %}<rect x="{{ ns.x }}" y="0" width="{{ s.pct }}" height="10" class="{{ s.cls }}"><title>{{ s.label }}</title></rect>{% set ns.x = ns.x + s.pct %}{% endfor %}</svg>
 </a>
 {% endmacro %}
@@ -52,7 +52,7 @@
 <div class="card">
   <div class="q">{{ t('history.training_q') }}</div>
   <div class="legend mt-10">
-    {% for ty in training.types %}<span><i class="{{ ty.cls }}"></i>{{ ty.label }} · {{ ty.minutes }}{% if ty.km %} · {{ ty.km }}{% endif %}</span>{% endfor %}
+    {% for ty in training.types %}<span><i class="{{ ty.cls }}"></i>{{ ty.label }}&nbsp;· {{ ty.minutes }}{% if ty.km %}&nbsp;· {{ ty.km }}{% endif %}</span>{% endfor %}
   </div>
   <div class="cols-historia">
   {% for m in training.months %}{{ month_row(m) }}{% endfor %}
@@ -132,7 +132,7 @@
 {% if shift.has_shifts %}
 {% for k in shift.kinds %}
 <div class="shift {{ k.kind }} block">
-  <div class="q">{{ k.kind_label }} · {{ k.days }}</div>
+  <div class="q">{{ k.kind_label }}&nbsp;· {{ k.days }}</div>
   <div class="grid2 grid3">
     {% for m in k.metrics %}<div class="card"><div class="k">{{ m.label }}</div><div class="fig">{{ m.value }}{% if m.unit %}<span class="u">{{ m.unit }}</span>{% endif %}</div></div>{% endfor %}
   </div>

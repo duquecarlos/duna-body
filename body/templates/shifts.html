@@ -168,7 +168,7 @@
     {% for f in ultima.filas %}
     <tr>
       <td>{{ f.label }}</td>
-      <td class="nw">{{ f.valor }} <strong>{{ f.direccion }}</strong>{% if f.veredicto %} · {{ f.veredicto }}{% endif %}</td>
+      <td class="nw">{{ f.valor }} <strong>{{ f.direccion }}</strong>{% if f.veredicto %}&nbsp;· {{ f.veredicto }}{% endif %}</td>
     </tr>
     {% endfor %}
   </table>

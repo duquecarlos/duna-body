@@ -45,7 +45,7 @@
   <div class="q">{{ c.question }}</div>
   {% if c.subtitle %}<p class="sub mt-2 mb-8">{{ c.subtitle }}</p>{% endif %}
   <div class="row items-end">
-    <div>{% if c.est and c.last30 != '—' %}<span class="approx fig">≈</span>{% endif %}<span class="fig">{{ c.last30 }}</span><span class="u">{{ c.unit }} · {{ fig_label }}</span></div>
+    <div>{% if c.est and c.last30 != '—' %}<span class="approx fig">≈</span>{% endif %}<span class="fig">{{ c.last30 }}</span><span class="u">{{ c.unit }}&nbsp;· {{ fig_label }}</span></div>
     <div class="delta {{ c.cls }} text-right">{{ c.delta }}</div>
   </div>
   {{ c.svg|safe }}

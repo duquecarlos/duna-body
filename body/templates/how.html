@@ -18,7 +18,7 @@
 {% endif %}
 <p class="note">{{ t('how.version', v=version) }}</p>
 {% else %}
-<div class="top"><div><h1>{{ t('how.title') }}</h1><p class="sub">{{ date_long }} · {{ t('how.sub') }}</p></div>
+<div class="top"><div><h1>{{ t('how.title') }}</h1><p class="sub">{{ date_long }}&nbsp;· {{ t('how.sub') }}</p></div>
 <a class="btn" href="/" aria-label="{{ t('nav.today') }}">✕</a></div>
 <div class="card">
   {% if r.score is not none %}<div><span class="approx fig">≈</span><span class="fig">{{ r.score }}</span><span class="u">{{ t('unit.of100') }}</span> <span class="chip {{ r.band }}">{{ t('band.' ~ r.band) }}</span></div>{% endif %}

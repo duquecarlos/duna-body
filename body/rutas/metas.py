@@ -377,7 +377,7 @@ def _plan_checkpoint_ctx(t: T, defs: dict, c: dict) -> dict:
     for crit in c["criterios"]:
         ccls, cchip = _plan_estado_chip(t, crit["estado"] or "pendiente")
         criterios.append({
-            "target": _plan_target_txt(t, defs, crit["medida"], crit["sentido"], crit["valor"]),
+            "target": capitalizar(_plan_target_txt(t, defs, crit["medida"], crit["sentido"], crit["valor"])),
             "real": _plan_real_txt(t, defs, crit["medida"], crit["real"]) if crit["estado"] else None,
             "cls": ccls, "chip": cchip,
         })
@@ -406,7 +406,7 @@ def _build_plan_ctx(conn, t: T, defs: dict, g, person_id: int, today: date, sema
     for linea in semana_data["lineas"]:
         cls, chip = _plan_estado_chip(t, linea["estado"])
         lineas.append({
-            "target": _plan_target_txt(t, defs, linea["medida"], linea["sentido"], linea["valor"]),
+            "target": capitalizar(_plan_target_txt(t, defs, linea["medida"], linea["sentido"], linea["valor"])),
             "real": _plan_real_txt(t, defs, linea["medida"], linea["real"]),
             "cls": cls, "chip": chip, "zona_nota": _plan_zona_nota(t, linea), "nota": linea.get("nota"),
         })

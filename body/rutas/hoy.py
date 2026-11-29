@@ -1209,7 +1209,7 @@ def how(day: str, person_id: int = Depends(identity.current_person_id)):
         href = (_tendencias_href(metric_key, "como", d.isoformat(), today_local)
                 if metric_key and p.value is not None else None)
         parts.append({"label": label[:1].upper() + label[1:], "value": value, "ref": ref, "ref_note": ref_note,
-                      "score": t.num(p.subscore), "weight": f"{round(p.weight * 100)} %", "href": href})
+                      "score": t.num(p.subscore), "weight": f"{round(p.weight * 100)} %", "href": href})
     missing = [t("part." + m) for m in r.missing]
     return comun._render("how.html", t=t, tab="today", r=r, parts=parts, date_long=t.long_date(d),
                    missing=[m[:1].upper() + m[1:] for m in missing], turnos=turnos_on)
