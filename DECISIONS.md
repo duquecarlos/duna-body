@@ -37918,3 +37918,190 @@ Open follow-ups: **BODY-CUERPO-REPORTE-BLOQUE-1** -- a report screen reading thi
 unblocked (`horizonte.series_por_musculo_semana` exists to read). **BODY-ENTRENO-BLOQUE-TIPO-1** -- a typed
 block (4/8/12-week, with its own named phases) waits on Carlos's own vocabulary for block types, not re-derived
 here.
+
+## BODY-ENTRENO-BLOQUE-TIPO-1: a training-block TYPE, its weekly factor, and the plan screen's own week strip
+
+Carlos's own idea again, same quote as BODY-ENTRENO-BLOQUE-MUSCULO-1's own entry, and that slice's last open
+follow-up: a training block's own TYPE, waiting on Carlos's vocabulary. His exact words, relayed by the desk,
+once asked what types to seed: *"Just A, whatever we need later."* -- read as "seed a small, sensible set now;
+the table is open to more, never a code change."
+
+**Ruling 1, the table.** `bloque_tipo` (Tier 1, `body/db.py`'s `SCHEMA`, guarded-CREATE): `clave TEXT PRIMARY
+KEY, nombre_i18n TEXT NOT NULL, progresion_json TEXT NOT NULL CHECK (json_valid(progresion_json)), version
+INTEGER NOT NULL DEFAULT 1, activo INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1)), orden INTEGER NOT
+NULL` -- a catalog table, data like `period_kind`, placed in `SCHEMA` AFTER every `horizonte_*` table rather
+than beside `horizonte_fase` (its first home): `tests/test_plan_esquema.py`'s own `_pre_fases_schema` splices
+`SCHEMA`'s own text to rebuild the shape main had right before BODY-PLAN-FASES-2, between that slice's own two
+markers, and a table placed inside that span would have vanished from the "older" fixture along with
+`horizonte_fase` -- caught by that test going red, moved once, never touched again. Seeded with FOUR rows
+(`BLOQUE_TIPOS` in `db.py`, `INSERT OR IGNORE` on `init()` -- unlike `period_kind`'s own `ON CONFLICT DO
+UPDATE`, on purpose: a person's own deactivation or reorder of a type is never overwritten by a later start):
+`lineal` (+5%/week, a deload at 0.6 every 4th week), `ondulante` (a 3-week wave 1.0/0.85/1.1, the same every-
+4th-week deload), `bloques` (three phases -- accumulate 1.15, intensify 0.9, peak 0.7 -- read from the goal's
+own `horizonte_fase.orden`, never its own deload), `mantenimiento` (a flat 0.8, every week). `progresion_json`
+is read by ONE interpreter, `db.factor_bloque_tipo(progresion, semana_n, fase_orden)`, a small closed `modo`
+switch (`lineal`, `patron`, `fases`, `plano`) returning `(factor, es_descarga)`; `fase_orden` is the SAME
+0-based `orden` column every other phase reader in this app indexes by (`crear_plan_horizonte`/
+`ampliar_plan_horizonte`'s own `orden=i` from `enumerate`) -- a off-by-one against that convention was caught
+by this slice's own hand-verified week-by-week test table before it ever reached a commit, fixed at the
+source rather than worked around in a caller. A fifth type is one row and two i18n strings, never a new
+`if`/`elif`. `db.semana_n_bloque(start_day, day)` is the block's own 1-based week number, Monday-counted from
+the goal's own `start_day` -- public, since `horizonte.info_bloque` (ruling 6) needs the SAME number the
+muscle reader uses, so a plan's week number never disagrees between the two.
+
+**Ruling 2, nothing new on the chequeo/medida side.** This slice adds no weekly-target vocabulary of its own;
+`horizonte.MEDIDAS`/`validar_medida` are untouched.
+
+**Ruling 3, `goal.bloque_tipo`.** One nullable, additive column (Tier 1, `_GOAL_COLUMNS`, guarded-`ALTER`),
+`REFERENCES bloque_tipo(clave)`, meaningful only on a horizon-SHAPED goal (`kind = 'milestone'` and
+`horizonte_goal_id IS NULL` -- never a child goal of another horizon). `horizonte.validar_bloque_tipo_clave`
+(an ACTIVE row of `bloque_tipo`, read live, never a copied enum) and `horizonte.validar_bloque_tipo` (the shape
+check, then the clave check) are the two validators, the same naming-the-field-first convention
+`validar_region_musculo` already follows. `db.establecer_bloque_tipo` is the one plain-`UPDATE` writer, the
+same reasoning `actualizar_fase_horizonte` already gives for a column with no append-only history of its own.
+
+**Ruling 4, the muscle reader's own factor.** `db.metas_musculo_vigentes_de_goal` (BODY-ENTRENO-BLOQUE-
+MUSCULO-1's own reader) now returns, per region, a dict `{series_semana, factor, semana_n, es_descarga}` --
+`series_semana` is ALREADY `series_semana x factor(type, week, phase)`; a goal with no type carries `factor =
+1.0, es_descarga = False` and the plain `series_semana`, MUSCULO-1's own number byte for byte (pinned by its
+own test). `horizonte.series_por_musculo_semana` and `musculo.compute` (through `objetivo_musculo_por_region`)
+both took the one-line change their own callers needed (`meta = metas[region]["series_semana"]` /
+`objetivo_info["series_semana"] if objetivo_info else None`) -- no change to either's own branching, exactly
+MUSCULO-1's own "no change of their own" read literally about the formulas, not the extraction line.
+`musculo.VERSION` becomes `"musculo-v3"` (the reason: the per-region figure it now reads can carry a block
+type's own factor).
+
+**Ruling 5, the tools.** `proponer_tipo_bloque` (tipo `propuesta`, nivel `ninguno`): params `goal_id`, `tipo`
+-- `tipo` carries NO `"enum"` in its JSON-Schema (unlike `region` on `proponer_meta_musculo`, a genuinely
+fixed anatomy): an enum would make `_validar_parametros` itself reject a type added only to the table, before
+this tool's own live-table validator ever ran, defeating ruling 1's own "never a code change". Update-shaped
+like `corregir_fase`: `antes` carries the goal's own `bloque_tipo` as it stood before (possibly `None`), so
+undo is another plain write, never a rewrite of a history this column never had. Refuses another person's
+goal, an inactive or unknown clave, and a non-horizon goal (a metric goal, or a milestone that is itself
+already a child of another horizon), through `horizonte.validar_bloque_tipo`. `proponer_plan` and
+`ampliar_plan` both gained an optional `bloque_tipo`: `proponer_plan` validates only the clave (a fresh plan
+is horizon-shaped by construction, no goal row yet to check); `ampliar_plan` validates the full shape+clave
+against the goal it already has in hand. `db.crear_plan_horizonte` writes it at creation;
+`db.ampliar_plan_horizonte` writes it through the SAME `UPDATE` `establecer_bloque_tipo` would, returning
+`bloque_tipo_anterior` (the value as it stood before) so the proposal's own generic "any non-`goal_id` key
+`aplicar` returns merges into `despues_json`" mechanism gives `ampliar_plan`'s own undo a restore value for
+free, no schema change for it. The tool's own description names the four seeded types and their ES labels,
+built from `db.BLOQUE_TIPOS` + a translator (`T(idioma)`, `idioma` a variable, never the literal `T("es")`:
+`tests/test_i18n_paridad.py`'s own literal-key scanner reads any `[Tt]("key")` as a lookup of KEY "key", and
+very nearly read this construction as a lookup of the key "es") at import time, a documented, deliberate
+reading of "generated from the table" rather than a live per-call DB read -- the call chain from `mcp.py`
+through `herramientas.disponibles` carries no `conn`, and threading one through would touch two files outside
+this slice's declared surface for a cosmetic difference only (a 5th type still works through the tool itself,
+just not NAMED in its description until a future slice threads that read through).
+
+**Ruling 6, the plan screen.** `horizonte.info_bloque(conn, horizonte_goal_id, day)` -- `None` when the goal
+carries no type at all (the screen renders exactly as before this slice) -- returns the type's own
+`nombre_i18n` KEY, `semana_n`, `semana_total`, `factor`, `es_descarga`, and one entry per week of the whole
+block (`n`, `estado` in `hecha|actual|futura`, `es_descarga`), the SAME `factor_bloque_tipo` call the muscle
+reader uses, so the strip's own deload weeks always agree with the card's. `body/rutas/metas.py`'s
+`_plan_bloque_ctx` builds the subtitle («{tipo} · semana {n} de {total}» / «{tipo} · week {n} of {total}»),
+the deload chip, the "Metas al {pct}%..." line, and the strip's own per-week class/aria text (one word per
+week, `descarga > actual > hecha > futura`). `goal.html` renders the subtitle under the title, the strip right
+under the `.top` block (`.bloque-semanas`/`.bloque-semana-cell`, no inline style, reusing `--night-tint` for a
+deload week the same way `.habit-week-cell` already does), and the chip/line on the muscle card's own title
+row. New i18n keys: `goals.plan.bloque_subtitulo`, `bloque_descarga_chip`, `bloque_descarga_pct`,
+`bloque_semana_hecha/actual/futura/descarga`, `bloque_semana_aria`, `bloque_tipo.lineal/ondulante/bloques/
+mantenimiento`, `asistente.propuesta.titulo.proponer_tipo_bloque`, `asistente.propuesta.tipo_bloque_ninguno`,
+ES and EN.
+
+**Ruling 9, a side fix from a desk review.** A muscle name must capitalize when it STARTS a line (the plan
+card's own region label, the proposal card's own region summary) but stay lowercase mid-sentence
+(`cuerpo.grupo.*`'s other uses, e.g. `body/rutas/hoy.py`, left untouched). New `body/i18n/__init__.py`
+function `capitalizar(s)` -- upper-cases ONLY the first character, never `.capitalize()` (lower-cases the
+rest: "espalda alta" -> "Espalda alta" is wanted, not ".capitalize()"'s own result there, which happens to
+match, but "deltoides_post" would not) or `.title()` (would upper-case a second word). Used in
+`body/rutas/metas.py`'s `_plan_musculo_ctx` and `body/rutas/asistente.py`'s
+`_tarjeta_proponer_meta_musculo`, the two places a region name starts a line.
+
+**Ruling 20 (docs/DESIGN.md).** "A vocabulary is data, not a code branch" -- names `period_kind` and
+`bloque_tipo` as the two instances of the same pattern: a closed set of named things a person picks from is
+rows in its own small table, each with an i18n key and whatever small, typed properties the reader needs; the
+reader is ONE interpreter of that shape.
+
+**Touched outside the declared surface, each a mechanical consequence, same standing reason the immediately
+preceding sibling slice's own ledger entry gives.** `body/mudanza.py`'s catalog-table exemption list
+(`SKIPPED_TABLES["bloque_tipo"] = "catalog"`) and its own test's "older schema" fixture (`tests/
+test_mudanza.py`: `bloque_tipo` dropped alongside the six `horizonte_*` tables, the "N tablas nuevas" count
+moving 6 -> 7). Five literal tool-name lists needed `proponer_tipo_bloque`: `test_agente_registro.py`
+(`len(HERRAMIENTAS)` 64 -> 65, and its own `PROPUESTA_NOMBRES` set), `test_agente_conformidad.py`
+(`_argumentos`), `test_agente_bucle.py` and `test_agente_propuestas.py` (their own expected-tool sets), and
+`test_mcp.py` (one more `assertIn`). `body/privacidad.py` and `tests/test_persona_fuga.py` needed NO change:
+`bloque_tipo` carries no `person_id` column, so both census scans (`privacidad.person_tables`, the leak-
+sweep's own same-shaped scan) skip it automatically, the same as `period_kind`.
+
+**Tests.** `tests/test_bloque_tipo.py` (new, 39 tests, invented demo data only, two people, `tests/
+_isolate.py` first): the four rows seed active in `orden` order and re-running `init()` never overwrites a
+person's own edit to one; a fifth row needs no code change through `validar_bloque_tipo_clave` and through the
+tool itself; `factor_bloque_tipo` hand-verified week-by-week for `lineal` and `ondulante` (weeks 1-9, deloads
+landing on 4 and 8), `bloques` reading the phase's own 0-based `orden`, `mantenimiento` flat, and an unknown
+`modo` raising; `semana_n_bloque` counts Mondays, not calendar days; `validar_bloque_tipo`/`_clave` refuse an
+unknown clave, an inactive one, a metric goal, and a child goal of another horizon, and accept a horizon goal
+with an active clave; a goal with no type gives MUSCULO-1's own numbers byte for byte (`factor=1.0,
+semana_n=0, es_descarga=False`), `lineal` and `mantenimiento` scale `series_semana` correctly including at a
+deload week, `bloques` reads the covering phase, `series_por_musculo_semana` uses the adjusted target, and two
+people never mix; `musculo.compute` reads the type-adjusted figure and reports `musculo-v3`; the tool stores
+nothing until applied, undo restores the goal's previous type including `None`, refuses another person's
+goal/an inactive type/a non-horizon goal, a fifth type works through the tool with no code change, and the
+registry lists it correctly; `proponer_plan`/`ampliar_plan` set the type (creation and update), refuse an
+unknown type, and `ampliar_plan`'s own undo restores the previous type; `info_bloque` is `None` with no type
+and reports the right week/total/deload weeks with one type; the card renders the subtitle/strip/chip/line in
+both languages and omits them with no type; `capitalizar` upper-cases only the first character, the empty
+string is unchanged, and both the plan card's region label and the proposal card's region summary render
+capitalized.
+
+**Deviations from the most literal reading of the spec, each a mechanical consequence of a measurement, not a
+scope widening.** (1) `tipo`'s own `_PARAM_PROPONER_TIPO_BLOQUE`/`_PARAM_PROPONER_PLAN`/
+`_PARAM_AMPLIAR_PLAN` JSON-Schema carries no `"enum"` (ruling 5's own reasoning above) -- a deliberate,
+documented choice, not an oversight. (2) The tool's own description text is generated from `db.BLOQUE_TIPOS`
+(the Python seed list) rather than a live per-call read of the `bloque_tipo` table, since the call chain
+carries no `conn` to read with (ruling 5 above) -- genuine DB-level extensibility is preserved through the
+validator path regardless. (3) `bloque_tipo`'s own `CREATE TABLE` sits in `SCHEMA` after every `horizonte_*`
+table rather than beside `horizonte_fase` (ruling 1 above), moved once a test caught the `_pre_fases_schema`
+text-splicing collision. (4) The tool's own ES translator is built as `T(idioma)` with `idioma` a plain
+variable, never the literal `T("es")` (ruling 5 above), after `tests/test_i18n_paridad.py`'s own literal-key
+scanner read that literal as a lookup of the key "es". (5) `body/mudanza.py`, `tests/test_mudanza.py` and five
+literal tool-name-list test files, outside the declared `touches`, for the mechanical reasons given above.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`, run module-by-module across many
+foreground chunks (each inside its own 600s call) on the final tree: every one of the 260 `tests/test_*.py`
+modules ran to a clean `OK` at least once after this slice's own fixes (the one pre-existing `skipped=1` seen
+along the way, never touched here), and the set of modules run was checked against `unittest.TestLoader().
+discover('tests', top_level_dir='.').countTestCases()` taken independently on the final tree (**6197**) --
+every discovered module appears in the run set with no module left out and no module typo'd in, reconciled by
+full module coverage rather than by summing chunk totals (several modules were re-run more than once, after a
+fix). Three real defects were caught and fixed by this gate, each on code this slice's own commits introduced,
+never on `main` as it stood before this slice: the `propuesta_agente.accion` CHECK constraint had no
+`'proponer_tipo_bloque'` entry (a twenty-second widening, `_propuesta_agente_needs_tipo_bloque_rebuild`, the
+same reusable `_rebuild_propuesta_agente_table` every earlier widening uses); the `fases` mode's own
+`por_fase` indexing read `fase_orden` as 1-based against a column populated 0-based everywhere else in this
+app (deviation 3's own table-position fix, above, and the off-by-one fix under ruling 1); and the schema-
+splicing collision under deviation 3.
+
+**Customer bytes.** New strings: the eleven `goals.plan.bloque_*` keys (subtitle, chip, strip), the four
+`bloque_tipo.*` labels, and the two `asistente.propuesta.*` keys (the new tool's own title and "no type"
+label), ES and EN, listed in ruling 6 above. **Schema.** One new table, `bloque_tipo` (ruling 1), one new
+nullable column, `goal.bloque_tipo` (ruling 3). Merge policy A's first two conditions both apply -- stopped on
+exactly the terms this spec's own approval reason addresses: "The orchestrator approves the strings, the four
+rows' progression values and the tool description drafted below: you may merge." No cross-repo contract
+touched.
+
+No password, token, session secret or health figure of a real person was read, printed, or written anywhere in
+this slice's own work.
+
+Slice commit `6e50ca00f4f6292d7337b4ec67f5bb05cbb5d6d4` (code and tests) on
+`feat/body-entreno-bloque-tipo-1` (branched from `main` at `c0fc6d8c8e9946ee8cfbdbbec5c4629bba9e066f`).
+
+Merged into `main` with `--no-ff` at `cd058a2e60d587f5cebf604a3844120d73f615b0`; its tree
+(`a00ce7b8c77e536a7bac7a6b78c2260f93a86f59`) matches the slice branch's own tip tree exactly (`git diff`
+empty), so the gate run above, taken on the final tree before the merge, carries over. Branch deleted,
+repository left on `main`.
+
+Open follow-ups: **BODY-CUERPO-REPORTE-BLOQUE-1** -- unchanged, still unblocked and still not picked up here.
+A live per-call read of `bloque_tipo` for the tool's own description text (deviation 2 above) waits on
+`body/agente/bucle.py`/`cliente.py` carrying a `conn` through the tool-spec call chain -- not threaded here,
+since it would touch two files outside this slice's declared surface for a cosmetic difference only.
