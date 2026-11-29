@@ -440,9 +440,11 @@ class ValueTextAnguloTest(unittest.TestCase):
 class TinteYLienzoOscuroTest(unittest.TestCase):
     """BODY-CUERPO-SPIN-TINTE-OSCURO-1 ruling 1/2: the tint multiplies in both themes (no dark-theme
     `screen` override left in body.css), and the spin's own stage colour, declared with the mock's
-    two paper values, is used by `.cuerpo3d-track`. BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1 renamed
-    that variable to `--figura-lienzo` once `.cuerpo-vista-track` (the 2D figure) started sharing it
-    too -- both tracks now resolve to the same light paper in both themes."""
+    two paper values, is used by `.giro-escena` (BODY-CUERPO-GIRO-ESCENARIO-1 ruling 1: the stage
+    carries the background now, not the unclipped `.cuerpo3d-track` container). BODY-CUERPO-VISTA-
+    TEMA-OSCURO-1 ruling 1 renamed that variable to `--figura-lienzo` once `.cuerpo-vista-track`
+    (the 2D figure) started sharing it too -- both stages now resolve to the same light paper in
+    both themes."""
 
     def setUp(self):
         self.css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
@@ -467,9 +469,9 @@ class TinteYLienzoOscuroTest(unittest.TestCase):
         self.assertEqual(m_dark.group(1).upper(), "#ECE4D9")
         self.assertNotEqual(m_light.group(1).upper(), m_dark.group(1).upper())
 
-    def test_cuerpo3d_track_uses_the_stage_variable(self):
-        m = re.search(r'(?<![,\w-])\.cuerpo3d-track\{([^}]*)\}', self.css)
-        self.assertIsNotNone(m, "no standalone .cuerpo3d-track rule found")
+    def test_giro_escena_uses_the_stage_variable(self):
+        m = re.search(r'(?<![,\w-])\.giro-escena\{([^}]*)\}', self.css)
+        self.assertIsNotNone(m, "no standalone .giro-escena rule found")
         self.assertIn("var(--figura-lienzo)", m.group(1))
 
     def test_cuerpo_vista_track_uses_the_same_stage_variable(self):
@@ -479,6 +481,88 @@ class TinteYLienzoOscuroTest(unittest.TestCase):
         self.assertIsNotNone(m, "no standalone .cuerpo-vista-track rule found")
         self.assertIn("var(--figura-lienzo)", m.group(1))
         self.assertNotIn("var(--wash)", m.group(1))
+
+
+class EscenaEsLaTarimaTest(unittest.TestCase):
+    """BODY-CUERPO-GIRO-ESCENARIO-1: the orchestrator's 375px pass found the 3D spin cutting the
+    figure at the shins and hiding its own controls, because `.cuerpo3d-track` (the container) was
+    the clipped box while the layer picker, dial, vista buttons, legend and captions all sat inside
+    it. The clip now moves to `.giro-escena` (the button holding the frames and canvases), sized to
+    the frames' own 816/1432 ratio -- the container keeps `hidden`/its name for giro.js and
+    giro-interruptor.js, but carries no clip of its own, so nothing around the scene is cut."""
+
+    def setUp(self):
+        self.css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
+        self.html = (ROOT / "body" / "templates" / "_cuerpo_vista.html").read_text(encoding="utf-8")
+        self.css_sin_comentarios = re.sub(r"/\*.*?\*/", "", self.css, flags=re.S)
+
+    def _reglas_de(self, selector_exacto):
+        patron = r"(?<![,\w-])" + re.escape(selector_exacto) + r"\{([^}]*)\}"
+        return re.findall(patron, self.css_sin_comentarios)
+
+    def test_cuerpo3d_track_carries_no_clip_of_its_own(self):
+        reglas = self._reglas_de(".cuerpo3d-track")
+        self.assertTrue(reglas, "no standalone .cuerpo3d-track rule found")
+        for cuerpo in reglas:
+            self.assertNotIn("overflow:hidden", cuerpo)
+            self.assertNotIn("aspect-ratio", cuerpo)
+            self.assertNotIn("max-height", cuerpo)
+            self.assertNotIn("border-radius", cuerpo)
+
+    def test_giro_escena_carries_the_clip(self):
+        reglas = self._reglas_de(".giro-escena")
+        self.assertTrue(reglas, "no standalone .giro-escena rule found")
+        unido = " ".join(reglas)
+        self.assertIn("overflow:hidden", unido)
+        self.assertIn("aspect-ratio:816/1432", unido)
+
+    def test_no_max_height_rule_names_the_track_any_more(self):
+        for m in re.finditer(r"([^{}]+)\{([^}]*)\}", self.css_sin_comentarios):
+            selector, cuerpo = m.group(1), m.group(2)
+            if "max-height" in cuerpo:
+                self.assertNotIn("cuerpo3d-track", selector,
+                                  f"{selector.strip()!r} still caps .cuerpo3d-track, not .giro-escena")
+
+    def test_every_track_max_height_cap_now_names_the_stage(self):
+        """Desktop (78vh/720px), the Shifts/Trends compacta variant, and the phone 60svh cap --
+        all three moved from `.cuerpo3d-track` to `.giro-escena` (ruling 2). Checked as compacted
+        CSS text, the same way tests/test_hoy_escritorio.py's own CSS tests do."""
+        compacto = self.css.replace(" ", "").replace("\n", "")
+        self.assertIn(".hoy-figura.giro-escena{max-height:min(78vh,720px)}", compacto)
+        self.assertIn(".hoy-figura-compacta.giro-escena{max-height:var(--hoy-figura-compacta-max)}",
+                       compacto)
+        self.assertIn(
+            "@media(max-width:767.98px){.hoy-figura.giro-escena{max-height:60vh;max-height:60svh}}",
+            compacto)
+
+    def _bloque_cuerpo3d_track(self):
+        """The whole `<div class="cuerpo3d-track" ...>...</div>`, found by counting div open/close
+        tags rather than `{% endif %}` -- the layer buttons' own inline `{% if loop.first %}` and
+        the objetivo caption's inline `{% if %}`/`{% endif %}` inside this block would otherwise
+        make the first literal `{% endif %}` found land well before the block's real end."""
+        inicio = self.html.index('<div class="cuerpo3d-track"')
+        i = self.html.index(">", inicio) + 1
+        profundidad = 1
+        while profundidad > 0:
+            siguiente_apertura = self.html.find("<div", i)
+            siguiente_cierre = self.html.index("</div>", i)
+            if siguiente_apertura != -1 and siguiente_apertura < siguiente_cierre:
+                profundidad += 1
+                i = siguiente_apertura + 4
+            else:
+                profundidad -= 1
+                i = siguiente_cierre + len("</div>")
+        return self.html[inicio:i]
+
+    def test_layer_picker_and_controls_are_not_descendants_of_the_stage(self):
+        bloque = self._bloque_cuerpo3d_track()
+        inicio_escena = bloque.index('class="giro-escena"')
+        fin_escena = bloque.index("</button>", inicio_escena)
+        dentro_escena = bloque[inicio_escena:fin_escena]
+        fuera_escena = bloque[:inicio_escena] + bloque[fin_escena:]
+        for clase in ("giro-capas", "cuerpo-vista-btns", "giro-leyenda", "cuerpo3d-detalle"):
+            self.assertNotIn(clase, dentro_escena, f".{clase} is inside .giro-escena")
+            self.assertIn(clase, fuera_escena, f".{clase} is missing outside .giro-escena")
 
 
 if __name__ == "__main__":

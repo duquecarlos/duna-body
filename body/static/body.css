@@ -527,15 +527,19 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    `@media (prefers-reduced-motion: reduce){*{transition:none!important}}` rule above, no separate
    rule needed here. ---------- */
 .cuerpo-card{padding:16px}
-.cuerpo-vista-track,.cuerpo3d-track{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:1080/1935;touch-action:pan-y}
 /* BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1: the 2D figure sits on its own light paper in both
    themes too, now the same --figura-lienzo variable the 3D spin's stage already used (its own
    art is painted for a light ground, same reason the spin never followed --wash into dark
    theme's grey). --muted/--body are pinned here to their light-theme values as well, so anything
    drawn on this stage (the trained glow, the lesion hatch, the plan's dashed outline) keeps
    reading right in dark theme, the way .giro-escena pins --muted for the spin's own text. */
-.cuerpo-vista-track{background:var(--figura-lienzo);--muted:#6B6863;--body:#406F45}
-.cuerpo3d-track{background:var(--figura-lienzo)}
+.cuerpo-vista-track{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:1080/1935;touch-action:pan-y;background:var(--figura-lienzo);--muted:#6B6863;--body:#406F45}
+/* BODY-CUERPO-GIRO-ESCENARIO-1: `.cuerpo3d-track` is the 3D view's container, never its clip --
+   the layer picker, the dial, the vista buttons, the legend and the captions sit in flow around
+   the stage, so the container stays unclipped, position:relative only for its own in-flow
+   children. The box that clips -- border-radius, overflow, aspect-ratio, the stage background,
+   every max-height cap -- moves to `.giro-escena` below, exactly the box the spin frames fill. */
+.cuerpo3d-track{position:relative;touch-action:pan-y}
 .cuerpo-vista[data-recorte="torso"] .cuerpo-vista-track{aspect-ratio:343/260}
 .cuerpo-vista[data-recorte="cabeza"] .cuerpo-vista-track{aspect-ratio:343/240}
 .cuerpo-vista-capa{position:absolute;inset:0;opacity:0;transition:opacity .25s}
@@ -579,21 +583,26 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 
 /* BODY-CUERPO-SPIN-HOY-1: the 2D/switch -- same pill shape as `.cuerpo-vista-btn` so it reads as
    part of the same card. `.cuerpo3d-track` keeps its own name from the viewer this replaces
-   (tests/test_hoy_escritorio.py counts it by name on the page) and still shares its box (aspect
-   ratio, background, the `.hoy-figura` height cap) through the selector list above and below --
-   only what is inside it is new (the image spin's own layered scene, giro-*, further down). */
+   (tests/test_hoy_escritorio.py counts it by name on the page) -- only what is inside it is new
+   (the image spin's own layered scene, giro-*, further down). BODY-CUERPO-GIRO-ESCENARIO-1: the
+   box itself (aspect ratio, background, the `.hoy-figura` height cap) is `.giro-escena` below,
+   not the track, so the layer picker and the controls around the scene sit outside the clip. */
 .cuerpo3d-seg{display:inline-flex;background:var(--inset);border-radius:999px;padding:3px;margin-bottom:10px}
 .cuerpo3d-btn{all:unset;cursor:pointer;min-height:44px;min-width:44px;padding:0 14px;border-radius:999px;font:500 13px inherit;color:var(--ink2);display:inline-flex;align-items:center;justify-content:center}
 .cuerpo3d-btn.on{background:var(--card);color:var(--ink);font-weight:600}
 .cuerpo3d-btn:focus-visible{outline:2px solid var(--focus)}
 
 /* The spin's own layered scene (two frames for the crossfade, the tint canvas, the pulsing-plan
-   canvas) -- every layer fills `.cuerpo3d-track` the same way, `object-fit:contain` so a shorter
-   canvas still lines up with the frame under it. */
+   canvas) -- every layer fills `.giro-escena` the same way, `object-fit:contain` so a shorter
+   canvas still lines up with the frame under it. BODY-CUERPO-GIRO-ESCENARIO-1: `.giro-escena` is
+   now the clipped stage itself (border-radius, overflow, its own aspect ratio -- the frames' own
+   816/1432, not the old three.js viewer's 1080/1935), so the frame fills exactly the box that
+   clips, and the layer picker above it and the dial/buttons/legend/captions below it, all still
+   children of `.cuerpo3d-track`, are never cut. */
 /* The spin's stage is always the light paper (--figura-lienzo above), so the hint and loading
    text drawn on it keep the light theme's own --muted rather than following dark theme's
    lighter one. */
-.giro-escena{all:unset;display:block;position:relative;width:100%;height:100%;touch-action:pan-y;cursor:grab;--muted:#6B6863}
+.giro-escena{all:unset;display:block;position:relative;width:100%;height:100%;overflow:hidden;border-radius:12px;aspect-ratio:816/1432;touch-action:pan-y;cursor:grab;background:var(--figura-lienzo);--muted:#6B6863}
 .giro-escena.arrastrando{cursor:grabbing}
 .giro-escena img,.giro-escena canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .giro-escena img.b{opacity:0}
@@ -634,13 +643,13 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 @media (min-width:768px){
   .hoy-top{display:grid;grid-template-columns:minmax(0,1fr) clamp(var(--hoy-figura-min),var(--hoy-figura-parte),var(--hoy-figura-max));gap:16px;align-items:start}
   .hoy-figura .cuerpo-vista-track{max-height:min(78vh,720px)}
-  .hoy-figura .cuerpo3d-track{max-height:min(78vh,720px)}
+  .hoy-figura .giro-escena{max-height:min(78vh,720px)}
   /* ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: Shifts/Trends pass this SECOND class alongside
      `hoy-figura` (never in place of it -- the mobile 60svh cap and `object-fit:contain` below are
      still shared); same specificity as the rule above, so this one wins by source order alone,
      the same mechanism BODY-HOY-ESCRITORIO-1-C's own comment warns about, used on purpose here. */
   .hoy-figura-compacta .cuerpo-vista-track{max-height:var(--hoy-figura-compacta-max)}
-  .hoy-figura-compacta .cuerpo3d-track{max-height:var(--hoy-figura-compacta-max)}
+  .hoy-figura-compacta .giro-escena{max-height:var(--hoy-figura-compacta-max)}
 }
 /* Phone-only (BODY-HOY-ESCRITORIO-1-C): scoped by max-width, below the >=768px block above, so the
    desktop/tablet cap (`min(78vh,720px)`) is the one that wins from 768px -- unscoped, this rule sat
@@ -649,7 +658,7 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
   .hoy-figura .cuerpo-vista-track{max-height:60vh;max-height:60svh}
 }
 @media (max-width:767.98px){
-  .hoy-figura .cuerpo3d-track{max-height:60vh;max-height:60svh}
+  .hoy-figura .giro-escena{max-height:60vh;max-height:60svh}
 }
 .hoy-figura .cuerpo-vista-img{object-fit:contain}
 
