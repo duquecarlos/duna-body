@@ -50,7 +50,7 @@ class WholeCycleErrorRenderTest(unittest.TestCase):
         with patch("body.patron_turnos.validar",
                     side_effect=patron_turnos.PatronInvalido([{"index": None, "code": "largo_invalido"}])):
             resp = self.client.post("/shifts/patron", data=_VALID_DATA)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 400)
         self.assertIn(T("es")("patron.error.largo_invalido"), resp.text)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM shift_pattern").fetchone()[0], 0)
 
@@ -60,7 +60,7 @@ class WholeCycleErrorRenderTest(unittest.TestCase):
         with patch("body.patron_turnos.validar",
                     side_effect=patron_turnos.PatronInvalido([{"index": None, "code": "largo_invalido"}])):
             resp = self.client.post("/shifts/patron", data=_VALID_DATA)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 400)
         self.assertIn(T("en")("patron.error.largo_invalido"), resp.text)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM shift_pattern").fetchone()[0], 0)
 
@@ -69,7 +69,7 @@ class WholeCycleErrorRenderTest(unittest.TestCase):
                 "kind_0": "morning", "start_0": "", "end_0": "",
                 "kind_1": "off", "start_1": "", "end_1": ""}
         resp = self.client.post("/shifts/patron", data=data)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 400)
         self.assertIn(T("es")("patron.error.hora_invalida"), resp.text)
         self.assertNotIn(T("es")("patron.error.largo_invalido"), resp.text)
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM shift_pattern").fetchone()[0], 0)
