@@ -107,18 +107,46 @@
       return etiquetas[k];
     }
 
+    /* BODY-GIRO-COLOR-1 ruling 1: the muscle frame's own shading (luminance), read from the real
+       artwork once per frame index and cached the same way the mask is -- the state colour is
+       painted AT that shading, never flat, so the muscles keep their modelling instead of looking
+       like flat stickers. The frame and mask share the same pixel grid (both 816x1432), so index p
+       lines up between L.a and S.l without any scaling. */
+    var sombras = {};
+    function cargarSombra(k) {
+      if (sombras[k]) return sombras[k];
+      sombras[k] = new Promise(function (ok) {
+        var src = listaDe(CAPA_TINTADA)[k];
+        if (!src) { ok(null); return; }
+        var im = new Image();
+        im.onload = function () {
+          var c = document.createElement("canvas");
+          c.width = im.naturalWidth; c.height = im.naturalHeight;
+          var x = c.getContext("2d");
+          x.drawImage(im, 0, 0);
+          var d = x.getImageData(0, 0, c.width, c.height).data, n = c.width * c.height, a = new Float32Array(n);
+          for (var i = 0; i < n; i++) a[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
+          ok({ l: a, w: c.width, h: c.height });
+        };
+        im.onerror = function () { ok(null); };
+        im.src = src;
+      });
+      return sombras[k];
+    }
+
     var pedidoPintura = -1;
     function pintar(k) {
       var tintar = capa === CAPA_TINTADA;
-      tinte.style.opacity = tintar ? "0.72" : "0";
+      tinte.style.opacity = tintar ? "1" : "0";
       escena.classList.toggle("con-meta", tintar && (datos.objetivo.length > 0 || datos.lesion.length > 0));
       if (leyenda) leyenda.hidden = !tintar;
       if (objetivoCaption) objetivoCaption.hidden = !tintar;
       if (detalle) detalle.hidden = !tintar;
       if (!tintar) return;
       pedidoPintura = k;
-      cargarMascara(k).then(function (L) {
-        if (!L || pedidoPintura !== k) return;
+      Promise.all([cargarMascara(k), cargarSombra(k)]).then(function (res) {
+        var L = res[0], S = res[1];
+        if (!L || !S || pedidoPintura !== k) return;
         tinte.width = meta.width = L.w;
         tinte.height = meta.height = L.h;
         /* BODY-CUERPO-GIRO-LESION-2 ruling 1: the stripe/dash sizes are the 2D hatch's own CSS
@@ -144,12 +172,30 @@
         var objetivo = REGION.map(function (r) { return !!r && !!objetivoSet[r]; });
         var lesion = REGION.map(function (r) { return !!r && !!lesionSet[r]; });
         var W = L.w;
-        var p, n = L.a.length, r, c, x, y;
+        var p, n = L.a.length, r, c, x, y, lum, s, g;
         for (p = 0; p < n; p++) {
           r = L.a[p];
           if (!r) continue;
+          lum = S.l[p];
           c = colores[r];
-          if (c) { d[p * 4] = c[0]; d[p * 4 + 1] = c[1]; d[p * 4 + 2] = c[2]; d[p * 4 + 3] = 255; }
+          /* BODY-GIRO-COLOR-1 rulings 1/2: a tracked colour is painted at the pixel's own shading
+             (c * s, s clamped to a 1.1 ceiling so a near-white highlight doesn't blow the colour
+             out); a region with no reading (sin_datos/no_medido, colores[r] null) reads as quiet
+             grey instead of the untinted green the real artwork is painted in, so it stands out as
+             "not tracked" rather than vanishing into whatever state colour is nearby. */
+          if (c) {
+            s = Math.min(1.1, 0.32 + 0.86 * lum);
+            d[p * 4] = Math.min(255, Math.round(c[0] * s));
+            d[p * 4 + 1] = Math.min(255, Math.round(c[1] * s));
+            d[p * 4 + 2] = Math.min(255, Math.round(c[2] * s));
+            d[p * 4 + 3] = 255;
+          } else {
+            g = 0.3 + 0.7 * lum;
+            d[p * 4] = Math.min(255, Math.round(232 * g));
+            d[p * 4 + 1] = Math.min(255, Math.round(226 * g));
+            d[p * 4 + 2] = Math.min(255, Math.round(218 * g));
+            d[p * 4 + 3] = 255;
+          }
           /* BODY-CUERPO-GIRO-LESION-2 ruling 1/2: a diagonal hatch sized to read at the same pitch
              as the 2D `.limitada` hatch beside it, drawn above the tint set just above (overwriting
              it on its own stripe pixels), fully opaque (ruling 2 -- the old lower alpha read as a

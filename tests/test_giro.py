@@ -581,24 +581,23 @@ class ValueTextAnguloTest(unittest.TestCase):
 
 
 class TinteYLienzoOscuroTest(unittest.TestCase):
-    """BODY-CUERPO-SPIN-TINTE-OSCURO-1 ruling 1/2: the tint multiplies in both themes (no dark-theme
-    `screen` override left in body.css), and the spin's own stage colour, declared with the mock's
-    two paper values, is used by `.giro-escena` (BODY-CUERPO-GIRO-ESCENARIO-1 ruling 1: the stage
-    carries the background now, not the unclipped `.cuerpo3d-track` container). BODY-CUERPO-VISTA-
-    TEMA-OSCURO-1 ruling 1 renamed that variable to `--figura-lienzo` once `.cuerpo-vista-track`
-    (the 2D figure) started sharing it too -- both stages now resolve to the same light paper in
-    both themes."""
+    """BODY-CUERPO-SPIN-TINTE-OSCURO-1 ruling 2: the spin's own stage colour, declared with the
+    mock's two paper values, is used by `.giro-escena` (BODY-CUERPO-GIRO-ESCENARIO-1 ruling 1: the
+    stage carries the background now, not the unclipped `.cuerpo3d-track` container).
+    BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1 renamed that variable to `--figura-lienzo` once
+    `.cuerpo-vista-track` (the 2D figure) started sharing it too -- both stages now resolve to the
+    same light paper in both themes. BODY-GIRO-COLOR-1 ruling 3 then dropped the tint canvas's own
+    `mix-blend-mode:multiply` -- it now paints its own computed colour, not a dye laid over the
+    green artwork -- so this class's own blend test now checks for its ABSENCE instead."""
 
     def setUp(self):
         self.css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
 
-    def test_giro_tinte_has_no_blend_other_than_multiply(self):
+    def test_giro_tinte_has_no_blend_mode(self):
         reglas = re.findall(r'([^{}]*\.giro-tinte[^{}]*)\{([^}]*)\}', self.css)
         self.assertTrue(reglas, "no rule targets .giro-tinte")
-        con_blend = [cuerpo for _, cuerpo in reglas if "mix-blend-mode" in cuerpo]
-        self.assertTrue(con_blend, "no rule sets .giro-tinte's mix-blend-mode")
-        for cuerpo in con_blend:
-            self.assertIn("mix-blend-mode:multiply", cuerpo)
+        for _, cuerpo in reglas:
+            self.assertNotIn("mix-blend-mode", cuerpo)
 
     def test_no_theme_scoped_rule_overrides_giro_tinte(self):
         self.assertNotRegex(self.css, r'data-theme="dark"\]\s*\.giro-tinte')
@@ -889,6 +888,63 @@ class LesionOutlineTest(unittest.TestCase):
         self.assertIn(
             'escena.classList.toggle("con-meta", tintar && (datos.objetivo.length > 0 || datos.lesion.length > 0));',
             self.js)
+
+
+class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
+    """BODY-GIRO-COLOR-1: Carlos's own words (29 Nov, relayed by the Personal desk) -- the 3D
+    muscles «still don't look like fully well ... right now it looks a bit weird». The measured
+    cause was the muscle frame's own sage-green paint read through `mix-blend-mode:multiply` at
+    0.72 opacity (red -> brown, yellow -> olive, untracked muscles stayed plain green). Ruling 1/2/3
+    replace that dye with a per-pixel colour giro.js computes itself from the frame's own shading,
+    painted at full opacity with no blend -- checked statically here, the way this file already
+    checks the lesion hatch and the objetivo outline."""
+
+    def setUp(self):
+        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+
+    def test_full_opacity_when_tinting_zero_otherwise(self):
+        self.assertIn('tinte.style.opacity = tintar ? "1" : "0";', self.js)
+        self.assertNotIn('"0.72"', self.js)
+
+    def test_frame_shading_is_read_and_cached_per_frame_index(self):
+        self.assertIn("function cargarSombra(k)", self.js)
+        self.assertIn("sombras[k]", self.js)
+        self.assertIn("listaDe(CAPA_TINTADA)[k]", self.js)
+
+    def test_luminance_formula_matches_the_measured_mock(self):
+        self.assertIn(
+            "a[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;", self.js)
+
+    def test_painting_waits_on_both_mask_and_shading(self):
+        self.assertIn("Promise.all([cargarMascara(k), cargarSombra(k)])", self.js)
+        inicio = self.js.index("Promise.all([cargarMascara(k), cargarSombra(k)])")
+        fin = self.js.index("tinte.width = meta.width", inicio)
+        bloque = self.js[inicio:fin]
+        self.assertIn("if (!L || !S || pedidoPintura !== k) return;", bloque)
+
+    def test_tracked_colour_is_scaled_by_the_pixels_own_shading(self):
+        inicio = self.js.index("var colores = REGION.map")
+        fin = self.js.index("var H = L.h, R = 4, j2;")
+        bloque = self.js[inicio:fin]
+        self.assertIn("s = Math.min(1.1, 0.32 + 0.86 * lum);", bloque)
+        self.assertIn("d[p * 4] = Math.min(255, Math.round(c[0] * s));", bloque)
+        self.assertIn("d[p * 4 + 1] = Math.min(255, Math.round(c[1] * s));", bloque)
+        self.assertIn("d[p * 4 + 2] = Math.min(255, Math.round(c[2] * s));", bloque)
+        self.assertIn("d[p * 4 + 3] = 255;", bloque)
+
+    def test_no_reading_reads_as_the_quiet_grey_not_the_green_artwork(self):
+        inicio = self.js.index("var colores = REGION.map")
+        fin = self.js.index("var H = L.h, R = 4, j2;")
+        bloque = self.js[inicio:fin]
+        self.assertIn("g = 0.3 + 0.7 * lum;", bloque)
+        self.assertIn("d[p * 4] = Math.min(255, Math.round(232 * g));", bloque)
+        self.assertIn("d[p * 4 + 1] = Math.min(255, Math.round(226 * g));", bloque)
+        self.assertIn("d[p * 4 + 2] = Math.min(255, Math.round(218 * g));", bloque)
+
+    def test_hatch_is_still_drawn_after_the_colour_same_precedence(self):
+        pos_color = self.js.index("s = Math.min(1.1, 0.32 + 0.86 * lum);")
+        pos_hatch = self.js.index("if (lesion[r]) {")
+        self.assertLess(pos_color, pos_hatch, "the hatch must still overwrite the colour, not the other way round")
 
 
 if __name__ == "__main__":
