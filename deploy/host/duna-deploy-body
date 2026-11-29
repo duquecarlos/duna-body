@@ -26,8 +26,8 @@ DATA_USER="duna-body"
 usage() {
   cat >&2 <<'USAGE'
 usage: duna-deploy-body <command>
-  status              show unit status, deployed sha, data dir mode;
-                      exits 3 if the last backup run failed
+  status              show unit status, each job's last run/result, data dir mode;
+                      exits 3 if any job's last run FAILED or is STALE past its bound
   deploy [--dry-run]  pull the repo and redeploy (--dry-run: print the plan, run nothing);
                       the entry script and its sudoers rule update themselves on every deploy
   pull                run today's full Garmin pull now (body-pull.service), then print its journal
@@ -100,14 +100,22 @@ case "$cmd" in
     # body-deploy.sh is the single list of Body's live units (BODY-DEPLOY-HOST-1); sourcing it
     # stops before it runs any deploy step (its own sourced-vs-executed guard).
     source "$PRODUCT_SCRIPT"
+    declare -A timer_state
     for unit in body-web.service "${TIMERS[@]}"; do
       state="$(run systemctl is-active "$unit" 2>/dev/null || true)"
+      timer_state["$unit"]="$state"
       echo "$unit: $state"
     done
     sha="$(runuser -u "$owner" -- git -C "$REPO_DIR" rev-parse HEAD)"
     echo "deployed sha: $sha"
     status_exit=0
-    for job_unit in body-backup.service body-pull.service body-backfill.service; do
+    now_epoch="$(date -u +%s)"
+    # BODY-STATUS-PULL-HOY-1 ruling 1: the job loop derives its units from TIMERS, exactly as
+    # the active-state loop above does -- no hand-written job list, so a timer added to TIMERS
+    # later is covered with no edit here.
+    for timer_unit in "${TIMERS[@]}"; do
+      job_unit="${timer_unit%.timer}.service"
+      bound_min="${JOB_BOUND_MIN[$job_unit]:-}"
       job_last_run="$(run systemctl show -p ExecMainExitTimestamp --value "$job_unit" 2>/dev/null || true)"
       echo "$job_unit last run: ${job_last_run:-never}"
       if [[ -n "$job_last_run" ]]; then
@@ -117,10 +125,23 @@ case "$cmd" in
           echo "$job_unit last result: success"
         else
           echo "$job_unit last result: FAILED (${job_result}, exit ${job_exit_status})"
-          if [[ "$job_unit" == "body-backup.service" ]]; then
+          status_exit=3
+        fi
+      fi
+      if [[ -z "$bound_min" ]]; then
+        echo "$job_unit: no bound configured"
+      elif [[ -n "$job_last_run" ]]; then
+        last_epoch="$(date -u -d "$job_last_run" +%s 2>/dev/null || true)"
+        if [[ -n "$last_epoch" ]]; then
+          age_min=$(( (now_epoch - last_epoch) / 60 ))
+          if (( age_min > bound_min )); then
+            echo "$job_unit STALE: last run $age_min min ago, bound $bound_min min"
             status_exit=3
           fi
         fi
+      elif [[ "${timer_state[$timer_unit]:-}" == "active" ]]; then
+        echo "$job_unit STALE: last run never, bound $bound_min min"
+        status_exit=3
       fi
     done
     if [[ -d "$DATA_DIR" ]]; then

@@ -119,10 +119,20 @@ credentials reach `curl` only through its `-K -` stdin config, never as a comman
 If the host is missing the `age` CLI, `backup` refuses and names the exact command to run once:
 `sudo apt install age` (same for `curl`, which Ubuntu 24.04 ships at 8.x with `--aws-sigv4` built in).
 
-`status` reports each backup/pull/backfill job's own outcome, not just whether its timer is
-active: `<unit> last run: <timestamp or never>`, and, once a job has run at least once, `<unit>
-last result: success` or `<unit> last result: FAILED (<Result>, exit <N>)`. If the last backup run
-failed, `status` itself exits 3, so a failing backup cannot read as healthy. To see why a backup
+`status` reports every job's own outcome, not just whether its timer is active -- derived from the
+same `TIMERS` array `body-deploy.sh` installs/enables from (BODY-STATUS-PULL-HOY-1), so a job added
+there later needs no edit here: `<unit> last run: <timestamp or never>`, and, once a job has run at
+least once, `<unit> last result: success` or `<unit> last result: FAILED (<Result>, exit <N>)`.
+
+Each job also has a staleness bound, read next to `TIMERS` in `body-deploy.sh`'s own
+`JOB_BOUND_MIN` table: `body-pull.service` and `body-backup.service` 26h (their daily timers,
+`Persistent=true`), `body-pull-hoy.service` 75 min (every 30 min, `Persistent=false`, up to 2 min
+random delay), `body-backfill.service` 30 min (every 10 min after boot). When a job's last run is
+older than its bound, or it has never run while its timer is active, `status` prints `<unit>
+STALE: last run <N> min ago, bound <M> min` (or `last run never` when there is no run to age). A
+unit with no bound configured prints `<unit>: no bound configured` instead of being silently
+skipped. `status` exits 3 when any job is FAILED or STALE -- not scoped to backup alone any
+more -- so a failing or dead-looking job cannot read as healthy. To see why a job
 failed, read its journal: `journalctl -u body-backup.service -n 50 --no-pager`. The script prints
 the object key and size on success (`body/body-<stamp>.sqlite.age size=<bytes>`); a run with no such
 line in the journal did not upload. A failed upload now shows R2's own error reply (curl

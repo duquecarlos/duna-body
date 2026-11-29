@@ -37716,3 +37716,84 @@ from `main` at `5163db3dfdb0a3244e8d4808e7c8a112441cbe29`). Merged into `main` w
 `406565bc0c2b2b5fb7af59c1439ceb1c22cc0890`; its tree (`0f56056a9225075c14a075f9278c9d7473100422`) matches the
 slice branch's own tip tree exactly (`git diff` empty), so the gate run above, taken on the final tree before
 the merge, carries over. Branch deleted, repository left on `main`.
+
+## BODY-STATUS-PULL-HOY-1: status derives its job loop from TIMERS, adds a staleness bound per job
+
+BODY-STATUS-PULL-HOY-1-INV (OBSERVED) measured the cause: `deploy/host/duna-deploy-body`'s `status` arm looped
+over a second, hand-written job list (`body-backup.service body-pull.service body-backfill.service`) that was
+never extended when BODY-SYNC-VIVO-TIMER-1 added `body-pull-hoy.service`, while the active-state loop two lines
+above it already derived its units from `TIMERS` (`deploy/host/body-deploy.sh`). `body.pull --hoy` exits 0 even
+on a skip, so only staleness could ever reveal a dead half-hourly sweep -- and nothing printed one. Only
+`body-backup.service`'s own FAILED result moved `status`'s exit code.
+
+**Ruling 1, one list.** The job-outcome loop in the entry script's `status` arm now reads
+`for timer_unit in "${TIMERS[@]}"; do job_unit="${timer_unit%.timer}.service"; ...`, exactly deriving each job's
+service name from the same `TIMERS` array the active-state loop above it already reads. No hand-written job list
+remains; a timer added to `TIMERS` later is covered with no edit to the entry script.
+
+**Ruling 2, a bound per job, as data.** `body-deploy.sh` gains `declare -A JOB_BOUND_MIN`, right next to `TIMERS`,
+with a one-line reason per value: `body-pull.service` and `body-backup.service` 1560 min / 26h (their daily
+timers, `Persistent=true`), `body-pull-hoy.service` 75 min (every 30 min UTC, `Persistent=false`, up to 2 min
+`RandomizedDelaySec`), `body-backfill.service` 30 min (`OnBootSec=2min`, `OnUnitActiveSec=10min`, confirmed never
+disabled by its own code -- ruling 5's second unknown). A unit with no bound configured prints
+`<unit>: no bound configured` and is never silently skipped.
+
+**Ruling 3, STALE read from systemd.** For each job, `status` still prints the existing `last run`/`last result`
+lines, then computes `age_min` from `systemctl show -p ExecMainExitTimestamp --value <unit>` via
+`date -u -d "<ts>" +%s` against `date -u +%s` -- never guessed. When `age_min` exceeds the job's bound, it prints
+`<unit> STALE: last run <N> min ago, bound <M> min` and sets `status_exit=3`. **Deviation from the ruling's own
+wording**: for the second STALE condition -- a job that has never run since boot while its timer is active (read
+from the `timer_state` array the active-state loop already populates) -- there is no run to age, so the line
+reads `<unit> STALE: last run never, bound <M> min` (substituting the already-established `never` wording from
+the `last run` line above it) rather than inventing a numeral where none exists.
+
+**Ruling 4, the exit code flags anything off the normal flow.** The `status_exit=3` assignment on a FAILED
+result is no longer guarded by `"$job_unit" == "body-backup.service"`; any job's FAILED or STALE now sets it.
+`body-backup.service`'s own behaviour (BODY-HOST-BACKUP-ESTADO-1) is unchanged -- it is simply one job among the
+four `TIMERS` now covers, not a special case.
+
+**Tests.** `tests/test_host_backup.py`'s `StatusReportsJobOutcomeTest` updated for the `TIMERS`-derived loop and
+the no-longer-backup-scoped exit code; new static tests for the STALE line formats, the no-bound line, and the
+`age_min`/`now_epoch`/`last_epoch` computation. New `JobBoundTableTest` checks every `TIMERS` unit has a
+`JOB_BOUND_MIN` entry with a reason comment, and the three documented bound values. New `StatusArmExecutionTest`
+runs the entry script's own `status)` arm text as a standalone bash script with `systemctl`/`stat`/`runuser`/`git`
+stubbed on PATH -- the same technique `tests/test_host_autoactualizar.py` already uses for the self-update
+helper, never the real entry script (which needs EUID 0) and never a real systemd: fresh jobs print no STALE and
+exit 0; a job 90 minutes old (bound 75) prints the exact STALE line and exits 3; a FAILED `body-pull.service`
+exits 3 (no longer scoped to backup); a job that never ran while its timer is active is STALE; a fifth `TIMERS`
+unit added only in the test is covered with no edit to the entry script; a unit with no bound prints the
+no-bound line and stays healthy. `tests/test_host_deploy.py`'s `StatusJobUnitsMatchRealUnitFilesTest` updated to
+check the derivation, not the retired hand-written list.
+
+**Docs.** `docs/DEPLOY.md` does not exist in this repository; the status verb is documented in
+`deploy/host/README.md`'s existing "Off-host backup" section (the same paragraph BODY-HOST-BACKUP-ESTADO-1
+wrote), which this slice extends with the STALE line, the bound table and the now-unscoped exit code --
+following the same "use the file that actually documents this, don't create a new one" principle the dispatch
+already applies to a missing test module.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`, run on the final tree in 16
+foreground chunks (two garmin chunks of 5+4, one host chunk of 4, thirteen chunks of 20 for the rest): every
+chunk green (no failures, no errors -- one pre-existing `expected failures=1` and one pre-existing `skipped=1`,
+neither touched by this slice), summing to exactly **6131** tests across all chunks, matching a collect-only
+count of **6131** taken independently on the same tree via
+`unittest.TestLoader().discover('tests', top_level_dir='.').countTestCases()`. Every chunk ran to completion
+inside its own 600s foreground call; none was backgrounded.
+
+No schema or migration change. No customer-facing byte: `duna-deploy-body` and `body-deploy.sh` run as root on
+the host, read only by the orchestrator and the desk after a deploy, never by a customer, operator or owner
+through a product UI. No cross-repo contract touched. Merge policy A's three conditions all pass; merged on
+green per the approval reason (`ORCH-CARLOS-DELEGATES-TIER-1-1`, "A read-only status verb in the host entry
+script ... no data, no health figure, no new privilege; it reaches the host only through the desk's deploy under
+Carlos's standing go, and is reversible by redeploying the previous sha. The orchestrator rules the
+investigation's two unknowns below. You may merge."). The investigation's two unknowns are ruled above: the exit
+code covers any job (ruling 4), and the backfill timer's 30-minute bound stands because its code never disables
+it (ruling 2).
+
+Open follow-up named by BODY-STATUS-PULL-HOY-1-INV: `BODY-STATUS-COBERTURA-GAP-1` -- a further status coverage
+gap the investigation flagged, out of this slice's own `touches` and not independently re-derived here.
+
+No password, token, session secret or health figure of a real person was read, printed, or written anywhere in
+this slice's own work.
+
+Slice commit `f13497ff28d79319647df8b8c1a91d8799e6c226` (code and tests) on `feat/body-status-pull-hoy-1`
+(branched from `main` at `6fb6432baab3c34bf628bdedb337f9f9bc72e97a`).
