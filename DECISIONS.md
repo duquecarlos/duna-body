@@ -38500,3 +38500,5 @@ both pre-existing and unrelated to this slice). Zero red.
 customer-facing bytes (no string changed; a rendering/CSS change to an existing layer), no cross-repo
 contract. Merge policy A clear, and the spec's approval-reason says in words "you may merge." Merged
 `--no-ff` into `main`, branch `feat/body-giro-color-1` deleted.
+
+Merged as `5ab247cee17a0b944315407d6d97c9549673da6b` on `main`.
