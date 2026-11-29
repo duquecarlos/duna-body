@@ -27,7 +27,7 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from fastapi.testclient import TestClient
 
-from body import checkin_sesion, config, db, garmin_adapter, identity, web
+from body import anatomia, checkin_sesion, config, db, garmin_adapter, identity, web
 from body.agente import herramientas
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -121,6 +121,36 @@ class SetParaTest(unittest.TestCase):
                           ["uno_uno", "media_cancha", "cancha_completa", "otro"])
         for o in formato["opciones"]:
             self.assertTrue(o["texto"].startswith("checkin_sesion."))
+
+
+# ---- checkin_sesion.enfoque_de_sets: ruling 5's own pure derivation ------------------------------
+
+class EnfoqueDeSetsTest(unittest.TestCase):
+    @staticmethod
+    def _set(categoria, excluded=False):
+        return {"category": categoria, "excluded_by_person": excluded}
+
+    def test_all_lower_body_derives_inferior(self):
+        sets = [self._set("pierna"), self._set("gluteo")]
+        self.assertEqual(checkin_sesion.enfoque_de_sets(sets), "inferior")
+
+    def test_upper_and_lower_derives_completo(self):
+        sets = [self._set("pierna"), self._set("pecho")]
+        self.assertEqual(checkin_sesion.enfoque_de_sets(sets), "completo")
+
+    def test_no_sets_is_none(self):
+        self.assertIsNone(checkin_sesion.enfoque_de_sets([]))
+
+    def test_cardio_core_movilidad_otro_is_none_cardio_never_derived(self):
+        sets = [self._set("cardio"), self._set("core"), self._set("movilidad"), self._set("otro")]
+        self.assertIsNone(checkin_sesion.enfoque_de_sets(sets))
+
+    def test_excluded_sets_never_count(self):
+        self.assertIsNone(checkin_sesion.enfoque_de_sets([self._set("pierna", excluded=True)]))
+
+    def test_every_categoria_enum_value_is_handled(self):
+        for c in anatomia.CATEGORIA_ENUM:
+            checkin_sesion.enfoque_de_sets([self._set(c)])
 
 
 # ---- db.py: set_de_persona / guardar_set_pregunta / registrar_respuestas_sesion / respuestas_de_sesion
@@ -347,6 +377,18 @@ class StrengthMatchRouteTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn(_es("checkin_sesion.pregunta.enfoque"), r.text)
         self.assertNotIn(_es("checkin_sesion.pregunta.comida"), r.text)
+
+    def test_enfoque_is_derived_and_preselected_when_unanswered(self):
+        """Ruling 5: the session's own set ("pecho", an upper-body categoria) derives 'superior' --
+        the session page pre-selects it, the person can still change it."""
+        r = client.get(f"/day/{self.DAY}/entreno/s1")
+        self.assertRegex(r.text, r'value="superior"\s+checked')
+
+    def test_a_stored_answer_beats_the_derived_value(self):
+        client.post(f"/day/{self.DAY}/entreno/s1/checkin", data={"enfoque": "cardio"})
+        r = client.get(f"/day/{self.DAY}/entreno/s1?checkin_editar=1")
+        self.assertRegex(r.text, r'value="cardio"\s+checked')
+        self.assertNotRegex(r.text, r'value="superior"\s+checked')
 
     def test_checkin_card_appears_after_the_sets_and_before_the_pain_card(self):
         self.conn.execute(

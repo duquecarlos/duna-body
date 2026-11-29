@@ -61,6 +61,30 @@ _ENFOQUE = {"clave": "enfoque", "tipo_pregunta": KIND_UNICA, "texto": "checkin_s
 # Running type codes body/history.py's own KNOWN_ACTIVITY_TYPES carries (census, not a guess).
 _TIPOS_RUNNING = frozenset({"running", "trail_running", "treadmill_running", "track_running"})
 
+# ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-ENTRENO-BLOQUE-PULIDO-1) ruling 5: a training exercise's
+# categoria (anatomia.CATEGORIA_ENUM) -> the 'enfoque' bucket it answers for -- its own table,
+# beside _ENFOQUE, since anatomia's own CATEGORIA_GRUPOS maps a categoria to glow-muscle groups,
+# not to upper/lower (grepped, no such mapping exists there). core/cardio/movilidad/otro carry no
+# entry on purpose: they say nothing about upper vs lower, and cardio is never derived.
+_ENFOQUE_GRUPO: dict[str, str] = {
+    "pierna": "inferior", "gluteo": "inferior",
+    "espalda": "superior", "pecho": "superior", "hombro": "superior", "brazo": "superior",
+}
+
+
+def enfoque_de_sets(sets: list[dict]) -> str | None:
+    """Ruling 5: the session's own non-excluded sets' categorias, folded through _ENFOQUE_GRUPO --
+    'superior', 'inferior', or 'completo' once both buckets appear. None with no sets, or none
+    whose own categoria maps to a bucket (a cardio/core/movilidad/otro-only session reads the
+    same as no sets: the enfoque question is still asked). Each set is a plain dict carrying its
+    own 'category' and 'excluded_by_person' -- entreno_sesion.series'/db.exercise_sets' own shape
+    -- so a caller passes exactly the list it already has, never a second read."""
+    grupos = {_ENFOQUE_GRUPO[c] for s in sets
+              if not s.get("excluded_by_person") and (c := s.get("category")) in _ENFOQUE_GRUPO}
+    if not grupos:
+        return None
+    return "completo" if len(grupos) > 1 else next(iter(grupos))
+
 # Each entry: the Garmin `type` codes this set covers, the folded 'other' names that also cover it
 # (basketball is never a type code Garmin hands out -- it lands as 'other'), and the preguntas in
 # display order. Checked in order; the first match wins.

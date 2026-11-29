@@ -84,9 +84,10 @@
 
 {% if checkin_hoy %}
 <div class="card" id="checkin-hoy">
-  <div class="q">{{ t('checkin_hoy.titulo', titulo=checkin_hoy.titulo, minutos=checkin_hoy.minutos, hora=checkin_hoy.hora) }} <span class="chip new">{{ t('checkin_hoy.chip_nueva') }}</span></div>
+  <div class="q">{% if checkin_hoy.enfoque_label %}{{ t('checkin_hoy.titulo_enfoque', titulo=checkin_hoy.titulo, enfoque=checkin_hoy.enfoque_label, minutos=checkin_hoy.minutos, hora=checkin_hoy.hora) }}{% else %}{{ t('checkin_hoy.titulo', titulo=checkin_hoy.titulo, minutos=checkin_hoy.minutos, hora=checkin_hoy.hora) }}{% endif %} <span class="chip new">{{ t('checkin_hoy.chip_nueva') }}</span></div>
   <form method="post" action="/day/{{ checkin_hoy.day }}/entreno/{{ checkin_hoy.source_id }}/checkin" class="mt-6">
     <input type="hidden" name="volver" value="/">
+    {% if checkin_hoy.enfoque %}<input type="hidden" name="enfoque" value="{{ checkin_hoy.enfoque }}">{% endif %}
     {% if checkin_hoy.checkin.nota %}<p class="note mt-0">{{ checkin_hoy.checkin.nota }}</p>{% endif %}
     {% for p in checkin_hoy.checkin.preguntas %}
     <div class="q {{ 'mt-12' if not loop.first else '' }}">{{ p.texto }}</div>

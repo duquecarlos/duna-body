@@ -18,8 +18,9 @@ from body import config, db, fechas, goals, horizonte, musculo, web
 from body.agente import conversacion as agente_conversacion
 from body.agente import herramientas, propuestas
 from body.i18n import T, capitalizar
-from body.rutas import asistente, comun
+from body.rutas import asistente, comun, metas
 
+ROOT = Path(__file__).resolve().parent.parent
 client = TestClient(web.app, follow_redirects=False)
 
 
@@ -428,6 +429,15 @@ class CardTemplateTest(unittest.TestCase):
         self.assertIn("Semana de descarga", r.text)
         self.assertIn("Metas al 60% esta semana.", r.text)
         self.assertIn("bloque-semanas", r.text)
+        # BODY-ENTRENO-BLOQUE-PULIDO-1 ruling 1: every cell's own number, week 4 (current AND a
+        # deload week) says "descarga" -- never "ahora" (ruling 1's own precedence). Ruling 3:
+        # the legend names "hecha"/"descarga" with swatches from the same classes.
+        for n in range(1, 9):
+            self.assertIn(f'class="bloque-semana-num">{n}</span>', r.text)
+        self.assertIn('class="bloque-semana-mini">descarga</span>', r.text)
+        self.assertNotIn('class="bloque-semana-mini">ahora</span>', r.text)
+        self.assertIn('<span><i class="hecha"></i>hecha</span>', r.text)
+        self.assertIn('<span><i class="descarga"></i>descarga</span>', r.text)
 
         db.set_language(self.conn, "en", 1)
         with mock.patch.object(comun, "_today_local", return_value=hoy):
@@ -437,6 +447,9 @@ class CardTemplateTest(unittest.TestCase):
         self.assertIn("week 4 of 8", r.text)
         self.assertIn("Deload week", r.text)
         self.assertIn("Targets at 60% this week.", r.text)
+        self.assertIn('class="bloque-semana-mini">deload</span>', r.text)
+        self.assertIn('<span><i class="hecha"></i>done</span>', r.text)
+        self.assertIn('<span><i class="descarga"></i>deload</span>', r.text)
 
     def test_no_subtitle_or_strip_when_the_goal_carries_no_type(self):
         hoy = date(2027, 1, 10)
@@ -449,6 +462,65 @@ class CardTemplateTest(unittest.TestCase):
             r = client.get(f"/goals/{gid}")
         self.assertEqual(r.status_code, 200)
         self.assertNotIn("bloque-semanas", r.text)
+
+
+class PlanBloqueCtxTest(unittest.TestCase):
+    """BODY-ENTRENO-BLOQUE-PULIDO-1 ruling 1: metas._plan_bloque_ctx's own per-cell number and
+    mini word, as a pure unit (never through the goal/date machinery)."""
+
+    @staticmethod
+    def _info(n_semanas: int, actual: int, descargas: set) -> dict:
+        return {
+            "nombre_i18n": "bloque_tipo.lineal", "semana_n": actual, "semana_total": n_semanas,
+            "factor": 1.0, "es_descarga": actual in descargas,
+            "semanas": [{"n": n, "estado": "hecha" if n < actual else ("actual" if n == actual else "futura"),
+                         "es_descarga": n in descargas} for n in range(1, n_semanas + 1)],
+        }
+
+    def test_numbers_render_for_every_week(self):
+        ctx = metas._plan_bloque_ctx(T("es"), self._info(5, 2, set()))
+        self.assertEqual([s["numero"] for s in ctx["strip"]], ["1", "2", "3", "4", "5"])
+
+    def test_current_week_gets_ahora_others_get_nothing(self):
+        ctx = metas._plan_bloque_ctx(T("es"), self._info(5, 2, set()))
+        self.assertIsNone(ctx["strip"][0]["mini"])
+        self.assertEqual(ctx["strip"][1]["mini"], "ahora")
+        self.assertIsNone(ctx["strip"][2]["mini"])
+
+    def test_deload_week_gets_descarga_even_when_not_current(self):
+        ctx = metas._plan_bloque_ctx(T("es"), self._info(5, 2, {4}))
+        self.assertEqual(ctx["strip"][3]["mini"], "descarga")
+
+    def test_current_and_deload_week_shows_descarga_not_ahora(self):
+        ctx = metas._plan_bloque_ctx(T("es"), self._info(5, 2, {2}))
+        self.assertEqual(ctx["strip"][1]["mini"], "descarga")
+
+    def test_english_words(self):
+        ctx = metas._plan_bloque_ctx(T("en"), self._info(5, 2, {2}))
+        self.assertEqual(ctx["strip"][1]["mini"], "deload")
+        ctx2 = metas._plan_bloque_ctx(T("en"), self._info(5, 3, set()))
+        self.assertEqual(ctx2["strip"][2]["mini"], "now")
+
+    def test_legend_words(self):
+        ctx = metas._plan_bloque_ctx(T("es"), self._info(5, 2, set()))
+        self.assertEqual(ctx["leyenda_hecha"], "hecha")
+        self.assertEqual(ctx["leyenda_descarga"], "descarga")
+
+    def test_sixteen_week_block_keeps_every_cell(self):
+        ctx = metas._plan_bloque_ctx(T("es"), self._info(16, 1, set()))
+        self.assertEqual(len(ctx["strip"]), 16)
+        self.assertEqual(ctx["strip"][-1]["numero"], "16")
+
+
+class WeekStripOneRowTest(unittest.TestCase):
+    """Ruling 1: a block of up to 16 weeks must fit on ONE row at 375px -- a static CSS check
+    (BODY-ENTRENO-BLOQUE-PULIDO-1 ruling 6: "a static CSS/markup check is enough")."""
+
+    def test_strip_css_never_wraps_so_any_week_count_stays_one_row(self):
+        css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
+        strip_rule = css.split(".bloque-semanas{")[1].split("}")[0]
+        self.assertIn("display:flex", strip_rule)
+        self.assertNotIn("wrap", strip_rule)
 
 
 class CapitalizarTest(unittest.TestCase):

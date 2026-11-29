@@ -165,16 +165,31 @@ a.card:active{background:var(--wash)}
 .habit-week-cell.hecho{background:color-mix(in srgb,var(--ok) 16%,transparent);color:var(--ok)}
 .habit-week-cell.hoy{background:var(--card);border-color:var(--ink2)}
 .habit-week-cell.futuro{opacity:.45}
-/* BODY-ENTRENO-BLOQUE-TIPO-1 ruling 6: a typed block's own week strip, mirroring .habit-week's
-   shape -- as many cells as the block has weeks, so a wider block wraps the same way a 7-cell
-   habit week never needs to. .descarga uses the SAME night tint .strip-cell.night already uses
-   elsewhere, so a deload week reads the same way a night shift already does on this screen. */
-.bloque-semanas{display:grid;grid-template-columns:repeat(auto-fit,minmax(18px,1fr));gap:4px;margin:8px 0}
-.bloque-semana-cell{aspect-ratio:1;min-height:14px;border-radius:4px;background:var(--wash);
-  border:1.5px solid transparent}
+/* BODY-ENTRENO-BLOQUE-TIPO-1 ruling 6, widened by BODY-ENTRENO-BLOQUE-PULIDO-1 ruling 1: a typed
+   block's own week strip, flex (never grid) so the row NEVER wraps -- every cell just shrinks,
+   whatever the block's own week count, which is what keeps a 16-week block on one row at 375px.
+   Ruling 2: a future cell (.futura) gets a 1px var(--line) border so it reads against the card in
+   both themes; .descarga's own night tint is strengthened with var(--night) (color-mix, tokens
+   only) so it still separates from a future cell in dark theme, not just light; .actual's own
+   outline is declared last so a current week that is ALSO a deload week keeps its outline
+   (ruling 2's own "the current week keeps its outline"), never overridden by .descarga (which
+   never touches border-color at all). Each cell is its own container (container-type) so ITS OWN
+   width -- not the whole strip's -- decides whether its mini word fits (ruling 1's own "if the
+   cells are too narrow for the small words, drop them"); the number never hides. */
+.bloque-semanas{display:flex;gap:4px;margin:8px 0}
+.bloque-semana-cell{flex:1 1 0;min-width:0;aspect-ratio:1;min-height:14px;border-radius:4px;
+  background:var(--wash);border:1px solid transparent;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;overflow:hidden;font-size:12px;font-weight:600;
+  color:var(--ink2);container-type:inline-size}
+.bloque-semana-num{line-height:1}
+.bloque-semana-mini{font-size:10px;font-weight:600;line-height:1.3;white-space:nowrap}
+@container (max-width:44px){.bloque-semana-mini{display:none}}
 .bloque-semana-cell.hecha{background:color-mix(in srgb,var(--body) 55%,transparent)}
-.bloque-semana-cell.actual{border-color:var(--ink2)}
-.bloque-semana-cell.descarga{background:var(--night-tint)}
+.bloque-semana-cell.futura{border-color:var(--line)}
+.bloque-semana-cell.descarga{background:color-mix(in srgb,var(--night-tint) 65%,var(--night) 35%)}
+.bloque-semana-cell.actual{border-color:var(--ink2);border-width:1.5px}
+.legend i.hecha{background:color-mix(in srgb,var(--body) 55%,transparent)}
+.legend i.descarga{background:color-mix(in srgb,var(--night-tint) 65%,var(--night) 35%)}
 .box{width:20px;height:20px;border:1.5px solid var(--line);border-radius:5px;flex:none;position:relative}
 .box.done{background:var(--body);border-color:var(--body)}
 .box.done::after{content:"";position:absolute;left:6px;top:2px;width:5px;height:10px;border:solid var(--card);border-width:0 2px 2px 0;transform:rotate(45deg)}

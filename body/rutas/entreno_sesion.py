@@ -425,21 +425,35 @@ def _escala_checkin_etiqueta(t: T, n: int) -> str:
     return t(clave) if clave else t.num(n)
 
 
-def _checkin_ctx(t: T, conn, person_id: int, a: dict, forzar_editar: bool) -> dict:
+def _checkin_ctx(t: T, conn, person_id: int, a: dict, forzar_editar: bool,
+                  sets: list[dict] | None = None) -> dict:
     """Ruling 2/4: the session's own post-session check-in card -- the person's OWN stored set for
     this (tipo, nombre_norm) if one exists, else the matched default (checkin_sesion.set_para),
     never copied into their own rows until the first save (ruling 2's own "not on view"). Shows
     each answered question as plain text with a "Cambiar respuestas" link once any answer exists,
-    unless `?checkin_editar=1` asks for the pills again (the same form, pre-selected)."""
+    unless `?checkin_editar=1` asks for the pills again (the same form, pre-selected).
+
+    BODY-ENTRENO-BLOQUE-PULIDO-1 ruling 5: when the 'enfoque' question is in play and the person
+    has not answered it, `checkin_sesion.enfoque_de_sets` reads this session's own sets -- `sets`
+    when the caller already fetched them (the session page's own `sets`, never a second query),
+    else fetched here (the Hoy card's own path, at most once per request). A derived value pre-
+    selects the pill and feeds `enfoque_derivado` back to the caller; a stored answer always wins."""
     tipo = a.get("type") or ""
     nombre_norm = entreno_sesion._normaliza_nombre(a.get("name"))
     fila = db.set_de_persona(conn, person_id, tipo, nombre_norm)
     preguntas = fila if fila is not None else checkin_sesion.set_para(a.get("type"), a.get("name"))
     respuestas = db.respuestas_de_sesion(conn, person_id, a["sets_source"], a["sets_source_id"])
+    enfoque_derivado = None
+    if respuestas.get("enfoque") is None and any(p["clave"] == "enfoque" for p in preguntas):
+        sets_enfoque = sets if sets is not None else entreno_sesion.series(
+            conn, person_id, a["sets_source"], a["sets_source_id"])
+        enfoque_derivado = checkin_sesion.enfoque_de_sets(sets_enfoque)
     filas = []
     for p in preguntas:
         clave, tp = p["clave"], p["tipo_pregunta"]
         valor = respuestas.get(clave)
+        if valor is None and clave == "enfoque" and enfoque_derivado is not None:
+            valor = enfoque_derivado
         texto = t(p["texto"])
         fila_ctx = {"clave": clave, "tipo_pregunta": tp, "texto": texto}
         if tp == checkin_sesion.KIND_UNICA:
@@ -465,6 +479,7 @@ def _checkin_ctx(t: T, conn, person_id: int, a: dict, forzar_editar: bool) -> di
         "titulo": t("checkin_sesion.titulo"), "nota": t("checkin_sesion.nota") if not respuestas else None,
         "preguntas": filas, "guardado": bool(respuestas), "editar": editar,
         "guardar_txt": t("checkin_sesion.guardar"), "cambiar_txt": t("checkin_sesion.cambiar"),
+        "enfoque_derivado": enfoque_derivado,
     }
 
 
@@ -580,7 +595,7 @@ def entreno_sesion_view(day: str, source_id: str, request: Request,
 
     dolor = _dolor_ctx(t, conn, person_id, d.isoformat(), a, sets) if es_fuerza else None
     dolor_msg = t("entreno_sesion.dolor_guardado") if request.query_params.get("dolor_guardado") == "1" else None
-    checkin = _checkin_ctx(t, conn, person_id, a, request.query_params.get("checkin_editar") == "1")
+    checkin = _checkin_ctx(t, conn, person_id, a, request.query_params.get("checkin_editar") == "1", sets=sets)
 
     ayuno_nota = _ayuno_nota_ctx(t, conn, person_id, a)
     ayuno_comparacion_titulo = ayuno_figuras = ayuno_faltan = None

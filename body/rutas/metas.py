@@ -516,7 +516,13 @@ def _plan_bloque_ctx(t: T, info: dict) -> dict:
     weeks in the night tint) -- all built from horizonte.info_bloque's own data, never
     recomputed here. The strip's own aria text picks ONE word per week (descarga > actual >
     hecha > futura) -- a week can visually carry both a fill (hecha) and the night tint
-    (descarga) at once, but the accessible label says only the more notable one."""
+    (descarga) at once, but the accessible label says only the more notable one.
+
+    BODY-ENTRENO-BLOQUE-PULIDO-1 ruling 1: each cell's own VISIBLE `numero` (the aria text stays
+    the sentence above); `mini`, the small word under it, follows the SAME descarga > actual
+    precedence as the aria word -- a deload week says "descarga"/"deload" whether or not it is
+    also the current week, any other current week says "ahora"/"now", and hecha/futura carry no
+    mini word at all (ruling 1's own "under the current week ... and under a deload week")."""
     pct = round(info["factor"] * 100)
     palabras = {
         "hecha": t("goals.plan.bloque_semana_hecha"), "actual": t("goals.plan.bloque_semana_actual"),
@@ -529,7 +535,12 @@ def _plan_bloque_ctx(t: T, info: dict) -> dict:
         if s["es_descarga"]:
             clases.append("descarga")
             palabra = palabras["descarga"]
-        strip.append({"clase": " ".join(clases),
+            mini = t("goals.plan.bloque_semana_descarga")
+        elif s["estado"] == "actual":
+            mini = t("goals.plan.bloque_semana_ahora")
+        else:
+            mini = None
+        strip.append({"clase": " ".join(clases), "numero": t.num(s["n"]), "mini": mini,
                       "aria": t("goals.plan.bloque_semana_aria", n=t.num(s["n"]), estado=palabra)})
     return {
         "subtitulo": t("goals.plan.bloque_subtitulo", tipo=t(info["nombre_i18n"]), n=t.num(info["semana_n"]),
@@ -538,6 +549,7 @@ def _plan_bloque_ctx(t: T, info: dict) -> dict:
         "chip": t("goals.plan.bloque_descarga_chip") if info["es_descarga"] else None,
         "descarga_texto": t("goals.plan.bloque_descarga_pct", pct=t.num(pct)) if info["es_descarga"] else None,
         "strip": strip,
+        "leyenda_hecha": t("goals.plan.bloque_semana_hecha"), "leyenda_descarga": t("goals.plan.bloque_semana_descarga"),
     }
 
 

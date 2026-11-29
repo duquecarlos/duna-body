@@ -10,7 +10,16 @@
 
 {% if plan and plan.bloque %}
 <div class="bloque-semanas" role="img" aria-label="{{ plan.bloque.subtitulo }}">
-  {% for s in plan.bloque.strip %}<span class="bloque-semana-cell {{ s.clase }}" aria-label="{{ s.aria }}"></span>{% endfor %}
+  {% for s in plan.bloque.strip %}
+  <span class="bloque-semana-cell {{ s.clase }}" aria-label="{{ s.aria }}">
+    <span class="bloque-semana-num">{{ s.numero }}</span>
+    {% if s.mini %}<span class="bloque-semana-mini">{{ s.mini }}</span>{% endif %}
+  </span>
+  {% endfor %}
+</div>
+<div class="legend mt-6">
+  <span><i class="hecha"></i>{{ plan.bloque.leyenda_hecha }}</span>
+  <span><i class="descarga"></i>{{ plan.bloque.leyenda_descarga }}</span>
 </div>
 {% endif %}
 
