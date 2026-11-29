@@ -12,8 +12,8 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import anatomia, ayuno_entreno, checkin_sesion, db, entreno_sesion, esfuerzo_sesion, history, identity, \
-    recuperacion
+from .. import anatomia, ayuno_entreno, checkin_sesion, cuenta, db, entreno_sesion, esfuerzo_sesion, history, \
+    identity, recuperacion
 from ..i18n import T
 from . import comun
 
@@ -615,7 +615,12 @@ async def entreno_checkin_registrar(day: str, source_id: str, request: Request,
     question (an absent or blank field is simply unanswered, ruling 4's own "partial answers are
     allowed"). Ruling 2: copies the matched default into this person's own rows on this, their
     first save for this (tipo, nombre_norm), if they have none yet. A day/source_id this person has
-    no activity under 404s, same as the GET route above."""
+    no activity under 404s, same as the GET route above.
+
+    ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: Hoy's own card posts to this SAME route, with an
+    optional `volver` field ("/") so the person lands back on Hoy instead of the session page --
+    `cuenta.safe_return_to` is the app's existing same-site check (tests/test_seguridad.py guard
+    (f) reads this call site as generically safe, no new ALLOWLIST entry)."""
     try:
         d = date.fromisoformat(day)
     except ValueError:
@@ -647,7 +652,8 @@ async def entreno_checkin_registrar(day: str, source_id: str, request: Request,
             respuestas[clave] = valor
     if respuestas:
         db.registrar_respuestas_sesion(conn, person_id, a["sets_source"], a["sets_source_id"], respuestas)
-    return RedirectResponse(f"/day/{day}/entreno/{source_id}{comun._ancla('checkin')}", status_code=303)
+    volver = f.get("volver") or f"/day/{day}/entreno/{source_id}{comun._ancla('checkin')}"
+    return RedirectResponse(cuenta.safe_return_to(volver), status_code=303)
 
 
 @router.post("/day/{day}/entreno/{source_id}/dolor")
