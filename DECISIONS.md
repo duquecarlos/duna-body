@@ -38456,3 +38456,5 @@ expected failure, one skip, both pre-existing and unrelated to this slice). Zero
 **Merge.** Diff is three test files, seven literal-text edits -- no schema, no customer-facing bytes (test
 code, never served to a user), no cross-repo contract. Merge policy A clear, and the spec's approval-reason
 says in words "you may merge." Merged `--no-ff` into `main`, branch `feat/body-texto-pulido-1` deleted.
+
+Merged as `2e1f2839e09bd7f5242dc0f8ac0cb5194f7ab181` on `main`.
