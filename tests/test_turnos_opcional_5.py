@@ -332,7 +332,7 @@ class FormRenderTest(unittest.TestCase):
                 "kind_0": "morning", "start_0": "", "end_0": "",
                 "kind_1": "off", "start_1": "", "end_1": ""}
         resp = self.client.post("/shifts/patron", data=data)
-        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 400)
         page = resp.text
         self.assertIn(T("es")("patron.error.hora_invalida"), page)
         self.assertIn('value="2026-01-01"', page)

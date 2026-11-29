@@ -852,11 +852,16 @@ async def shifts_patron_save(request: Request, person_id: int = Depends(identity
     except patron_turnos.PatronInvalido as e:
         errores = {err["index"]: err["code"] for err in e.errors if err["index"] is not None}
         errores_ciclo = [t("patron.error." + err["code"]) for err in e.errors if err["index"] is None]
-        return comun._render("shift_pattern.html", t=t, tab="shifts", turnos=True, dias=dias,
+        # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: the body this route already rendered on a
+        # validation failure was always right (every value kept, each row's own error) -- only its
+        # status code was wrong (200 instead of 400).
+        resp = comun._render("shift_pattern.html", t=t, tab="shifts", turnos=True, dias=dias,
                        start_day=start_day.isoformat(), horizon_weeks=horizon_weeks,
                        filas=_patron_filas(t, cycle, start_day, errores),
                        errores_ciclo=errores_ciclo,
                        tiene_patron=patron_turnos.leer(conn, person_id) is not None)
+        resp.status_code = 400
+        return resp
 
     patron_turnos.guardar(conn, person_id, start_day.isoformat(), cycle, horizon_weeks)
     patron_turnos.proponer(conn, person_id, comun._today_local(person))

@@ -38502,3 +38502,121 @@ contract. Merge policy A clear, and the spec's approval-reason says in words "yo
 `--no-ff` into `main`, branch `feat/body-giro-color-1` deleted.
 
 Merged as `5ab247cee17a0b944315407d6d97c9549673da6b` on `main`.
+
+## BODY-FORM-RETENCION-1 -- every submitted value kept, each error on its own field; BLOCKED before merge,
+a fix needs files outside `touches` (2026-11-29)
+
+BODY-HUB-HOGAR-UI-27NOV-1-INV (OBSERVED) measured that POST /goals/new answered every validation failure
+with a bare `RedirectResponse('/goals/new', 303)`: the re-rendered form read nothing from the failed POST,
+so every typed value was lost and no error shown. Hogar's own rules, received through the hub
+(HOGAR-UI-NUEVAS-PULIDO-1, HOGAR-LISTA-A-DESPENSA-1): a failed form keeps every value and shows the error
+on its line. /shifts/patron already did this right (`body/rutas/turnos.py`'s `shifts_patron_save`,
+`shift_pattern.html`'s per-row error, values kept) except its failure answered 200 instead of 400.
+
+**Ruling 1, `/goals/new`.** `goal_new_create` (`body/rutas/metas.py`) now collects every validation branch
+into one `errors: dict[str, str]` instead of returning on the first one -- title empty, kind not
+metric/milestone, a metric goal's metric_key not in the catalogue, its direction not in `DIRECTIONS`, its
+target_value/baseline_value not a float (checked separately, each its own error), and either kind's missing
+deadline. Any error re-renders `goal_new.html` at 400 (`comun._render(...).status_code = 400`, `comun.py`
+untouched -- `HTMLResponse.status_code` is a plain attribute) with a new `_goal_new_values(f)` -- the single
+source both the GET form and this failure branch render from -- and `errors`. `goal_new.html` reads every
+field off `values.*` (radios/selects carry `selected`/`checked` off it, text/number/date inputs carry
+`value="{{ values.* }}"`, the habit hidden `practica_id` renders only when non-empty, same as before for the
+unknown-practica-id case) and shows each field's own error paragraph with `aria-invalid="true"
+aria-describedby="<field>-error"` on the input, the error id'd paragraph using the same `class="k bad"`
+shift_pattern.html's own row errors already use. A valid post is unchanged: same `goals.propose`/`add_habit`
+calls, same 303 redirect.
+
+**Ruling 2, `/shifts/patron`.** `shifts_patron_save`'s failure branch rendered the right body all along
+(every value kept, the error on its row); only `resp.status_code = 400` is new.
+
+**New i18n keys, es/en together (`goals.error.*`, both catalogues, literal `t(...)` calls so the parity
+scan's own literal-key check covers them):** `title` "Escribe un título." / "Write a title."; `kind` "Elige
+un tipo de meta." / "Choose a goal type."; `metric_key` "Elige una medida." / "Choose a metric."; `direction`
+"Elige una dirección." / "Choose a direction."; `deadline` "Elige una fecha." / "Choose a date.";
+`target_value` "Escribe un número para la meta." / "Write a number for the target."; `baseline_value`
+"Escribe un número para el punto de partida." / "Write a number for the starting point."
+
+**Tests (`tests/test_goal_new_errores.py`, new, `tests/_isolate` first):** each of the seven validation
+branches answers 400, shows its own error, and keeps every other submitted value (the metric_key/direction
+`<option>`'s own `selected`, numeric/date/text `value="..."`); two wrong fields at once show both errors and
+keep the rest (`why`, `area`); a valid metric and a valid milestone post still redirect 303; a second
+person's failed submission never echoes the first person's typed title (`TwoPeopleNeverMixTest`, person 1
+and 2 in sequence, dependency-overridden); `/shifts/patron`'s own bad-row failure is now 400 with its values
+still kept (`ShiftPatternFailureIsNowA400Test`, same payload shape `tests/test_turnos_opcional_5.py`'s
+pre-existing case uses). 13 new tests, all green.
+
+**Gate, and why this is BLOCKED.** `.venv/Scripts/python.exe -m unittest discover tests -t .`, the whole
+suite, run in 28 foreground chunks (5 each for `test_garmin_*` and `test_host_*`, 10 for the rest),
+reconciled against an independent collect-only count of 6298 -- every chunk's own "Ran N tests" summed
+exactly to 6298. 4 of those 6298 went RED, both files OUTSIDE this slice's `touches`, neither a pre-existing
+red on `main`: they assert the literal 200 that ruling 2 changes on purpose.
+
+* `tests/test_patron_error_ciclo_1.py:53,63,72` -- `WholeCycleErrorRenderTest.test_whole_cycle_error_
+  renders_message_es/en` and `test_per_row_error_still_renders_on_its_row` each assert
+  `resp.status_code == 200` on `/shifts/patron`'s own validation-failure render.
+* `tests/test_turnos_opcional_5.py:335` -- `FormRenderTest.test_bad_row_rerenders_with_message_and_
+  input_kept` asserts the same `== 200` on the same failure shape.
+
+Every one of these four is the CORRECT new behaviour (400, the status ruling 2 asks for) reaching an old
+assertion -- the fix is a one-line literal update in each (`200` -> `400`), never a logic change -- but
+neither file is in this slice's `touches`, and the worker contract is explicit: a red whose fix needs a file
+outside `touches` stops BLOCKED naming it, after the whole gate has run. It has. Work is committed
+(`5af7ab7`) on `feat/body-form-retencion-1`, not merged, branch left in place.
+
+**BODY-FORM-RETENCION-1-TESTS-FOLLOWUP**: update the four literal `200` assertions above
+(`tests/test_patron_error_ciclo_1.py`, `tests/test_turnos_opcional_5.py`) to `400`, either as a `touches`
+amendment to this same slice or a tiny follow-up slice -- no other change needed, the other 6294 tests
+(including this slice's own 13 new ones) are green on this exact tree.
+
+## BODY-FORM-RETENCION-1.W -- the four subject tests restored at 400; whole gate green; merged (2026-11-29)
+
+Continuation of BODY-FORM-RETENCION-1 above, under `ORCH-CARLOS-DELEGATES-TIER-1-1`: "Finishing an
+orchestrator-approved form slice: restoring the subject of tests that assert the replaced status code. No
+schema, no Tier 1 path. The orchestrator approves the seven error strings the previous slice wrote (its
+customer_bytes): you may merge." Both rulings of the two commits above (5af7ab7, fd60faa) stand unchanged --
+nothing green was touched, no ruling was reconsidered.
+
+**Ruling 1** (restated, unchanged): `/goals/new`'s `goal_new_create` collects every validation branch into
+one `errors` dict and re-renders `goal_new.html` at 400 with every typed value kept and each error on its
+own field, instead of the old bare 303 redirect that dropped the form. Seven new i18n keys, es/en together:
+`goals.error.title` "Escribe un título." / "Write a title."; `goals.error.kind` "Elige un tipo de meta." /
+"Choose a goal type."; `goals.error.metric_key` "Elige una medida." / "Choose a metric."; `goals.error.
+direction` "Elige una dirección." / "Choose a direction."; `goals.error.deadline` "Elige una fecha." /
+"Choose a date."; `goals.error.target_value` "Escribe un número para la meta." / "Write a number for the
+target."; `goals.error.baseline_value` "Escribe un número para el punto de partida." / "Write a number for
+the starting point."
+
+**Ruling 2** (restated, unchanged): `/shifts/patron`'s `shifts_patron_save` already rendered the right body
+on a validation failure (every value kept, the error on its row); only its status code changed, from 200 to
+400 (`resp.status_code = 400` in `body/rutas/turnos.py`), to match ruling 1's new convention.
+
+**Ruling 3, this slice's own work.** The four cases the previous slice's gate found red all asserted the
+OLD 200 that ruling 2 replaces on purpose, in two files outside that slice's `touches`:
+`tests/test_patron_error_ciclo_1.py` (`WholeCycleErrorRenderTest.test_whole_cycle_error_renders_message_es`
+line 53, `..._en` line 63, `test_per_row_error_still_renders_on_its_row` line 72) and
+`tests/test_turnos_opcional_5.py` (`FormRenderTest.test_bad_row_rerenders_with_message_and_input_kept` line
+335). Each case's subject is unchanged by this slice: the form still re-renders with its per-row error
+(`patron.error.hora_invalida` / `patron.error.largo_invalido`) and every typed value kept
+(`value="2026-01-01"`, `value="morning" selected`), and the row count in `shift_pattern` still stays 0. Only
+the expected status code moved, literally, from `200` to `400`, in each of the four lines -- no other line
+in either file changed, and no case was deleted or weakened.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`: the whole suite, run in 29
+foreground chunks (29 because the `test_hogar_*` chunk ran at 567s, within the 600s cap but close enough that
+the remaining `test_hogar_miembro_1`..`test_i18n_paridad` chunk was pre-split into two halves of 6 and 4
+modules; garmin in 2 chunks of 5/4, host in 1 chunk of 4, the rest in chunks of 10), reconciled against an
+independent collect-only count of 6298 taken first on the same tree. The 29 chunks' own "Ran N tests" counts
+(70, 143, 232, 227, 195, 210, 354, 224, 149, 237, 251, 167, 207, 274, 168, 71, 222, 289, 283, 239, 252, 388,
+226, 159, 178, 204, 305, 205, 169) sum to exactly 6298. Every chunk reported OK (three carried
+`skipped=1`/`expected failures=1`, already accounted for on `main`, no new skip or expected-failure
+introduced by this slice). Zero reds, including both files ruling 3 restored and `test_goal_new_errores`,
+`test_goals_web`, `test_i18n_paridad`, `test_registro_tu` from ruling 1's own slice.
+
+**customer_bytes, both slices together (the seven strings ORCH-CARLOS-DELEGATES-TIER-1-1 approved for
+merge):** the seven `goals.error.*` i18n strings listed under ruling 1 above, es and en. No other
+customer-facing byte changed; `/shifts/patron`'s render body was already shipped and only its status code
+moved, which is not a customer-visible byte.
+
+No health figure appears above or in any commit on this branch. Merged `--no-ff` into `main`, branch
+`feat/body-form-retencion-1` deleted.

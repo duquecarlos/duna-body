@@ -6,25 +6,30 @@
 <form method="post" action="/goals/new">
   <div class="card">
     <div class="q">{{ t('goals.field_kind') }}</div>
-    <label class="radio"><input type="radio" name="kind" value="metric" checked> {{ t('goals.kind.metric') }}</label>
-    <label class="radio"><input type="radio" name="kind" value="milestone"> {{ t('goals.kind.milestone') }}</label>
+    <label class="radio"><input type="radio" name="kind" value="metric" {% if values.kind == 'metric' %}checked{% endif %}
+           {% if errors.kind %}aria-invalid="true" aria-describedby="kind-error"{% endif %}> {{ t('goals.kind.metric') }}</label>
+    <label class="radio"><input type="radio" name="kind" value="milestone" {% if values.kind == 'milestone' %}checked{% endif %}
+           {% if errors.kind %}aria-invalid="true" aria-describedby="kind-error"{% endif %}> {{ t('goals.kind.milestone') }}</label>
+    {% if errors.kind %}<p id="kind-error" class="k bad mt-4 mb-0">{{ errors.kind }}</p>{% endif %}
   </div>
 
   <div class="card">
     <div class="q">{{ t('goals.field_title') }}</div>
+    {% if errors.title %}<p id="title-error" class="k bad mt-0 mb-4">{{ errors.title }}</p>{% endif %}
     <input type="text" name="title" class="field" required aria-label="{{ t('goals.field_title') }}"
-           {% if practica_prefill %}value="{{ t('goals.retomar_titulo', titulo=practica_prefill.titulo) }}"{% endif %}>
+           value="{{ values.title }}"
+           {% if errors.title %}aria-invalid="true" aria-describedby="title-error"{% endif %}>
   </div>
 
   <div class="card">
     <div class="q">{{ t('goals.field_why') }}</div>
-    <textarea name="why" rows="2" class="field" aria-label="{{ t('goals.field_why') }}"></textarea>
+    <textarea name="why" rows="2" class="field" aria-label="{{ t('goals.field_why') }}">{{ values.why }}</textarea>
   </div>
 
   <div class="card">
     <div class="q">{{ t('goals.field_area') }}</div>
     <select name="area" class="field" aria-label="{{ t('goals.field_area') }}">
-      {% for a in areas %}<option value="{{ a }}" {% if a == 'body' %}selected{% endif %}>{{ t('goals.area.' + a) }}</option>{% endfor %}
+      {% for a in areas %}<option value="{{ a }}" {% if a == values.area %}selected{% endif %}>{{ t('goals.area.' + a) }}</option>{% endfor %}
     </select>
   </div>
 
@@ -32,18 +37,27 @@
     <div class="card">
       <div class="q">{{ t('goals.field_metric') }}</div>
       {% if metrics %}
-      <select name="metric_key" id="metric-select" class="field" aria-label="{{ t('goals.field_metric') }}">
-        {% for m in metrics %}<option value="{{ m.key }}" data-direction="{{ m.direction }}" data-baseline="{{ m.baseline if m.baseline is not none else '' }}">{{ m.label }}{% if m.unit %} ({{ m.unit }}){% endif %}</option>{% endfor %}
+      {% if errors.metric_key %}<p id="metric_key-error" class="k bad mt-0 mb-4">{{ errors.metric_key }}</p>{% endif %}
+      <select name="metric_key" id="metric-select" class="field" aria-label="{{ t('goals.field_metric') }}"
+              {% if errors.metric_key %}aria-invalid="true" aria-describedby="metric_key-error"{% endif %}>
+        {% for m in metrics %}<option value="{{ m.key }}" data-direction="{{ m.direction }}" data-baseline="{{ m.baseline if m.baseline is not none else '' }}" {% if m.key == values.metric_key %}selected{% endif %}>{{ m.label }}{% if m.unit %} ({{ m.unit }}){% endif %}</option>{% endfor %}
       </select>
       <div class="q mt-12">{{ t('goals.field_direction') }}</div>
-      <select name="direction" id="direction-select" class="field" aria-label="{{ t('goals.field_direction') }}">
-        {% for d in directions %}<option value="{{ d }}">{{ t('goals.direction.' + d) }}</option>{% endfor %}
+      {% if errors.direction %}<p id="direction-error" class="k bad mt-0 mb-4">{{ errors.direction }}</p>{% endif %}
+      <select name="direction" id="direction-select" class="field" aria-label="{{ t('goals.field_direction') }}"
+              {% if errors.direction %}aria-invalid="true" aria-describedby="direction-error"{% endif %}>
+        {% for d in directions %}<option value="{{ d }}" {% if d == values.direction %}selected{% endif %}>{{ t('goals.direction.' + d) }}</option>{% endfor %}
       </select>
       <div class="q mt-12">{{ t('goals.field_target') }}</div>
-      <input type="number" step="any" name="target_value" class="field" aria-label="{{ t('goals.field_target') }}">
+      {% if errors.target_value %}<p id="target_value-error" class="k bad mt-0 mb-4">{{ errors.target_value }}</p>{% endif %}
+      <input type="number" step="any" name="target_value" class="field" aria-label="{{ t('goals.field_target') }}"
+             value="{{ values.target_value }}"
+             {% if errors.target_value %}aria-invalid="true" aria-describedby="target_value-error"{% endif %}>
       <div class="q mt-12">{{ t('goals.field_baseline') }}</div>
+      {% if errors.baseline_value %}<p id="baseline_value-error" class="k bad mt-0 mb-4">{{ errors.baseline_value }}</p>{% endif %}
       <input type="number" step="any" name="baseline_value" id="baseline-input" class="field"
-             aria-label="{{ t('goals.field_baseline') }}">
+             aria-label="{{ t('goals.field_baseline') }}" value="{{ values.baseline_value }}"
+             {% if errors.baseline_value %}aria-invalid="true" aria-describedby="baseline_value-error"{% endif %}>
       <div class="k mt-4">{{ t('goals.from_data') }}</div>
       {% else %}
       <p class="note m-0">{{ t('goals.metric_empty') }}</p>
@@ -54,7 +68,10 @@
   <div class="card">
     <div class="q metric-only">{{ t('goals.field_deadline_metric') }}</div>
     <div class="q milestone-only">{{ t('goals.field_deadline') }}</div>
-    <input type="date" name="deadline" class="field" required aria-label="{{ t('goals.field_deadline_metric') }}">
+    {% if errors.deadline %}<p id="deadline-error" class="k bad mt-0 mb-4">{{ errors.deadline }}</p>{% endif %}
+    <input type="date" name="deadline" class="field" required aria-label="{{ t('goals.field_deadline_metric') }}"
+           value="{{ values.deadline }}"
+           {% if errors.deadline %}aria-invalid="true" aria-describedby="deadline-error"{% endif %}>
   </div>
 
   <fieldset class="milestone-only">
@@ -62,8 +79,8 @@
     <div class="q">{{ t('goals.field_visibility') }}</div>
     {% if has_household %}
     <select name="visibility" class="field" aria-label="{{ t('goals.field_visibility') }}">
-      <option value="private">{{ t('goals.visibility.private') }}</option>
-      <option value="household">{{ t('goals.visibility.household') }}</option>
+      <option value="private" {% if values.visibility == 'private' %}selected{% endif %}>{{ t('goals.visibility.private') }}</option>
+      <option value="household" {% if values.visibility == 'household' %}selected{% endif %}>{{ t('goals.visibility.household') }}</option>
     </select>
     <p class="note mt-6">{{ t('goals.visibility_milestone_note') }}</p>
     {% else %}
@@ -73,27 +90,26 @@
   </fieldset>
 
   <div class="card">
-    <details class="files" {% if practica_prefill %}open{% endif %}>
+    <details class="files" {% if practica_prefill or values.habit_title or values.habit_practica_id %}open{% endif %}>
       <summary class="k">{{ t('goals.add_habit') }}</summary>
       <div class="mt-8">
-        {% if practica_prefill %}<input type="hidden" name="habit_practica_id" value="{{ practica_prefill.id }}">{% endif %}
+        {% if values.habit_practica_id %}<input type="hidden" name="habit_practica_id" value="{{ values.habit_practica_id }}">{% endif %}
         <input type="text" name="habit_title" class="field" placeholder="{{ t('goals.habit_title_ph') }}"
-               aria-label="{{ t('goals.habit_title_ph') }}"
-               {% if practica_prefill %}value="{{ practica_prefill.titulo }}"{% endif %}>
+               aria-label="{{ t('goals.habit_title_ph') }}" value="{{ values.habit_title }}">
         <div class="row mt-8 gap-8 justify-start">
-          <input type="number" name="habit_times" class="field flex-70" min="1" value="1"
+          <input type="number" name="habit_times" class="field flex-70" min="1" value="{{ values.habit_times }}"
                  aria-label="{{ t('a11y.habit_times') }}">
           <select name="habit_per" class="field flex-1" aria-label="{{ t('a11y.habit_per') }}">
-            <option value="day">{{ t('goals.cadence.per.day') }}</option>
-            <option value="week" selected>{{ t('goals.cadence.per.week') }}</option>
-            <option value="month">{{ t('goals.cadence.per.month') }}</option>
+            <option value="day" {% if values.habit_per == 'day' %}selected{% endif %}>{{ t('goals.cadence.per.day') }}</option>
+            <option value="week" {% if values.habit_per == 'week' %}selected{% endif %}>{{ t('goals.cadence.per.week') }}</option>
+            <option value="month" {% if values.habit_per == 'month' %}selected{% endif %}>{{ t('goals.cadence.per.month') }}</option>
           </select>
         </div>
         <select name="habit_context" class="field mt-8" aria-label="{{ t('a11y.habit_context') }}">
-          <option value="">{{ t('goals.habit_no_context') }}</option>
-          <option value="before_night">{{ t('habit.context.before_night') }}</option>
-          <option value="after_night">{{ t('habit.context.after_night') }}</option>
-          <option value="off_days">{{ t('habit.context.off_days') }}</option>
+          <option value="" {% if values.habit_context == '' %}selected{% endif %}>{{ t('goals.habit_no_context') }}</option>
+          <option value="before_night" {% if values.habit_context == 'before_night' %}selected{% endif %}>{{ t('habit.context.before_night') }}</option>
+          <option value="after_night" {% if values.habit_context == 'after_night' %}selected{% endif %}>{{ t('habit.context.after_night') }}</option>
+          <option value="off_days" {% if values.habit_context == 'off_days' %}selected{% endif %}>{{ t('habit.context.off_days') }}</option>
         </select>
       </div>
     </details>
