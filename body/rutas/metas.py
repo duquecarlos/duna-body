@@ -451,6 +451,7 @@ def _build_plan_ctx(conn, t: T, defs: dict, g, person_id: int, today: date, sema
         "checkpoints_past": [_plan_checkpoint_ctx(t, defs, c) for c in pasados],
         "experiments": experiments,
         "fases": _plan_fases_ctx(conn, t, goal_id, today),
+        "musculo": _plan_musculo_ctx(conn, t, goal_id, person_id, this_monday, today),
     }
 
 
@@ -477,6 +478,31 @@ def _plan_fases_ctx(conn, t: T, goal_id: int, today: date) -> list[dict]:
                     hasta=comun._short_date(t, date.fromisoformat(f["end_day"]))),
         "nota": f.get("nota"), "actual": f["actual"], "reglas": reglas_por_fase.get(f["id"], []),
     } for f in fases_data]
+
+
+def _plan_musculo_ctx(conn, t: T, goal_id: int, person_id: int, this_monday: date, today: date) -> list[dict]:
+    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 5: the plan screen's own «Esta semana, series por
+    músculo» card -- ALWAYS the current week (this_monday/today), independent of the weekly-
+    targets card's own `?semana=` navigation above: the title says "this week". Each row's bar
+    fills to min(100%, hechas/meta); the fill colour and the accompanying word follow the estado
+    horizonte.series_por_musculo_semana already decided (ruling 3), never recomputed here."""
+    filas = horizonte.series_por_musculo_semana(conn, goal_id, person_id, this_monday.isoformat(),
+                                                 today.isoformat())
+    out = []
+    for f in filas:
+        pct = min(100, round(f["hechas"] / f["meta"] * 100)) if f["meta"] else 0
+        if f["estado"] == "corto":
+            bar_cls, chip, chip_cls = "c-amber", t("goals.plan.musculo_corto"), "warn"
+        elif f["estado"] == "pasado":
+            bar_cls, chip, chip_cls = "c-danger", t("goals.plan.musculo_pasado"), "low"
+        else:
+            bar_cls, chip, chip_cls = "c-body", None, None
+        out.append({
+            "label": t("cuerpo.grupo." + f["region"]),
+            "texto": t("goals.plan.musculo_series", hechas=t.num(f["hechas"]), meta=t.num(f["meta"])),
+            "pct": pct, "bar_cls": bar_cls, "chip": chip, "chip_cls": chip_cls,
+        })
+    return out
 
 
 # BODY-REGISTRO-COBERTURA-2 (ORCH-CARLOS-DELEGATES-TIER-1-1): the SCREEN side of

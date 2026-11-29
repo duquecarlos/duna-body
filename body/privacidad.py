@@ -77,6 +77,9 @@ FULLY_HANDLED_TABLES = {
     # BODY-PLAN-FASES-2 ruling 1: a plan's own phases -- the person's own titulo/nota, like
     # horizonte_regla.texto above.
     "horizonte_fase",
+    # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1: the plan's own per-muscle targets -- a region key
+    # and a number, like horizonte_meta_semanal above.
+    "horizonte_meta_musculo",
     # BODY-ENTRENO-DETALLE-1 ruling 1: one row per (activity, kind) -- the watch's own
     # heart-rate-curve/laps/zones detail for one of this person's own activities, never typed by
     # them. Unlike raw_payload below (a PARTIAL_EXPORT_TABLE, kind/date only), the full payload
@@ -250,6 +253,10 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
         "fases": [dict(r) for r in conn.execute(
             "SELECT * FROM horizonte_fase WHERE person_id = ? ORDER BY horizonte_goal_id, orden, id",
             (person_id,))],
+        # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1: scoped the same way as the siblings above.
+        "metas_musculo": [dict(r) for r in conn.execute(
+            "SELECT * FROM horizonte_meta_musculo WHERE person_id = ? "
+            "ORDER BY horizonte_goal_id, region, id", (person_id,))],
     }
     ingesta = [dict(r) for r in conn.execute(
         "SELECT id, day, ts_local, metric_key, amount, estimado, descripcion, comida_id, created_at, "
@@ -595,6 +602,12 @@ def delete_person(conn: sqlite3.Connection, person_id: int) -> None:
         )
         conn.execute(
             "DELETE FROM horizonte_regla WHERE person_id = ? OR horizonte_goal_id IN "
+            "(SELECT id FROM goal WHERE person_id = ?)", (person_id, person_id),
+        )
+        # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1: deleted before horizonte_fase below, since a row
+        # here can reference one of this person's own phases (fase_id -> horizonte_fase.id).
+        conn.execute(
+            "DELETE FROM horizonte_meta_musculo WHERE person_id = ? OR horizonte_goal_id IN "
             "(SELECT id FROM goal WHERE person_id = ?)", (person_id, person_id),
         )
         # BODY-PLAN-FASES-2 ruling 1: same cascade as its three siblings above -- a rule pointing

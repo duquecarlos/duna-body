@@ -616,6 +616,7 @@ class PlanToolsTest(_McpTestCase):
         self.assertIn("proponer_plan", nombres)
         self.assertIn("ampliar_plan", nombres)
         self.assertIn("corregir_meta_plan", nombres)
+        self.assertIn("proponer_meta_musculo", nombres)
 
         before = self.conn.execute("SELECT COUNT(*) FROM goal").fetchone()[0]
         _, respuestas = self._ejecutar([

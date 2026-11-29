@@ -505,6 +505,9 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .c-viaje{background:var(--viaje);fill:var(--viaje)}
 .c-other{background:var(--muted);fill:var(--muted)}
 .c-inset{background:var(--inset);fill:var(--inset)}
+/* BODY-ENTRENO-BLOQUE-MUSCULO-1: the muscle card's own "pasado" bar fill -- the swatch family
+   above had no danger-coloured one yet. */
+.c-danger{background:var(--danger);fill:var(--danger)}
 /* stroke-only: a polyline/line keeps its own fill="none" attribute, which a `fill` in .c-* would
    override (an SVG presentation attribute loses to any CSS rule) -- so a stroked line gets its
    colour from here instead, never from a .c-* class. */

@@ -112,7 +112,7 @@ _PROPUESTA_AGENTE_COLUMNS = """
                          'proponer_plan', 'corregir_meta_plan', 'ampliar_plan', 'anotar_sesion',
                          'corregir_entreno', 'importar_desplazamiento', 'proponer_practica',
                          'corregir_despertar', 'registrar_dolor', 'corregir_fase', 'registrar_altitud',
-                         'crear_producto')),
+                         'crear_producto', 'proponer_meta_musculo')),
     objetivo_id     INTEGER REFERENCES goal(id),
     antes_json      TEXT CHECK (antes_json IS NULL OR json_valid(antes_json)),
     despues_json    TEXT NOT NULL CHECK (json_valid(despues_json)),
@@ -1893,6 +1893,32 @@ def _migrate(conn: sqlite3.Connection) -> None:
         "via TEXT NOT NULL CHECK (via IN ('diaria', 'hoy', 'demanda', 'conectar')), "
         "PRIMARY KEY (person_id, day))"
     )
+    # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1 (ORCH-CARLOS-DELEGATES-TIER-1-1): a training block's
+    # own weekly target per muscle region -- a SIBLING of horizonte_meta_semanal, never a widening
+    # of its `medida` vocabulary (region is a second dimension, week x region, not a metric).
+    # `region` is trusted here: validated by the caller (horizonte.validar_region_musculo) before
+    # any write reaches this table. A NULL fase_id applies to every week of the block; a row WITH a
+    # phase overrides it for that phase's own weeks only. A change supersedes (vigente = 0 on the
+    # old row, a new row) -- never an UPDATE of series_semana, the same append-only convention
+    # horizonte_meta_semanal's own crear_meta_semanal/corregir_meta_semanal already follow. The
+    # partial unique index below is the last-resort guard for that rule, the same shape
+    # idx_horizonte_meta_semanal_vigente uses. Additive, no schema_version, the same guarded-CREATE
+    # convention as racha_piso above.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS horizonte_meta_musculo ("
+        "id INTEGER PRIMARY KEY, "
+        "horizonte_goal_id INTEGER NOT NULL REFERENCES goal(id), "
+        "person_id INTEGER NOT NULL REFERENCES person(id), "
+        "region TEXT NOT NULL, "
+        "fase_id INTEGER REFERENCES horizonte_fase(id), "
+        "series_semana REAL NOT NULL CHECK (series_semana > 0), "
+        "vigente INTEGER NOT NULL DEFAULT 1 CHECK (vigente IN (0, 1)), "
+        "creado_en TEXT NOT NULL)"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_horizonte_meta_musculo_vigente "
+        "ON horizonte_meta_musculo(horizonte_goal_id, region, IFNULL(fase_id, 0)) WHERE vigente = 1"
+    )
 
 
 def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
@@ -2230,6 +2256,13 @@ def _propuesta_agente_needs_crear_producto_rebuild(conn: sqlite3.Connection) -> 
     return row is not None and "crear_producto" not in row[0]
 
 
+def _propuesta_agente_needs_meta_musculo_rebuild(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'propuesta_agente'"
+    ).fetchone()
+    return row is not None and "proponer_meta_musculo" not in row[0]
+
+
 def _migrate_propuestas(conn: sqlite3.Connection) -> None:
     if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_rebuild(conn):
         _rebuild_propuesta_agente_table(conn)
@@ -2312,6 +2345,11 @@ def _migrate_propuestas(conn: sqlite3.Connection) -> None:
 
     # BODY-COMIDA-PRODUCTO-1-B: a twentieth widening (crear_producto), same reusable rebuild.
     if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_crear_producto_rebuild(conn):
+        _rebuild_propuesta_agente_table(conn)
+
+    # BODY-ENTRENO-BLOQUE-MUSCULO-1: a twenty-first widening (proponer_meta_musculo), same
+    # reusable rebuild.
+    if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_meta_musculo_rebuild(conn):
         _rebuild_propuesta_agente_table(conn)
 
 
@@ -4056,6 +4094,84 @@ def corregir_meta_semanal(conn: sqlite3.Connection, person_id: int, meta_id: int
              meta_id, origen, now),
         )
     return cur.lastrowid
+
+
+def escribir_meta_musculo(conn: sqlite3.Connection, person_id: int, horizonte_goal_id: int, region: str,
+                           series_semana: float, *, fase_id: int | None = None) -> dict:
+    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1: the ONE writer for horizonte_meta_musculo -- super-
+    sedes the current vigente row for (horizonte_goal_id, region, fase_id), if one exists, rather
+    than ever UPDATE-ing series_semana (the same append-only convention crear_meta_semanal/
+    corregir_meta_semanal follow above). `region` is trusted: the caller (the proposal tool,
+    through horizonte.validar_region_musculo) has already validated it; this function only
+    enforces the CHECK's own rule in Python first, for a clean ValueError instead of a raw
+    IntegrityError. Returns the new row's own id and, when it superseded one, that old row's id
+    and series_semana -- the applier's own despues_json, so a later undo can restore it with
+    another append, never a rewrite (propuestas.py's own _deshacer_meta_musculo)."""
+    if series_semana <= 0:
+        raise ValueError("series_semana: must be > 0")
+    anterior = conn.execute(
+        "SELECT id, series_semana FROM horizonte_meta_musculo WHERE horizonte_goal_id = ? AND region = ? "
+        "AND IFNULL(fase_id, 0) = IFNULL(?, 0) AND vigente = 1",
+        (horizonte_goal_id, region, fase_id)).fetchone()
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with conn:
+        if anterior is not None:
+            conn.execute("UPDATE horizonte_meta_musculo SET vigente = 0 WHERE id = ?", (anterior["id"],))
+        cur = conn.execute(
+            "INSERT INTO horizonte_meta_musculo (horizonte_goal_id, person_id, region, fase_id, "
+            "series_semana, vigente, creado_en) VALUES (?, ?, ?, ?, ?, 1, ?)",
+            (horizonte_goal_id, person_id, region, fase_id, series_semana, now),
+        )
+    return {"id": cur.lastrowid, "reemplaza_id": anterior["id"] if anterior else None,
+            "series_semana_anterior": anterior["series_semana"] if anterior else None}
+
+
+def borrar_meta_musculo(conn: sqlite3.Connection, person_id: int, meta_musculo_id: int) -> None:
+    """The undo for escribir_meta_musculo's own FIRST-EVER insert for a (goal, region, fase) key --
+    removes it outright, the same 'no earlier history to restore' rule ampliar_plan's own undo
+    follows for a weekly target it just inserted fresh. Never called when the row superseded an
+    earlier one: that undo is another append, through escribir_meta_musculo itself."""
+    with conn:
+        conn.execute("DELETE FROM horizonte_meta_musculo WHERE id = ? AND person_id = ?",
+                     (meta_musculo_id, person_id))
+
+
+def metas_musculo_vigentes_de_goal(conn: sqlite3.Connection, horizonte_goal_id: int, day: str) -> dict[str, float]:
+    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1: every region's applicable weekly target for `day`
+    within this horizon -- the phase row covering `day` overrides the NULL (whole-block) row for
+    that region; a region with neither is left out of the dict entirely. Two statements, bounded
+    regardless of how many regions have a target or how many phases this plan has -- never one
+    query per region. Used directly by horizonte.series_por_musculo_semana (the goal is already
+    known there) and, through objetivo_musculo_por_region below, by musculo.compute (which knows
+    only the person and the day)."""
+    fase = conn.execute(
+        "SELECT id FROM horizonte_fase WHERE horizonte_goal_id = ? AND start_day <= ? AND end_day >= ?",
+        (horizonte_goal_id, day, day)).fetchone()
+    fase_id = fase["id"] if fase else None
+    por_region: dict[str, dict] = {}
+    for f in conn.execute(
+        "SELECT region, fase_id, series_semana FROM horizonte_meta_musculo WHERE horizonte_goal_id = ? "
+        "AND vigente = 1", (horizonte_goal_id,)
+    ):
+        por_region.setdefault(f["region"], {})[f["fase_id"]] = f["series_semana"]
+    return {region: (mapa[fase_id] if fase_id in mapa else mapa[None])
+            for region, mapa in por_region.items() if fase_id in mapa or None in mapa}
+
+
+def objetivo_musculo_por_region(conn: sqlite3.Connection, person_id: int, day: str) -> dict[str, float]:
+    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1/2: musculo.compute's own per-region target for
+    `day` -- the person's one active horizon goal whose [start_day, deadline] span contains `day`
+    (never a household-shared one: a muscle target is this person's own block, the same person_id
+    scope musculo.compute already reads at). Empty when there is no such goal. One extra statement
+    over metas_musculo_vigentes_de_goal's own two, bounded regardless of how many horizons this
+    person has ever had -- called ONCE per compute(), never once per region."""
+    goal = conn.execute(
+        "SELECT id FROM goal WHERE person_id = ? AND kind = 'milestone' AND horizonte_goal_id IS NULL "
+        "AND status = 'active' AND start_day <= ? AND deadline >= ? ORDER BY id DESC LIMIT 1",
+        (person_id, day, day)).fetchone()
+    if goal is None:
+        return {}
+    return metas_musculo_vigentes_de_goal(conn, goal["id"], day)
 
 
 def crear_checkpoint_horizonte(conn: sqlite3.Connection, person_id: int, horizonte_goal_id: int, day: str,

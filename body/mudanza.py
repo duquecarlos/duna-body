@@ -219,6 +219,12 @@ REGISTRY: tuple[TableSpec, ...] = (
               fk_table={"horizonte_goal_id": "goal"}, self_ref_cols=("reemplaza_id",)),
     TableSpec("horizonte_checkpoint", match_cols=None, fk_remap=("horizonte_goal_id",),
               fk_table={"horizonte_goal_id": "goal"}),
+    # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1: a plan's own per-muscle targets, like horizonte_regla's
+    # fase_id widening above -- fase_id is nullable (a block-wide target has none), remapped through
+    # horizonte_fase like horizonte_regla's own. Processed after horizonte_fase for the same FK-safe-
+    # order reason.
+    TableSpec("horizonte_meta_musculo", match_cols=None, fk_remap=("horizonte_goal_id", "fase_id"),
+              fk_table={"horizonte_goal_id": "goal", "fase_id": "horizonte_fase"}),
     TableSpec("experimento_registro", match_cols=("experimento_id", "day"),
               fk_remap=("experimento_id", "momento_id"),
               fk_table={"experimento_id": "experimento", "momento_id": "moment"}),

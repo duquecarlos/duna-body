@@ -16,7 +16,7 @@ import re
 import statistics
 from datetime import date, timedelta
 
-from . import db, entreno_racha, fechas, goals
+from . import anatomia, db, entreno_racha, fechas, goals, musculo
 from .turnos_costo import bloques_noche
 
 # Garmin typeKeys this app already classifies (grepped from body/history.py's own
@@ -105,6 +105,18 @@ def validar_medida(conn, medida: str, sentido: str) -> None:
         permitidos = SENTIDOS_CUENTA
     if sentido not in permitidos:
         raise ValueError(f"sentido: {sentido!r} not allowed for medida {medida!r} (allowed: {permitidos!r})")
+
+
+def validar_region_musculo(region: str) -> None:
+    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 1: the ONE validator for a horizonte_meta_musculo
+    `region` -- a MUSCLE key of anatomia.REGIONES, read directly here, never a copied list, so a
+    new region added to anatomia.py is valid here for free. Raises ValueError naming the field
+    first, the same convention validar_medida above follows; the proposal tool
+    (body/agente/herramientas.py's `_proponer_meta_musculo`) calls this before writing a
+    proposal, refusing an organ (corazon, cerebro) the same way it refuses an unknown key."""
+    claves = {r["clave"] for r in anatomia.REGIONES if r["tipo"] == "musculo"}
+    if region not in claves:
+        raise ValueError(f"region: unknown {region!r}")
 
 
 def validar_chequeo(chequeo) -> None:
@@ -574,6 +586,41 @@ def semana(conn, horizonte_goal_id: int, person_id: int, week_start: str, hoy: d
     return plan_vs_real(conn, horizonte_goal_id, person_id, week_start, week_start, hoy=hoy)[0]
 
 
+def series_por_musculo_semana(conn, horizonte_goal_id: int, person_id: int, week_start: str,
+                               day: str) -> list[dict]:
+    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 3: for every region this horizon has an applicable
+    weekly target for in `week_start`'s own week (db.metas_musculo_vigentes_de_goal), the
+    effective sets counted Monday..`day` -- musculo's own counting, through
+    musculo.series_por_dia, never re-implemented here -- against that target, and the resulting
+    estado, using musculo's own two ratios (MODELO's ratio_meta_corto/ratio_meta_pasado, the SAME
+    thresholds musculo.compute itself judges a region's plan-vs-real by). Pure and parametrised by
+    week and day -- never "today" specially, so a past week or a future day-slider calls this
+    exactly the same way. `week_start` must be a Monday (fechas.lunes_de's own rule, like `semana`
+    above)."""
+    monday = _parse(week_start)
+    if monday != fechas.lunes_de(monday):
+        raise ValueError(f"week_start: {week_start!r} is not a Monday")
+    metas = db.metas_musculo_vigentes_de_goal(conn, horizonte_goal_id, day)
+    if not metas:
+        return []
+    dia = _parse(day)
+    dias_counts = musculo.series_por_dia(conn, person_id, monday, dia)
+    dias_contar = [d for d in _dias_semana(monday) if d <= day]
+    orden = {r["clave"]: i for i, r in enumerate(anatomia.REGIONES)}
+    out = []
+    for region in sorted(metas, key=lambda r: orden.get(r, len(orden))):
+        meta = metas[region]
+        hechas = sum(dias_counts.get(d, {}).get(region, 0) for d in dias_contar)
+        if hechas < musculo.MODELO["ratio_meta_corto"] * meta:
+            estado = "corto"
+        elif hechas > musculo.MODELO["ratio_meta_pasado"] * meta:
+            estado = "pasado"
+        else:
+            estado = "en_meta"
+        out.append({"region": region, "hechas": hechas, "meta": meta, "estado": estado})
+    return out
+
+
 def checkpoints(conn, horizonte_goal_id: int, person_id: int, hoy: date | None = None) -> list[dict]:
     """Ruling 7: every checkpoint for this horizon, each criterion evaluated against its own
     ventana ('semana' = the week containing the checkpoint day; 'desde_inicio' = the horizon's own
@@ -647,7 +694,12 @@ _PLAN_ROW_HORIZONTES = (
     "UNION SELECT horizonte_goal_id FROM horizonte_checkpoint "
     # BODY-PLAN-FASES-2 ruling 1: a phase is a plan row too -- a plan proposed with phases but no
     # rule, week, weekly target or checkpoint yet is still a horizon.
-    "UNION SELECT horizonte_goal_id FROM horizonte_fase"
+    "UNION SELECT horizonte_goal_id FROM horizonte_fase "
+    # BODY-ENTRENO-BLOQUE-MUSCULO-1: a muscle target is a plan row too, the same reason
+    # horizonte_fase joined this UNION above -- a plan proposed with only a muscle target (no
+    # rule, week, weekly target, checkpoint or phase yet) is still a horizon. Still one statement:
+    # a UNION member, never a second query.
+    "UNION SELECT horizonte_goal_id FROM horizonte_meta_musculo"
 )
 
 

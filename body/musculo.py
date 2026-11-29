@@ -1,5 +1,8 @@
 """Body's own per-muscle-region training state (BODY-CUERPO-ESTADO-MUSCULO-1, following
-BODY-CUERPO-ESTADO-INV's lead). Version 1, 2026-11-26.
+BODY-CUERPO-ESTADO-INV's lead). Version 1, 2026-11-26; musculo-v2 (BODY-ENTRENO-BLOQUE-MUSCULO-1,
+ORCH-CARLOS-DELEGATES-TIER-1-1) judges a region against its own training-block target
+(horizonte_meta_musculo, read through db.objetivo_musculo_por_region) when one applies on `day`,
+instead of its 28-day baseline -- a region with no target keeps v1's behaviour, byte for byte.
 
 Carlos's own direction, relayed: each muscle on the (hidden) 3D avatar lights on its own from his
 history -- undertrained, well trained, overtrained, recovering -- not today's glow alone.
@@ -14,8 +17,9 @@ a swim) still loads the muscles it clearly works -- ACTIVIDAD_GRUPOS below -- wo
 activity already has its own counted sets (those sets, and only those, count then).
 
 Pure and as-of a `day` parameter -- never "today" specially -- so a past day, or a future time
-slider, calls the same function. compute() is the one entry point; everything else here is data or
-a private helper.
+slider, calls the same function. compute() is the one entry point; series_por_dia is the one other
+public symbol (reused by horizonte.series_por_musculo_semana); everything else here is data or a
+private helper.
 """
 from __future__ import annotations
 
@@ -24,10 +28,10 @@ from datetime import date, timedelta
 
 from . import anatomia, db
 
-VERSION = "musculo-v1"
+VERSION = "musculo-v2"
 
-# Every constant the model uses, together, so a later version (musculo-v2) changes data here, not
-# code -- the same promise CATEGORIA_GRUPOS makes in anatomia.py.
+# Every constant the model uses, together, so a later version change changes data here, not code
+# -- the same promise CATEGORIA_GRUPOS makes in anatomia.py.
 MODELO: dict[str, float] = {
     "series_equivalentes_actividad": 3,
     "min_semanas_base": 2,
@@ -35,6 +39,12 @@ MODELO: dict[str, float] = {
     "ratio_sobrecarga": 1.5,
     "ratio_subentreno": 0.5,
     "horas_recuperacion": 48,
+    # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 2 (musculo-v2): a region with an active training-block
+    # target is judged against IT instead of its own 28-day baseline -- under 80% of the week's
+    # target is short, over 130% is over the plan. A region with no target keeps the ratios above,
+    # byte for byte.
+    "ratio_meta_corto": 0.8,
+    "ratio_meta_pasado": 1.3,
 }
 
 _DIAS_ACUTE = 7
@@ -67,6 +77,11 @@ class Estado:
     series_7d: float
     base_semanal: float | None  # sets/week; None when fewer than MODELO["min_semanas_base"] weeks of history
     dias_desde_ultima: int | None  # None when this region has never had a counted set or mapped activity
+    # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 2: the active training-block target for this region on
+    # `day`, or None when it has none (then `estado` above was judged against base_semanal, as v1
+    # always did). `base_tipo` names which: 'meta' or 'historial'.
+    objetivo_series: float | None = None
+    base_tipo: str = "historial"
     version: str = VERSION
 
 
@@ -77,10 +92,12 @@ def _rango(desde: date, hasta: date):
         cur += timedelta(1)
 
 
-def _series_por_dia(conn, person_id: int, desde: date, hasta: date) -> dict[str, dict[str, int]]:
+def series_por_dia(conn, person_id: int, desde: date, hasta: date) -> dict[str, dict[str, int]]:
     """Effective sets per region, per day, over [desde, hasta] -- two queries total (activities,
     then their sets), never one pair per day. Linking (db.merge_linked_training) only ever pairs
-    rows from the SAME day, so rows are grouped by day before merging."""
+    rows from the SAME day, so rows are grouped by day before merging. Public (BODY-ENTRENO-
+    BLOQUE-MUSCULO-1 ruling 3): horizonte.series_por_musculo_semana reuses this exact counting for
+    the plan screen's own muscle card, rather than re-implementing it."""
     rows = conn.execute(
         "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? ORDER BY day, start_local",
         (person_id, desde.isoformat(), hasta.isoformat())).fetchall()
@@ -134,8 +151,11 @@ def compute(conn, day: str, person_id: int) -> dict[str, "Estado"]:
     base_end = acute_start - timedelta(1)
     base_start = base_end - timedelta(_DIAS_BASE - 1)
 
-    dias_counts = _series_por_dia(conn, person_id, base_start, d)
+    dias_counts = series_por_dia(conn, person_id, base_start, d)
     marcados = db.dias_marcados(conn, person_id, base_start.isoformat(), base_end.isoformat())
+    # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 2: every region's applicable training-block target for
+    # `day`, read ONCE here -- never once per region.
+    objetivos = db.objetivo_musculo_por_region(conn, person_id, day)
 
     hay_datos = any(dias_counts[dia] for dia in dias_counts)
     ultima_fecha: dict[str, str] = {}
@@ -163,9 +183,23 @@ def compute(conn, day: str, person_id: int) -> dict[str, "Estado"]:
         base_semanal = (total_base / 4) if len(semanas) >= MODELO["min_semanas_base"] else None
 
         dias_desde_ultima = (d - date.fromisoformat(ultima_fecha[clave])).days if clave in ultima_fecha else None
+        objetivo = objetivos.get(clave)
 
+        # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 2: a region with an active target is judged
+        # against IT, same precedence as v1 (sobrecarga/pasado first, then recovery, then
+        # subentreno/corto, else en_rango). A region with no target keeps v1's own branch below,
+        # byte for byte.
         if not hay_datos:
             estado = "sin_datos"
+        elif objetivo is not None:
+            if series_7d > MODELO["ratio_meta_pasado"] * objetivo:
+                estado = "sobrecargado"
+            elif dias_desde_ultima is not None and dias_desde_ultima < MODELO["horas_recuperacion"] / 24:
+                estado = "recuperando"
+            elif series_7d < MODELO["ratio_meta_corto"] * objetivo:
+                estado = "subentrenado"
+            else:
+                estado = "en_rango"
         elif (base_semanal is not None and base_semanal >= MODELO["base_minima_series"]
               and series_7d > MODELO["ratio_sobrecarga"] * base_semanal):
             estado = "sobrecargado"
@@ -176,5 +210,6 @@ def compute(conn, day: str, person_id: int) -> dict[str, "Estado"]:
         else:
             estado = "en_rango"
 
-        resultados[clave] = Estado(estado, series_7d, base_semanal, dias_desde_ultima)
+        base_tipo = "meta" if objetivo is not None else "historial"
+        resultados[clave] = Estado(estado, series_7d, base_semanal, dias_desde_ultima, objetivo, base_tipo)
     return resultados

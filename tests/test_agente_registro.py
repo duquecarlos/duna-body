@@ -189,7 +189,7 @@ PROPUESTA_NOMBRES = {"proponer_meta", "proponer_cambio_meta", "proponer_confirma
                      "proponer_objetivo_nutriente",
                      "proponer_plan", "corregir_meta_plan", "ampliar_plan", "anotar_sesion",
                      "importar_desplazamiento", "proponer_practica", "corregir_despertar", "registrar_dolor",
-                     "corregir_fase", "registrar_altitud"}
+                     "corregir_fase", "registrar_altitud", "proponer_meta_musculo"}
 # Privacy and account controls deliberately NEVER become proposal tools (BODY-ASISTENTE-PROPUESTAS-1
 # approval reason): nivel_datos, consent, export, delete-all, device keys, Garmin connection,
 # household membership all stay on their own screens.
@@ -290,7 +290,9 @@ class RegistryShapeTest(unittest.TestCase):
         # BODY-COMIDA-PRODUCTO-1: extended from 60 -- buscar_productos is the one new entry.
         # BODY-COMIDA-PRODUCTO-1-B ruling B: extended from 61 -- crear_producto is the one new entry.
         # BODY-SUENO-LLEGADA-1.W ruling 3: extended from 62 -- leer_llegada_sueno is the one new entry.
-        self.assertEqual(len(herramientas.HERRAMIENTAS), 63)
+        # BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 4: extended from 63 -- proponer_meta_musculo
+        # is the one new entry.
+        self.assertEqual(len(herramientas.HERRAMIENTAS), 64)
 
     def test_every_entry_carries_the_reserved_plan_field_unset(self):
         # BODY-ASISTENTE-CONFORMIDAD-1 ruling 2 (agent-capabilities-v1 section 5): the field
