@@ -735,5 +735,77 @@ class PistaFueraDeLaEscenaTest(unittest.TestCase):
         self.assertNotIn("position:absolute", m.group(1))
 
 
+class LesionTextosTest(unittest.TestCase):
+    """BODY-CUERPO-GIRO-LESION-1 ruling 3: the legend's own lesion entry (its `{n}` placeholder
+    filled in by giro.js) and the tap card's own second line -- one literal t() call each, in
+    both languages."""
+
+    def test_leyenda_has_the_n_placeholder_in_both_languages(self):
+        for lang in ("es", "en"):
+            self.assertIn("{n}", giro.etiqueta_leyenda_lesion(_T(lang)))
+
+    def test_detalle_is_non_empty_in_both_languages(self):
+        for lang in ("es", "en"):
+            self.assertTrue(giro.etiqueta_detalle_lesion(_T(lang)).strip())
+
+    def test_both_languages_differ(self):
+        self.assertNotEqual(giro.etiqueta_leyenda_lesion(_T("es")), giro.etiqueta_leyenda_lesion(_T("en")))
+        self.assertNotEqual(giro.etiqueta_detalle_lesion(_T("es")), giro.etiqueta_detalle_lesion(_T("en")))
+
+
+class LesionHatchStaticTest(unittest.TestCase):
+    """Ruling 2/3/5: giro.js draws the hatch for `lesion` regions only, inside the same gate the
+    tint is already drawn under (never on a non-muscle layer), the legend gains a hatched entry,
+    and the tap card adds a second line -- checked statically, the way this file already checks
+    the objetivo outline's own markers."""
+
+    def setUp(self):
+        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.html = (ROOT / "body" / "templates" / "_cuerpo_vista.html").read_text(encoding="utf-8")
+
+    def test_lesion_blob_is_read_and_a_set_built_from_it(self):
+        self.assertIn('leerJson(card, "cuerpo3d-lesion")', self.js)
+        self.assertIn("lesionSet", self.js)
+        self.assertIn("datos.lesion.forEach", self.js)
+
+    def test_hatch_pixels_use_the_pinned_muted_light_value(self):
+        # #6B6863 == rgb(107, 104, 99), the same token the 2D hatch uses -- a canvas pixel can't
+        # read a CSS variable, so this is the literal, never var(--muted).
+        self.assertIn("d[p * 4] = 107; d[p * 4 + 1] = 104; d[p * 4 + 2] = 99;", self.js)
+
+    def test_hatch_check_is_inside_the_tint_fill_loop_not_the_objetivo_outline_loop(self):
+        inicio = self.js.index("var colores = REGION.map")
+        fin = self.js.index("var H = L.h, R = 4, j2;")
+        self.assertIn("lesion[r]", self.js[inicio:fin])
+
+    def test_legend_gains_a_hatched_entry_using_the_lesion_css_class(self):
+        self.assertIn('iL.className = "lesion"', self.js)
+        self.assertIn("datos.lesionLeyenda.replace(\"{n}\"", self.js)
+
+    def test_tap_card_appends_a_second_line_for_a_marked_region(self):
+        self.assertIn("lesionSet[clave]", self.js)
+        self.assertIn("datos.lesionDetalle", self.js)
+
+    def test_template_carries_the_three_new_blobs(self):
+        for clase in ("cuerpo3d-lesion", "cuerpo3d-lesion-leyenda", "cuerpo3d-lesion-detalle"):
+            self.assertIn(f'class="{clase}"', self.html)
+
+    def test_lesion_blob_reads_none_not_an_empty_list_when_absent(self):
+        """Same contract as `cuerpo3d-objetivo` -- test_estados_vacios.py's leak sweep flags a
+        bare "[]" anywhere in rendered HTML."""
+        self.assertIn("(cuerpo.giro.lesion or none) | tojson", self.html)
+
+
+class LesionLeyendaCssTest(unittest.TestCase):
+    """Ruling 3: the legend's hatched swatch is a body.css class, tokens only -- no inline style."""
+
+    def test_legend_swatch_class_uses_the_muted_token(self):
+        css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
+        self.assertIn(".giro-leyenda i.lesion", css)
+        i = css.index(".giro-leyenda i.lesion")
+        bloque = css[i:css.index("}", i) + 1]
+        self.assertIn("var(--muted)", bloque)
+
+
 if __name__ == "__main__":
     unittest.main()

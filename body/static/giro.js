@@ -33,6 +33,9 @@
       nombres: leerJson(card, "cuerpo3d-nombres") || {},
       estadosTexto: leerJson(card, "cuerpo3d-estados-texto") || {},
       objetivo: leerJson(card, "cuerpo3d-objetivo") || [],
+      lesion: leerJson(card, "cuerpo3d-lesion") || [],
+      lesionLeyenda: leerJson(card, "cuerpo3d-lesion-leyenda") || "",
+      lesionDetalle: leerJson(card, "cuerpo3d-lesion-detalle") || "",
       vistasTexto: leerJson(card, "cuerpo3d-vistas") || [],
       rutasCapas: leerJson(card, "cuerpo3d-rutas-capas") || {},
       rutasMascaras: leerJson(card, "cuerpo3d-rutas-mascaras") || [],
@@ -40,6 +43,8 @@
     };
     var objetivoSet = {};
     datos.objetivo.forEach(function (r) { objetivoSet[r] = true; });
+    var lesionSet = {};
+    datos.lesion.forEach(function (r) { lesionSet[r] = true; });
 
     var escena = track.querySelector(".giro-escena");
     var ca = track.querySelector(".giro-cuadro.a");
@@ -123,14 +128,26 @@
           return e ? (datos.colores[e] || null) : null;
         });
         var objetivo = REGION.map(function (r) { return !!r && !!objetivoSet[r]; });
-        var p, n = L.a.length, r, c;
+        var lesion = REGION.map(function (r) { return !!r && !!lesionSet[r]; });
+        var W = L.w;
+        var p, n = L.a.length, r, c, x, y;
         for (p = 0; p < n; p++) {
           r = L.a[p];
           if (!r) continue;
           c = colores[r];
           if (c) { d[p * 4] = c[0]; d[p * 4 + 1] = c[1]; d[p * 4 + 2] = c[2]; d[p * 4 + 3] = 255; }
+          /* BODY-CUERPO-GIRO-LESION-1 ruling 2: a diagonal hatch, drawn above the tint set just
+             above (overwriting it on its own stripe pixels), ~2px wide every 6px at the mask's own
+             scale -- the stage's pinned --muted light value (#6B6863), never a CSS variable (a
+             canvas pixel can't read one). */
+          if (lesion[r]) {
+            x = p % W; y = (p - x) / W;
+            if ((x + y) % 6 < 2) {
+              d[p * 4] = 107; d[p * 4 + 1] = 104; d[p * 4 + 2] = 99; d[p * 4 + 3] = 140;
+            }
+          }
         }
-        var W = L.w, H = L.h, R = 4, x, y, j2;
+        var H = L.h, R = 4, j2;
         for (y = R; y < H - R; y++) {
           for (x = R; x < W - R; x++) {
             j2 = y * W + x;
@@ -251,6 +268,13 @@
         sp.appendChild(document.createTextNode((datos.estadosTexto[e] || e) + " · " + cuenta[e]));
         leyenda.appendChild(sp);
       });
+      if (datos.lesion.length) {
+        var spL = document.createElement("span"), iL = document.createElement("i");
+        iL.className = "lesion";
+        spL.appendChild(iL);
+        spL.appendChild(document.createTextNode(datos.lesionLeyenda.replace("{n}", String(datos.lesion.length))));
+        leyenda.appendChild(spL);
+      }
     }
 
     function tocar(cx, cy) {
@@ -282,6 +306,10 @@
         var nombre = datos.nombres[clave] || clave;
         var textoEstado = estado ? (datos.estadosTexto[estado] || estado) : "";
         detalle.textContent = nombre + " — " + textoEstado;
+        if (lesionSet[clave]) {
+          detalle.appendChild(document.createElement("br"));
+          detalle.appendChild(document.createTextNode(datos.lesionDetalle));
+        }
       });
     }
 

@@ -105,6 +105,12 @@
   <script type="application/json" class="cuerpo3d-nombres">{{ cuerpo.giro.nombres | tojson }}</script>
   <script type="application/json" class="cuerpo3d-estados-texto">{{ cuerpo.giro.estados_texto | tojson }}</script>
   <script type="application/json" class="cuerpo3d-objetivo">{{ (cuerpo.giro.objetivo or none) | tojson }}</script>
+  {# BODY-CUERPO-GIRO-LESION-1 ruling 1/3: `lesion` is the SAME shape as `objetivo` above (a list
+     of region keys, never empty when it shows at all) -- its own hatch above the tint, and the
+     legend/tap text giro.js fills `{n}`/appends as a second line. #}
+  <script type="application/json" class="cuerpo3d-lesion">{{ (cuerpo.giro.lesion or none) | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-lesion-leyenda">{{ cuerpo.giro.lesion_leyenda_texto | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-lesion-detalle">{{ cuerpo.giro.lesion_detalle_texto | tojson }}</script>
   <script type="application/json" class="cuerpo3d-vistas">{{ cuerpo.giro.vistas_texto | tojson }}</script>
   <script type="application/json" class="cuerpo3d-rutas-capas">{{ cuerpo.giro.rutas_capas | tojson }}</script>
   <script type="application/json" class="cuerpo3d-rutas-mascaras">{{ cuerpo.giro.rutas_mascaras | tojson }}</script>

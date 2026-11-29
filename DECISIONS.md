@@ -38182,3 +38182,64 @@ independent collect-only count of 6213 -- every chunk green, totals reconciled e
 `body/i18n/es.json`, `body/i18n/en.json`, `tests/test_checkin_hoy.py` (new). Merged per merge policy A: the
 spec's own approval-reason text ("The orchestrator approves the strings drafted in ruling 3: you may merge")
 authorises the merge past the customer-bytes condition -- no schema, no cross-repo contract change.
+
+## BODY-CUERPO-GIRO-LESION-1 -- the 3D spin learns an open injury; the check-in header says what it shows (2026-11-29)
+
+The desk asked (29 Nov) why the 2D and 3D figures colour the shoulders differently on demo data. The
+orchestrator measured it in code: `body/rutas/hoy.py`'s `_cuerpo_hoy_ctx` already reads
+`db.zonas_en_recuperacion` and draws the 2D hatch (`.limitada`, BODY-LESION-ZONA-1) from it, but `_giro_ctx`
+(the 3D spin's own context) only ever received `estados_modelo` and the plan's `objetivo` -- an open injury
+never reached the 3D figure at all. Second, smaller: BODY-CHECKIN-ENTRENO-GATILLO-1's Hoy card header said
+"sincronizada {hora}"/"synced {hora}", but `{hora}` is the session's own END time, never a sync timestamp.
+
+**Ruling 1, zero new SQL:** `_giro_ctx` now takes the SAME `zonas` `_cuerpo_hoy_ctx` already read for the 2D
+hatch, and maps it to 3D region keys with `anatomia.objetivo_regiones` -- the EXACT categoria->region function
+the plan's own `objetivo` layer already uses, never a second mapping. `lesion` follows `objetivo`'s own
+contract (None for nothing to show, never an empty list -- `test_avatar3d.py`'s leak sweep would catch a bare
+"[]" in the rendered HTML, confirmed green against this slice's own template change). `anatomia.objetivo_regiones`
+is pure Python (no database read), so `tests/test_rendimiento.py`'s `/`-route ceiling held unchanged.
+
+**Ruling 2, the hatch's own precedence:** `body/static/giro.js`'s `pintar()` now also builds a `lesion` boolean
+mask (the same per-region mask lookup the tint already uses) and, inside the SAME pixel loop that fills the
+tint, overwrites a region's own stripe pixels (`(x + y) % 6 < 2`, ~2px wide every 6px at the mask's own 816x1432
+scale) with the stage's pinned `--muted` light value (`#6B6863` = rgb(107,104,99), literal, since a canvas
+pixel can't read a CSS variable) at alpha ~0.55 (140/255) -- drawn AFTER the tint fill, so an undertrained-and-
+injured region reads as injured first, the same precedence `anatomia.regiones_estado`'s own "limitada > model
+state" already gives the 2D figure. The hatch check lives inside `pintar`'s existing `if (!tintar) return`
+gate, so it only ever draws on the muscle layer, turns with the frame (`cargarMascara(k)`'s own per-frame
+mask), and -- like the tint itself -- never actively redraws on a theme change, since its colour is a literal,
+theme-invariant RGB value, not a CSS variable.
+
+**Ruling 3, legend and tap card:** the template carries three new blobs (`cuerpo3d-lesion`,
+`cuerpo3d-lesion-leyenda`, `cuerpo3d-lesion-detalle`) fed by two new `giro.py` functions
+(`etiqueta_leyenda_lesion`/`etiqueta_detalle_lesion`, one literal `t()` call each). `giro.js`'s
+`construirLeyenda()` appends one entry with a `.lesion` hatched swatch (new `body.css` class, tokens only --
+`color-mix(in srgb, var(--muted) ...)`, the same formula the 2D `.limitada` hatch already uses) reading "En
+recuperación de una lesión · {n}" / "Recovering from an injury · {n}"; `tocar()` appends one line under a
+hatched region's own state text, "Marcaste esta zona como lesionada." / "You marked this area as injured.".
+
+**Ruling 4, the header word:** `checkin_hoy.titulo` becomes "{titulo} · {minutos} min · terminó {hora}" /
+"{titulo} · {minutos} min · ended {hora}" (was "sincronizada"/"synced") -- no logic change, `{hora}` was
+already the session's own end time.
+
+**Ruling 5, tests:** `tests/test_hoy.py`'s new `CuerpoGiroLesionTest` (direct `_cuerpo_hoy_ctx` calls, invented
+data): an open lesion period on a shoulder zona puts `"hombros"` in the spin's `lesion` and leaves the 2D
+`.limitada` hatch non-empty; no open period -> `lesion` is `None` and `.limitada` is `[]`; a closed period
+contributes nothing; two people never mix. `tests/test_giro.py`'s new `LesionTextosTest` (both languages,
+`{n}` placeholder present), `LesionHatchStaticTest` (the hatch pixels sit inside the tint loop, not the
+objetivo-outline loop; the legend/tap markers; the template's three new blobs; the `or none` contract) and
+`LesionLeyendaCssTest` (the swatch class uses `var(--muted)`). `tests/test_checkin_hoy.py`'s new
+`HeaderWordingTest` checks the i18n string reads "terminó"/"ended", never "sincroniz"/"sync".
+`tests/test_i18n_paridad.py` and `tests/test_registro_tu.py` pass unmodified against the four new keys (no
+usted wording; "Marcaste" is tú).
+
+Gate: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 28 chunks (10 modules per chunk,
+5 for `test_garmin_*`, 3 for the `test_host_*` tail), reconciled against an independent collect-only count of
+6230 -- every chunk green, totals reconciled exactly (6230). Touched: `body/rutas/hoy.py`, `body/giro.py`,
+`body/static/giro.js`, `body/static/body.css`, `body/templates/_cuerpo_vista.html`, `body/i18n/es.json`,
+`body/i18n/en.json`, `tests/test_giro.py`, `tests/test_hoy.py`, `tests/test_checkin_hoy.py`. `body/anatomia.py`,
+`tests/test_rendimiento.py`, `tests/test_i18n_paridad.py` and `tests/test_registro_tu.py` were in `touches` but
+needed no edit -- `anatomia.objetivo_regiones` was reused unchanged, and the other three pass unmodified.
+Merged per merge policy A: the spec's own approval-reason text ("The orchestrator approves the strings
+drafted below: you may merge") authorises the merge past the customer-bytes condition -- no schema, no
+cross-repo contract change.

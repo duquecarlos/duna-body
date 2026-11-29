@@ -779,7 +779,10 @@ def _cuerpo_hoy_ctx(t: T, conn, person_id: int, today_local: date) -> dict:
     BODY-CUERPO-ESTADO-MUSCULO-1 ruling 6: the hidden 3D view's own `regiones` map now carries
     body.musculo.compute's fuller, versioned state per region (undertrained/in range/overloaded/
     recovering/no data) instead of just entrenado/pendiente -- the only thing this changes; every
-    2D glow/limitada/pendiente list, caption and pixel above is untouched."""
+    2D glow/limitada/pendiente list, caption and pixel above is untouched.
+    BODY-CUERPO-GIRO-LESION-1: `zonas` (read once, right here, same as before) now also feeds the
+    3D spin's own `_giro_ctx`, so an open lesion period draws on both figures -- zero new SQL
+    statements, since `zonas` was already read for the 2D hatch above."""
     categorias_planeadas = _plan_categorias_hoy(conn, person_id, today_local)
     categorias_entrenadas = _entrenado_hoy_categorias(conn, person_id, today_local)
     grupos, pendientes = anatomia.grupos_entrenado_pendiente(categorias_entrenadas, categorias_planeadas)
@@ -807,19 +810,23 @@ def _cuerpo_hoy_ctx(t: T, conn, person_id: int, today_local: date) -> dict:
     vistas = anatomia.contexto(t, "hoy", grupos, grupos_limitados, pendientes, estados_modelo=estados_modelo)
     return {"vistas": vistas, "caption": caption, "caption_limitada": caption_limitada,
             "recorte": "completo",
-            "giro": _giro_ctx(t, estados_modelo, categorias_planeadas) if CUERPO_GIRO_VISIBLE else None}
+            "giro": _giro_ctx(t, estados_modelo, categorias_planeadas, zonas) if CUERPO_GIRO_VISIBLE else None}
 
 
-def _giro_ctx(t: T, estados_modelo: dict[str, str], categorias_planeadas: list | None) -> dict:
+def _giro_ctx(t: T, estados_modelo: dict[str, str], categorias_planeadas: list | None, zonas) -> dict:
     """BODY-CUERPO-SPIN-HOY-1: Hoy's own small JSON blobs for the image spin -- built entirely from
     data `_cuerpo_hoy_ctx` already computed (`estados_modelo`, the SAME dict musculo.compute filled
-    once above, never a second call; `categorias_planeadas`, the caller's own plan read) and from
-    body/giro.py's own fixed data, so this costs zero extra statements (ruling 8). Hoy-only, same
-    reason the removed 3D viewer's blob was: Tendencias and Turnos build their own `contexto()`
-    call directly and never carry this key.
+    once above, never a second call; `categorias_planeadas`, the caller's own plan read; `zonas`,
+    the caller's own `db.zonas_en_recuperacion` read for the 2D hatch) and from body/giro.py's own
+    fixed data, so this costs zero extra statements (ruling 8). Hoy-only, same reason the removed
+    3D viewer's blob was: Tendencias and Turnos build their own `contexto()` call directly and
+    never carry this key.
     `objetivo` is the SAME separate target layer BODY-CUERPO-ESTADO-MUSCULO-1 ruling 2 already
     gives the (now removed) 3D viewer -- today's planned categorias, mapped to region keys,
-    independent of each region's own state (ruling 6: drawn as the spin's pulsing outline)."""
+    independent of each region's own state (ruling 6: drawn as the spin's pulsing outline).
+    `lesion` (BODY-CUERPO-GIRO-LESION-1 ruling 1) is the SAME mapping -- `anatomia.objetivo_regiones`,
+    never a second categoria->region function -- applied to `zonas` instead of the plan, so the 3D
+    spin learns an open lesion period the 2D figure already draws as a hatch."""
     rutas_capas = {c: [comun.static_url(f"giro/{giro.nombre_cuadro(c, i)}") for i in range(giro.N_VISTAS)]
                    for c in giro.CAPAS}
     rutas_mascaras = [comun.static_url(f"giro/{giro.nombre_mascara(i)}") for i in range(giro.N_VISTAS)]
@@ -827,6 +834,9 @@ def _giro_ctx(t: T, estados_modelo: dict[str, str], categorias_planeadas: list |
             "estados": giro.construir_estados(estados_modelo), "colores": giro.COLORES,
             "nombres": giro.etiquetas_regiones(t), "estados_texto": giro.etiquetas_estado(t),
             "objetivo": anatomia.objetivo_regiones(categorias_planeadas),
+            "lesion": anatomia.objetivo_regiones(zonas),
+            "lesion_leyenda_texto": giro.etiqueta_leyenda_lesion(t),
+            "lesion_detalle_texto": giro.etiqueta_detalle_lesion(t),
             "vistas_texto": giro.vistas_texto(t),
             "rutas_capas": rutas_capas, "rutas_mascaras": rutas_mascaras}
 

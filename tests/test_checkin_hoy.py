@@ -230,5 +230,16 @@ class HoyCardRouteTest(unittest.TestCase):
         self.assertIn(_en("checkin_hoy.ver_sesion"), r.text)
 
 
+class HeaderWordingTest(unittest.TestCase):
+    """BODY-CUERPO-GIRO-LESION-1 ruling 4: `{hora}` is the session's own END time, never a sync
+    timestamp -- the header says so ("terminó"/"ended"), not "sincronizada"/"synced"."""
+
+    def test_header_says_ended_not_synced(self):
+        self.assertIn("terminó", _es("checkin_hoy.titulo"))
+        self.assertNotIn("sincroniz", _es("checkin_hoy.titulo"))
+        self.assertIn("ended", _en("checkin_hoy.titulo"))
+        self.assertNotIn("sync", _en("checkin_hoy.titulo"))
+
+
 if __name__ == "__main__":
     unittest.main()
