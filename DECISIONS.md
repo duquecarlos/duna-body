@@ -37797,3 +37797,8 @@ this slice's own work.
 
 Slice commit `f13497ff28d79319647df8b8c1a91d8799e6c226` (code and tests) on `feat/body-status-pull-hoy-1`
 (branched from `main` at `6fb6432baab3c34bf628bdedb337f9f9bc72e97a`).
+
+Merged into `main` with `--no-ff` at `8e8e0b1e7564705cd9e61b347e3a7df01fb81d79`; its tree
+(`3ea2f7ab1b4ce05ede438e427f4c809eb4b1a62b`) matches the slice branch's own tip tree exactly (`git diff` empty),
+so the gate run above, taken on the final tree before the merge, carries over. Branch deleted, repository left
+on `main`.
