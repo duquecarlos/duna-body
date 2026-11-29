@@ -38243,3 +38243,68 @@ needed no edit -- `anatomia.objetivo_regiones` was reused unchanged, and the oth
 Merged per merge policy A: the spec's own approval-reason text ("The orchestrator approves the strings
 drafted below: you may merge") authorises the merge past the customer-bytes condition -- no schema, no
 cross-repo contract change.
+
+## BODY-ENTRENO-BLOQUE-PULIDO-1 -- the week strip reads at a glance; Hoy's check-in loop stops on the first
+answer; the enfoque question answers itself when the sets already say so (2026-11-29)
+
+Three rulings under `ORCH-CARLOS-DELEGATES-TIER-1-1`, none touching a Tier 1 module.
+
+**Rulings 1-3, the training-block week strip (`body/templates/goal.html`'s `.bloque-semanas`,
+`body/static/body.css`'s `.bloque-semana-cell`):** each cell now shows its own week number
+(`.bloque-semana-num`, centred, 12px, `var(--ink2)`) plus a 10px mini word underneath --
+`goals.plan.bloque_semana_ahora` ("ahora"/"now") under the current week, or the existing
+`bloque_semana_descarga` ("descarga"/"deload") word under a deload week, deload taking precedence when a
+week is both. `body/rutas/metas.py`'s `_plan_bloque_ctx` builds `numero`/`mini` per strip entry and two new
+`leyenda_hecha`/`leyenda_descarga` strings for a one-line `.legend` block (existing markup, existing
+`hecha`/`descarga` swatch classes) placed under the strip. The strip switched from CSS Grid to Flexbox with
+no wrap (`flex:1 1 0`, `min-width:0`) so a 16-week block always sits on one row regardless of viewport --
+structural, not a width calculation. Each cell is its own CSS containment context
+(`container-type: inline-size`); a `@container (max-width:44px)` query drops the mini word (never the number)
+once a cell gets too narrow to hold both. `.futura` cells gained a 1px `var(--line)` border for contrast
+against the wash background; `.descarga` gained a strengthened tint
+(`color-mix(in srgb, var(--night-tint) 65%, var(--night) 35%)`, tested against both themes) that reads
+distinctly from a plain future cell; `.actual`'s border rule is declared last in the stylesheet so a
+current+deload week keeps its outline over the deload background. No inline styles (CSP); the cells' own
+`aria-label` text is unchanged.
+
+**Ruling 4, the Hoy check-in loop (`body/rutas/hoy.py`'s `_checkin_hoy_ctx`):** walking candidates
+newest-first, the loop used to `continue` past a session that already had a stored answer, so answering the
+newest card could surface an older one on the next load. It now returns `None` (nothing to ask) the moment it
+reaches the first session with any stored answer -- the search never looks past it. A session with no
+question set at all (`checkin["preguntas"]` empty) still only `continue`s, since it never counts as an
+answer; an older, still-unanswered session behind it can still be offered.
+
+**Ruling 5, enfoque derivation:** `body/checkin_sesion.py` gained `_ENFOQUE_GRUPO` (a training categoria's own
+upper/lower bucket -- `anatomia.py` has no such mapping, only categoria-to-muscle-group, so this is its own
+small table) and `enfoque_de_sets(sets)`, a pure function folding a session's own non-excluded sets through
+that table into `"superior"`, `"inferior"`, `"completo"` (both buckets present), or `None` (no sets, or every
+set's categoria is cardio/core/movilidad/otro -- never derived, by design). `body/rutas/entreno_sesion.py`'s
+`_checkin_ctx` calls it only when `enfoque` is still unanswered and the question is actually being asked,
+reusing the caller's own `sets` list when the session-detail route already has one (zero new SQL on that
+route) and falling back to `entreno_sesion.series()` otherwise; the derived value fills the row so a save
+still stores it, and rides along as `enfoque_derivado` in the context. `body/rutas/hoy.py`'s new
+`_checkin_hoy_enfoque` strikes the `enfoque` row from the Hoy card's own question list when a value was
+derived, hands back the derived clave and its own already-translated option text (lowercased for a
+mid-sentence spot) -- no dynamic `t()` key built from the derived value, so `tests/test_i18n_paridad.py`'s
+`_FIXED_DYNAMIC` allowlist needed no new entry. The Hoy card posts the derived value as a hidden `enfoque`
+field (so saving still stores it) and its header gains a new clause: `checkin_hoy.titulo_enfoque`,
+"{titulo} · {enfoque} · {minutos} min · terminó {hora}" / "... ended {hora}" (es/en). The session-detail page
+pre-selects the same derived radio option, still changeable; a previously stored answer always wins over a
+derivation on both screens. When nothing is derived, both screens ask the question exactly as before.
+
+Gate: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 27 chunks of ~10 modules (5 for
+`test_garmin_*`, 2 for the `test_host_*` tail) plus 10 targeted modules run first
+(`test_checkin_sesion`, `test_checkin_hoy`, `test_bloque_tipo`, `test_i18n_paridad`, `test_registro_tu`,
+`test_guardia_parches`, `test_host_import`, `test_deploy_host`, `test_rendimiento`, `test_goals_web`) --
+every run green, zero failures. Reconciled exactly: summing each of those 261 modules' own collect-only test
+count equals the independent whole-suite collect-only count, both 6252. `tests/test_rendimiento.py`'s
+per-route statement ceilings held unchanged -- the new `enfoque_de_sets` call is pure Python with no SQL, and
+the one new `series()` fallback call never fires on either measured route's fixture path. Touched:
+`body/checkin_sesion.py`, `body/rutas/entreno_sesion.py`, `body/rutas/hoy.py`, `body/rutas/metas.py`,
+`body/templates/goal.html`, `body/templates/today.html`, `body/static/body.css`, `body/i18n/es.json`,
+`body/i18n/en.json`, `tests/test_checkin_sesion.py`, `tests/test_checkin_hoy.py`, `tests/test_bloque_tipo.py`.
+`body/anatomia.py` and `tests/test_goals_web.py` were in `touches` but needed no edit; `tests/test_i18n_paridad.py`
+and `tests/test_registro_tu.py` pass unmodified against the new strings (no usted wording; "ahora"/"descarga"
+are nouns, not imperative verbs). Merged per merge policy A: the spec's own approval-reason text ("The
+orchestrator approves the strings drafted below: you may merge") authorises the merge past the customer-bytes
+condition -- no schema, no cross-repo contract change.
