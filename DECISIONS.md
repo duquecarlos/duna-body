@@ -38354,3 +38354,64 @@ every chunk green, totals summed exactly to 6263. Touched: `body/static/giro.js`
 draws, not in any stylesheet rule. Merged per the spec's own approval-reason text ("Making an approved,
 already-merged hatch visible at its displayed size; no string, no schema, no Tier 1 path, no data leaves the
 PC; reversible. You may merge.") -- no schema, no customer-facing string, no cross-repo contract change.
+
+## BODY-TEXTO-PULIDO-1 -- three text rules, measured; BLOCKED before merge, a fix needs files outside `touches`
+(2026-11-29)
+
+The desk, checking 0653786 deployed 29 Nov: the plan screen's "This week of your plan" rows (goal.html, built
+by `body/rutas/metas.py`) start lowercase -- "in bed before 23:00", "at least 2 cardio sessions", "sleep: at
+least 7 h" -- the same capital rule BODY-ENTRENO-BLOQUE-TIPO-1 already applies to muscle names. Received
+through the hub, Hogar's two rules (BODY-HUB-HOGAR-UI-27NOV-1-INV, OBSERVED): HOGAR-LISTA-PULIDO-2 (a ' · '
+separator's own space sticks to the word before it, never breaks before the dot) and HOGAR-BOTON-ESCRITORIO-1
+(a number sticks to its own '%'). This slice applied all three, on branch `feat/body-texto-pulido-1`:
+
+**Ruling 1, capitalisation.** `body/rutas/metas.py`'s `_build_plan_ctx` (the weekly plan row, goal.html:49)
+and `_plan_checkpoint_ctx` (the checkpoint criterion row, goal.html:155/168) now wrap `_plan_target_txt`'s
+output with the existing `capitalizar` -- both render points START a line on the goal-detail screen. The same
+`_plan_target_txt`/i18n keys reused mid-sentence by `body/rutas/asistente.py`'s own proposal text are
+untouched and stay lowercase.
+
+**Ruling 2, separator.** In every body-content ' · ' occurrence the hub report measured (day.html, goal.html,
+goals.html, history.html, how.html, practica.html, shifts.html, today.html, trends.html -- entreno_sesion.html
+too, named in the spec's own touches list), the plain space before the dot is now `&nbsp;`. `<title>` text is
+exempt and untouched.
+
+**Ruling 3, percent.** `es.json`'s `today.dia.reentrada` and `asistente.propuesta.reentrada` (the only two
+catalogue strings that carried a space before '%') now carry U+00A0 instead. `body/rutas/hoy.py`'s readiness
+part-weight line (`how.html`) gets the same U+00A0. `body/rutas/entreno_sesion.py`'s `zona_alta` line, and the
+already-glued `goals.plan.bloque_descarga_pct`/`entreno_sesion.esfuerzo.zona_alta` catalogue entries, never
+had a space and are unchanged -- ruling 3 never adds one a language did not have.
+
+**Tests (`tests/test_texto_pulido.py`, new):** the weekly-target and checkpoint-criterion rows render
+capitalised in es and en on a live `/goals/{id}` page (built from `db.crear_meta_semanal`/a `horizonte_semana`
+row, never hand-built HTML), while the SAME text stays lowercase when asistente.py says it mid-sentence; a
+regex scan of the nine touched templates finds no plain space before ' · ' outside `<title>`; a regex scan of
+both catalogues plus the two Python sites finds no breakable space before '%'.
+
+**Gate, and why this is BLOCKED.** `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 20 chunks
+(10-15 modules each, 5 for `test_garmin_*`, 3 for the remaining `test_host_*`), reconciled against an
+independent collect-only count of 6278 -- every chunk's own "Ran N tests" summed exactly to 6278. 7 of those
+6278 went RED, all three files OUTSIDE this slice's `touches`, none of them a pre-existing red on `main`: they
+assert the exact pre-ruling byte strings these three rulings change on purpose.
+
+* `tests/test_agente_propuestas.py:583,605` -- `EstadoYEventosTest` asserts the literal
+  `"...volumen al 90 %."` / `"...volumen al 60 %."` (plain space) from `asistente.propuesta.reentrada`.
+* `tests/test_plan_hoy.py:317` -- `DiaPorDelanteSenalesTest.test_reentrada_shows_on_the_planned_session_line`
+  asserts the same literal plain-space string from `today.dia.reentrada`.
+* `tests/test_plan_pantalla.py` -- four methods assert the PRE-capitalisation row text:
+  `RulesCardTest.test_measurable_rule_is_judged_text_only_rule_is_not:168` ("Duerme al menos 7 horas. ·", a
+  plain space before the dot too), `MinuteUnitTargetCardTest.test_sueno_minutos_whole_hour_target_drops_the_bare_00:305`
+  ("sueño: al menos 7 h", lowercase s), `...test_sueno_minutos_whole_hour_target_in_english:321` ("sleep: at
+  least 7 h", lowercase s), `...test_minutos_intensidad_keeps_minutes_above_and_below_an_hour:334` ("minutos de
+  intensidad: al menos 1 h 30", lowercase m).
+
+Every one of these is the CORRECT new behaviour reaching an old assertion -- the fix is a one-line literal
+update in each test (add the capital letter / ` `), never a logic change -- but none of the three files is
+in this slice's `touches`, and the worker contract is explicit: a red whose fix needs a file outside `touches`
+stops BLOCKED naming it, after the whole gate has run. It has. Work is committed
+(`d7587abc9eb3183678ac95cb088ea772470eb3f1`) on `feat/body-texto-pulido-1`, not merged, branch left in place.
+
+**BODY-TEXTO-PULIDO-1-TESTS-FOLLOWUP**: update the three literal assertions above (`tests/test_agente_propuestas.py`,
+`tests/test_plan_hoy.py`, `tests/test_plan_pantalla.py`) to the new capitalised/` ` text, either as a
+`touches` amendment to this same slice or a tiny follow-up slice -- no other change needed, the other 6271
+tests (and this slice's own 15 new ones) are green on this exact tree.
