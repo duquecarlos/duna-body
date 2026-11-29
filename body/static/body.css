@@ -599,9 +599,10 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    816/1432, not the old three.js viewer's 1080/1935), so the frame fills exactly the box that
    clips, and the layer picker above it and the dial/buttons/legend/captions below it, all still
    children of `.cuerpo3d-track`, are never cut. */
-/* The spin's stage is always the light paper (--figura-lienzo above), so the hint and loading
-   text drawn on it keep the light theme's own --muted rather than following dark theme's
-   lighter one. */
+/* The spin's stage is always the light paper (--figura-lienzo above), so the loading text
+   drawn on it keeps the light theme's own --muted rather than following dark theme's
+   lighter one. BODY-CUERPO-GIRO-PISTA-1: the hint moved out of the stage below, so it no
+   longer needs this pin and follows the ambient theme's --muted instead. */
 .giro-escena{all:unset;display:block;position:relative;width:100%;height:100%;overflow:hidden;border-radius:12px;aspect-ratio:816/1432;touch-action:pan-y;cursor:grab;background:var(--figura-lienzo);--muted:#6B6863}
 .giro-escena.arrastrando{cursor:grabbing}
 .giro-escena img,.giro-escena canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
@@ -617,8 +618,12 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
   .giro-escena.con-meta .giro-meta{animation:none;opacity:.7}
   .giro-tinte{transition:none}
 }
-.giro-pista{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:12px;color:var(--muted);pointer-events:none}
 .giro-cargando{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:14px;background:var(--figura-lienzo)}
+/* BODY-CUERPO-GIRO-PISTA-1: the hint used to sit absolute inside `.giro-escena` (the clipped
+   stage), so once the stage grew to fill it edge to edge (BODY-CUERPO-GIRO-ESCENARIO-1) the
+   painting covered it at the figure's feet. Now in the track's own flow, directly under the
+   stage and above the dial, where nothing painted ever reaches it. */
+.giro-pista{margin-top:6px;text-align:center;font-size:12px;color:var(--muted);pointer-events:none}
 
 /* Six layer buttons never fit one row at 375px -- a 3x2 grid, full width, same reason
    `.seg.capas` in the mock is a grid instead of `.cuerpo3d-seg`'s own pill row. */

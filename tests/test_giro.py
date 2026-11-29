@@ -708,5 +708,32 @@ class EscenaEsLaTarimaTest(unittest.TestCase):
             self.assertIn(clase, fuera_escena, f".{clase} is missing outside .giro-escena")
 
 
+class PistaFueraDeLaEscenaTest(unittest.TestCase):
+    """BODY-CUERPO-GIRO-PISTA-1: the orchestrator's 375px pass found the hint painted over the
+    figure's feet once the stage grew to fill `.giro-escena` edge to edge. The hint now sits in
+    the track's own flow, after the stage closes, never inside it, and carries no absolute
+    position of its own in body.css."""
+
+    def setUp(self):
+        self.html = (ROOT / "body" / "templates" / "_cuerpo_vista.html").read_text(encoding="utf-8")
+        self.css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
+
+    def test_giro_pista_is_not_inside_giro_escena(self):
+        inicio_escena = self.html.index('class="giro-escena"')
+        fin_escena = self.html.index("</button>", inicio_escena)
+        dentro_escena = self.html[inicio_escena:fin_escena]
+        self.assertNotIn("giro-pista", dentro_escena, ".giro-pista is still inside .giro-escena")
+
+    def test_giro_pista_comes_after_the_stage_closes(self):
+        fin_escena = self.html.index("</button>", self.html.index('class="giro-escena"'))
+        pos_pista = self.html.index("giro-pista")
+        self.assertGreater(pos_pista, fin_escena, ".giro-pista does not come after .giro-escena")
+
+    def test_body_css_declares_no_absolute_position_for_giro_pista(self):
+        m = re.search(r'(?<![,\w-])\.giro-pista\{([^}]*)\}', self.css)
+        self.assertIsNotNone(m, "no standalone .giro-pista rule found")
+        self.assertNotIn("position:absolute", m.group(1))
+
+
 if __name__ == "__main__":
     unittest.main()
