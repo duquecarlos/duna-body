@@ -147,6 +147,7 @@ class NivelDatosEnforcementTest(unittest.TestCase):
             "proponer_plan", "corregir_meta_plan", "ampliar_plan", "anotar_sesion", "proponer_practica",
             "corregir_despertar", "registrar_dolor", "corregir_fase", "registrar_altitud",
             "proponer_meta_musculo", "proponer_tipo_bloque",
+            "mover_sesion", "cancelar_sesion", "cambiar_sesion",
         })
 
         prov = FakeProveedor([
