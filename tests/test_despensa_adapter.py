@@ -277,6 +277,68 @@ class CamposYAliasTest(unittest.TestCase):
         self.assertEqual(resultado, {"estado": "ok", "items": 0})
 
 
+class ProponerYConsultarTest(unittest.TestCase):
+    """BODY-DESPENSA-ENVIO-1 ruling 3: the sender's own two calls, same seam-patching discipline as
+    `sincronizar` above -- body/despensa_envio.py never reads the key itself."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        _hogar(self.conn, "hogar-1", 1)
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        self.conn.commit()
+
+    def test_proponer_posts_the_body_and_resolves_propuesta_id(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(201, {"propuesta_id": "abc-1"}, None)) as m:
+            status, cuerpo, reintentar = despensa_adapter.proponer(
+                self.conn, 1, {"origen": "body", "origen_id": "x", "momento": "2026-11-29T08:00:00+00:00",
+                                "comida": "desayuno: huevos", "usados": [{"item_id": 10}]})
+        self.assertEqual(status, 201)
+        self.assertEqual(cuerpo["propuesta_id"], "abc-1")
+        self.assertIsNone(reintentar)
+        self.assertTrue(m.call_args[0][0].endswith("/api/hogar/despensa/propuestas"))
+        self.assertNotIn(LLAVE_DEMO, m.call_args[0][0])
+
+    def test_proponer_with_no_key_saved_makes_no_request(self):
+        conn = _conn(self, "sin_llave_proponer.db")
+        _hogar(conn, "hogar-1", 1)
+        conn.commit()
+        with mock.patch("body.despensa_adapter._post_json") as m:
+            status, cuerpo, reintentar = despensa_adapter.proponer(conn, 1, {})
+        self.assertEqual((status, cuerpo, reintentar), (0, {}, None))
+        m.assert_not_called()
+
+    def test_proponer_422_is_returned_as_is(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(422, {"error": "item_no_encontrado"}, None)):
+            status, cuerpo, _reintentar = despensa_adapter.proponer(self.conn, 1, {})
+        self.assertEqual(status, 422)
+        self.assertEqual(cuerpo["error"], "item_no_encontrado")
+
+    def test_proponer_503_resolves_retry_after(self):
+        with mock.patch("body.despensa_adapter._post_json", return_value=(503, {}, "120")):
+            status, _cuerpo, reintentar = despensa_adapter.proponer(self.conn, 1, {})
+        self.assertEqual(status, 503)
+        self.assertIsNotNone(reintentar)
+
+    def test_consultar_gets_the_propuesta_url(self):
+        with mock.patch("body.despensa_adapter._get_json",
+                         return_value=(200, {"estado": "aplicada"}, None)) as m:
+            status, cuerpo, _reintentar = despensa_adapter.consultar(self.conn, 1, "abc-1")
+        self.assertEqual(status, 200)
+        self.assertEqual(cuerpo["estado"], "aplicada")
+        self.assertTrue(m.call_args[0][0].endswith("/api/hogar/despensa/propuestas/abc-1"))
+
+    def test_consultar_with_no_key_saved_makes_no_request(self):
+        conn = _conn(self, "sin_llave_consultar.db")
+        _hogar(conn, "hogar-1", 1)
+        conn.commit()
+        with mock.patch("body.despensa_adapter._get_json") as m:
+            status, cuerpo, reintentar = despensa_adapter.consultar(conn, 1, "abc-1")
+        self.assertEqual((status, cuerpo, reintentar), (0, {}, None))
+        m.assert_not_called()
+
+
 class UnicoModuloTest(unittest.TestCase):
     """Ruling 1: despensa_adapter.py is the only module that calls Hogar's base URL or reads a
     person's own despensa key."""

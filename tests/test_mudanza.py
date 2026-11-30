@@ -1697,5 +1697,36 @@ class OrigenGenuinamenteAntiguoMudanzaTest(MudanzaTestCase):
         self.assertEqual(leftover, [])
 
 
+class DespensaEnvioSkippedTest(MudanzaTestCase):
+    """BODY-DESPENSA-ENVIO-1: comida_despensa_envio is an outbox tied to the SOURCE host's own
+    Hogar connection -- never moved, same treatment as despensa_llave's own key."""
+
+    def test_despensa_envio_is_skipped_and_no_row_moves(self):
+        source = self._new_source()
+        comida_id = db.crear_comida(
+            source, db.DEFAULT_PERSON_ID, "2026-11-10",
+            [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "huevos")
+        source.execute(
+            "INSERT INTO comida_despensa_envio (comida_id, revision, origen_id, origen, estado, "
+            "lineas_json, comida_txt, momento, creada_en) VALUES (?, 1, 'body-a', 'comida', "
+            "'pendiente', '[]', 'huevos', '2026-11-10T08:00:00+00:00', '2026-11-10T08:00:00+00:00')",
+            (comida_id,))
+        source.commit()
+        source.close()
+
+        reports, ok = mudanza.importar(self.source_path, CUENTA_SUB, apply=True)
+        self.assertTrue(ok)
+        by_name = self._reports_by_name(reports)
+        self.assertTrue(by_name["comida_despensa_envio"].skipped_table)
+        self.assertIsNone(by_name["comida_despensa_envio"].counts)
+        self.assertEqual(
+            mudanza.SKIPPED_TABLES["comida_despensa_envio"],
+            "outbox of proposals to the source host's Hogar; never moved",
+        )
+
+        dest = db.connect()
+        self.assertEqual(dest.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

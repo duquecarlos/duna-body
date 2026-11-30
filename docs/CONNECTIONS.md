@@ -31,3 +31,15 @@ No orchestrator of their own; go through Main. Household: see ROADMAP "Plan — 
   (despensa-v1 carries none).
 - Feeds the meal product picker (`/comida/productos`) and `body/pull.py`'s own safe wrapper (at most once per person
   per hour, never for `--backfill`).
+
+## Body → Hogar (despensa-v1 section 4b, BODY-DESPENSA-ENVIO-1, adopted 2026-11-30)
+- Write, proposal only: `POST /api/hogar/despensa/propuestas` and `GET .../propuestas/{propuesta_id}`, through the
+  SAME `body/despensa_adapter.py` -- still the one module that talks to Hogar, still each person's own key. Nothing
+  in Hogar changes until the person applies the card there.
+- A logged meal naming despensa products builds its own outbox row (`body/despensa_envio.py`, table
+  `comida_despensa_envio`) in the SAME transaction as the meal; `body/pull.py`'s own drain sends what is due and
+  reads back the outcome, at most once per person per hour, never for `--backfill`.
+- What leaves the PC: the key in a `Bearer` header, the proposal body (item ids, whole-ish amounts or "amount
+  unknown", a short description, a moment) and a proposal id on the read-back. No health figure, no money.
+- A person's own toggle in Ajustes ("Proponer a Hogar lo que como") is the one switch for whether this happens at
+  all; a separate page there lets them send a backlog of PAST meals by hand, never automatically.

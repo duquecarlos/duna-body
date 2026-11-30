@@ -234,6 +234,17 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     Conéctala en Ajustes») and links straight to where it's fixed; hand-typed products work exactly as they always
     have, because logging a meal is never allowed to fail on a pantry that isn't connected.*
 
+25. **Logging a meal quietly tells the pantry what it used, and nothing in Hogar moves until someone there says
+    yes** (BODY-DESPENSA-ENVIO-1, Carlos's own "quitting the meals that I already logged in body", relayed by the
+    Personal desk 29 Nov). *Saving, correcting or deleting a meal that names a despensa product writes or updates
+    one proposal in a small outbox, in the SAME save -- never a second step the person has to remember. A toggle in
+    Ajustes, on by default once a key is saved, is the one switch for whether this happens at all. A background
+    drain sends what is due and reads back Hogar's own answer; the person never watches a spinner for it. Nothing
+    Body has already proposed is ever proposed again from a later edit -- a correction after Hogar has it becomes a
+    held, second proposal instead, so the pantry is never drawn down twice for one meal. The backlog from before
+    this existed is never swept automatically (the desk had already applied some of it by hand) -- a plain page in
+    Ajustes lets the person tick exactly the past meals they want sent, nothing more.*
+
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with
 tabular numerals, no shadows, light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

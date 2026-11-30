@@ -47,6 +47,51 @@ def _get_json(url: str, llave: str) -> tuple[int, dict, str | None]:
         return r.status_code, {}, retry_after
 
 
+def _post_json(url: str, llave: str, cuerpo: dict) -> tuple[int, dict, str | None]:
+    """POSTs `cuerpo` with this person's own Bearer key -- never logged, never put in an exception
+    message. Same (status, body, retry_after) contract as `_get_json`; (0, {}, None) for anything
+    that never got an HTTP response at all."""
+    try:
+        with httpx.Client(timeout=_HTTP_TIMEOUT) as c:
+            r = c.post(url, headers={"Authorization": f"Bearer {llave}"}, json=cuerpo)
+    except httpx.HTTPError:
+        return 0, {}, None
+    retry_after = r.headers.get("Retry-After")
+    try:
+        return r.status_code, r.json(), retry_after
+    except ValueError:
+        return r.status_code, {}, retry_after
+
+
+def _propuestas_url(propuesta_id: str | None = None) -> str:
+    base = f"{config.hogar_url()}/api/hogar/despensa/propuestas"
+    return f"{base}/{quote(propuesta_id, safe='')}" if propuesta_id else base
+
+
+def proponer(conn: sqlite3.Connection, person_id: int, cuerpo: dict) -> tuple[int, dict, str | None]:
+    """BODY-DESPENSA-ENVIO-1 ruling 3: `POST /api/hogar/despensa/propuestas` (contract section 4b).
+    Reads this person's own key itself (ruling 1: despensa_adapter is the only reader of
+    despensa_llave.leer) and returns (status, body, reintentar_despues_de) -- the last already
+    resolved from any Retry-After header, so body/despensa_envio.py never touches a raw header or
+    the plain key. (0, {}, None) when this person has no key saved at all -- the caller is
+    expected to have checked `despensa_llave.estado` first, same as `sincronizar`'s own contract."""
+    llave = despensa_llave.leer(conn, person_id)
+    if llave is None:
+        return 0, {}, None
+    status, cuerpo_resp, retry_after = _post_json(_propuestas_url(), llave, cuerpo)
+    return status, cuerpo_resp, _reintentar_desde(retry_after)
+
+
+def consultar(conn: sqlite3.Connection, person_id: int, propuesta_id: str) -> tuple[int, dict, str | None]:
+    """BODY-DESPENSA-ENVIO-1 ruling 3: `GET /api/hogar/despensa/propuestas/{propuesta_id}`. Same
+    own-key-read discipline as `proponer` above."""
+    llave = despensa_llave.leer(conn, person_id)
+    if llave is None:
+        return 0, {}, None
+    status, cuerpo_resp, retry_after = _get_json(_propuestas_url(propuesta_id), llave)
+    return status, cuerpo_resp, _reintentar_desde(retry_after)
+
+
 def _url(desde: str | None) -> str:
     base = f"{config.hogar_url()}/api/hogar/despensa"
     return f"{base}?desde={quote(desde, safe='')}" if desde else base

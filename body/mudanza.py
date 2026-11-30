@@ -112,6 +112,9 @@ SKIPPED_TABLES = {
     # racha_piso just above makes for a setting that costs nothing to re-derive.
     "viaje_lugares": "re-fetched from Lugares, never hand-copied",
     "lugares_sync": "re-fetched from Lugares, never hand-copied",
+    # BODY-DESPENSA-ENVIO-1 ruling 1: an outbox of proposals already sent to the SOURCE host's own
+    # Hogar -- never moved; the destination's own next meal save builds its own fresh rows.
+    "comida_despensa_envio": "outbox of proposals to the source host's Hogar; never moved",
 }
 # BODY-DESPENSA-LECTOR-1: despensa_llave's own two new columns (completa_en, reintentar_despues_de)
 # move with the rest of the row -- or rather don't, since despensa_llave is already SKIPPED above

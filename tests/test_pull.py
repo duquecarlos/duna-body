@@ -421,6 +421,117 @@ class LocalRunCallsDespensaWrapperTest(unittest.TestCase):
         m.assert_called_once()
 
 
+class EnviarDespensaSafeWrapperTest(unittest.TestCase):
+    """body/pull.py's own `_enviar_despensa_seguro` (BODY-DESPENSA-ENVIO-1 ruling 6): drains the
+    outbox -- never raises, prints counts only, prints nothing when there is nothing to report."""
+
+    def setUp(self):
+        self.conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / "despensa_envio.db")
+        db.init(self.conn)
+        self.addCleanup(self.conn.close)
+
+    def test_prints_nothing_with_no_key_saved(self):
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            pull._enviar_despensa_seguro(self.conn, 1)
+        self.assertEqual(buf.getvalue(), "")
+
+    def test_prints_enviadas_and_rechazadas(self):
+        with mock.patch("body.pull.despensa_envio.enviar_pendientes",
+                         return_value={"enviadas": 2, "rechazadas": 1, "en_espera": 0}), \
+             mock.patch("body.pull.despensa_envio.leer_resultados", return_value={"consultadas": 0, "vencidas": 0}):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                pull._enviar_despensa_seguro(self.conn, 1)
+        self.assertIn("despensa_envio: 2 enviadas, 1 rechazadas", buf.getvalue())
+
+    def test_prints_consultadas_and_vencidas(self):
+        with mock.patch("body.pull.despensa_envio.enviar_pendientes",
+                         return_value={"enviadas": 0, "rechazadas": 0, "en_espera": 0}), \
+             mock.patch("body.pull.despensa_envio.leer_resultados",
+                         return_value={"consultadas": 3, "vencidas": 1}):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                pull._enviar_despensa_seguro(self.conn, 1)
+        self.assertIn("despensa_envio: 3 consultadas, 1 vencidas", buf.getvalue())
+
+    def test_an_exception_is_caught_and_printed_as_a_type_only_line(self):
+        with mock.patch("body.pull.despensa_envio.enviar_pendientes", side_effect=RuntimeError("boom")):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                pull._enviar_despensa_seguro(self.conn, 1)  # must not raise
+        self.assertIn("despensa_envio failed", buf.getvalue())
+
+
+class PullHostedCallsEnviarDespensaWrapperTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / "hosted_envio.db")
+        db.init(self.conn)
+        self.addCleanup(self.conn.close)
+
+    def test_pull_hosted_calls_the_safe_wrapper_per_person(self):
+        with mock.patch("body.pull.garmin_cuenta.every_person_id", return_value=[2]), \
+             mock.patch("body.pull.garmin_cuenta.puede_intentar", return_value=True), \
+             mock.patch("body.pull._pull_persona", return_value={"estado": "sin_token", "saved": 0,
+                                                                   "vacios": 0, "fallos_parciales": {}}), \
+             mock.patch("body.pull._sincronizar_lugares_seguro"), \
+             mock.patch("body.pull._sincronizar_despensa_seguro"), \
+             mock.patch("body.pull._enviar_despensa_seguro") as m, \
+             mock.patch("body.pull._cerrar_semanas_todas"):
+            pull.pull_hosted(self.conn, fecha="2026-11-18")
+        m.assert_called_once_with(self.conn, 2)
+
+
+class PullHoyTodosCallsEnviarDespensaWrapperTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / "hoy_todos_envio.db")
+        db.init(self.conn)
+        self.addCleanup(self.conn.close)
+
+    def test_pull_hoy_todos_calls_the_safe_wrapper_per_person(self):
+        with mock.patch("body.pull.garmin_cuenta.every_person_id", return_value=[1]), \
+             mock.patch("body.pull.garmin_cuenta.puede_intentar", return_value=True), \
+             mock.patch("body.pull._en_horas_quietas", return_value=False), \
+             mock.patch("body.pull._pull_hoy_persona", return_value=(True, 0)), \
+             mock.patch("body.pull._enviar_despensa_seguro") as m:
+            pull.pull_hoy_todos(self.conn)
+        m.assert_called_once_with(self.conn, 1)
+
+    def test_a_person_skipped_for_quiet_hours_gets_no_call(self):
+        with mock.patch("body.pull.garmin_cuenta.every_person_id", return_value=[1]), \
+             mock.patch("body.pull._en_horas_quietas", return_value=True), \
+             mock.patch("body.pull._enviar_despensa_seguro") as m:
+            pull.pull_hoy_todos(self.conn)
+        m.assert_not_called()
+
+
+class LocalRunCallsEnviarDespensaWrapperTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / "local_envio.db")
+        db.init(self.conn)
+        self.addCleanup(self.conn.close)
+
+    def test_recompute_path_calls_the_safe_wrapper(self):
+        self.conn.execute("INSERT OR IGNORE INTO person (id, display_name) VALUES (1, 'Me')")
+        self.conn.commit()
+
+        class _Args:
+            intradia = False
+            backfill = False
+            hoy = False
+            all = False
+            recompute = True
+            date = None
+            days = None
+
+        with mock.patch("body.pull.cuenta.hosted", return_value=False), \
+             mock.patch("body.pull._sincronizar_lugares_seguro"), \
+             mock.patch("body.pull._sincronizar_despensa_seguro"), \
+             mock.patch("body.pull._enviar_despensa_seguro") as m:
+            pull._run(self.conn, _Args())
+        m.assert_called_once()
+
+
 _SEED_DAYS = 31  # a round number comfortably over baselines.MIN_DAYS, so some days get a score
 
 

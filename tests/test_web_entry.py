@@ -72,6 +72,8 @@ class RouteSetTest(unittest.TestCase):
         ("/comida/productos/etiqueta/{propuesta_id}/descartar", ("POST",)),  # BODY-ETIQUETA-FOTO-1
         ("/comida/productos/etiqueta/{propuesta_id}/deshacer", ("POST",)),  # BODY-ETIQUETA-FOTO-1
         ("/comida/despensa/sincronizar", ("POST",)),  # BODY-DESPENSA-LECTOR-1
+        ("/comida/despensa/enviar", ("GET",)),  # BODY-DESPENSA-ENVIO-1
+        ("/comida/despensa/enviar", ("POST",)),  # BODY-DESPENSA-ENVIO-1
         ("/day/{day}", ("GET",)),
         ("/day/{day}/entreno/{source_id}", ("GET",)),  # BODY-ENTRENO-VISTA-SESION-1
         ("/day/{day}/noche-inusual/visto", ("POST",)),  # BODY-NOCHE-INUSUAL-1
@@ -135,6 +137,7 @@ class RouteSetTest(unittest.TestCase):
         ("/settings/compartir", ("POST",)),
         ("/settings/despensa", ("POST",)),  # ORCH-CARLOS-DELEGATES-TIER-1-1
         ("/settings/despensa/quitar", ("POST",)),  # ORCH-CARLOS-DELEGATES-TIER-1-1
+        ("/settings/despensa/proponer", ("POST",)),  # BODY-DESPENSA-ENVIO-1
         ("/settings/language", ("POST",)),
         ("/settings/nutriente/proponer", ("POST",)),  # BODY-NUTRIENTE-OBJETIVO-1
         ("/settings/nutriente/propuestas/{propuesta_id}/aplicar", ("POST",)),  # BODY-NUTRIENTE-OBJETIVO-1

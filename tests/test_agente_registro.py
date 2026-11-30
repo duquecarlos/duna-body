@@ -62,6 +62,8 @@ ROUTE_TOOL = {
     # buscar_productos tool the assistant uses to resolve a product name.
     "/comida/productos": "buscar_productos",
     "/comida/productos/agregar": None,  # adds one draft line and redirects back, not a data screen
+    "/comida/despensa/enviar": None,  # BODY-DESPENSA-ENVIO-1: a manual backlog page the person ticks by hand,
+                                       # never something the assistant reads or triggers
 }
 
 WRITER_NAMES = {

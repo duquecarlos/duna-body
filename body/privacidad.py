@@ -117,7 +117,9 @@ FULLY_HANDLED_TABLES = {
     # (reached through producto_id, like habit/goal_enlace above) and comida_producto (reached
     # through comida_id -> comida.person_id, the same by-hand pattern comida_compartida's own
     # autor_person_id already uses) carry no literal person_id and are exported/deleted by hand,
-    # below.
+    # below. comida_despensa_envio (BODY-DESPENSA-ENVIO-1 ruling 1) carries no literal person_id
+    # either (same comida_id -> comida.person_id reach) -- exported as counts per estado only,
+    # deleted by hand alongside comida_producto, below.
     "producto",
 }
 # raw_payload: kind/date only, never the stored JSON payload. garmin_cuenta: the connected-since
@@ -369,6 +371,12 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
     comida_producto_filas = [dict(r) for r in conn.execute(
         "SELECT cp.id, cp.comida_id, cp.producto_id, cp.cantidad, cp.unidad, cp.created_at FROM comida_producto cp "
         "JOIN comida c ON c.id = cp.comida_id WHERE c.person_id = ? ORDER BY cp.id", (person_id,))]
+    # BODY-DESPENSA-ENVIO-1 ruling 1: comida_despensa_envio carries no literal person_id (reached
+    # through comida_id -> comida's own person_id, like comida_producto above) -- exported as
+    # COUNTS PER ESTADO only, never a line's own content, never the Hogar proposal id.
+    despensa_envio_estados = {r["estado"]: r["n"] for r in conn.execute(
+        "SELECT cde.estado AS estado, COUNT(*) AS n FROM comida_despensa_envio cde "
+        "JOIN comida c ON c.id = cde.comida_id WHERE c.person_id = ? GROUP BY cde.estado", (person_id,))}
     # aplicar_mcp (BODY-MCP-APLICAR-1, ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 7): the person's own
     # setting that lets their personal assistant apply a change it proposed, in their own export.
     ajustes = {"nivel_datos": agente_ajustes.nivel_datos(conn, person_id),
@@ -451,6 +459,7 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
         "productos": productos_mios,
         "productos_nutricion": productos_nutricion_mia,
         "comida_producto": comida_producto_filas,
+        "despensa_envio_estados": despensa_envio_estados,
         "vida": vida,
         "experimentos": experimentos,
         "horizonte": horizonte,
@@ -525,6 +534,12 @@ def delete_person(conn: sqlite3.Connection, person_id: int) -> None:
         # (comida_producto.comida_id carries no CASCADE).
         conn.execute(
             "DELETE FROM comida_producto WHERE comida_id IN (SELECT id FROM comida WHERE person_id = ?)",
+            (person_id,),
+        )
+        # BODY-DESPENSA-ENVIO-1 ruling 1: same FK-order reasoning as comida_producto just above --
+        # comida_despensa_envio.comida_id carries no CASCADE, deleted before comida itself goes.
+        conn.execute(
+            "DELETE FROM comida_despensa_envio WHERE comida_id IN (SELECT id FROM comida WHERE person_id = ?)",
             (person_id,),
         )
         conn.execute("DELETE FROM comida WHERE person_id = ?", (person_id,))
