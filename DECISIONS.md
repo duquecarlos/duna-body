@@ -39013,3 +39013,35 @@ host-bound as a Garmin token -- a ruling for whoever owns that file, not assumed
 whole gate goes green and the branch can merge.
 
 No health figure, password, token or key value appears above or in any commit on this branch.
+
+## BODY-DESPENSA-LLAVE-1.W -- the two census guards classified, both reds green, merged (2026-11-30)
+
+Finishes BODY-DESPENSA-LLAVE-1 above, under its own approval: ORCH-CARLOS-DELEGATES-TIER-1-1. The
+orchestrator's ruling: `despensa_llave` joins `garmin_cuenta` in `body/mudanza.py`'s
+`SKIPPED_TABLES`, with the reason `"key (encrypted under the source host's BODY_TOKEN_KEY; never
+moved -- the person pastes it again)"` -- a key encrypted under one host's `BODY_TOKEN_KEY` is not
+portable and is never moved, exactly like `garmin_cuenta`'s token.
+
+**`tests/test_web_entry.py`**: `RouteSetTest.BEFORE` gains `("/settings/despensa", ("POST",))` and
+`("/settings/despensa/quitar", ("POST",))`, in the file's own alphabetical style, nothing else in
+the guard's subject touched.
+
+**`tests/test_mudanza.py`**: `RegistryTest` needed nothing beyond the `SKIPPED_TABLES` entry above
+to go green -- no edit made there.
+
+**`tests/test_despensa_llave.py`**: one new case, `MudanzaTest::
+test_despensa_llave_is_skipped_and_no_row_moves` -- a move (mudanza) report lists `despensa_llave`
+as skipped with that exact reason string and moves no row of it (apply against a source holding a
+saved demo key; destination's `despensa_llave` count stays zero).
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`: the whole suite, run
+in 29 foreground chunks (10 dotted modules per chunk, 5 for the `test_garmin_*`/`test_host_*`
+groups), reconciled against an independent collect-only count of 6414
+(`unittest.TestLoader().discover(...)`, counted without running -- one more than LLAVE-1's own 6413,
+exactly the one new case above). The chunks' own "Ran N tests" counts sum to exactly 6414. Every
+chunk green (one pre-existing expected failure, one pre-existing skip, neither touched here).
+
+Committed (`c8cf84eb75d21c437da98ebea34b3c318ec1c01d`) on `feat/body-despensa-llave-1`, merged
+`--no-ff` into `main`; merge sha recorded in the next line.
+
+No health figure, password, token or key value appears above or in any commit on this branch.
