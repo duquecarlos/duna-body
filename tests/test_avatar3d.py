@@ -1,9 +1,8 @@
-"""BODY-CUERPO-SPIN-HOY-1: the image spin on Hoy's body card, behind the SAME 2D/3D switch
-BODY-AVATAR-3D-VISOR-1 first built -- Carlos approved this design (surface, quoted verbatim in
-the ledger) after rejecting BODY-AVATAR-3D-OCULTAR-1's three.js stand-in, so the switch is visible
-again (`body.rutas.hoy.CUERPO_GIRO_VISIBLE`, True by default -- one flag still hides it if a later
-problem needs that). Every SUBJECT this module tested for the old stand-in is restored here for
-the spin: the opt-in switch, nothing loaded until chosen, the Hoy-only blob -- never weakened.
+"""BODY-CUERPO-SPIN-HOY-1: the image spin, Carlos's own approved design (surface, quoted verbatim
+in the ledger) -- originally behind a 2D/3D switch BODY-AVATAR-3D-VISOR-1 first built, retired by
+BODY-GIRO-SOLO-3D-2 once every screen but Turnos' own brain view moved to 3D alone.
+`body.rutas.hoy.CUERPO_GIRO_VISIBLE` (True by default) still hides the whole spin on Hoy if a
+later problem needs that, one flag away.
 """
 import json
 import re
@@ -89,12 +88,16 @@ class ArchivosCopiadosTest(unittest.TestCase):
         self.assertFalse(AVATAR_DIR.exists())
 
     def test_engine_scripts_exist_and_are_served_as_javascript(self):
-        for rel in ("giro.js", "giro-interruptor.js"):
+        # BODY-GIRO-SOLO-3D-2: giro-interruptor.js (the 2D/3D switch) is gone for good.
+        for rel in ("giro.js", "cuerpo-vista.js"):
             path = ROOT / "body" / "static" / rel
             self.assertTrue(path.is_file(), rel)
             r = client.get(f"/static/{rel}")
             self.assertEqual(r.status_code, 200, rel)
             self.assertEqual(r.headers.get("content-type", "").split(";")[0], "text/javascript", rel)
+
+    def test_the_switch_script_is_gone(self):
+        self.assertFalse((ROOT / "body" / "static" / "giro-interruptor.js").exists())
 
     def test_every_frame_and_mask_is_served_with_its_type(self):
         checked = 0
@@ -112,26 +115,28 @@ class ArchivosCopiadosTest(unittest.TestCase):
         self.assertEqual(checked, 112)
 
 
-class SwitchRendersOnHoyOnlyTest(unittest.TestCase):
-    """Ruling 3: the 2D/3D switch (and the whole spin block) shows on Hoy's body card alone --
-    Tendencias and Turnos build their own `contexto()` call and carry no `giro` key."""
+class SpinRendersOnEveryScreenTest(unittest.TestCase):
+    """BODY-GIRO-SOLO-3D-2: the 2D/3D switch is gone -- the spin is now the only figure on Hoy and
+    Tendencias, and on Turnos for everything but the brain view (its own separate, still-2D
+    `cuerpo-vista-track`, ruled until BODY-GIRO-SISTEMAS-1)."""
 
     def setUp(self):
         self.conn = _reset_db(self)
 
-    def test_hoy_carries_the_spin_block(self):
+    def test_hoy_carries_the_spin_block_and_no_switch(self):
         pid = _mk_person(self.conn)
         _algun_dato_hoy(self.conn, pid)
         _use(pid)
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertIn('cuerpo3d-seg', r.text)
+        self.assertNotIn('cuerpo3d-seg', r.text)
         self.assertIn('cuerpo3d-track', r.text)
         self.assertIn('cuerpo3d-regiones', r.text)
         self.assertIn('giro-capas', r.text)
         self.assertIn('giro-escena', r.text)
+        self.assertNotIn("cuerpo-vista-track", r.text)
 
-    def test_trends_carries_no_spin_block(self):
+    def test_trends_carries_the_spin_block_restricted_to_its_own_layers(self):
         pid = _mk_person(self.conn)
         from body import fechas
         today = fechas.hoy_local(db.person(self.conn, pid))
@@ -143,8 +148,12 @@ class SwitchRendersOnHoyOnlyTest(unittest.TestCase):
         r = client.get("/trends")
         self.assertEqual(r.status_code, 200)
         self.assertNotIn("cuerpo3d-seg", r.text)
+        self.assertIn("cuerpo3d-track", r.text)
+        self.assertNotIn("cuerpo-vista-track", r.text)
+        capas = _bloque_json(r.text, "cuerpo3d-rutas-capas")
+        self.assertEqual(set(capas), {"corazon", "pulmones", "piel"})
 
-    def test_shifts_carries_no_spin_block(self):
+    def test_shifts_carries_the_spin_block_plus_its_own_separate_brain_card(self):
         pid = _mk_person(self.conn)
         db.set_trabaja_turnos(self.conn, True, pid)
         self.conn.commit()
@@ -152,46 +161,12 @@ class SwitchRendersOnHoyOnlyTest(unittest.TestCase):
         r = client.get("/shifts")
         self.assertEqual(r.status_code, 200)
         self.assertNotIn("cuerpo3d-seg", r.text)
-
-
-class NadaCargaHasta3dTest(unittest.TestCase):
-    """Ruling 3, restored for the spin: a 2D visit fetches no frame, no mask and no spin engine
-    script -- only `giro-interruptor.js` (the small, always-loaded seam, same as the old visor.js
-    before it) and the JSON blobs Hoy already emits."""
-
-    def setUp(self):
-        self.conn = _reset_db(self)
-
-    def test_the_rendered_page_never_names_a_frame_or_mask_file_directly(self):
-        pid = _mk_person(self.conn)
-        _algun_dato_hoy(self.conn, pid)
-        _use(pid)
-        r = client.get("/")
-        self.assertEqual(r.status_code, 200)
-        # The frame/mask paths only ever appear INSIDE the two rutas-* JSON blobs, never as a
-        # bare src="..." or data-*="..." attribute a 2D paint would actually fetch.
-        sin_blobs = re.sub(
-            r'<script type="application/json" class="cuerpo3d-rutas-(?:capas|mascaras)">.*?</script>',
-            "", r.text, flags=re.S)
-        self.assertNotIn("giro-00.webp", sin_blobs)
-        self.assertNotIn("giro-regiones-00.png", sin_blobs)
-
-    def test_only_the_tiny_seam_script_is_an_unconditional_src(self):
-        pid = _mk_person(self.conn)
-        _algun_dato_hoy(self.conn, pid)
-        _use(pid)
-        r = client.get("/")
-        self.assertEqual(r.status_code, 200)
-        self.assertIn("giro-interruptor.js", r.text)
-        self.assertNotIn('src="' + comun.static_url("giro.js"), r.text)
-
-    def test_the_spin_track_names_the_engine_only_through_a_data_attribute(self):
-        pid = _mk_person(self.conn)
-        _algun_dato_hoy(self.conn, pid)
-        _use(pid)
-        r = client.get("/")
-        self.assertEqual(r.status_code, 200)
-        self.assertIn(f'data-motor="{comun.static_url("giro.js")}"', r.text)
+        self.assertIn("cuerpo3d-track", r.text)
+        capas = _bloque_json(r.text, "cuerpo3d-rutas-capas")
+        self.assertEqual(set(capas), {"nervios", "piel"})
+        # The brain stays its own, separate 2D figure -- never behind a switch.
+        self.assertIn("cuerpo-vista-track", r.text)
+        self.assertIn('data-recorte="cabeza"', r.text)
 
 
 class DataAttributesTest(unittest.TestCase):
@@ -201,15 +176,15 @@ class DataAttributesTest(unittest.TestCase):
     def setUp(self):
         self.conn = _reset_db(self)
 
-    def test_engine_and_seam_scripts_carry_static_url_urls(self):
+    def test_engine_script_carries_a_static_url_url(self):
         pid = _mk_person(self.conn)
         _algun_dato_hoy(self.conn, pid)
         _use(pid)
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
         hash_ = comun.STATIC_HASH
-        self.assertIn(f'/static/giro-interruptor.js?v={hash_}', r.text)
-        self.assertIn(f'/static/giro.js?v={hash_}', r.text)
+        self.assertIn(f'src="/static/giro.js?v={hash_}"', r.text)
+        self.assertNotIn("giro-interruptor.js", r.text)
 
     def test_every_frame_and_mask_path_in_the_blobs_carries_static_url_urls(self):
         pid = _mk_person(self.conn)
@@ -409,7 +384,7 @@ class I18nKeysExistTest(unittest.TestCase):
     """The new keys this slice adds exist in both languages, plus the reused switch keys."""
 
     _CLAVES = [
-        "cuerpo.dibujo.aria", "cuerpo.dibujo.2d", "cuerpo.dibujo.3d", "cuerpo.detalle3d.inicial",
+        "cuerpo.detalle3d.inicial",
         "cuerpo.giro.capa.musculos", "cuerpo.giro.capa.esqueleto", "cuerpo.giro.capa.corazon",
         "cuerpo.giro.capa.pulmones", "cuerpo.giro.capa.nervios", "cuerpo.giro.capa.piel",
         "cuerpo.giro.vista.frente", "cuerpo.giro.vista.lado", "cuerpo.giro.vista.espalda",
@@ -452,8 +427,7 @@ class CuerpoGiroVisibleDefaultOnTest(unittest.TestCase):
         with patch.object(hoy_rutas, "CUERPO_GIRO_VISIBLE", False):
             r = client.get("/")
         self.assertEqual(r.status_code, 200)
-        for marker in ("cuerpo3d-seg", "cuerpo3d-track", "giro-escena", "giro-interruptor.js",
-                       "cuerpo3d-regiones"):
+        for marker in ("cuerpo3d-track", "giro-escena", "cuerpo3d-regiones"):
             self.assertNotIn(marker, r.text, marker)
 
 

@@ -98,16 +98,11 @@ DE_AGUJETAS: dict[str, tuple[str, ...]] = {
 _SIN_SRCSET: frozenset[str] = frozenset({"vias-aereas"})
 
 # Which of BRILLOS' own groups each (pantalla, vista id) may ever light. BRILLOS is keyed by POSE
-# (frente/espalda), not by view -- Hoy's "corazon" view shares its coordinates with "musculos" (both
-# front-posed), so without this a leg category would also glow on the heart view. Each view gets
-# only the groups its own screen reserves for it; "corazon"/"cerebro" are reserved to Tendencias/
-# Turnos' own static glow and never lit by a training category (CATEGORIA_GRUPOS never produces
-# them), and a view with no entry here never lights at all.
+# (frente/espalda), not by view. Only Turnos still calls contexto() at all (BODY-GIRO-SOLO-3D-2:
+# Hoy and Tendencias moved their whole figure to the 3D spin, which has no glow of its own) --
+# "cerebro" is reserved to Turnos' own static glow and never lit by a training category
+# (CATEGORIA_GRUPOS never produces it), and a view with no entry here never lights at all.
 VISTA_GRUPOS: dict[tuple[str, str], frozenset[str]] = {
-    ("hoy", "musculos"): frozenset({"pecho", "hombros", "biceps", "cuadriceps", "abdomen"}),
-    ("hoy", "espalda"): frozenset({"dorsales", "espalda_alta", "deltoides_post", "gluteos", "isquios"}),
-    ("hoy", "corazon"): frozenset({"corazon"}),
-    ("tendencias", "corazon"): frozenset({"corazon"}),
     ("turnos", "cerebro"): frozenset({"cerebro"}),
 }
 

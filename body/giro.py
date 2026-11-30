@@ -2,9 +2,12 @@
 (research/avatar-3d-mock/index.html v10). The figure is 16 painted views, 22.5 degrees apart, in
 six layers (muscles, skeleton, heart, lungs, nerves, skin) -- art files under body/static/giro/,
 copied in by this slice from design/giro/ (BODY-ARTE-FUERA-DEL-REPO-1). Pure data and pure
-functions only: no database read, no request, no template -- body/rutas/hoy.py is the one caller,
-and it passes in body.musculo.compute's own result (already computed once there), never a second
-read of it.
+functions only: no database read, no request, no template. body/rutas/hoy.py is the one caller
+that passes in body.musculo.compute's own result (already computed once there), never a second
+read of it; body/rutas/turnos.py and body/rutas/tendencias.py are callers too (BODY-GIRO-SOLO-3D-2,
+once the spin became every screen's own figure), each through body/rutas/comun.py's
+`giro_ctx_base`, restricted to the few layers their own retired 2D figure ever showed, with no
+estados/objetivo/lesion of their own -- that shape is Hoy's alone.
 
 Only the muscle layer is ever tinted (ruling 5); the other five layers render plain.
 """

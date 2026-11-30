@@ -409,19 +409,20 @@ class CuerpoGiroLesionTest(unittest.TestCase):
         ctx = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
         self.assertEqual(ctx["giro"]["lesion"], ["hombros"])
 
-    def test_the_2d_hatch_is_unchanged_by_the_new_3d_key(self):
+    def test_the_recovering_caption_is_unchanged_by_the_new_3d_key(self):
+        # BODY-GIRO-SOLO-3D-2: the 2D hatch (`ctx["vistas"]`'s own `.limitada` list) is gone --
+        # an open lesion period now reaches the recovering caption and the spin's own `lesion`
+        # key, nothing else.
         db.crear_periodo(self.conn, 1, "lesion", self.day.isoformat(), None, zonas=["hombro"])
         self.conn.commit()
         ctx = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
-        limitadas = [e for v in ctx["vistas"] for e in v["limitada"]]
-        self.assertTrue(limitadas, "the 2D figure's own .limitada hatch is empty")
+        self.assertEqual(ctx["giro"]["lesion"], ["hombros"])
         self.assertIsNotNone(ctx["caption_limitada"])
 
     def test_no_open_period_leaves_lesion_absent(self):
         ctx = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
         self.assertIsNone(ctx["giro"]["lesion"])
-        limitadas = [e for v in ctx["vistas"] for e in v["limitada"]]
-        self.assertEqual(limitadas, [])
+        self.assertIsNone(ctx["caption_limitada"])
 
     def test_closed_period_contributes_nothing(self):
         db.crear_periodo(self.conn, 1, "lesion", "2026-10-01", "2026-10-05", zonas=["hombro"])

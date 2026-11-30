@@ -240,13 +240,17 @@ class ContextoRegionesSeamTest(unittest.TestCase):
         for v in ctx:
             self.assertEqual(v["regiones"], {"cerebro": "entrenado"})
 
-    def test_existing_glow_limitada_pendiente_lists_are_unchanged_by_this_slice(self):
+    def test_hoy_glow_is_always_empty_now_its_2d_figure_is_retired(self):
+        # BODY-GIRO-SOLO-3D-2: Hoy's 2D figure is gone -- VISTA_GRUPOS carries no ("hoy", ...)
+        # entry at all any more, so every hoy view's glow/limitada/pendiente list is empty
+        # regardless of what trained, is limited or is still planned. A regression that gives
+        # "hoy" an entry again (reviving a dead feature) would fail this.
         grupos = anatomia.CATEGORIA_GRUPOS["pierna"]
-        ctx = anatomia.contexto(_T(), "hoy", grupos)
-        musculos = next(v for v in ctx if v["id"] == "musculos")
-        espalda = next(v for v in ctx if v["id"] == "espalda")
-        self.assertEqual(len(musculos["glow"]), 2)
-        self.assertEqual(len(espalda["glow"]), 2)
+        ctx = anatomia.contexto(_T(), "hoy", grupos, grupos, grupos)
+        for v in ctx:
+            self.assertEqual(v["glow"], [], v["id"])
+            self.assertEqual(v["limitada"], [], v["id"])
+            self.assertEqual(v["pendiente"], [], v["id"])
 
 
 class ObjetivoRegionesTest(unittest.TestCase):

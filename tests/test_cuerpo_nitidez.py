@@ -87,67 +87,40 @@ class ContextoNitidaFieldTest(unittest.TestCase):
         self.assertIn("vias-aereas", anatomia._SIN_SRCSET)
 
 
-def _render_cuerpo_vista(vistas: list[dict], **kw) -> str:
-    """Renders the macro standalone (not through a full screen route) -- the only way to exercise
-    the vias-aereas branch, since no current screen wires that view in."""
+def _render_cerebro_vista(vista: dict) -> str:
+    """Renders the macro standalone -- BODY-GIRO-SOLO-3D-2 retired cuerpo_vista's own 2D branch
+    (and its `sizes` kwarg/lazy `data-claro*` loading with it); `cerebro_vista` is the one macro
+    left that still renders a 2D <img>, Turnos' own brain figure, direct `src`/`srcset` now that
+    there is only ever the one view (no crossfade to lazy-load the rest for)."""
     tmpl = comun.env.from_string(
-        "{% from '_cuerpo_vista.html' import cuerpo_vista %}{{ cuerpo_vista(t, cuerpo, **kw) }}")
-    return tmpl.render(t=_T(), cuerpo={"recorte": "cuerpo", "vistas": vistas, "caption": "",
-                                       "caption_limitada": None}, kw=kw)
+        "{% from '_cuerpo_vista.html' import cerebro_vista %}{{ cerebro_vista(t, vista) }}")
+    return tmpl.render(t=_T(), vista=vista)
 
 
 def _vista(imagen: str, nitida: bool) -> dict:
-    return {"id": imagen, "imagen": imagen, "glow": [], "limitada": [], "pendiente": [],
-            "nitida": nitida, "label": imagen, "alt": imagen}
+    return {"id": imagen, "imagen": imagen, "glow": [], "nitida": nitida, "label": imagen, "alt": imagen}
 
 
 class ResponsiveMarkupTest(unittest.TestCase):
     """Ruling 2: a nitida view's <img> carries srcset+sizes for both widths; a non-nitida one
-    (vias-aereas) keeps the single-file src, same as before this slice."""
+    (vias-aereas, unreachable today -- no screen wires it in, kept for the branch's own coverage)
+    keeps the single-file src."""
 
     def test_nitida_view_carries_srcset_and_sizes(self):
-        html = _render_cuerpo_vista([_vista("musculos", True)])
-        self.assertIn('data-claro-srcset="/static/anatomia/musculos-claro-800.webp', html)
+        html = _render_cerebro_vista(_vista("cerebro", True))
+        self.assertIn('srcset="/static/anatomia/cerebro-claro-800.webp', html)
         self.assertIn("800w", html)
-        self.assertIn('/static/anatomia/musculos-claro-1440.webp', html)
+        self.assertIn('/static/anatomia/cerebro-claro-1440.webp', html)
         self.assertIn("1440w", html)
-        self.assertIn('data-claro="/static/anatomia/musculos-claro-800.webp', html)
+        self.assertIn('src="/static/anatomia/cerebro-claro-800.webp', html)
         self.assertIn("sizes=", html)
 
     def test_non_nitida_view_keeps_the_single_file_src(self):
-        html = _render_cuerpo_vista([_vista("vias-aereas", False)])
-        self.assertIn('data-claro="/static/anatomia/vias-aereas-claro.webp', html)
+        html = _render_cerebro_vista(_vista("vias-aereas", False))
+        self.assertIn('src="/static/anatomia/vias-aereas-claro.webp', html)
         self.assertNotIn("vias-aereas-claro-800", html)
-        self.assertNotIn("data-claro-srcset", html)
+        self.assertNotIn("srcset=", html)
         self.assertNotIn("sizes=", html)
-
-    def test_default_sizes_matches_the_full_width_card_layout(self):
-        html = _render_cuerpo_vista([_vista("corazon", True)])
-        self.assertIn('sizes="(min-width: 768px) 700px, calc(100vw - 64px)"', html)
-
-    def test_hoy_figura_passes_its_own_narrower_sizes(self):
-        html = _render_cuerpo_vista([_vista("musculos", True)], sizes="(min-width: 768px) 400px, 80vw")
-        self.assertIn('sizes="(min-width: 768px) 400px, 80vw"', html)
-
-
-class HoyRouteRendersSrcsetTest(unittest.TestCase):
-    """The real Hoy template include (today.html) passes its own narrower `sizes`."""
-
-    def test_today_html_passes_the_hoy_figura_sizes(self):
-        text = (ROOT / "body" / "templates" / "today.html").read_text(encoding="utf-8")
-        self.assertIn("sizes='(min-width: 768px) 400px, 80vw'", text)
-
-
-class JsSetsSrcsetTest(unittest.TestCase):
-    """cuerpo-vista.js sets `srcset` right where it sets `src` -- BODY-CUERPO-VISTA-TEMA-OSCURO-1
-    ruling 2 dropped the theme switch, so both now read the plain `claro` dataset keys."""
-
-    def test_js_sets_srcset_from_the_claro_dataset(self):
-        text = JS_PATH.read_text(encoding="utf-8")
-        self.assertIn("img.dataset.claroSrcset", text)
-        self.assertIn("img.srcset=srcset", text)
-        self.assertNotIn("tema()", text)
-        self.assertNotIn("dataset.oscuro", text)
 
 
 class TemplateHasNoFilenameTestTest(unittest.TestCase):
@@ -159,8 +132,6 @@ class TemplateHasNoFilenameTestTest(unittest.TestCase):
         self.assertNotIn("vias-aereas", text)
 
     def test_js_code_does_not_test_the_image_filename(self):
-        # The JS's own leading /* ... */ comment names vias-aereas as documentation (which view
-        # it is a no-op for) -- the guard is on the executable code, so it drops that block first.
         text = JS_PATH.read_text(encoding="utf-8")
         codigo = text.split("*/", 1)[1]
         self.assertNotIn("vias-aereas", codigo)

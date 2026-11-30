@@ -252,6 +252,13 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     games are his main cardio, and they counted zero toward his weekly target). *A sustained team-sport session
     (basketball, soccer -- `body/deportes.py`'s own `familia()`, by Garmin's typeKey or its folded "other" name)
     counts toward a weekly cardio target the same as a run or a ride, past the same minimum-duration floor.*
+27. **One figure, the 3D spin -- no switch** (BODY-GIRO-SOLO-3D-2, Carlos 29 Nov: "We now should delete all the 2D
+    avatars inside the app and put only the 3D versions", 30 Nov: "why the 2d versions still appear?"). *Hoy and
+    Tendencias show only the 3D spin; Turnos shows it too, restricted to the layers its own figure ever carried
+    (nervios/piel), with no 2D/3D toggle anywhere -- the spin is simply the page's figure. One exception: Turnos'
+    brain (cerebro) stays its own separate 2D card beside the spin, because the spin's own nervios layer has no
+    brain asset yet -- until BODY-GIRO-SISTEMAS-1 gives the nervous system a 3D layer, this is the only 2D figure
+    left in the app.*
 
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with

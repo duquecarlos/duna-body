@@ -1,9 +1,10 @@
 /* The image spin itself (BODY-CUERPO-SPIN-HOY-1), ported from Carlos's approved mock
    (research/avatar-3d-mock/index.html v10) -- 16 views 22.5 degrees apart, six layers, the muscle
-   layer tinted by its REAL training state (never the mock's own invented demo numbers). Loaded
-   once, only after the person chooses 3D (giro-interruptor.js); `window.Giro.iniciar(card)` wires
-   one card. REGION mirrors body/giro.py's own GIRO_REGIONES byte for byte -- the mask's own grey
-   value, divided by 10, is the index into it (research/avatar-giro/regiones_render.py). */
+   layer tinted by its REAL training state (never the mock's own invented demo numbers).
+   BODY-GIRO-SOLO-3D-2: the switch is gone, so this script loads straight off the page (its own
+   bottom self-init below wires every `.cuerpo-card` it finds, never a click). REGION mirrors
+   body/giro.py's own GIRO_REGIONES byte for byte -- the mask's own grey value, divided by 10, is
+   the index into it (research/avatar-giro/regiones_render.py). */
 (function () {
   "use strict";
 
@@ -467,4 +468,8 @@
   }
 
   window.Giro = { iniciar: iniciar };
+  // BODY-GIRO-SOLO-3D-2: self-init, replacing giro-interruptor.js's own click-triggered call --
+  // every `.cuerpo-card` the page holds gets its spin wired as soon as this script runs; `iniciar`
+  // itself already no-ops a card with no `.cuerpo3d-track` (Turnos' own separate brain card).
+  document.querySelectorAll(".cuerpo-card").forEach(iniciar);
 })();

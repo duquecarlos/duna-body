@@ -1,123 +1,70 @@
-{% macro cuerpo_vista(t, cuerpo, extra_class='', sizes='(min-width: 768px) 700px, calc(100vw - 64px)') %}
+{% macro cuerpo_vista(t, cuerpo, extra_class='') %}
 <div class="card cuerpo-card{% if extra_class %} {{ extra_class }}{% endif %}">
-  <div class="cuerpo-vista" data-recorte="{{ cuerpo.recorte }}">
-    {% if cuerpo.giro %}
-    {# BODY-CUERPO-SPIN-HOY-1 ruling 1: the 2D/3D switch is back, its 3D side now the image spin
-       (never three.js) -- exactly one of 2D/3D is ever on, so this is a radio pair (aria-checked),
-       never aria-pressed -- tests/test_experimentos_pantalla.py's own HoyButtonStateTest counts
-       every aria-pressed="true"/"false" on this page by name. No feature-detection is needed (the
-       spin is images and canvas, not WebGL), so this never carries `hidden`. #}
-    <div class="seg cuerpo3d-seg" role="radiogroup" aria-label="{{ t('cuerpo.dibujo.aria') }}">
-      <button type="button" class="cuerpo3d-btn on" data-modo="2d" role="radio" aria-checked="true">{{ t('cuerpo.dibujo.2d') }}</button>
-      <button type="button" class="cuerpo3d-btn" data-modo="3d" role="radio" aria-checked="false">{{ t('cuerpo.dibujo.3d') }}</button>
-    </div>
-    {% endif %}
-    <div class="cuerpo-vista-track">
-      {% for v in cuerpo.vistas %}
-      <div class="cuerpo-vista-capa{% if loop.first %} on{% endif %}">
-        {% if v.nitida %}
-        <img class="cuerpo-vista-img" alt="{{ v.alt }}" sizes="{{ sizes }}"
-             data-claro="{{ static_url('anatomia/' + v.imagen + '-claro-800.webp') }}"
-             data-claro-srcset="{{ static_url('anatomia/' + v.imagen + '-claro-800.webp') }} 800w, {{ static_url('anatomia/' + v.imagen + '-claro-1440.webp') }} 1440w">
-        {% else %}
-        <img class="cuerpo-vista-img" alt="{{ v.alt }}"
-             data-claro="{{ static_url('anatomia/' + v.imagen + '-claro.webp') }}">
-        {% endif %}
-        {% for e in v.glow %}
-        <span class="cuerpo-vista-glow" aria-hidden="true"
-              data-left="{{ e[0] }}" data-top="{{ e[1] }}" data-w="{{ e[2] }}" data-h="{{ e[3] }}"></span>
-        {% endfor %}
-        {% for e in v.pendiente %}
-        <span class="cuerpo-vista-glow pendiente" aria-hidden="true"
-              data-left="{{ e[0] }}" data-top="{{ e[1] }}" data-w="{{ e[2] }}" data-h="{{ e[3] }}"></span>
-        {% endfor %}
-        {% for e in v.limitada %}
-        <span class="cuerpo-vista-glow limitada" aria-hidden="true"
-              data-left="{{ e[0] }}" data-top="{{ e[1] }}" data-w="{{ e[2] }}" data-h="{{ e[3] }}"></span>
-        {% endfor %}
-      </div>
-      {% endfor %}
-    </div>
-    {% if cuerpo.giro %}
-    {# Ruling 3: nothing in here fetches a frame, a mask or the spin engine until the person
-       actually chooses 3D -- `giro-interruptor.js` below is the one small always-loaded seam
-       (it only wires clicks and reads localStorage, same as the old visor.js did for the viewer
-       this replaces), and it is the one that injects `giro.js` and starts loading images. #}
-    <div class="cuerpo3d-track" hidden data-motor="{{ static_url('giro.js') }}">
-      {# role="radiogroup"/aria-checked, not aria-pressed -- one layer is ever on, same reason as
-         the 2D/3D switch above; tests/test_experimentos_pantalla.py's own HoyButtonStateTest counts
-         every aria-pressed="true"/"false" on this whole page by literal substring. #}
-      {# BODY-GIRO-PERIODO-1 ruling 3: above the layer tabs -- Tendencias' own `.seg`/`.btn` LOOK
-         (copied into `.giro-periodo-btn` below, same declarations) and its existing
-         trends.r.7/30/90 words, never a new vocabulary for the same three days. Never the bare
-         `.btn` class itself: tests/test_experimentos_pantalla.py's own HoyButtonStateTest asserts
-         the literal `class="btn on"` is absent from this whole page before any experiment is
-         marked done. role="radiogroup"/aria-checked, not aria-pressed -- same reason as the
-         layer/vista pickers above: that same test also counts every aria-pressed="true"/"false"
-         on the page by literal substring. giro.js hides this whole row on every layer but
-         muscles, the same gate the legend already hides under. #}
-      <div class="seg giro-periodo-seg" role="radiogroup" aria-label="{{ cuerpo.giro.periodo_aria }}">
-        {% for p in (7, 30, 90) %}
-        <button type="button" class="giro-periodo-btn{% if loop.first %} on{% endif %}" data-periodo="{{ p }}"
-                role="radio" aria-checked="{{ 'true' if loop.first else 'false' }}">{{ t('trends.r.' + p|string) }}</button>
-        {% endfor %}
-      </div>
-      <div class="giro-capas" role="radiogroup" aria-label="{{ t('cuerpo.giro.aria') }}">
-        {% for id in cuerpo.giro.capas_ids %}
-        <button type="button" class="giro-capa-btn{% if loop.first %} on{% endif %}" data-capa="{{ id }}"
-                role="radio" aria-checked="{{ 'true' if loop.first else 'false' }}">{{ cuerpo.giro.capas_label[id] }}</button>
-        {% endfor %}
-      </div>
-      {# role="slider" needs keyboard focus; a native <button> is focusable with no explicit
-         `tabindex` attribute (tests/test_accesibilidad.py's rule (h) sweeps the whole app for one
-         and is vacuous today -- a div+tabindex would make it the first). `type="button"` keeps it
-         out of any form; `all:unset` in body.css strips the browser's own button chrome. #}
-      <button type="button" class="giro-escena" role="slider" aria-label="{{ t('cuerpo.giro.aria') }}"
-              aria-valuemin="0" aria-valuemax="338" aria-valuenow="0"
-              aria-valuetext="{{ t('cuerpo.giro.vista.frente') }}">
-        <img class="giro-cuadro a" alt="{{ t('cuerpo.giro.aria') }}">
-        <img class="giro-cuadro b" alt="">
-        <canvas class="giro-tinte" aria-hidden="true"></canvas>
-        <canvas class="giro-meta" aria-hidden="true"></canvas>
-        <div class="giro-cargando">{{ t('cuerpo.giro.cargando') }}</div>
-      </button>
-      <span class="giro-pista">{{ t('cuerpo.giro.pista') }}</span>
-      <div class="giro-esfera" aria-hidden="true"></div>
-      <p class="giro-angulo">{{ t('cuerpo.giro.vista.frente') }}</p>
-      {# Same radiogroup/aria-checked reasoning as the layer buttons above -- this reuses
-         .cuerpo-vista-btns for layout but its own `.giro-vista-btn` class (not the 2D view
-         selector's `.cuerpo-vista-btn`, styled identically in body.css), so this does not add to
-         that selector's own aria-pressed count on the page. #}
-      <div class="cuerpo-vista-btns" role="radiogroup" aria-label="{{ t('cuerpo.giro.aria') }}">
-        <button type="button" class="giro-vista-btn on" data-ir="0" role="radio" aria-checked="true">{{ t('cuerpo.giro.vista.frente') }}</button>
-        <button type="button" class="giro-vista-btn" data-ir="4" role="radio" aria-checked="false">{{ t('cuerpo.giro.vista.lado') }}</button>
-        <button type="button" class="giro-vista-btn" data-ir="8" role="radio" aria-checked="false">{{ t('cuerpo.giro.vista.espalda') }}</button>
-      </div>
-      <div class="giro-leyenda" aria-hidden="true"></div>
-      {# Ruling 3: the muted caption under the legend -- its `{n}` placeholder filled in by giro.js
-         with whichever window is showing, same gate (muscles-only) as the legend above it. #}
-      <p class="cuerpo-caption giro-periodo-caption" aria-hidden="true"></p>
-      <p class="cuerpo-caption cuerpo3d-detalle" aria-live="polite">{{ t('cuerpo.detalle3d.inicial') }}</p>
-      {% if cuerpo.giro.objetivo %}<p class="cuerpo-caption giro-objetivo-caption">{{ t('cuerpo.giro.objetivo') }}</p>{% endif %}
-    </div>
-    {% endif %}
-    {# BODY-CUERPO-SPIN-HOY-PULIDO-1 ruling 1: the extra hook class so giro-interruptor.js can hide
-       this 2D-only row while 3D is on -- its own `.cuerpo-vista-btns` class, and layout, unchanged. #}
-    <div class="cuerpo-vista-btns cuerpo2d-btns">
-      {% for v in cuerpo.vistas %}
-      <button type="button" class="cuerpo-vista-btn{% if loop.first %} on{% endif %}" data-vista="{{ v.id }}"
-              aria-pressed="{{ 'true' if loop.first else 'false' }}">{{ v.label }}</button>
-      {% endfor %}
-      <span class="cuerpo-vista-swipe">{{ t('cuerpo.desliza') }}</span>
-    </div>
-  </div>
-  <p class="cuerpo-caption">{{ cuerpo.caption }}</p>
-  {% if cuerpo.caption_limitada %}<p class="cuerpo-caption">{{ cuerpo.caption_limitada }}</p>{% endif %}
   {% if cuerpo.giro %}
+  {# BODY-GIRO-SOLO-3D-2: the 3D spin is the only figure left on every screen but Turnos' own
+     brain view (its own `cerebro_vista` macro below, until BODY-GIRO-SISTEMAS-1) -- no switch,
+     no `hidden`, loaded straight off the page (giro.js's own bottom self-init), the 2D/3D switch
+     and the 2D figure it used to sit beside are gone for good. #}
+  <div class="cuerpo3d-track">
+    {# role="radiogroup"/aria-checked, not aria-pressed -- one layer is ever on;
+       tests/test_experimentos_pantalla.py's own HoyButtonStateTest counts every
+       aria-pressed="true"/"false" on this whole page by literal substring. #}
+    {# BODY-GIRO-PERIODO-1 ruling 3: above the layer tabs -- Tendencias' own `.seg`/`.btn` LOOK
+       (copied into `.giro-periodo-btn` below, same declarations) and its existing
+       trends.r.7/30/90 words, never a new vocabulary for the same three days. Never the bare
+       `.btn` class itself: tests/test_experimentos_pantalla.py's own HoyButtonStateTest asserts
+       the literal `class="btn on"` is absent from this whole page before any experiment is
+       marked done. giro.js hides this whole row on every layer but muscles, the same gate the
+       legend already hides under -- true on every screen, since only Hoy's own `giro` layer is
+       ever tinted. #}
+    <div class="seg giro-periodo-seg" role="radiogroup" aria-label="{{ cuerpo.giro.periodo_aria }}">
+      {% for p in (7, 30, 90) %}
+      <button type="button" class="giro-periodo-btn{% if loop.first %} on{% endif %}" data-periodo="{{ p }}"
+              role="radio" aria-checked="{{ 'true' if loop.first else 'false' }}">{{ t('trends.r.' + p|string) }}</button>
+      {% endfor %}
+    </div>
+    <div class="giro-capas" role="radiogroup" aria-label="{{ t('cuerpo.giro.aria') }}">
+      {% for id in cuerpo.giro.capas_ids %}
+      <button type="button" class="giro-capa-btn{% if loop.first %} on{% endif %}" data-capa="{{ id }}"
+              role="radio" aria-checked="{{ 'true' if loop.first else 'false' }}">{{ cuerpo.giro.capas_label[id] }}</button>
+      {% endfor %}
+    </div>
+    {# role="slider" needs keyboard focus; a native <button> is focusable with no explicit
+       `tabindex` attribute (tests/test_accesibilidad.py's rule (h) sweeps the whole app for one
+       and is vacuous today -- a div+tabindex would make it the first). `type="button"` keeps it
+       out of any form; `all:unset` in body.css strips the browser's own button chrome. #}
+    <button type="button" class="giro-escena" role="slider" aria-label="{{ t('cuerpo.giro.aria') }}"
+            aria-valuemin="0" aria-valuemax="338" aria-valuenow="0"
+            aria-valuetext="{{ t('cuerpo.giro.vista.frente') }}">
+      <img class="giro-cuadro a" alt="{{ t('cuerpo.giro.aria') }}">
+      <img class="giro-cuadro b" alt="">
+      <canvas class="giro-tinte" aria-hidden="true"></canvas>
+      <canvas class="giro-meta" aria-hidden="true"></canvas>
+      <div class="giro-cargando">{{ t('cuerpo.giro.cargando') }}</div>
+    </button>
+    <span class="giro-pista">{{ t('cuerpo.giro.pista') }}</span>
+    <div class="giro-esfera" aria-hidden="true"></div>
+    <p class="giro-angulo">{{ t('cuerpo.giro.vista.frente') }}</p>
+    {# Same radiogroup/aria-checked reasoning as the layer buttons above -- its own `.giro-vista-btn`
+       class (not `.cuerpo-vista-btn`, the retired 2D view selector), so this does not add to any
+       aria-pressed count on the page. #}
+    <div class="cuerpo-vista-btns" role="radiogroup" aria-label="{{ t('cuerpo.giro.aria') }}">
+      <button type="button" class="giro-vista-btn on" data-ir="0" role="radio" aria-checked="true">{{ t('cuerpo.giro.vista.frente') }}</button>
+      <button type="button" class="giro-vista-btn" data-ir="4" role="radio" aria-checked="false">{{ t('cuerpo.giro.vista.lado') }}</button>
+      <button type="button" class="giro-vista-btn" data-ir="8" role="radio" aria-checked="false">{{ t('cuerpo.giro.vista.espalda') }}</button>
+    </div>
+    <div class="giro-leyenda" aria-hidden="true"></div>
+    {# Ruling 3 (BODY-GIRO-PERIODO-1): the muted caption under the legend -- its `{n}` placeholder
+       filled in by giro.js with whichever window is showing, same gate (muscles-only) as the
+       legend above it. #}
+    <p class="cuerpo-caption giro-periodo-caption" aria-hidden="true"></p>
+    <p class="cuerpo-caption cuerpo3d-detalle" aria-live="polite">{{ t('cuerpo.detalle3d.inicial') }}</p>
+    {% if cuerpo.giro.objetivo %}<p class="cuerpo-caption giro-objetivo-caption">{{ t('cuerpo.giro.objetivo') }}</p>{% endif %}
+  </div>
   {# Six flat blobs, never one nested object -- tests/test_estados_vacios.py's own leak sweep
      flags a bare "{{" "}}" "{}" "[]" literal anywhere in rendered HTML. `estados` always carries
-     all 18 named regions (never empty); `objetivo` reads `null` on a day with no plan or no
-     recognised target. #}
+     all 18 named regions (never empty); `objetivo` reads `null` on a screen with no plan or no
+     recognised target (every screen but Hoy, BODY-GIRO-SOLO-3D-2). #}
   <script type="application/json" class="cuerpo3d-regiones">{{ cuerpo.giro.estados | tojson }}</script>
   <script type="application/json" class="cuerpo3d-colores">{{ cuerpo.giro.colores | tojson }}</script>
   <script type="application/json" class="cuerpo3d-nombres">{{ cuerpo.giro.nombres | tojson }}</script>
@@ -142,9 +89,38 @@
      giro.js fills them in at every angle a continuous drag or an arrow-key step can reach, which
      no fixed per-frame array could cover. #}
   <script type="application/json" class="cuerpo3d-angulo-texto">{{ t('cuerpo.giro.vista.angulo') | tojson }}</script>
-  {# Hoy-only, same reason the viewer this replaces carried its own script here: `cuerpo.giro` is
-     never set by Tendencias or Turnos' own `contexto()` calls. #}
-  <script src="{{ static_url('giro-interruptor.js') }}" defer></script>
+  <script src="{{ static_url('giro.js') }}" defer></script>
   {% endif %}
+  <p class="cuerpo-caption">{{ cuerpo.caption }}</p>
+  {% if cuerpo.caption_limitada %}<p class="cuerpo-caption">{{ cuerpo.caption_limitada }}</p>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro cerebro_vista(t, vista) %}
+{# BODY-GIRO-SOLO-3D-2 ruling 1/2: Turnos' own brain view -- the one 2D figure left anywhere in
+   the app, Carlos's own ruling, until BODY-GIRO-SISTEMAS-1 gives the brain a 3D (nervios) layer.
+   A single static view, never a switcher: no second view to cross-fade or swipe to, so this needs
+   none of cuerpo-vista.js's old crossfade/swipe wiring -- only its own glow positioning. #}
+<div class="card cuerpo-card">
+  <div class="cuerpo-vista" data-recorte="cabeza">
+    <div class="cuerpo-vista-track">
+      <div class="cuerpo-vista-capa on">
+        {% if vista.nitida %}
+        <img class="cuerpo-vista-img" alt="{{ vista.alt }}" sizes="(min-width: 768px) 400px, 80vw"
+             src="{{ static_url('anatomia/' + vista.imagen + '-claro-800.webp') }}"
+             srcset="{{ static_url('anatomia/' + vista.imagen + '-claro-800.webp') }} 800w, {{ static_url('anatomia/' + vista.imagen + '-claro-1440.webp') }} 1440w">
+        {% else %}
+        <img class="cuerpo-vista-img" alt="{{ vista.alt }}"
+             src="{{ static_url('anatomia/' + vista.imagen + '-claro.webp') }}">
+        {% endif %}
+        {% for e in vista.glow %}
+        <span class="cuerpo-vista-glow" aria-hidden="true"
+              data-left="{{ e[0] }}" data-top="{{ e[1] }}" data-w="{{ e[2] }}" data-h="{{ e[3] }}"></span>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  <p class="cuerpo-caption">{{ vista.label }}</p>
+  <script src="{{ static_url('cuerpo-vista.js') }}" defer></script>
 </div>
 {% endmacro %}

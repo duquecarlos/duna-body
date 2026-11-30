@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import anatomia, ayuno_entreno, baselines, db, entreno_racha, fuentes, goals, graficos_eje, history, \
+from .. import ayuno_entreno, baselines, db, entreno_racha, fuentes, goals, graficos_eje, history, \
     identity, profile, turnos_costo, viajes
 from ..catalogo_tendencias import TODAS
 from ..desplazamiento_import import FUENTE as _FUENTE_COMMUTE
@@ -32,6 +32,18 @@ _FUENTE_MOTIVO_KEY = {
     "computed_at_mixto": "fuente.motivo.computed_at_mixto",
     "demasiado_grande": "fuente.motivo.demasiado_grande",
 }
+
+
+# BODY-GIRO-SOLO-3D-2 ruling 2: Tendencias' own 3D spin, restricted to the two layers its retired
+# 2D figure actually showed (corazon, pulmones -- the generic whole-body view maps to piel, the
+# spin's own external, unhighlighted layer) and the two neither ever tinted, same reason Turnos'
+# own restricted set in body/rutas/turnos.py carries no estados/objetivo/lesion of its own.
+_CAPAS_TENDENCIAS = ["corazon", "pulmones", "piel"]
+
+
+def _cuerpo_tendencias_ctx(t: T) -> dict:
+    return {"caption": t("cuerpo.caption.tendencias"), "caption_limitada": None,
+            "giro": comun.giro_ctx_base(t, _CAPAS_TENDENCIAS)}
 
 
 def _fuente_texto(t: T, conn, person_id: int, hoy: date) -> str:
@@ -667,8 +679,7 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
         fig_label = t("trends.avg_n", n=r)
     else:
         fig_label = t("trends.last30")
-    cuerpo_ctx = {"vistas": anatomia.contexto(t, "tendencias", frozenset({"corazon"})),
-                  "caption": t("cuerpo.caption.tendencias"), "recorte": "torso"}
+    cuerpo_ctx = _cuerpo_tendencias_ctx(t)
     racha = _racha_ctx(t, conn, person_id, turnos_on, today_local)
     ayuno = _ayuno_ctx(t, conn, person_id, start, end)
     # BODY-TENDENCIAS-KPI-MINI-1: the strip -- four KPI tiles (each only when its card exists on

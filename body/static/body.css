@@ -569,57 +569,25 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    children. The box that clips -- border-radius, overflow, aspect-ratio, the stage background,
    every max-height cap -- moves to `.giro-escena` below, exactly the box the spin frames fill. */
 .cuerpo3d-track{position:relative;touch-action:pan-y}
-.cuerpo-vista[data-recorte="torso"] .cuerpo-vista-track{aspect-ratio:343/260}
 .cuerpo-vista[data-recorte="cabeza"] .cuerpo-vista-track{aspect-ratio:343/240}
 .cuerpo-vista-capa{position:absolute;inset:0;opacity:0;transition:opacity .25s}
 .cuerpo-vista-capa.on{opacity:1}
 .cuerpo-vista-img{width:100%;height:100%;object-fit:cover;object-position:50% 0%;display:block}
-.cuerpo-vista[data-recorte="torso"] .cuerpo-vista-img{object-position:50% 30%}
 .cuerpo-vista[data-recorte="cabeza"] .cuerpo-vista-img{object-position:50% 8%}
 /* BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 3: the art is painted on a light ground, so `screen`
    (this rule's old dark-theme override) turned the glow into a flat block spilling off the
    figure -- multiply in every theme now, like the spin's own tint. */
 .cuerpo-vista-glow{position:absolute;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,color-mix(in srgb,var(--body) 85%,transparent),transparent);mix-blend-mode:multiply;z-index:1}
-/* BODY-LESION-ZONA-1-M: moved out of body/templates/_cuerpo_vista.html's own <style> block, which
-   the page's style-src 'self' CSP silently dropped (BODY-LESION-ZONA-1's one defect). A quiet
-   hatch for a zona an open lesion period names -- never the training glow's own color/blend,
-   legible in both themes through the same --muted token the rest of the page already uses (now
-   pinned to its light value on this stage, BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1 above).
-   z-index:2 draws it above a same-spot training glow (z-index:1) so a group that is both trained
-   today and recovering still reads as recovering. */
-.cuerpo-vista-glow.limitada{
-  z-index:2;
-  background: repeating-linear-gradient(45deg,
-    color-mix(in srgb, var(--muted) 55%, transparent) 0 3px, transparent 3px 7px);
-  border: 1.5px dashed color-mix(in srgb, var(--muted) 70%, transparent);
-  border-radius: 40%;
-  mix-blend-mode: normal;
-}
-/* BODY-HOY-ESCRITORIO-1 ruling 3: "still to come" -- a planned group not yet trained. Drawn with
-   the solid glow's own class, so its mix-blend-mode (multiply in every theme,
-   BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 3) still applies unchanged -- only the fill and border
-   are overridden here, to a dashed outline instead of a filled disc. */
-.cuerpo-vista-glow.pendiente{
-  background: transparent;
-  border: 1.5px dashed var(--body);
-}
+/* BODY-GIRO-SOLO-3D-2: `.cuerpo-vista-btns`'s own layout now serves only the spin's own
+   frente/lado/espalda jump buttons (`.giro-vista-btn`) -- the retired 2D view selector
+   (`.cuerpo-vista-btn`, `.cuerpo-vista-swipe`) and the 2D hatch modifiers (`.limitada`/
+   `.pendiente`) are gone, along with the switch (`.cuerpo3d-seg`/`.cuerpo3d-btn`) that used to
+   toggle between the two figures. */
 .cuerpo-vista-btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:12px}
-.cuerpo-vista-btn,.giro-vista-btn{min-height:44px;padding:0 14px;border-radius:18px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 13px inherit;cursor:pointer}
-.cuerpo-vista-btn.on,.giro-vista-btn.on{border:2px solid var(--body);background:color-mix(in srgb,var(--body) 14%,transparent);font-weight:600}
-@media (hover:hover){.cuerpo-vista-btn:not(.on):hover,.giro-vista-btn:not(.on):hover{background:var(--wash)}}
-.cuerpo-vista-swipe{margin-left:auto;font-size:12px;color:var(--muted)}
+.giro-vista-btn{min-height:44px;padding:0 14px;border-radius:18px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 13px inherit;cursor:pointer}
+.giro-vista-btn.on{border:2px solid var(--body);background:color-mix(in srgb,var(--body) 14%,transparent);font-weight:600}
+@media (hover:hover){.giro-vista-btn:not(.on):hover{background:var(--wash)}}
 .cuerpo-caption{color:var(--muted);font-size:13px;line-height:1.45;margin:10px 0 0}
-
-/* BODY-CUERPO-SPIN-HOY-1: the 2D/switch -- same pill shape as `.cuerpo-vista-btn` so it reads as
-   part of the same card. `.cuerpo3d-track` keeps its own name from the viewer this replaces
-   (tests/test_hoy_escritorio.py counts it by name on the page) -- only what is inside it is new
-   (the image spin's own layered scene, giro-*, further down). BODY-CUERPO-GIRO-ESCENARIO-1: the
-   box itself (aspect ratio, background, the `.hoy-figura` height cap) is `.giro-escena` below,
-   not the track, so the layer picker and the controls around the scene sit outside the clip. */
-.cuerpo3d-seg{display:inline-flex;background:var(--inset);border-radius:999px;padding:3px;margin-bottom:10px}
-.cuerpo3d-btn{all:unset;cursor:pointer;min-height:44px;min-width:44px;padding:0 14px;border-radius:999px;font:500 13px inherit;color:var(--ink2);display:inline-flex;align-items:center;justify-content:center}
-.cuerpo3d-btn.on{background:var(--card);color:var(--ink);font-weight:600}
-.cuerpo3d-btn:focus-visible{outline:2px solid var(--focus)}
 
 /* BODY-GIRO-PERIODO-1 ruling 3: the periodo control -- Tendencias' own `.seg`/`.btn` look, just
    spaced above the layer tabs like `.cuerpo3d-seg` is. `.giro-periodo-btn` copies `.btn`'s own
@@ -696,25 +664,19 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    twice. ---------- */
 @media (min-width:768px){
   .hoy-top{display:grid;grid-template-columns:minmax(0,1fr) clamp(var(--hoy-figura-min),var(--hoy-figura-parte),var(--hoy-figura-max));gap:16px;align-items:start}
-  .hoy-figura .cuerpo-vista-track{max-height:min(78vh,720px)}
   .hoy-figura .giro-escena{max-height:min(78vh,720px)}
   /* ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: Shifts/Trends pass this SECOND class alongside
-     `hoy-figura` (never in place of it -- the mobile 60svh cap and `object-fit:contain` below are
-     still shared); same specificity as the rule above, so this one wins by source order alone,
-     the same mechanism BODY-HOY-ESCRITORIO-1-C's own comment warns about, used on purpose here. */
-  .hoy-figura-compacta .cuerpo-vista-track{max-height:var(--hoy-figura-compacta-max)}
+     `hoy-figura` (never in place of it -- the mobile 60svh cap below is still shared); same
+     specificity as the rule above, so this one wins by source order alone, the same mechanism
+     BODY-HOY-ESCRITORIO-1-C's own comment warns about, used on purpose here. */
   .hoy-figura-compacta .giro-escena{max-height:var(--hoy-figura-compacta-max)}
 }
 /* Phone-only (BODY-HOY-ESCRITORIO-1-C): scoped by max-width, below the >=768px block above, so the
    desktop/tablet cap (`min(78vh,720px)`) is the one that wins from 768px -- unscoped, this rule sat
    AFTER the min-width block at equal specificity and won at every width by source order alone. */
 @media (max-width:767.98px){
-  .hoy-figura .cuerpo-vista-track{max-height:60vh;max-height:60svh}
-}
-@media (max-width:767.98px){
   .hoy-figura .giro-escena{max-height:60vh;max-height:60svh}
 }
-.hoy-figura .cuerpo-vista-img{object-fit:contain}
 
 /* ---------- Hoy's own block below .hoy-top (BODY-HOY-ESCRITORIO-2): one row of tiles, then
    "Body noticed" beside "Night week ahead" (whichever one is alone spans the row on its own, a
