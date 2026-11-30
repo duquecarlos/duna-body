@@ -24,9 +24,9 @@ import httpx
 from fastapi.testclient import TestClient
 
 from body import (
-    compartir, config, cuenta, db, dispositivo, enlaces, fechas, garmin_cuenta, goals, household,
-    identity, llave_asistente, noche_inusual, patron_turnos, practicas, privacidad, productos as productos_mod,
-    readiness, recuperacion, shift_import, vida_export, web,
+    compartir, config, cuenta, db, despensa_llave, dispositivo, enlaces, fechas, garmin_cuenta, goals,
+    household, identity, llave_asistente, noche_inusual, patron_turnos, practicas, privacidad,
+    productos as productos_mod, readiness, recuperacion, shift_import, vida_export, web,
 )
 from body.agente import ajustes as agente_ajustes
 from body.agente import conversacion as agente_conversacion
@@ -385,6 +385,11 @@ def _seed_person(conn, person_id: int, tag: str) -> dict:
     device_key_hogar_escribir = dispositivo.crear(conn, person_id, f"ZZ{tag}-DISPOSITIVO-HOGAR-ESCRIBIR",
                                                    {"hogar:escribir"})
     garmin_cuenta.guardar(conn, person_id, f"FAKE-TEST-TOKEN-ZZ{tag}-NOT-REAL")
+    # BODY-DESPENSA-LLAVE-1: despensa_llave is person-owned (its own person_id column, same census
+    # treatment as garmin_cuenta above) -- no marker needed, the census only checks export/
+    # delete-all coverage, and estado/guardada_en carry nothing a screen or export could leak
+    # between A and B beyond the generic row-count check (the key itself is never exported).
+    despensa_llave.guardar(conn, person_id, f"llave-de-prueba-zz{tag.lower()}-not-real")
     cuenta.create_session(conn, person_id, f"sid-zz{tag.lower()}")
     # BODY-MCP-HTTP-1: /mcp authenticates through Cuenta introspection, never body/dispositivo.py --
     # cuenta_sub links this person to the fake assistant key _fake_introspect (below) answers for.

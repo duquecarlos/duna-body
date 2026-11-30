@@ -93,6 +93,7 @@ SKIPPED_TABLES = {
     "logout_jti": "session",
     "dispositivo": "device",
     "garmin_cuenta": "token (the host pulls Garmin itself, BODY-GARMIN-HOST-1 -- no token moves)",
+    "despensa_llave": "key (encrypted under the source host's BODY_TOKEN_KEY; never moved -- the person pastes it again)",
     "hogar_miembro": "re-derived from Cuenta at the next sign-in, never hand-copied",
     # BODY-COMIDA-COMPARTIDA-1: a shared-meal link names another household member, who this
     # single-person source install never has a row for -- the same choice as figura_compartida and

@@ -791,6 +791,24 @@ CREATE TABLE IF NOT EXISTS garmin_cuenta (
     reloj_sincronizo_en TEXT
 );
 
+-- BODY-DESPENSA-LLAVE-1: each person's OWN Hogar reader key (Main's despensa-v1 contract, section
+-- 2b -- "each person holds their own reader key... never one server-wide key"), encrypted at rest
+-- through body/garmin_cuenta.py's own cifrar/descifrar (ruling 2: the same AES-256-GCM primitive,
+-- a different associated-data string, never a second scheme or a second key). ultimo_error holds
+-- an HTTP status or Hogar's own `error` string CODE only, never a body or the key. estado_en is
+-- NULL until the first result (`marcar`, the next slice) sets it. Read and written ONLY through
+-- body/despensa_llave.py, the one module that owns this table.
+CREATE TABLE IF NOT EXISTS despensa_llave (
+    person_id      INTEGER PRIMARY KEY REFERENCES person(id),
+    llave_cifrada  BLOB NOT NULL,
+    nonce          BLOB NOT NULL,
+    guardada_en    TEXT NOT NULL,
+    estado         TEXT NOT NULL DEFAULT 'sin_probar'
+                       CHECK (estado IN ('sin_probar', 'conectada', 'rechazada', 'sin_respuesta')),
+    estado_en      TEXT,
+    ultimo_error   TEXT
+);
+
 -- A proposal the assistant made: nothing on the target changes until the person taps Aplicar in
 -- the chat (agent-capabilities-v1 section 2 + amendment 1, BODY-ASISTENTE-PROPUESTAS-1).
 CREATE TABLE IF NOT EXISTS propuesta_agente (

@@ -122,7 +122,8 @@ FULLY_HANDLED_TABLES = {
 }
 # raw_payload: kind/date only, never the stored JSON payload. garmin_cuenta: the connected-since
 # date only, never the encrypted token (BODY-GARMIN-HOST-1). dispositivo: name/scopes/dates only,
-# never token_hash (BODY-DISPOSITIVO-1).
+# never token_hash (BODY-DISPOSITIVO-1). despensa_llave: whether a key is saved, its estado and
+# its guardada_en date only, never llave_cifrada/nonce (BODY-DESPENSA-LLAVE-1 ruling 6).
 #
 # habit and goal_enlace carry no literal `person_id` column (person_tables() below would never find
 # them) -- both are owned through goal_id instead, and both are still fully exported and deleted,
@@ -131,7 +132,7 @@ FULLY_HANDLED_TABLES = {
 # (the person's own words about what hurt, never logged or exported off the host, same promise
 # checkin_nota's own note keeps at the strictest level, though this one still fully exports its
 # NUMBERS).
-PARTIAL_EXPORT_TABLES = {"raw_payload", "garmin_cuenta", "dispositivo", "entreno_dolor"}
+PARTIAL_EXPORT_TABLES = {"raw_payload", "garmin_cuenta", "dispositivo", "entreno_dolor", "despensa_llave"}
 # BODY-CHECKIN-1 ruling 4: checkin_nota is the strictest privacy level -- never in this module's own
 # export, never in body/vida_export.py, never shared with a household. sesion is session plumbing,
 # not data about the person's body or life. lugares_sync is this module's own sync bookkeeping
@@ -378,6 +379,13 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
         "SELECT conectado_en FROM garmin_cuenta WHERE person_id = ?", (person_id,)
     ).fetchone()
     garmin = {"conectado_desde": garmin_row["conectado_en"]} if garmin_row else None
+    # despensa_llave is a partial-export table: whether a key is saved, its estado and its
+    # guardada_en date, never llave_cifrada/nonce (BODY-DESPENSA-LLAVE-1 ruling 6).
+    despensa_row = conn.execute(
+        "SELECT estado, guardada_en FROM despensa_llave WHERE person_id = ?", (person_id,)
+    ).fetchone()
+    despensa = {"conectada": despensa_row["estado"] == "conectada", "estado": despensa_row["estado"],
+                "guardada_en": despensa_row["guardada_en"]} if despensa_row else None
     # dispositivo is a partial-export table: name, scopes and dates only, never token_hash.
     dispositivos = [dict(r) for r in conn.execute(
         "SELECT nombre, alcances, creado_en, usado_en FROM dispositivo WHERE person_id = ? ORDER BY creado_en",
@@ -469,6 +477,7 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
         "consentimientos": consentimientos,
         "ajustes": ajustes,
         "garmin": garmin,
+        "despensa": despensa,
         "dispositivos": dispositivos,
         "asistente": asistente,
         "practicas": practicas_rows,
@@ -673,6 +682,7 @@ def delete_person(conn: sqlite3.Connection, person_id: int) -> None:
         conn.execute("DELETE FROM momento_comida WHERE person_id = ?", (person_id,))
         conn.execute("DELETE FROM consentimiento WHERE person_id = ?", (person_id,))
         conn.execute("DELETE FROM garmin_cuenta WHERE person_id = ?", (person_id,))
+        conn.execute("DELETE FROM despensa_llave WHERE person_id = ?", (person_id,))
         conn.execute("DELETE FROM dispositivo WHERE person_id = ?", (person_id,))
         conn.execute("DELETE FROM mensaje_agente WHERE person_id = ?", (person_id,))
         conn.execute("DELETE FROM conversacion_agente WHERE person_id = ?", (person_id,))

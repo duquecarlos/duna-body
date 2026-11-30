@@ -10,7 +10,8 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import comida_compartida, compartir, config, cuenta, db, household, identity, nutriente_objetivo
+from .. import comida_compartida, compartir, config, cuenta, db, despensa_llave, household, identity, \
+    nutriente_objetivo
 from ..agente import ajustes as agente_ajustes
 from ..agente import cliente as agente_cliente
 from ..agente import conversacion as agente_conversacion
@@ -91,9 +92,28 @@ def _lugares_estado_texto(t, conn, person: dict, person_id: int) -> str:
     return t(key, n=n)
 
 
+_DESPENSA_FORM_ERROR_KEYS = {"invalida": "settings.despensa.error.invalida",
+                             "sin_cifrado": "settings.despensa.error.sin_cifrado"}
+
+
+def _despensa_estado_texto(t, estado: dict) -> str:
+    """BODY-DESPENSA-LLAVE-1 ruling 5: the one status line Ajustes shows, one text per `estado`
+    column value (plus "no row at all" -- never saved)."""
+    if estado["estado"] is None:
+        return t("settings.despensa.estado.sin_conectar")
+    if estado["estado"] == "sin_probar":
+        fecha = comun._short_date(t, date.fromisoformat(estado["guardada_en"][:10]))
+        return t("settings.despensa.estado.guardada", fecha=fecha)
+    if estado["estado"] == "conectada":
+        return t("settings.despensa.estado.conectada")
+    if estado["estado"] == "rechazada":
+        return t("settings.despensa.estado.rechazada")
+    return t("settings.despensa.estado.sin_respuesta")
+
+
 @router.get("/settings")
 @comun._cierra_conexion
-def settings(person_id: int = Depends(identity.current_person_id)):
+def settings(request: Request, person_id: int = Depends(identity.current_person_id)):
     conn, person, t = comun._ctx(person_id)
     nivel_datos = agente_ajustes.nivel_datos(conn, person_id)
     hh = household.household_of(conn, person_id)
@@ -101,12 +121,15 @@ def settings(person_id: int = Depends(identity.current_person_id)):
     metrics_compartir = [{"key": k, "label": t("metric." + k), "shared": k in compartidas}
                           for k in comun._defs(conn)] if hh else []
     defs = comun._defs(conn)
+    despensa_error_key = _DESPENSA_FORM_ERROR_KEYS.get(request.query_params.get("despensa_error"))
     return comun._render("settings.html", t=t, tab="settings", nivel_datos=nivel_datos,
                    turnos=db.trabaja_turnos_si(conn, person_id),
                    lugares_estado_texto=_lugares_estado_texto(t, conn, person, person_id),
                    has_household=bool(hh), metrics_compartir=metrics_compartir,
                    aplicar_mcp=db.get_aplicar_mcp(conn, person_id),
                    recibir_comidas_compartidas=compartir.recibe_comidas(conn, person_id, hh=hh),
+                   despensa_estado_texto=_despensa_estado_texto(t, despensa_llave.estado(conn, person_id)),
+                   despensa_error=t(despensa_error_key) if despensa_error_key else None,
                    nutriente_metric_keys=[{"key": k, "label": t("metric." + k),
                                             "sentido_defecto": nutriente_objetivo.sentido_por_defecto(k)}
                                            for k in db.INGESTA_METRIC_KEYS],
@@ -191,6 +214,28 @@ async def set_trabaja_turnos(request: Request, person_id: int = Depends(identity
     if volver not in ("/", "/settings"):
         volver = "/settings"
     return RedirectResponse(volver, status_code=303)
+
+
+@router.post("/settings/despensa")
+@comun._cierra_conexion_async
+async def post_despensa_guardar(request: Request, person_id: int = Depends(identity.current_person_id)):
+    f = await comun._form(request)
+    conn, _, _ = comun._ctx(person_id)
+    try:
+        despensa_llave.guardar(conn, person_id, f.get("llave") or "")
+    except despensa_llave.LlaveInvalida:
+        return RedirectResponse("/settings?despensa_error=invalida", status_code=303)
+    except despensa_llave.SinCifrado:
+        return RedirectResponse("/settings?despensa_error=sin_cifrado", status_code=303)
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.post("/settings/despensa/quitar")
+@comun._cierra_conexion
+def post_despensa_quitar(person_id: int = Depends(identity.current_person_id)):
+    conn, _, _ = comun._ctx(person_id)
+    despensa_llave.quitar(conn, person_id)
+    return RedirectResponse("/settings", status_code=303)
 
 
 @router.post("/settings/aplicar_mcp")

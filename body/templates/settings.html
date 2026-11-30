@@ -72,6 +72,22 @@
 </div>
 {% endif %}
 <div class="card">
+  <div class="q">{{ t('settings.despensa.titulo') }}</div>
+  <p class="note">{{ t('settings.despensa.desc') }}</p>
+  <p class="read">{{ despensa_estado_texto }}</p>
+  {% if despensa_error %}<p class="read bad">{{ despensa_error }}</p>{% endif %}
+  <form method="post" action="/settings/despensa" class="mt-12">
+    <p class="note mb-8">{{ t('settings.despensa.como') }}</p>
+    <input type="password" name="llave" class="field mb-12" autocomplete="off" spellcheck="false"
+           aria-label="{{ t('settings.despensa.llave_label') }}"
+           placeholder="{{ t('settings.despensa.llave_label') }}">
+    <button class="btn" type="submit">{{ t('settings.despensa.guardar') }}</button>
+  </form>
+  <form method="post" action="/settings/despensa/quitar" class="mt-12">
+    <button class="btn" type="submit">{{ t('settings.despensa.quitar') }}</button>
+  </form>
+</div>
+<div class="card">
   <div class="q">{{ t('settings.nutriente.titulo') }}</div>
   {% if nutriente_vigentes %}
   <ul class="plan mt-6">
