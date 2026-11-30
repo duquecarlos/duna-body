@@ -35,8 +35,11 @@
   </form>
 </div>
 
-{% if productos %}
-{% for p in productos %}
+{% if despensa_sin_conectar %}
+<div class="card"><p class="note">{{ t('comida.productos.despensa_no_conectada') }} · <a class="taplink" href="/settings">{{ t('comida.productos.despensa_conectar') }}</a></p></div>
+{% endif %}
+
+{% macro producto_card(p) %}
 <div class="card">
   <div class="q">{{ p.nombre }}{% if p.marca %} · {{ p.marca }}{% endif %}</div>
   <form method="get" action="/comida/productos/agregar" class="mt-12">
@@ -53,11 +56,19 @@
     <button class="btn" type="submit">{{ t('comida.productos.agregar') }}</button>
   </form>
 </div>
-{% endfor %}
-{% elif q %}
+{% endmacro %}
+
+{% if productos.despensa %}
+<p class="note">{{ t('comida.productos.despensa_titulo') }}</p>
+{% for p in productos.despensa %}{{ producto_card(p) }}{% endfor %}
+{% endif %}
+{% for p in productos.otros %}{{ producto_card(p) }}{% endfor %}
+{% if not productos.despensa and not productos.otros %}
+{% if q %}
 <div class="card"><p class="read">{{ t('comida.productos.vacio') }}</p></div>
 {% else %}
 <div class="card"><p class="read">{{ t('comida.productos.sin_productos') }}</p></div>
+{% endif %}
 {% endif %}
 
 <div class="card" id="etiqueta">
@@ -117,4 +128,5 @@
 </div>
 {% endif %}
 <script src="{{ static_url('etiqueta_foto.js') }}" defer></script>
+<script src="{{ static_url('despensa_sync.js') }}" defer></script>
 {% endblock %}

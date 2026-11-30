@@ -1854,5 +1854,8 @@
   "comida.productos.etiqueta_error_grande": "Esa foto es demasiado grande.",
   "comida.productos.etiqueta_error_no_imagen": "Eso no es una foto.",
   "comida.productos.etiqueta_error_no_legible": "Body no pudo leer esta etiqueta. Intenta con una foto más nítida, o escríbelo a mano.",
-  "comida.productos.etiqueta_aplicada": "Creamos el producto a partir de la foto."
+  "comida.productos.etiqueta_aplicada": "Creamos el producto a partir de la foto.",
+  "comida.productos.despensa_titulo": "En tu despensa",
+  "comida.productos.despensa_no_conectada": "Despensa no conectada",
+  "comida.productos.despensa_conectar": "Conéctala en Ajustes"
 }

@@ -20,10 +20,12 @@ privacidad.guarda_detalle explicitly, since its real default (True whenever cuen
 False, which every test here leaves unset) would otherwise widen or shrink what each test's
 pre-BODY-ENTRENO-DETALLE-1 assertions expected. No network; no real health figures, invented
 demo data only."""
+import io
 import os
 import tempfile
 import unittest
-from datetime import date, timedelta
+from contextlib import redirect_stdout
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -31,7 +33,7 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from tests._db import open_conn
 
-from body import baselines, db, garmin_adapter, garmin_cuenta, pull
+from body import baselines, db, despensa_llave, garmin_adapter, garmin_cuenta, pull
 
 TOKEN_KEY_HEX = "44" * 32
 
@@ -298,6 +300,125 @@ class HostedScheduledPullWiringTest(unittest.TestCase):
              mock.patch("body.pull._pull_detalle_pendientes") as m_detalle:
             pull.pull_hosted(self.conn, fecha="2026-11-09")
         m_detalle.assert_not_called()
+
+
+class DespensaSafeWrapperTest(unittest.TestCase):
+    """body/pull.py's own `_sincronizar_despensa_seguro` (BODY-DESPENSA-LECTOR-1 ruling 5a): at
+    most once per person per hour, honours a Retry-After backoff, never raises, prints counts
+    only."""
+
+    def setUp(self):
+        self.conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / "despensa.db")
+        db.init(self.conn)
+        self.addCleanup(self.conn.close)
+        env_patcher = mock.patch.dict(os.environ, {garmin_cuenta.KEY_ENV: TOKEN_KEY_HEX})
+        env_patcher.start()
+        self.addCleanup(env_patcher.stop)
+
+    def test_sin_hogar_prints_and_never_raises(self):
+        with mock.patch("body.pull.despensa_adapter.sincronizar", return_value={"estado": "sin_hogar"}):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                pull._sincronizar_despensa_seguro(self.conn, 1)
+        self.assertIn("despensa: sin_hogar", buf.getvalue())
+
+    def test_success_prints_the_item_count(self):
+        with mock.patch("body.pull.despensa_adapter.sincronizar", return_value={"estado": "ok", "items": 3}):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                pull._sincronizar_despensa_seguro(self.conn, 1)
+        self.assertIn("despensa: 3 items", buf.getvalue())
+
+    def test_failure_prints_the_motivo_and_never_raises(self):
+        with mock.patch("body.pull.despensa_adapter.sincronizar",
+                         return_value={"estado": "error", "motivo": "401"}):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                pull._sincronizar_despensa_seguro(self.conn, 1)
+        self.assertIn("despensa: 401", buf.getvalue())
+
+    def test_an_exception_from_the_adapter_is_caught_and_printed_as_a_type_only_line(self):
+        with mock.patch("body.pull.despensa_adapter.sincronizar", side_effect=RuntimeError("boom")):
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                pull._sincronizar_despensa_seguro(self.conn, 1)  # must not raise
+        self.assertIn("despensa failed", buf.getvalue())
+
+    def test_second_call_within_the_hour_makes_no_second_attempt(self):
+        self.conn.execute(
+            "INSERT INTO hogar_miembro (person_id, hogar_id, fuente, actualizado_at) "
+            "VALUES (1, 'hogar-1', 'local', '2026-01-01T00:00:00+00:00')")
+        despensa_llave.guardar(self.conn, 1, "llave-demo")
+        self.conn.commit()
+        with mock.patch("body.pull.despensa_adapter._get_json",
+                         return_value=(200, {"household": "hogar-1", "items": []}, None)) as m:
+            pull._sincronizar_despensa_seguro(self.conn, 1)
+            pull._sincronizar_despensa_seguro(self.conn, 1)
+        m.assert_called_once()
+
+    def test_a_pending_retry_after_backoff_skips_the_attempt(self):
+        despensa_llave.guardar(self.conn, 1, "llave-demo")
+        self.conn.commit()
+        futuro = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(timespec="seconds")
+        despensa_llave.marcar(self.conn, 1, "sin_respuesta", "503", reintentar_despues_de=futuro)
+        with mock.patch("body.pull.despensa_adapter.sincronizar") as m:
+            pull._sincronizar_despensa_seguro(self.conn, 1)
+        m.assert_not_called()
+
+    def test_backfill_never_calls_it(self):
+        with mock.patch("body.pull._sincronizar_despensa_seguro") as m, \
+             mock.patch("body.pull.garmin_cuenta.every_person_id", return_value=[]):
+            pull.pull_backfill_hosted(self.conn)
+        m.assert_not_called()
+
+
+class PullHostedCallsDespensaWrapperTest(unittest.TestCase):
+    """body/pull.py's own daily hosted pull calls the despensa safe wrapper once per connected
+    person, same as it does for lugares."""
+
+    def setUp(self):
+        self.conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / "hosted_despensa.db")
+        db.init(self.conn)
+        self.addCleanup(self.conn.close)
+
+    def test_pull_hosted_calls_the_safe_wrapper_per_person(self):
+        with mock.patch("body.pull.garmin_cuenta.every_person_id", return_value=[2]), \
+             mock.patch("body.pull.garmin_cuenta.puede_intentar", return_value=True), \
+             mock.patch("body.pull._pull_persona", return_value={"estado": "sin_token", "saved": 0,
+                                                                   "vacios": 0, "fallos_parciales": {}}), \
+             mock.patch("body.pull._sincronizar_lugares_seguro"), \
+             mock.patch("body.pull._sincronizar_despensa_seguro") as m, \
+             mock.patch("body.pull._cerrar_semanas_todas"):
+            pull.pull_hosted(self.conn, fecha="2026-11-18")
+        m.assert_called_once_with(self.conn, 2)
+
+
+class LocalRunCallsDespensaWrapperTest(unittest.TestCase):
+    """The local CLI path (`_run`) calls the same despensa safe wrapper after its own recalcs."""
+
+    def setUp(self):
+        self.conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / "local_despensa.db")
+        db.init(self.conn)
+        self.addCleanup(self.conn.close)
+
+    def test_recompute_path_calls_the_safe_wrapper(self):
+        self.conn.execute("INSERT OR IGNORE INTO person (id, display_name) VALUES (1, 'Me')")
+        self.conn.commit()
+
+        class _Args:
+            intradia = False
+            backfill = False
+            hoy = False
+            all = False
+            recompute = True
+            date = None
+            days = None
+
+        with mock.patch("body.pull.cuenta.hosted", return_value=False), \
+             mock.patch("body.pull._sincronizar_lugares_seguro"), \
+             mock.patch("body.pull._sincronizar_despensa_seguro") as m:
+            pull._run(self.conn, _Args())
+        m.assert_called_once()
 
 
 _SEED_DAYS = 31  # a round number comfortably over baselines.MIN_DAYS, so some days get a score

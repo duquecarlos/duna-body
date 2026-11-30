@@ -232,6 +232,30 @@ class BuscarTest(unittest.TestCase):
         self.assertEqual(productos.buscar(conn, 1, ""), [])
 
 
+class AgruparDespensaTest(unittest.TestCase):
+    """BODY-DESPENSA-LECTOR-1 ruling 6: the picker's own split -- despensa items at home first,
+    everything else (manual products, and out-of-stock despensa items) after."""
+
+    def test_splits_by_en_despensa(self):
+        conn = _conn(self)
+        _hogar(conn, "hogar-1", 1)
+        productos.crear_producto_manual(conn, 1, "Manual")
+        now = "2026-01-01T00:00:00+00:00"
+        conn.execute(
+            "INSERT INTO producto (hogar_id, origen, nombre, en_despensa, created_at) VALUES "
+            "(?, 'despensa', 'En casa', 1, ?)", ("hogar-1", now))
+        conn.execute(
+            "INSERT INTO producto (hogar_id, origen, nombre, en_despensa, created_at) VALUES "
+            "(?, 'despensa', 'Se acabo', 0, ?)", ("hogar-1", now))
+        visibles = productos.productos_visibles(conn, 1)
+        despensa, otros = productos.agrupar_despensa(visibles)
+        self.assertEqual([p["nombre"] for p in despensa], ["En casa"])
+        self.assertEqual({p["nombre"] for p in otros}, {"Se acabo", "Manual"})
+
+    def test_empty_list_splits_into_two_empty_lists(self):
+        self.assertEqual(productos.agrupar_despensa([]), ([], []))
+
+
 class BasisDeProductoTest(unittest.TestCase):
     def test_returns_the_unit_for_the_products_own_basis(self):
         conn = _conn(self)

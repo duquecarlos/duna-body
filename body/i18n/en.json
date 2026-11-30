@@ -1854,5 +1854,8 @@
   "comida.productos.etiqueta_error_grande": "That photo is too large.",
   "comida.productos.etiqueta_error_no_imagen": "That is not a photo.",
   "comida.productos.etiqueta_error_no_legible": "Body could not read this label. Try a sharper photo, or type it in.",
-  "comida.productos.etiqueta_aplicada": "We created the product from the photo."
+  "comida.productos.etiqueta_aplicada": "We created the product from the photo.",
+  "comida.productos.despensa_titulo": "In your pantry",
+  "comida.productos.despensa_no_conectada": "Pantry not connected",
+  "comida.productos.despensa_conectar": "Connect it in Settings"
 }

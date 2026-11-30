@@ -11,7 +11,7 @@ for the next slice's Hogar adapter only, never a route or a template.
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import garmin_cuenta
 
@@ -53,10 +53,11 @@ def guardar(conn: sqlite3.Connection, person_id: int, llave: str) -> None:
     with conn:
         conn.execute(
             "INSERT INTO despensa_llave (person_id, llave_cifrada, nonce, guardada_en, estado, "
-            "estado_en, ultimo_error) VALUES (?, ?, ?, ?, 'sin_probar', NULL, NULL) "
+            "estado_en, ultimo_error, completa_en, reintentar_despues_de) VALUES "
+            "(?, ?, ?, ?, 'sin_probar', NULL, NULL, NULL, NULL) "
             "ON CONFLICT(person_id) DO UPDATE SET llave_cifrada = excluded.llave_cifrada, "
             "nonce = excluded.nonce, guardada_en = excluded.guardada_en, estado = 'sin_probar', "
-            "estado_en = NULL, ultimo_error = NULL",
+            "estado_en = NULL, ultimo_error = NULL, completa_en = NULL, reintentar_despues_de = NULL",
             (person_id, cifrado, nonce, now),
         )
 
@@ -77,26 +78,59 @@ def quitar(conn: sqlite3.Connection, person_id: int) -> None:
 
 
 def estado(conn: sqlite3.Connection, person_id: int) -> dict:
-    """estado, guardada_en, estado_en, ultimo_error -- never the key. `estado` is None when this
-    person has never saved one (no row), one of ESTADOS otherwise."""
+    """estado, guardada_en, estado_en, ultimo_error, completa_en, reintentar_despues_de -- never
+    the key. `estado` is None when this person has never saved one (no row), one of ESTADOS
+    otherwise. `estado_en` doubles as "this person's own last sync attempt" (BODY-DESPENSA-
+    LECTOR-1 ruling 5a): `marcar` below sets it on every outcome, success or not."""
     row = conn.execute(
-        "SELECT estado, guardada_en, estado_en, ultimo_error FROM despensa_llave WHERE person_id = ?",
+        "SELECT estado, guardada_en, estado_en, ultimo_error, completa_en, reintentar_despues_de "
+        "FROM despensa_llave WHERE person_id = ?",
         (person_id,),
     ).fetchone()
     if row is None:
-        return {"estado": None, "guardada_en": None, "estado_en": None, "ultimo_error": None}
+        return {"estado": None, "guardada_en": None, "estado_en": None, "ultimo_error": None,
+                "completa_en": None, "reintentar_despues_de": None}
     return dict(row)
 
 
-def marcar(conn: sqlite3.Connection, person_id: int, estado_nuevo: str, error: str | None = None) -> None:
-    """For the next slice (LECTOR): a 401/403 from Hogar marks 'rechazada', a network/5xx failure
-    marks 'sin_respuesta', a 200 marks 'conectada' -- NEVER deletes the row (ruling 4). No-op when
-    this person has no key saved at all (nothing to mark)."""
+def marcar(conn: sqlite3.Connection, person_id: int, estado_nuevo: str, error: str | None = None,
+           reintentar_despues_de: str | None = None) -> None:
+    """A 401/403 from Hogar marks 'rechazada', a network/5xx failure marks 'sin_respuesta', a 200
+    marks 'conectada' -- NEVER deletes the row (ruling 4). No-op when this person has no key saved
+    at all (nothing to mark). `reintentar_despues_de` (BODY-DESPENSA-LECTOR-1 ruling 4, "Retry-
+    After honoured"): the backoff instant a 503 asked for, or None -- any OTHER outcome clears a
+    stale backoff left over from an earlier failure, the same single-write discipline
+    garmin_cuenta.registrar_intento already uses."""
     if estado_nuevo not in ESTADOS:
         raise ValueError(f"estado desconocido: {estado_nuevo!r}")
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with conn:
         conn.execute(
-            "UPDATE despensa_llave SET estado = ?, estado_en = ?, ultimo_error = ? WHERE person_id = ?",
-            (estado_nuevo, now, error, person_id),
+            "UPDATE despensa_llave SET estado = ?, estado_en = ?, ultimo_error = ?, "
+            "reintentar_despues_de = ? WHERE person_id = ?",
+            (estado_nuevo, now, error, reintentar_despues_de, person_id),
         )
+
+
+def avanzar_completa(conn: sqlite3.Connection, person_id: int, fecha: str) -> None:
+    """BODY-DESPENSA-LECTOR-1 ruling 2: records `fecha` (a UTC date, YYYY-MM-DD) as this person's
+    own last FULL pantry read -- the despensa adapter's own "one full read per day" decision.
+    No-op when this person has no key saved at all."""
+    with conn:
+        conn.execute("UPDATE despensa_llave SET completa_en = ? WHERE person_id = ?", (fecha, person_id))
+
+
+def intento_reciente(conn: sqlite3.Connection, person_ids: list[int], minutos: int) -> bool:
+    """BODY-DESPENSA-LECTOR-1 ruling 5b: whether ANY of these people's own last sync attempt
+    (`estado_en`) falls within the last `minutos` minutes -- the picker's own household-wide sync
+    throttle, read across every member's own key, never only the asking person's."""
+    if not person_ids:
+        return False
+    marcadores = ",".join("?" * len(person_ids))
+    row = conn.execute(
+        f"SELECT MAX(estado_en) AS m FROM despensa_llave WHERE person_id IN ({marcadores})",
+        tuple(person_ids),
+    ).fetchone()
+    if row is None or row["m"] is None:
+        return False
+    return datetime.now(timezone.utc) - datetime.fromisoformat(row["m"]) < timedelta(minutes=minutos)

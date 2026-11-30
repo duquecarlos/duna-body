@@ -227,6 +227,13 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     string, never a second scheme) and never shown again once saved. Hogar's own membership check is the authority;
     Body's key is only how this person asks, never a second permission system.*
 
+24. **The pantry never blocks a meal, and never hides that it isn't there** (BODY-DESPENSA-LECTOR-1). *The meal
+    product picker groups household items already at home under one small «En tu despensa» label, ahead of
+    everything else -- an item that ran out moves below the fold instead of disappearing. When this person has no
+    reader key, or Hogar rejected the one they saved, one muted line says so plainly («Despensa no conectada ·
+    Conéctala en Ajustes») and links straight to where it's fixed; hand-typed products work exactly as they always
+    have, because logging a meal is never allowed to fail on a pantry that isn't connected.*
+
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with
 tabular numerals, no shadows, light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

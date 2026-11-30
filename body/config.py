@@ -27,3 +27,13 @@ def lugares_token() -> str | None:
     as its own DUNA_LUGARES_TOKEN_BODY. None when unset -- body/lugares.py sends no request at
     all without it. Never logged, never stored in the database, never put in a URL."""
     return os.environ.get(LUGARES_TOKEN_ENV) or None
+
+
+HOGAR_URL_ENV = "BODY_HOGAR_URL"
+HOGAR_URL_DEFAULT = "https://hogar.duna.solutions"
+
+
+def hogar_url() -> str:
+    """BODY_HOGAR_URL (BODY-DESPENSA-LECTOR-1 ruling 1): the one place body/despensa_adapter.py
+    reads Hogar's base URL -- defaults to the production host. Never a second place names it."""
+    return os.environ.get(HOGAR_URL_ENV) or HOGAR_URL_DEFAULT

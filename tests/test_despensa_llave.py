@@ -102,6 +102,16 @@ class RoundTripTest(unittest.TestCase):
         self.assertIsNone(estado["ultimo_error"])
         self.assertEqual(despensa_llave.leer(self.conn, 1), "llave-de-prueba-nueva")
 
+    def test_saving_a_new_key_also_resets_completa_en_and_reintentar_despues_de(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.avanzar_completa(self.conn, 1, "2026-11-20")
+        despensa_llave.marcar(self.conn, 1, "sin_respuesta", error="503",
+                               reintentar_despues_de="2026-11-20T01:00:00+00:00")
+        despensa_llave.guardar(self.conn, 1, "llave-de-prueba-nueva")
+        estado = despensa_llave.estado(self.conn, 1)
+        self.assertIsNone(estado["completa_en"])
+        self.assertIsNone(estado["reintentar_despues_de"])
+
     def test_quitar_removes_the_row(self):
         despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
         despensa_llave.quitar(self.conn, 1)
@@ -111,7 +121,8 @@ class RoundTripTest(unittest.TestCase):
     def test_estado_with_no_row_is_all_none(self):
         self.assertEqual(
             despensa_llave.estado(self.conn, 1),
-            {"estado": None, "guardada_en": None, "estado_en": None, "ultimo_error": None},
+            {"estado": None, "guardada_en": None, "estado_en": None, "ultimo_error": None,
+             "completa_en": None, "reintentar_despues_de": None},
         )
 
     def test_marcar_rechazada_never_deletes_the_row(self):
@@ -135,6 +146,53 @@ class RoundTripTest(unittest.TestCase):
     def test_marcar_with_no_row_is_a_no_op(self):
         despensa_llave.marcar(self.conn, 1, "conectada")
         self.assertEqual(despensa_llave.estado(self.conn, 1)["estado"], None)
+
+    def test_marcar_sin_respuesta_records_the_retry_after_instant(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.marcar(self.conn, 1, "sin_respuesta", error="503",
+                               reintentar_despues_de="2026-11-20T01:00:00+00:00")
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["reintentar_despues_de"],
+                          "2026-11-20T01:00:00+00:00")
+
+    def test_marcar_any_other_outcome_clears_a_stale_retry_after(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.marcar(self.conn, 1, "sin_respuesta", error="503",
+                               reintentar_despues_de="2026-11-20T01:00:00+00:00")
+        despensa_llave.marcar(self.conn, 1, "conectada")
+        self.assertIsNone(despensa_llave.estado(self.conn, 1)["reintentar_despues_de"])
+
+    def test_avanzar_completa_records_the_date(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.avanzar_completa(self.conn, 1, "2026-11-20")
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["completa_en"], "2026-11-20")
+
+    def test_avanzar_completa_with_no_row_is_a_no_op(self):
+        despensa_llave.avanzar_completa(self.conn, 1, "2026-11-20")
+        self.assertIsNone(despensa_llave.estado(self.conn, 1)["completa_en"])
+
+    def test_intento_reciente_false_with_no_rows(self):
+        self.assertFalse(despensa_llave.intento_reciente(self.conn, [1, 2], 10))
+
+    def test_intento_reciente_false_with_an_empty_person_list(self):
+        self.assertFalse(despensa_llave.intento_reciente(self.conn, [], 10))
+
+    def test_intento_reciente_true_right_after_marcar(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.marcar(self.conn, 1, "conectada")
+        self.assertTrue(despensa_llave.intento_reciente(self.conn, [1, 2], 10))
+
+    def test_intento_reciente_sees_any_member_of_the_list(self):
+        despensa_llave.guardar(self.conn, 2, LLAVE_DEMO)
+        despensa_llave.marcar(self.conn, 2, "conectada")
+        self.assertTrue(despensa_llave.intento_reciente(self.conn, [1, 2], 10))
+
+    def test_intento_reciente_false_once_the_window_has_passed(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.marcar(self.conn, 1, "conectada")
+        self.conn.execute(
+            "UPDATE despensa_llave SET estado_en = '2000-01-01T00:00:00+00:00' WHERE person_id = 1")
+        self.conn.commit()
+        self.assertFalse(despensa_llave.intento_reciente(self.conn, [1], 10))
 
 
 class SinCifradoTest(unittest.TestCase):
