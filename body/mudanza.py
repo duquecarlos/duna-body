@@ -113,6 +113,12 @@ SKIPPED_TABLES = {
     "viaje_lugares": "re-fetched from Lugares, never hand-copied",
     "lugares_sync": "re-fetched from Lugares, never hand-copied",
 }
+# BODY-DESPENSA-LECTOR-1: despensa_llave's own two new columns (completa_en, reintentar_despues_de)
+# move with the rest of the row -- or rather don't, since despensa_llave is already SKIPPED above
+# ("never moved -- the person pastes it again"). The despensa `producto` rows themselves are never
+# swept into this registry's own `producto` TableSpec either (its scope="person" query selects
+# person_id = ?, which a household row's NULL person_id never matches) -- they are Hogar's own
+# cache, re-read there on the destination's own next sync.
 
 # The person-scoped tables, in FK-safe order: every table a row above depends on appears earlier.
 REGISTRY: tuple[TableSpec, ...] = (

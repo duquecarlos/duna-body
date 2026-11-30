@@ -189,6 +189,10 @@ client = TestClient(web.app, follow_redirects=False)
 # BODY-DESPENSA-LLAVE-1: /settings' own cost, raised for the "Despensa del hogar" card's one
 # status read (despensa_llave.estado). Measured 23 statements (22 before), still comfortably
 # under 24 -- ceiling unchanged.
+# BODY-DESPENSA-LECTOR-1: /comida/productos' own cost, raised for the picker's despensa/otros
+# split -- one extra despensa_llave.estado read (the "no conectada" line) plus
+# productos.agrupar_despensa's own in-memory grouping (no new query). Measured 26 statements (24
+# before), still comfortably under 29 -- ceiling unchanged.
 _CEILINGS = {
     "/": 208,
     "/comida/productos": 29,

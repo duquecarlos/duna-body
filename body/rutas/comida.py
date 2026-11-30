@@ -28,10 +28,10 @@ from datetime import datetime
 from urllib.parse import parse_qs, urlencode
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from .. import db, identity
+from .. import db, despensa_adapter, despensa_llave, household, identity
 from ..agente import cliente as agente_cliente
 from ..agente import conversacion as agente_conversacion
 from ..agente import herramientas as agente_herramientas
@@ -91,12 +91,24 @@ def _resolver_draft(conn, person_id: int, t: T, lineas: list[dict]) -> list[dict
     return out
 
 
-def _productos_ctx(conn, person_id: int, q: str | None) -> list[dict]:
+def _producto_ctx(conn, p: dict) -> dict:
+    return {"id": p["id"], "nombre": p["nombre_mostrado"], "marca": p["marca"],
+            "unidad": productos_mod.basis_de_producto(conn, p["id"]) or "g"}
+
+
+def _productos_ctx(conn, person_id: int, q: str | None) -> dict:
+    """BODY-DESPENSA-LECTOR-1 ruling 6: the picker's own split -- despensa products at home first
+    (its own small "En tu despensa" group), then every other visible product, as before."""
     resultados = productos_mod.buscar(conn, person_id, q) if q else productos_mod.productos_visibles(conn, person_id)
-    return [{
-        "id": p["id"], "nombre": p["nombre_mostrado"], "marca": p["marca"],
-        "unidad": productos_mod.basis_de_producto(conn, p["id"]) or "g",
-    } for p in resultados]
+    despensa, otros = productos_mod.agrupar_despensa(resultados)
+    return {"despensa": [_producto_ctx(conn, p) for p in despensa], "otros": [_producto_ctx(conn, p) for p in otros]}
+
+
+def _despensa_sin_conectar(conn, person_id: int) -> bool:
+    """Ruling 6: the picker's own muted line -- shown when this person has never saved a reader
+    key, or Hogar rejected the one they saved. Hand-typed products work exactly as today either
+    way; a meal log never blocks on this."""
+    return despensa_llave.estado(conn, person_id)["estado"] in (None, "rechazada")
 
 
 def _unidad_opciones(t: T) -> list[dict]:
@@ -144,6 +156,7 @@ def _render_picker(conn, person_id: int, person: dict, t: T, q: str | None, line
         turnos=db.trabaja_turnos_si(conn, person_id),
         etiqueta_pendiente=etiqueta_pendiente, etiqueta_aplicada_id=etiqueta_aplicada_id,
         asistente_disponible=_asistente_disponible(conn, person_id),
+        despensa_sin_conectar=_despensa_sin_conectar(conn, person_id),
     )
 
 
@@ -173,9 +186,26 @@ def comida_productos_view(q: str | None = None, linea: list[str] = Query(default
         turnos=db.trabaja_turnos_si(conn, person_id),
         etiqueta_pendiente=etiqueta_pendiente, etiqueta_aplicada_id=aplicado_id or None,
         asistente_disponible=_asistente_disponible(conn, person_id),
+        despensa_sin_conectar=_despensa_sin_conectar(conn, person_id),
     )
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@router.post("/comida/despensa/sincronizar")
+@comun._cierra_conexion
+def comida_despensa_sincronizar(person_id: int = Depends(identity.current_person_id)):
+    """Ruling 5b: the picker's own external script (body/static/despensa_sync.js) calls this once
+    on load. Refreshes the household's own cache through this person's key, at most once per 10
+    minutes PER HOUSEHOLD (despensa_llave.intento_reciente, read across every member's own attempt) --
+    never for a person in no household, never for a person with no key (despensa_adapter.
+    sincronizar's own no-op branches). Always 204, whether or not a sync actually ran: the picker
+    list simply refreshes on its next open."""
+    conn, _, _ = comun._ctx(person_id)
+    hogar = household.household_of(conn, person_id)
+    if hogar is not None and not despensa_llave.intento_reciente(conn, list(hogar.member_ids), 10):
+        despensa_adapter.sincronizar(conn, person_id)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/comida/productos/agregar")

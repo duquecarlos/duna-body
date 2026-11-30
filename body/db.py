@@ -796,7 +796,13 @@ CREATE TABLE IF NOT EXISTS garmin_cuenta (
 -- through body/garmin_cuenta.py's own cifrar/descifrar (ruling 2: the same AES-256-GCM primitive,
 -- a different associated-data string, never a second scheme or a second key). ultimo_error holds
 -- an HTTP status or Hogar's own `error` string CODE only, never a body or the key. estado_en is
--- NULL until the first result (`marcar`, the next slice) sets it. Read and written ONLY through
+-- NULL until the first result (`marcar`) sets it -- every call to `marcar` updates it, so it also
+-- doubles as "this person's own last sync attempt, whatever its outcome" (BODY-DESPENSA-LECTOR-1
+-- ruling 5a's own hourly throttle reads it, never a second timestamp column). completa_en is the
+-- UTC date of this person's own last FULL pantry read (no `desde`) -- ruling 2's "one full read
+-- per day", added by BODY-DESPENSA-LECTOR-1. reintentar_despues_de mirrors garmin_cuenta's own
+-- backoff column, set only from a 503's own Retry-After and honoured before the next try; cleared
+-- by any OTHER outcome (`marcar`'s own default). Read and written ONLY through
 -- body/despensa_llave.py, the one module that owns this table.
 CREATE TABLE IF NOT EXISTS despensa_llave (
     person_id      INTEGER PRIMARY KEY REFERENCES person(id),
@@ -806,7 +812,9 @@ CREATE TABLE IF NOT EXISTS despensa_llave (
     estado         TEXT NOT NULL DEFAULT 'sin_probar'
                        CHECK (estado IN ('sin_probar', 'conectada', 'rechazada', 'sin_respuesta')),
     estado_en      TEXT,
-    ultimo_error   TEXT
+    ultimo_error   TEXT,
+    completa_en    TEXT,
+    reintentar_despues_de TEXT
 );
 
 -- A proposal the assistant made: nothing on the target changes until the person taps Aplicar in
@@ -1828,6 +1836,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE garmin_cuenta ADD COLUMN reintentar_despues_de TEXT")
     if gcols and "reloj_sincronizo_en" not in gcols:
         conn.execute("ALTER TABLE garmin_cuenta ADD COLUMN reloj_sincronizo_en TEXT")
+    # BODY-DESPENSA-LECTOR-1: two more additive, nullable columns on despensa_llave -- every
+    # existing saved key reads as "never a full read yet, no backoff" until its next sync.
+    dlcols = {r[1] for r in conn.execute("PRAGMA table_info(despensa_llave)")}
+    if dlcols and "completa_en" not in dlcols:
+        conn.execute("ALTER TABLE despensa_llave ADD COLUMN completa_en TEXT")
+    if dlcols and "reintentar_despues_de" not in dlcols:
+        conn.execute("ALTER TABLE despensa_llave ADD COLUMN reintentar_despues_de TEXT")
     wscols = {r[1] for r in conn.execute("PRAGMA table_info(workout_set)")}
     if wscols and "excluded_by_person" not in wscols:
         conn.execute("ALTER TABLE workout_set ADD COLUMN excluded_by_person INTEGER NOT NULL DEFAULT 0 "

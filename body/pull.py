@@ -51,8 +51,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import (config, cuenta, db, entreno_sesion, errores, experimentos, fechas, garmin_adapter, garmin_cuenta,
-               goals, lugares, privacidad, readiness, recuperacion, sueno_fc, turno_fc)
+from . import (config, cuenta, db, despensa_adapter, despensa_llave, entreno_sesion, errores, experimentos, fechas,
+               garmin_adapter, garmin_cuenta, goals, lugares, privacidad, readiness, recuperacion, sueno_fc,
+               turno_fc)
 
 PAUSE_S = 1.0  # be gentle with Garmin's servers during a backfill
 EMPTY_STOP = 60  # --all stops after this many consecutive days with no watch data
@@ -68,6 +69,11 @@ LOCK_ESPERA_S = 1800  # the daily hosted pull's bound while it waits for a backf
 # trips): the parameter stays real for any future caller that does need it.
 ESPACIO_MIN_ENTRE_INTENTOS = 0
 LOCK_SONDEO_S = 5  # how often it retries the non-blocking lock while waiting
+
+# BODY-DESPENSA-LECTOR-1 ruling 5a: the despensa sync wrapper's own throttle -- at most once per
+# person per hour, independent of the lugares wrapper's once-per-calendar-day window above (the
+# despensa cache is read far more often: it feeds the meal picker, not a once-a-day trips list).
+DESPENSA_ESPERA_MIN = 60
 
 # BODY-GARMIN-SYNC-CONSISTENTE-1 ruling 1: the daily hosted pull's own cap -- at most this many
 # days fetched per person per run. Never trims in practice today: garmin_cuenta.VENTANA_RELLENO
@@ -551,6 +557,32 @@ def _sincronizar_lugares_seguro(conn, person_id: int) -> None:
         print(f"lugares failed: {errores.texto_seguro(e)}", flush=True)
 
 
+def _sincronizar_despensa_seguro(conn, person_id: int) -> None:
+    """BODY-DESPENSA-LECTOR-1 ruling 5a: exactly the shape of `_sincronizar_lugares_seguro` above
+    -- at most once per person per hour (skipped, silently, when this person's own
+    despensa_llave.estado_en is already under DESPENSA_ESPERA_MIN minutes old, or a recorded
+    Retry-After backoff has not yet expired), never for `--backfill`. A failure here is never a
+    Garmin failure and never stops the pull for this or the next person: caught, printed as a
+    counts-only line, nothing else happens."""
+    try:
+        ahora = datetime.now(timezone.utc)
+        estado = despensa_llave.estado(conn, person_id)
+        if estado["estado_en"] and ahora - datetime.fromisoformat(estado["estado_en"]) < timedelta(
+                minutes=DESPENSA_ESPERA_MIN):
+            return
+        if estado["reintentar_despues_de"] and ahora < datetime.fromisoformat(estado["reintentar_despues_de"]):
+            return
+        resultado = despensa_adapter.sincronizar(conn, person_id)
+        if resultado["estado"] in ("sin_hogar", "sin_llave"):
+            print(f"despensa: {resultado['estado']}", flush=True)
+        elif resultado["estado"] == "ok":
+            print(f"despensa: {resultado['items']} items", flush=True)
+        else:
+            print(f"despensa: {resultado['motivo']}", flush=True)
+    except Exception as e:
+        print(f"despensa failed: {errores.texto_seguro(e)}", flush=True)
+
+
 def _cerrar_semanas_todas(conn, desde_por_persona: dict[int, date] | None = None) -> None:
     """Closes weeks, once each, for EVERY person who can see an active goal (own or shared
     household milestone, `goals.personas_con_meta_activa`) -- connected to Garmin or not, pulled
@@ -940,6 +972,7 @@ def pull_hosted(conn, *, fecha: str | None = None, n_days: int | None = None) ->
             antiguos += len(antiguos_persona)
         resultado = _pull_persona(conn, person_id, days, "diaria")
         _sincronizar_lugares_seguro(conn, person_id)
+        _sincronizar_despensa_seguro(conn, person_id)
         ultima_persona = person_id
         saved += resultado["saved"]
         vacios += resultado["vacios"]
@@ -1686,6 +1719,7 @@ def _run(conn, a) -> int:
     _recalcular_turno_fc_seguro(conn, person_id)
     _recalcular_sueno_fc_seguro(conn, person_id)
     _sincronizar_lugares_seguro(conn, person_id)
+    _sincronizar_despensa_seguro(conn, person_id)
     return 0
 
 

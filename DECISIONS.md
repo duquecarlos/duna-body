@@ -39049,3 +39049,139 @@ No health figure, password, token or key value appears above or in any commit on
 Merged `--no-ff` into `main` at `772dd736072187dc51355af7eb88dbb895dc5f81`; merge tree
 `cd7bd85e963679f62f345d918f932ed5515acd93` equals the branch tip's own tree, proving the merge
 carried the diff with no changes. `feat/body-despensa-llave-1` deleted.
+
+## BODY-DESPENSA-LECTOR-1 -- the read-only Hogar pantry reader; AWAITING_APPROVAL before merge, a
+schema change not named in this slice's own approval (2026-11-30)
+
+Main's despensa-v1 contract (sections 2/2b only; 4/4b -- "used up", a meal's own draw-down -- are
+explicitly future work), through `body/despensa_adapter.py` -- the ONLY module that calls Hogar or
+reads a person's own key (`despensa_llave.leer`), the same one-module-one-integration discipline
+`body/lugares.py` and `body/garmin_adapter.py` already keep. `GET /api/hogar/despensa?desde=<ISO-
+8601>`, `Authorization: Bearer <this person's own key>`; never the key in a log, a URL path, an
+exception message or a commit. Every outcome is recorded through `despensa_llave.marcar`/
+`avanzar_completa` -- despensa_adapter never touches that table directly.
+
+**What a read writes:** `producto` rows, `origen='despensa'`, `person_id` NULL, `hogar_id` set,
+keyed by Hogar's own item id (`idx_producto_origen_ref`, already in place since BODY-COMIDA-
+PRODUCTO-1-D). First read and one full read per UTC day (`despensa_llave.completa_en`, new) carry
+no `desde`; every other read sends the newest `producto.sincronizado_en` this household's own
+despensa rows hold. An item missing from a FULL read is set `en_despensa=0`, never deleted -- a
+meal already logged keeps naming it. A household mismatch between the response and this person's
+own active household (`body/household.py`, a second guard, never a substitute for Hogar's own
+authority) stores nothing and marks the key 'rechazada' (`hogar_distinto`). 401/403 mark
+'rechazada'; a network failure, a malformed body or any other status marks 'sin_respuesta' and
+honours a 503's own Retry-After (`despensa_llave.reintentar_despues_de`, new) -- the key itself is
+never deleted, matching LLAVE-1's own promise.
+
+**Deviation 1 (ruling 2's own permission, used):** no second `actualizado_en` column. Hogar's own
+timestamp is stored directly in the existing (unfilled since PRODUCTO-1-D) `producto.
+sincronizado_en` -- Body never needs a second "when Body wrote this" distinct from Hogar's own one.
+
+**Deviation 2 (a design turned back before it left `touches`):** the first draft tracked per-
+person sync state in a new `despensa_sync` table. `body/privacidad.py`'s `person_tables()` auto-
+discovers any table with a literal `person_id` column and requires it classified in that module's
+own `FULLY_HANDLED_TABLES`/`PARTIAL_EXPORT_TABLES`/`NEVER_EXPORTED_TABLES` -- `body/privacidad.py`
+is not in this slice's `touches`. Turned back before any file outside `touches` was touched: the
+two new columns below live on `despensa_llave` instead (already classified, PARTIAL_EXPORT, since
+LLAVE-1), and `despensa_llave.estado_en` -- already set by every `marcar` call -- doubles as "this
+person's own last sync attempt" for the pull wrapper's hourly throttle, with no third timestamp
+column needed.
+
+**Schema** (additive, nullable, the same shape as `garmin_cuenta`'s own `ultimo_intento_en`/
+`reintentar_despues_de` columns): `despensa_llave` gains `completa_en` (this person's own last
+FULL read, a UTC date) and `reintentar_despues_de` (a 503's own backoff instant, cleared by any
+other outcome). `tests/test_migraciones.py` gains one case: an old-shape `despensa_llave` gains
+both columns on the next `db.init()`, keeping the existing row; idempotent on a second `init()`.
+
+**The picker** (`/comida/productos`): `productos.agrupar_despensa` splits this person's own
+visible products into despensa-at-home (shown first, under "En tu despensa"/"In your pantry") and
+everything else -- an out-of-stock despensa item and every manual product fall in the second group,
+in the same order `productos_visibles`/`buscar` already gave. No key, or a 'rechazada' one, shows
+one muted line ("Despensa no conectada · Conéctala en Ajustes" / "Pantry not connected · Connect
+it in Settings") linking to `/settings`; hand-typed products work exactly as before either way --
+a meal log never blocks on the pantry. The picker's own GET never writes. Its one external script
+(`body/static/despensa_sync.js`) fires a fire-and-forget POST to `/comida/despensa/sincronizar` on
+load, throttled to once per 10 minutes PER HOUSEHOLD (`despensa_llave.intento_reciente`, reading
+every member's own `estado_en`, never only the asking person's) -- always 204, whether or not a
+sync actually ran; the list simply refreshes on its next open. `tests/test_rendimiento.py`'s own
+`/comida/productos` ceiling: measured 26 statements (24 before, one extra `despensa_llave.estado`
+read), still comfortably under 29 -- ceiling unchanged.
+
+**`body/pull.py`**: `_sincronizar_despensa_seguro`, exactly the shape of `_sincronizar_lugares_
+seguro` -- at most once per person per hour (`DESPENSA_ESPERA_MIN`), honours a pending Retry-After
+backoff, never raises, prints counts only, never called for `--backfill`. Called from both
+`pull_hosted`'s per-person loop and `_run`'s local path, right after the lugares wrapper.
+
+**Privacy** (ruling 7, no code change needed): despensa rows are household rows (`person_id`
+NULL) -- `body/privacidad.py`'s export already excludes them (the `producto` `person_id = ?` scope
+never matches NULL), confirmed unmodified and still green. `despensa_llave`'s own partial export
+(`estado`, `guardada_en` only) is untouched by the two new columns -- neither is selected.
+`body/mudanza.py`: `despensa_llave` stays `SKIPPED_TABLES` (a comment added, no new entry); the
+despensa `producto` rows are Hogar's own cache, never swept into the registry's `producto`
+`TableSpec` (`person_id = ?` never matches NULL either) and never hand-moved -- re-read on the
+destination's own next sync.
+
+**Tests**: `tests/test_despensa_adapter.py` (new, 21 cases -- first/delta reads, the missing-item
+survives-in-a-logged-meal case, every Hogar response code including the Retry-After clear-on-
+success case, the household mismatch, two households never mixing, alias/tamano_unidad field
+handling, the one-caller static check). `tests/test_despensa_llave.py` (+10 -- `avanzar_completa`,
+`intento_reciente` across the no-row/empty-list/any-member/window-passed cases, `marcar`'s new
+param and its own clear-on-any-other-outcome, `guardar`'s reset of both new columns). `tests/
+test_productos.py` (+2, `agrupar_despensa`). `tests/test_comida.py` (+9 -- the despensa group's own
+label and order, the "no conectada" line's three states, GET never writing, the sync route's own
+throttle including another household member's recent attempt). `tests/test_pull.py` (+9 -- the
+wrapper's own six outcomes mirroring `_sincronizar_lugares_seguro`'s own `SafeWrapperTest`, plus
+its two call sites). `tests/test_web_entry.py` (`RouteSetTest.BEFORE` +1, `("/comida/despensa/
+sincronizar", ("POST",))`). `tests/test_migraciones.py` (+2, above). `tests/test_rendimiento.py`
+(one documenting comment, above). `tests/test_i18n_paridad.py`, `tests/test_persona_fuga.py`,
+`tests/test_privacidad.py`, `tests/test_mudanza.py`, `tests/test_accesibilidad.py`, `tests/
+test_registro_tu.py`, `tests/test_get_sin_escritura.py` -- read and run, none needed a change.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`: the whole suite, run
+in 30 foreground chunks (29 of ~10 dotted modules each, 5 for the `test_garmin_*`/`test_host_*`/
+`test_deploy_host` groups, plus `tests.test_guardia_parches` run alone -- its own patch-target scan
+over every test and body file takes several minutes by itself), reconciled against an independent
+collect-only count of 6468 (`unittest.TestLoader().discover(...)`, counted without running). The
+chunks' own "Ran N tests" counts sum to exactly 6468. Every chunk green (the same one pre-existing
+expected failure and one pre-existing skip LLAVE-1.W already named, neither touched here).
+
+**Merge Policy A, judged against the actual diff:** this slice's own approval-reason text names
+only "the strings drafted below" -- the picker's two new lines and their `es`/`en` translations
+(customer-bytes, pre-approved by that text). It names nothing about schema. The actual diff also
+adds two additive, nullable columns to `despensa_llave` (above) -- a schema change condition A's
+own policy requires separate approval for, and this slice's approval-reason never names it. This
+stops **AWAITING_APPROVAL**, naming `schema`, rather than reading "you may merge" as covering a
+condition its own text never mentions.
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+Work is committed on `feat/body-despensa-lector-1`, not merged, branch left in place.
+
+## BODY-DESPENSA-LECTOR-1-M -- approved by the orchestrator under ORCH-CARLOS-DELEGATES-TIER-1-1;
+schema reviewed; merged (2026-11-30)
+
+Finishes BODY-DESPENSA-LECTOR-1 above, under its own approval: ORCH-CARLOS-DELEGATES-TIER-1-1. The
+orchestrator reviewed `body/db.py`'s `_migrate` diff and the schema change the prior slice's own
+AWAITING_APPROVAL stop named but its approval-reason never covered: two additive, nullable columns
+on `despensa_llave` (`completa_en`, this person's own last FULL read date; `reintentar_despues_de`,
+a 503's own backoff instant), owned by `body/despensa_llave.py` alone, carrying no health figure
+and no key. Both deviations the prior entry recorded are accepted: Hogar's own `actualizado_en` is
+stored in `producto.sincronizado_en` with no new `producto` column; the per-person sync state stays
+on `despensa_llave` rather than a new person table (which would have needed a `privacidad.py`
+classification outside this slice's own `touches`); `estado_en` is reused as the throttle's own
+last-attempt time. The three customer strings ("En tu despensa"/"In your pantry"; "Despensa no
+conectada"/"Pantry not connected"; "Conectala en Ajustes"/"Connect it in Settings") are approved as
+committed.
+
+`main` had not moved since `feat/body-despensa-lector-1`'s own base (`4377e40b11a07ddecee8df7c
+87f124ef56864ee7`), so the tree to merge is exactly the tree the prior slice's own gate already
+measured green at 6468/6468 (30 chunks reconciled). Per this slice's own ruling, a single smoke
+check was run once in the foreground instead of the whole gate: `.venv/Scripts/python.exe -m
+unittest tests.test_despensa_adapter tests.test_despensa_llave tests.test_migraciones tests.
+test_mudanza tests.test_web_entry tests.test_productos tests.test_get_sin_escritura` -- 222 tests,
+OK (no failure, no error).
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+Committed on `feat/body-despensa-lector-1`, merged `--no-ff` into `main`; merge sha recorded in the
+next line.

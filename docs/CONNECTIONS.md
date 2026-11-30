@@ -20,3 +20,14 @@ figures in other apps. Links carry date ranges only.
 
 ## Lugares, Cuenta
 No orchestrator of their own; go through Main. Household: see ROADMAP "Plan — Hogar".
+
+## Hogar → Body (despensa-v1, adopted 2026-11-30)
+- Read only: `GET /api/hogar/despensa?desde=<ISO-8601>` on `BODY_HOGAR_URL` (default
+  `https://hogar.duna.solutions`), through `body/despensa_adapter.py` -- the one module that talks to Hogar.
+- Each person reads with their OWN Cuenta assistant key (grants include `hogar`), set in Ajustes and stored
+  encrypted per person (`body/despensa_llave.py`) -- never one server-wide key. Hogar's own server check is the
+  authority; Body's household-id compare is a second guard only.
+- What leaves the PC: the key in a `Bearer` header and a `desde` timestamp in the query. No health figure, no money
+  (despensa-v1 carries none).
+- Feeds the meal product picker (`/comida/productos`) and `body/pull.py`'s own safe wrapper (at most once per person
+  per hour, never for `--backfill`).

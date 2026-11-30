@@ -5,9 +5,11 @@ children together. Invented demo data only, no real health figures.
 """
 from __future__ import annotations
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
@@ -15,7 +17,8 @@ from tests._db import open_conn
 
 from fastapi.testclient import TestClient
 
-from body import config, db, identity, privacidad, productos as productos_mod, ventana_comida, web
+from body import (config, db, despensa_llave, garmin_cuenta, identity, privacidad,
+                   productos as productos_mod, ventana_comida, web)
 from body.agente import conversacion as agente_conversacion
 from body.agente import herramientas, propuestas
 from body.i18n import T
@@ -565,6 +568,110 @@ class PickerNavShiftsLinkTest(unittest.TestCase):
         self.conn.commit()
         r = client.get("/comida/productos")
         self.assertNotIn('href="/shifts"', r.text)
+
+
+# ---- despensa (BODY-DESPENSA-LECTOR-1): the picker's own pantry group, the "no conectada" line,
+# and the sync-on-open POST route. No network: despensa_adapter.sincronizar is mocked throughout.
+
+TOKEN_KEY_HEX = "55" * 32
+LLAVE_DEMO = "llave-de-prueba-picker-1"
+
+
+def _hogar(conn, hogar_id: str, *person_ids: int) -> None:
+    for pid in person_ids:
+        conn.execute(
+            "INSERT INTO hogar_miembro (person_id, hogar_id, fuente, actualizado_at) "
+            "VALUES (?, ?, 'local', '2026-01-01T00:00:00+00:00')", (pid, hogar_id))
+
+
+class PickerDespensaTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = _reset_web_db(self)
+        patcher = mock.patch.dict(os.environ, {garmin_cuenta.KEY_ENV: TOKEN_KEY_HEX})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_despensa_group_renders_above_the_rest_with_its_own_label(self):
+        _hogar(self.conn, "hogar-1", 1)
+        now = "2026-01-01T00:00:00+00:00"
+        self.conn.execute(
+            "INSERT INTO producto (hogar_id, origen, nombre, en_despensa, created_at) VALUES "
+            "(?, 'despensa', 'Huevos', 1, ?)", ("hogar-1", now))
+        self.conn.commit()
+        r = client.get("/comida/productos")
+        self.assertIn("En tu despensa", r.text)
+        self.assertIn("Huevos", r.text)
+
+    def test_no_despensa_items_shows_no_label(self):
+        r = client.get("/comida/productos")
+        self.assertNotIn("En tu despensa", r.text)
+
+    def test_shows_no_conectada_line_with_no_key(self):
+        r = client.get("/comida/productos")
+        self.assertIn("Despensa no conectada", r.text)
+        self.assertIn('href="/settings"', r.text)
+
+    def test_no_conectada_line_absent_once_connected(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.marcar(self.conn, 1, "conectada")
+        self.conn.commit()
+        r = client.get("/comida/productos")
+        self.assertNotIn("Despensa no conectada", r.text)
+
+    def test_no_conectada_line_shown_again_once_rechazada(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.marcar(self.conn, 1, "rechazada", error="401")
+        self.conn.commit()
+        r = client.get("/comida/productos")
+        self.assertIn("Despensa no conectada", r.text)
+
+    def test_get_never_touches_the_despensa_llave_row(self):
+        client.get("/comida/productos")
+        self.assertIsNone(despensa_llave.estado(self.conn, 1)["estado_en"])
+
+
+class PickerDespensaSincronizarRouteTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = _reset_web_db(self)
+        patcher = mock.patch.dict(os.environ, {garmin_cuenta.KEY_ENV: TOKEN_KEY_HEX})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_no_household_responds_204_and_calls_nothing(self):
+        with mock.patch("body.rutas.comida.despensa_adapter.sincronizar") as m:
+            r = client.post("/comida/despensa/sincronizar")
+        self.assertEqual(r.status_code, 204)
+        m.assert_not_called()
+
+    def test_with_a_household_it_syncs_once(self):
+        _hogar(self.conn, "hogar-1", 1)
+        self.conn.commit()
+        with mock.patch("body.rutas.comida.despensa_adapter.sincronizar",
+                         return_value={"estado": "sin_llave"}) as m:
+            r = client.post("/comida/despensa/sincronizar")
+        self.assertEqual(r.status_code, 204)
+        m.assert_called_once()
+
+    def test_throttled_within_ten_minutes_does_not_call_again(self):
+        _hogar(self.conn, "hogar-1", 1)
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.marcar(self.conn, 1, "conectada")
+        self.conn.commit()
+        with mock.patch("body.rutas.comida.despensa_adapter.sincronizar") as m:
+            r = client.post("/comida/despensa/sincronizar")
+        self.assertEqual(r.status_code, 204)
+        m.assert_not_called()
+
+    def test_another_members_recent_attempt_also_throttles(self):
+        self.conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'B')")
+        _hogar(self.conn, "hogar-1", 1, 2)
+        despensa_llave.guardar(self.conn, 2, LLAVE_DEMO)
+        despensa_llave.marcar(self.conn, 2, "conectada")
+        self.conn.commit()
+        with mock.patch("body.rutas.comida.despensa_adapter.sincronizar") as m:
+            r = client.post("/comida/despensa/sincronizar")
+        self.assertEqual(r.status_code, 204)
+        m.assert_not_called()
 
 
 # ---- export / delete ------------------------------------------------------------------------------

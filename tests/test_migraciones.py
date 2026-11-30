@@ -1499,6 +1499,47 @@ class CheckinSesionNewTableMigrationTest(unittest.TestCase):
         self.assertEqual(db.respuestas_de_sesion(self.conn, 1, "garmin", "s1"), {"sensacion": "4"})
 
 
+class DespensaLlaveCompletaReintentarColumnsMigrationTest(unittest.TestCase):
+    """BODY-DESPENSA-LECTOR-1: a database whose despensa_llave predates `completa_en` and
+    `reintentar_despues_de` gains both, additive and nullable -- keeping the existing row
+    byte-for-byte. Invented demo key only, never a real secret."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        db.init(self.conn)
+        self.conn.execute("PRAGMA foreign_keys = OFF")
+        self.conn.execute("DROP TABLE despensa_llave")
+        self.conn.execute(
+            "CREATE TABLE despensa_llave (person_id INTEGER PRIMARY KEY REFERENCES person(id), "
+            "llave_cifrada BLOB NOT NULL, nonce BLOB NOT NULL, guardada_en TEXT NOT NULL, "
+            "estado TEXT NOT NULL DEFAULT 'sin_probar' "
+            "CHECK (estado IN ('sin_probar', 'conectada', 'rechazada', 'sin_respuesta')), "
+            "estado_en TEXT, ultimo_error TEXT)"
+        )
+        self.conn.execute(
+            "INSERT INTO despensa_llave (person_id, llave_cifrada, nonce, guardada_en, estado) VALUES "
+            "(1, X'aa', X'bb', '2026-11-09T00:00:00+00:00', 'conectada')"
+        )
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.commit()
+
+    def test_migration_adds_both_columns_keeping_the_old_row(self):
+        db.init(self.conn)
+        row = self.conn.execute(
+            "SELECT person_id, estado, completa_en, reintentar_despues_de FROM despensa_llave"
+        ).fetchone()
+        self.assertEqual(row["person_id"], 1)
+        self.assertEqual(row["estado"], "conectada")
+        self.assertIsNone(row["completa_en"])
+        self.assertIsNone(row["reintentar_despues_de"])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despensa_llave").fetchone()[0], 1)
+
+    def test_migration_is_idempotent(self):
+        db.init(self.conn)
+        db.init(self.conn)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despensa_llave").fetchone()[0], 1)
+
+
 class DespensaLlaveNewTableMigrationTest(unittest.TestCase):
     """BODY-DESPENSA-LLAVE-1: a database built before despensa_llave existed gains the table
     additively -- CREATE TABLE IF NOT EXISTS, no ALTER needed since nothing predates it -- and a

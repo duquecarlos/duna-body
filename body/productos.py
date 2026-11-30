@@ -186,6 +186,17 @@ def buscar(conn: sqlite3.Connection, person_id: int, texto: str) -> list[dict]:
     return out
 
 
+def agrupar_despensa(productos: list[dict]) -> tuple[list[dict], list[dict]]:
+    """BODY-DESPENSA-LECTOR-1 ruling 6: the picker's own split -- despensa products currently at
+    home first (en_despensa == 1), then everything else. A manual product's own en_despensa is
+    always 0 (db.py's own DEFAULT), so it always falls in the second group; an out-of-stock
+    despensa product does too, same ruling ("stays pickable below the items at home"). Order
+    within each group is left exactly as `productos_visibles`/`buscar` already gave it."""
+    despensa = [p for p in productos if p.get("en_despensa")]
+    otros = [p for p in productos if not p.get("en_despensa")]
+    return despensa, otros
+
+
 def basis_de_producto(conn: sqlite3.Connection, producto_id: int) -> str | None:
     """The one basis every nutrition row of `producto_id` shares (None when it has none yet) --
     the picker's own portion-field unit pre-fill."""
