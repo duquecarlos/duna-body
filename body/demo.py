@@ -1706,9 +1706,13 @@ def _seed_plan_mover(conn, db, anchor: date, person_id: int, idioma: str) -> dic
     their own movido_*/cancelado_* columns, so the later screen slice (BODY-PLAN-MOVER-SCREEN-1)
     renders the exact shapes those writers actually produce. Days are chosen well clear of every
     other plan row this seed inserts (`_seed_plan_hoy`'s own `anchor`, `_seed_plan_horizonte`'s own
-    martes/jueves of `anchor_monday`), so neither write ever collides."""
+    martes/jueves of `anchor_monday`), so neither write ever collides. `destino_day` -- the only one
+    of the three `mover_sesion_plan` itself validates -- is anchored to the REAL clock
+    (`fechas.hoy_local`), not `anchor`: many callers of `_seed` (every historical-fixture test) pass
+    an `anchor` well in the past, where `anchor + 11` would be a past day and the move would refuse."""
     origen_day = (anchor + timedelta(10)).isoformat()
-    destino_day = (anchor + timedelta(11)).isoformat()
+    hoy_real = fechas.hoy_local(db.person(conn, person_id))
+    destino_day = max(anchor + timedelta(11), hoy_real + timedelta(1)).isoformat()
     cancelado_day = (anchor + timedelta(12)).isoformat()
     cur = conn.execute(
         "INSERT INTO plan (person_id, day, time, title, status) VALUES (?, ?, ?, ?, 'proposed')",
