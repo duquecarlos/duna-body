@@ -39466,3 +39466,32 @@ No health figure, password, token or key value appears above or in any commit on
 slice or a tiny follow-up slice -- no other change needed, the other 6572 tests (and this slice's
 own 13 new ones) are green on this exact tree. Not merged; work committed on
 `feat/body-despensa-envio-2`, branch left in place.
+
+## BODY-DESPENSA-ENVIO-2.W -- the two ruling-7 literal assertions updated; merged (2026-11-30)
+
+ORCH-CARLOS-DELEGATES-TIER-1-1 authorised the merge. This continuation of BODY-DESPENSA-ENVIO-2
+(rulings 1-6 unchanged and binding) picks up its BODY-DESPENSA-ENVIO-2-TESTS-FOLLOWUP: on branch
+`feat/body-despensa-envio-2`, `tests/test_comida.py` -- outside ENVIO-2's own `touches` -- had two
+assertions still pinning the pre-ruling-4/5 bytes.
+
+* `tests/test_comida.py:712` (`EnviarPasadasRouteTest.test_empty_state_shown_with_no_candidates`):
+  `"No hay comidas sin enviar en ese rango de fechas."` -> `"No hay comidas con productos de tu
+  despensa en esas fechas."`, copied from `body/i18n/es.json`'s `comida.despensa.enviar.vacio`
+  (ENVIO-2's ruling 4).
+* `tests/test_comida.py:745` (`EnviarPasadasRouteTest.test_post_shows_the_success_flash_on_redirect`):
+  `"1 comidas en camino a Hogar."` -> `"1 comida en camino a Hogar."`, copied from
+  `body/i18n/es.json`'s `comida.despensa.enviar.exito_one` (ENVIO-2's ruling 5).
+
+No product file changed; both assertions now check the exact new string, not a loosened match.
+
+**Gate**: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 29 foreground chunks
+(the five `test_garmin_*` modules in two groups, the four `test_host_*` modules in one, the rest in
+chunks of 10), reconciled against an independent collect-only count of 6574
+(`unittest.TestLoader().discover(...)`, counted without running) -- the chunks' own "Ran N tests"
+counts sum to exactly 6574. Every chunk OK, including `tests/test_comida.py` (both updated
+assertions) and this slice's inherited `tests/test_despensa_envio.py` (13 methods).
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-despensa-envio-2`
+deleted.
