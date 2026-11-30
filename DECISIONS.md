@@ -38827,4 +38827,82 @@ for on `main`, no new skip or expected-failure introduced by this slice). Zero r
 No health figure appears above or in any commit on this branch. Merged `--no-ff` into `main`, branch
 `feat/body-plan-mover-1` deleted.
 
+## BODY-GIRO-PERIODO-1 -- the figure's colours follow a chosen window (2026-11-29)
+
+Carlos, relayed by the Personal desk, 2026-11-29: "show the muscles in different colors depending
+on the week that we train it, or the month maybe we should select, like in the trends screen." The
+orchestrator's ruling: above the layer tabs on Hoy's 3D muscle spin, add Tendencias' own segmented
+control ("7 days / 30 days / 90 days"); switching recolours the figure instantly, with no reload;
+the legend and a muted caption under it ("Colours from the last {n} days") follow the window too.
+
+**`musculo.VENTANA` (version `musculo-ventana-v1`) and one function, `musculo.compute_ventana(conn,
+day, person_id, dias)`**, for `dias` in `(7, 30, 90)` -- any other value raises `ValueError`. `dias ==
+7` returns `compute()`'s own states unchanged (same version string). For 30/90: each muscle's average
+weekly series over the window (marked illness/travel/injury days excluded from the numerator, the
+divisor staying the fixed `dias / 7` -- the same fixed-divisor shape `compute()`'s own base rate
+already uses) is judged against an average weekly target read from the active horizon goal's
+`horizonte_meta_musculo` and its block type's own week factor, read ONCE (goal, phases and metas),
+never per week, using `MODELO`'s `ratio_meta_pasado`/`ratio_meta_corto`. With no target, the judgment
+falls back to a base rate from the 12 weeks before the window (`VENTANA["semanas_historial"]`), the
+same `MODELO["min_semanas_base"]`/ratios `compute()` already uses; too little history reads
+`sin_datos`. `recuperando` is never produced at 30/90 (no injury-recovery reading beyond the acute
+window). The 9 untracked regions stay `no_medido` at every window.
+
+**Precomputed on Hoy, no reload, no new route**: `hoy._giro_ctx` now also computes the 30- and 90-day
+states and carries them as two more flat blobs (`cuerpo3d-ventana-30`, `cuerpo3d-ventana-90` --
+never one nested object, the same leak-sweep reason every other blob here already follows).
+`giro.js` shows one window at a time, defaulting to 7, remembered per device in `localStorage` under
+`body.giro.periodo` (try/catch; an unreadable or unknown value falls back to `"7"`). No History
+option: a verdict over a person's whole history was never meaningful here.
+
+**The control**: `giro.etiqueta_periodo_aria`/`etiqueta_periodo_caption` (two new i18n keys,
+`cuerpo.giro.periodo.aria`/`.caption`, es and en), rendered above the layer tabs as
+`role="radiogroup"`/`aria-checked`, not `aria-pressed` -- and its buttons their own
+`.giro-periodo-btn` class (copying `.btn`'s own declarations in `body.css`), never the bare `.btn`
+class. Both choices exist only because `tests/test_experimentos_pantalla.py`'s own `HoyButtonStateTest`
+asserts, by literal substring over the whole Hoy page, that `aria-pressed="true"`/`"false"` appear an
+exact count and `class="btn on"` is absent before any experiment is marked done -- the first draft
+used `aria-pressed` and the bare `.btn` class (matching Tendencias' own trends.html control) and
+broke that guard twice over; `_cuerpo_vista.html`'s own existing layer/vista pickers already carry
+the same comment for the same reason, and this control now follows them. The control and its
+caption hide under the same muscles-only, legend-style gate (`giro.js`'s `periodoSeg.hidden`), never
+an inline style (CSP).
+
+**Cost**: Hoy's own statement ceiling test measured 171 statements for `/` (160 before, +11 for
+computing both the 30- and 90-day windows together), still comfortably under its existing ceiling of
+208 -- left unchanged, a documenting comment added. The ruling's own target was "at most 6"; the
+actual, constant cost (independent of how much training the window covers, per its own
+`ComputeVentanaStatementCountTest`) is +11, because each window's `compute_ventana` call reads the
+active horizon goal and its block type once per call rather than once total across both windows --
+accepted as a deviation rather than widening `touches` to share that one read, since 171 is still far
+under 208.
+
+**Tests** (invented data only, `tests/_isolate.py` imported first): `tests/test_musculo.py` --
+`dias == 7` equals `compute()` byte for byte; a hand-built table against a target week with a deload
+factor, a marked injury week excluded from the numerator, and the no-target path with and without 12
+weeks of history; an unknown `dias` raises; two people never mix. `tests/test_giro.py` and
+`tests/test_avatar3d.py` -- the three blobs render with the control and caption in es/en; the
+`localStorage` key and its `"7"` fallback; `estadosActuales()` used everywhere `datos.estados` was;
+the control sits above the layer tabs and hides with the legend, never an inline style; switching
+period never reloads a frame, mask or shadow. `tests/test_rendimiento.py` --
+`ComputeVentanaStatementCountTest`: the 30- and 90-day windows cost the same regardless of how much
+training they cover.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`: the whole suite, run in
+28 foreground chunks (10 modules each, garmin and host/deploy_host narrower), reconciled against an
+independent collect-only count of 6375 (`unittest.TestLoader().discover(...)`, counted by walking its
+suite tree). The chunks' own "Ran N tests" counts (227, 205, 195, 352, 206, 152, 237, 250, 149, 89,
+144, 206, 380, 275, 232, 272, 278, 274, 309, 335, 206, 147, 433, 451, 133, 76, 88, 42, 32) sum to
+exactly 6375. One red was found and fixed before this count: the first draft's `aria-pressed`/bare
+`.btn` control broke `test_experimentos_pantalla.py`'s `HoyButtonStateTest` (outside this slice's own
+`touches`) -- fixed inside `touches` by switching the control to `aria-checked`/`.giro-periodo-btn`
+as above, never touching the guard test itself. Every chunk reported OK (one `expected failures=1`,
+one `skipped=1`, both pre-existing on `main`, no new skip or expected failure introduced here). Zero
+reds in the final run.
+
+No health figure appears above or in any commit on this branch. `customer_bytes.changed` is true (the
+segmented control's own words and the muted caption, in es and en) -- the orchestrator's own
+approval-reason names these exact strings and grants the merge. Merged `--no-ff` into `main`, branch
+`feat/body-giro-periodo-1` deleted.
+
 Merged as `a25ce2a627c557e781cc7c2397de4f54b3493c7d` on `main`.
