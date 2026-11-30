@@ -11,6 +11,8 @@ from tests._db import open_conn
 
 from body import db, fechas
 from body.agente import conversacion as agente_conversacion
+from body.i18n import T
+from body.rutas import asistente, comun
 
 
 def _conn(case: unittest.TestCase) -> "db.sqlite3.Connection":
@@ -35,6 +37,15 @@ def _plan(conn, person_id: int = 1, day: str | None = None, time: str | None = N
     )
     conn.commit()
     return cur.lastrowid
+
+
+def _insert_shift(conn, person_id: int, day: str, kind: str = "night", start: str | None = None,
+                   end: str | None = None) -> None:
+    conn.execute(
+        "INSERT INTO shift (person_id, day, kind, start_local, end_local, source) VALUES (?, ?, ?, ?, ?, 'manual')",
+        (person_id, day, kind, start, end),
+    )
+    conn.commit()
 
 
 class SchemaTest(unittest.TestCase):
@@ -422,6 +433,76 @@ class CanceladaRowHiddenFromHoyTest(unittest.TestCase):
             "SELECT COUNT(*) AS n FROM plan WHERE person_id = 1 AND status = 'done'"
         ).fetchone()
         self.assertEqual(row["n"], 0)
+
+
+class TarjetasMoverCancelarCambiarTest(unittest.TestCase):
+    """BODY-PLAN-MOVER-1-M ruling 4: each card renders es and en from a stored proposal's own
+    `despues`, never a raw code or a live-plan recompute. Invented demo data only."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        self.defs = comun._defs(self.conn)
+
+    def _render(self, accion: str, despues: dict, antes_json: dict | None = None, lang: str = "es") -> tuple:
+        return asistente.TARJETAS[accion](T(lang), self.defs, despues, antes_json, self.conn, 1)
+
+    def test_mover_sesion_card_renders_title_and_both_dates_in_both_languages(self):
+        desde_day = (_hoy(self.conn) + timedelta(days=5)).isoformat()
+        day = (_hoy(self.conn) + timedelta(days=10)).isoformat()
+        despues = {"plan_id": 1, "titulo": "Gimnasio", "desde_day": desde_day, "desde_time": "18:00",
+                   "day": day, "time": "07:00"}
+        for lang in ("es", "en"):
+            antes, despues_txt, series = self._render("mover_sesion", despues, None, lang)
+            self.assertIsNone(antes)
+            self.assertIsNone(series)
+            self.assertNotIn("{", despues_txt)
+            self.assertIn("Gimnasio", despues_txt)
+
+    def test_mover_sesion_card_on_a_confirmed_night_shift_carries_the_shift_line(self):
+        desde_day = (_hoy(self.conn) + timedelta(days=5)).isoformat()
+        day = (_hoy(self.conn) + timedelta(days=10)).isoformat()
+        _insert_shift(self.conn, 1, day, kind="morning", start="06:00", end="14:00")
+        despues = {"plan_id": 1, "titulo": "Gimnasio", "desde_day": desde_day, "desde_time": None,
+                   "day": day, "time": None}
+        _, despues_txt, _ = self._render("mover_sesion", despues)
+        self.assertIn("Ese día tienes turno", despues_txt)
+
+    def test_mover_sesion_card_on_a_free_day_carries_no_shift_line(self):
+        desde_day = (_hoy(self.conn) + timedelta(days=5)).isoformat()
+        day = (_hoy(self.conn) + timedelta(days=10)).isoformat()
+        despues = {"plan_id": 1, "titulo": "Gimnasio", "desde_day": desde_day, "desde_time": None,
+                   "day": day, "time": None}
+        _, despues_txt, _ = self._render("mover_sesion", despues)
+        self.assertNotIn("turno", despues_txt.lower())
+
+    def test_cancelar_sesion_card_renders_a_known_motivo_in_both_languages(self):
+        day = (_hoy(self.conn) + timedelta(days=5)).isoformat()
+        despues = {"plan_id": 1, "titulo": "Gimnasio", "day": day, "motivo": "lesion"}
+        esperado = {"es": "Lesión", "en": "Injury"}
+        for lang in ("es", "en"):
+            _, despues_txt, _ = self._render("cancelar_sesion", despues, None, lang)
+            self.assertNotIn("{", despues_txt)
+            self.assertIn("Gimnasio", despues_txt)
+            self.assertIn(esperado[lang], despues_txt)
+
+    def test_cancelar_sesion_card_unknown_motivo_renders_as_otro_never_the_raw_code(self):
+        day = (_hoy(self.conn) + timedelta(days=5)).isoformat()
+        despues = {"plan_id": 1, "titulo": "Gimnasio", "day": day, "motivo": "zz-no-existe"}
+        esperado = {"es": "Otro", "en": "Other"}
+        for lang in ("es", "en"):
+            _, despues_txt, _ = self._render("cancelar_sesion", despues, None, lang)
+            self.assertIn(esperado[lang], despues_txt)
+            self.assertNotIn("zz-no-existe", despues_txt)
+
+    def test_cambiar_sesion_card_renders_old_and_new_title_in_both_languages(self):
+        day = (_hoy(self.conn) + timedelta(days=5)).isoformat()
+        despues = {"plan_id": 1, "titulo": "Yoga", "titulo_anterior": "Gimnasio", "day": day, "ejercicios": None}
+        for lang in ("es", "en"):
+            antes, despues_txt, series = self._render("cambiar_sesion", despues, None, lang)
+            self.assertIsNone(antes)
+            self.assertNotIn("{", despues_txt)
+            self.assertIn("Gimnasio", despues_txt)
+            self.assertIn("Yoga", despues_txt)
 
 
 if __name__ == "__main__":
