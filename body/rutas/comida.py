@@ -492,9 +492,15 @@ def comida_despensa_enviar_view(desde: str | None = None, enviadas: int | None =
     try:
         despensa_envio.validar_desde(fecha_desde, hoy)
         candidatos = despensa_envio.candidatos_pasados(conn, person_id, fecha_desde, hoy)
+        for c in candidatos:
+            c["fecha"] = comun._short_date(t, date.fromisoformat(c["day"]))
+            c["hora"] = datetime.fromisoformat(c["ts_local"]).strftime("%H:%M") if c["ts_local"] else None
     except despensa_envio.FechaInvalida:
         error = t("comida.despensa.enviar.fecha_invalida")
-    exito = t("comida.despensa.enviar.exito", n=enviadas) if enviadas is not None and enviadas > 0 else None
+    exito = None
+    if enviadas is not None and enviadas > 0:
+        clave = "comida.despensa.enviar.exito_one" if enviadas == 1 else "comida.despensa.enviar.exito"
+        exito = t(clave, n=enviadas)
     resp = comun._render(
         "despensa_enviar.html", t=t, tab="today", desde=fecha_desde.isoformat(), candidatos=candidatos,
         error=error, exito=exito, turnos=db.trabaja_turnos_si(conn, person_id),

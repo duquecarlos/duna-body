@@ -19,18 +19,18 @@
 {% elif candidatos %}
 <form method="post" action="/comida/despensa/enviar">
   <input type="hidden" name="desde" value="{{ desde }}">
+  <div class="card"><p class="note">{{ t('comida.despensa.enviar.nota_marcadas') }}</p></div>
   {% for c in candidatos %}
   <div class="card">
     <label class="radio">
-      <input type="checkbox" name="marcar" value="{{ c.comida_id }}" checked>
-      <span>{{ c.day }} — {{ c.texto }}</span>
+      <input type="checkbox" name="marcar" value="{{ c.comida_id }}">
+      <span>{% if c.hora %}{{ c.fecha }}&nbsp;· {{ c.hora }}&nbsp;— {{ c.texto }}{% else %}{{ c.fecha }}&nbsp;— {{ c.texto }}{% endif %}</span>
     </label>
     <p class="note mt-8">{{ c['items']|join(', ') }}</p>
     <input type="hidden" name="lineas_{{ c.comida_id }}" value='{{ c.lineas_json }}'>
   </div>
   {% endfor %}
   <div class="card">
-    <p class="note">{{ t('comida.despensa.enviar.nota_marcadas') }}</p>
     <button class="btn" type="submit">{{ t('comida.despensa.enviar.enviar_btn') }}</button>
   </div>
 </form>

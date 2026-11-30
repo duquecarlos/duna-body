@@ -39387,3 +39387,111 @@ recorded in the next line. Branch deleted.
 Merged `--no-ff` into `main` at `ba36f4d93993ce73a651f44ca30abf911fdae940`; merge tree
 `46334b134ae5ab1586e6494c81e2879bc22cfcbc` equals the branch tip's own tree, proving the merge
 carried the diff with no changes. `feat/body-despensa-pulido-1` deleted.
+
+## BODY-DESPENSA-ENVIO-2 -- six ruling-7 differences fixed, measured; BLOCKED before merge, a fix
+needs files outside `touches` (2026-11-30)
+
+ORCH-CARLOS-DELEGATES-TIER-1-1 authorised this follow-up: the orchestrator measured, in the
+browser at 375 px on an exported copy of `main` with invented demo data, six differences between
+`/comida/despensa/enviar` (BODY-DESPENSA-ENVIO-1, merged `304e926`, not yet deployed) and that
+slice's own ruling 7. This slice, on branch `feat/body-despensa-envio-2`, restores all six:
+
+**Ruling 1, unchecked by default.** `body/templates/despensa_enviar.html`'s candidate checkbox no
+longer carries `checked` -- nothing on the GET pre-ticks a meal.
+
+**Ruling 2, date and time, in the person's own language.** Each row now reads `<date> · <time> —
+<text>` instead of the raw ISO day with no time: `body/rutas/comida.py`'s
+`comida_despensa_enviar_view` adds `fecha` (`comun._short_date`, the SAME short-date formatter
+`ajustes.py`/`asistente.py`/`historial.py`/`turnos.py` already use elsewhere for a day) and `hora`
+(`ts_local`'s own `HH:MM`, omitted when the meal has none) to each candidate before rendering. The
+template's `&nbsp;· ` / `&nbsp;— ` separators follow BODY-TEXTO-PULIDO-1's own non-breaking-space
+rule.
+
+**Ruling 3, item names in the person's own language.** `body/despensa_envio.py`'s `_pantry_items`
+now takes `lang` and picks `nombre_en or nombre` (English) / `nombre_es or nombre` (Spanish) as
+`nombre_mostrado` -- falling back to the plain `nombre`, never to the OTHER language, which
+`nombres_norm` (matching) already covers through all four names regardless. `candidatos_pasados`
+reads the person's `language` before building `items` and passes it through.
+
+**Ruling 4, the words.** `body/i18n/es.json`/`en.json`'s `comida.despensa.enviar.explica` drops its
+second, duplicate sentence (now only "Elige comidas que ya registraste..." / "Pick meals you
+already logged..."); `nota_marcadas` gets back its second sentence ("Si ya bajaste algo de la
+despensa a mano, no lo marques." / "If you already took something off the pantry by hand, leave it
+unticked.") and the template now shows it ONCE, in its own card above the candidate list, instead
+of once beside the button; `vacio` is now "No hay comidas con productos de tu despensa en esas
+fechas." / "No meals with pantry products in those dates."
+
+**Ruling 5, singular and plural.** `es.json`/`en.json` gain `comida.despensa.enviar.exito_one`
+("1 comida en camino a Hogar." / "1 meal on its way to Hogar."), the same `_one`-suffix convention
+`settings.lugares.conectado_one`/`history.periodo_excluido_one` already use; `comida.py` picks it
+at `enviadas == 1`, plural (`exito`) unchanged for every other count.
+
+**Tests, `tests/test_despensa_envio.py` (new, 13 methods):** `CandidatosPasadosTest` gains three
+(ruling 3 -- en sees `nombre_en`, es sees `nombre_es`, neither falls back to `nombre`, each via a
+comida_producto row inserted directly so the meal stays an unsent CANDIDATE rather than triggering
+`actualizar_para_comida`'s own immediate outbox write). A new route-level class,
+`EnviarPasadasRouteRulingsTest` (its own `_reset_web_db` helper, same precedent
+`tests/test_comida.py`'s own `PickerRouteTest` comment set for a route module whose test file is
+not in a slice's `touches`), covers rulings 1, 2, 4 and 5 over `TestClient`: two unchecked
+`name="marcar"` inputs on GET; a no-tick POST writes nothing and shows no success line; the short
+date+time row in es and en, and with `ts_local` absent; `explica` no longer repeats the tick
+sentence; `nota_marcadas` shown exactly once, above the list; the new `vacio` text; the singular
+and plural success lines.
+
+**Gate, and why this is BLOCKED.** `.venv/Scripts/python.exe -m unittest discover tests -t .`, run
+in 30 foreground chunks of about 10 dotted modules each (5 for the five `test_garmin_*` modules in
+two groups, 3 for `test_host_*`), reconciled against an independent collect-only count of 6574
+(`unittest.TestLoader().discover(...)`, counted without running) -- the chunks' own "Ran N tests"
+counts sum to exactly 6574. 2 of those 6574 went RED, both in `tests/test_comida.py`, OUTSIDE this
+slice's `touches`, neither a pre-existing red on `main` -- both the CORRECT new behaviour (rulings
+4 and 5) reaching an old assertion of the exact bytes this slice fixes, the same situation
+BODY-TEXTO-PULIDO-1 hit and recorded above:
+
+* `tests/test_comida.py:712` -- `EnviarPasadasRouteTest.test_empty_state_shown_with_no_candidates`
+  asserts the pre-ruling-4 literal `"No hay comidas sin enviar en ese rango de fechas."`.
+* `tests/test_comida.py:745` -- `EnviarPasadasRouteTest.test_post_shows_the_success_flash_on_redirect`
+  asserts the pre-ruling-5 literal `"1 comidas en camino a Hogar."` (no singular).
+
+Every other test in the module, and in the whole gate, is green, including this slice's own 13 new
+ones and `tests/test_i18n_paridad.py`/`tests/test_rendimiento.py` named in `touches`. The fix is a
+one-line literal update in each of the two tests above (the new `vacio` text; the singular "1
+comida..." text) -- never a logic change -- but `tests/test_comida.py` is not in this slice's
+`touches`, and the worker contract is explicit: a red whose fix needs a file outside `touches`
+stops BLOCKED naming it, after the whole gate has run. It has.
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+**BODY-DESPENSA-ENVIO-2-TESTS-FOLLOWUP**: update the two literal assertions above
+(`tests/test_comida.py:712,745`) to the new text, either as a `touches` amendment to this same
+slice or a tiny follow-up slice -- no other change needed, the other 6572 tests (and this slice's
+own 13 new ones) are green on this exact tree. Not merged; work committed on
+`feat/body-despensa-envio-2`, branch left in place.
+
+## BODY-DESPENSA-ENVIO-2.W -- the two ruling-7 literal assertions updated; merged (2026-11-30)
+
+ORCH-CARLOS-DELEGATES-TIER-1-1 authorised the merge. This continuation of BODY-DESPENSA-ENVIO-2
+(rulings 1-6 unchanged and binding) picks up its BODY-DESPENSA-ENVIO-2-TESTS-FOLLOWUP: on branch
+`feat/body-despensa-envio-2`, `tests/test_comida.py` -- outside ENVIO-2's own `touches` -- had two
+assertions still pinning the pre-ruling-4/5 bytes.
+
+* `tests/test_comida.py:712` (`EnviarPasadasRouteTest.test_empty_state_shown_with_no_candidates`):
+  `"No hay comidas sin enviar en ese rango de fechas."` -> `"No hay comidas con productos de tu
+  despensa en esas fechas."`, copied from `body/i18n/es.json`'s `comida.despensa.enviar.vacio`
+  (ENVIO-2's ruling 4).
+* `tests/test_comida.py:745` (`EnviarPasadasRouteTest.test_post_shows_the_success_flash_on_redirect`):
+  `"1 comidas en camino a Hogar."` -> `"1 comida en camino a Hogar."`, copied from
+  `body/i18n/es.json`'s `comida.despensa.enviar.exito_one` (ENVIO-2's ruling 5).
+
+No product file changed; both assertions now check the exact new string, not a loosened match.
+
+**Gate**: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 29 foreground chunks
+(the five `test_garmin_*` modules in two groups, the four `test_host_*` modules in one, the rest in
+chunks of 10), reconciled against an independent collect-only count of 6574
+(`unittest.TestLoader().discover(...)`, counted without running) -- the chunks' own "Ran N tests"
+counts sum to exactly 6574. Every chunk OK, including `tests/test_comida.py` (both updated
+assertions) and this slice's inherited `tests/test_despensa_envio.py` (13 methods).
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-despensa-envio-2`
+deleted.

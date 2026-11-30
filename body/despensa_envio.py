@@ -260,10 +260,14 @@ def borrar_para_comida(conn: sqlite3.Connection, comida_id: int) -> None:
 
 # ---- "Enviar comidas pasadas" (ruling 7) -----------------------------------------------------
 
-def _pantry_items(conn: sqlite3.Connection, hogar_id: str) -> list[dict]:
+def _pantry_items(conn: sqlite3.Connection, hogar_id: str, lang: str) -> list[dict]:
     """Every pantry item's own `id` here is Hogar's own item id (origen_ref), the SAME number
     space `_lineas_despensa_de_comida` above sends in a proposal's `usados` -- never producto's
-    own local primary key, which would name the wrong item once it reaches Hogar."""
+    own local primary key, which would name the wrong item once it reaches Hogar.
+
+    Ruling 3 (BODY-DESPENSA-ENVIO-2): the name shown is the one for the person's own language,
+    falling back to the plain `nombre` when that one is empty -- never the OTHER language, which
+    `nombres_norm` (matching) already covers through all four names regardless."""
     filas = conn.execute(
         "SELECT origen_ref, nombre, nombre_es, nombre_en, alias FROM producto "
         "WHERE hogar_id = ? AND origen = 'despensa'",
@@ -277,7 +281,8 @@ def _pantry_items(conn: sqlite3.Connection, hogar_id: str) -> list[dict]:
             continue
         alias = json.loads(f["alias"]) if f["alias"] else []
         nombres = [n for n in (f["nombre"], f["nombre_es"], f["nombre_en"], *alias) if n]
-        out.append({"id": item_id, "nombre_mostrado": f["nombre"], "nombres_norm": [_normalizar(n) for n in nombres]})
+        nombre_mostrado = (f["nombre_en"] or f["nombre"]) if lang == "en" else (f["nombre_es"] or f["nombre"])
+        out.append({"id": item_id, "nombre_mostrado": nombre_mostrado, "nombres_norm": [_normalizar(n) for n in nombres]})
     return out
 
 
@@ -345,15 +350,15 @@ def candidatos_pasados(conn: sqlite3.Connection, person_id: int, desde: date, ha
     """Ruling 7's preview: every meal from `desde` through `hasta` with NO outbox row at all that
     yields at least one matched line. Each item carries its own ready-to-send lines (hidden in a
     form field by the caller) so the POST never re-derives them a second, possibly different, way."""
+    lang = conn.execute("SELECT language FROM person WHERE id = ?", (person_id,)).fetchone()["language"]
     hogar = household.household_of(conn, person_id)
-    items = _pantry_items(conn, hogar.id) if hogar is not None else []
+    items = _pantry_items(conn, hogar.id, lang) if hogar is not None else []
     filas = conn.execute(
         "SELECT id, day, ts_local, descripcion, momento FROM comida WHERE person_id = ? "
         "AND day BETWEEN ? AND ? AND id NOT IN (SELECT comida_id FROM comida_despensa_envio) "
         "ORDER BY day, COALESCE(ts_local, '')",
         (person_id, desde.isoformat(), hasta.isoformat()),
     ).fetchall()
-    lang = conn.execute("SELECT language FROM person WHERE id = ?", (person_id,)).fetchone()["language"]
     nombres_items = {it["id"]: it["nombre_mostrado"] for it in items}
     out = []
     for f in filas:
