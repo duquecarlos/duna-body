@@ -15,7 +15,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi.testclient import TestClient
 
-from body import config, db, despensa_llave, garmin_cuenta, web
+from body import config, db, despensa_llave, garmin_cuenta, mudanza, web
 
 TOKEN_KEY_HEX = "33" * 32
 
@@ -184,6 +184,46 @@ class GarminCifradoCompatibleTest(unittest.TestCase):
         )
         self.conn.commit()
         self.assertEqual(garmin_cuenta.leer(self.conn, 1), "a-pre-refactor-token")
+
+
+class MudanzaTest(unittest.TestCase):
+    """Ruling 1 (ORCH-CARLOS-DELEGATES-TIER-1-1): a key encrypted under one host's BODY_TOKEN_KEY is
+    not portable and is never moved, exactly like garmin_cuenta's token."""
+
+    def setUp(self):
+        self._orig_home, self._orig_db = config.BODY_HOME, config.DB_PATH
+        self.tmp = Path(tempfile.mkdtemp(dir=TMP, prefix="body-despensa-mudanza-"))
+        config.BODY_HOME = self.tmp
+        config.DB_PATH = self.tmp / "host.db"
+        self.source_path = self.tmp / "pc.db"
+        patcher = mock.patch.dict(os.environ, {garmin_cuenta.KEY_ENV: TOKEN_KEY_HEX})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        config.BODY_HOME, config.DB_PATH = self._orig_home, self._orig_db
+
+    def test_despensa_llave_is_skipped_and_no_row_moves(self):
+        source = db.connect(path=self.source_path)
+        db.init(source)
+        despensa_llave.guardar(source, db.DEFAULT_PERSON_ID, LLAVE_DEMO)
+        source.commit()
+        source.close()
+
+        reports, ok = mudanza.importar(self.source_path, "sub-despensa-mudanza-test", apply=True)
+        self.assertTrue(ok)
+        by_name = {r.name: r for r in reports}
+        self.assertTrue(by_name["despensa_llave"].skipped_table)
+        self.assertIsNone(by_name["despensa_llave"].counts)
+        self.assertEqual(
+            mudanza.SKIPPED_TABLES["despensa_llave"],
+            "key (encrypted under the source host's BODY_TOKEN_KEY; never moved -- the person "
+            "pastes it again)",
+        )
+
+        dest = db.connect()
+        self.addCleanup(dest.close)
+        self.assertEqual(dest.execute("SELECT COUNT(*) FROM despensa_llave").fetchone()[0], 0)
 
 
 client = TestClient(web.app, follow_redirects=False)

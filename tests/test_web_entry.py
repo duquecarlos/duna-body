@@ -132,6 +132,8 @@ class RouteSetTest(unittest.TestCase):
         ("/settings/aplicar_mcp", ("POST",)),  # BODY-MCP-APLICAR-1-B
         ("/settings/comidas_compartidas", ("POST",)),  # BODY-COMIDA-COMPARTIDA-1
         ("/settings/compartir", ("POST",)),
+        ("/settings/despensa", ("POST",)),  # ORCH-CARLOS-DELEGATES-TIER-1-1
+        ("/settings/despensa/quitar", ("POST",)),  # ORCH-CARLOS-DELEGATES-TIER-1-1
         ("/settings/language", ("POST",)),
         ("/settings/nutriente/proponer", ("POST",)),  # BODY-NUTRIENTE-OBJETIVO-1
         ("/settings/nutriente/propuestas/{propuesta_id}/aplicar", ("POST",)),  # BODY-NUTRIENTE-OBJETIVO-1
