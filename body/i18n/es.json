@@ -1764,6 +1764,7 @@
   "cuerpo.giro.estado.subentrenado": "Poco trabajo estas semanas",
   "cuerpo.giro.estado.sobrecargado": "Más carga de lo normal",
   "cuerpo.giro.estado.sin_datos": "Sin datos de entreno",
+  "cuerpo.giro.estado.historial_corto": "Aún no hay historial suficiente para comparar",
   "cuerpo.giro.estado.no_medido": "Body aún no mide este músculo",
   "cuerpo.giro.region.triceps": "Tríceps",
   "cuerpo.giro.region.antebrazos": "Antebrazos",

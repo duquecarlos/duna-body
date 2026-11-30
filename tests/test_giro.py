@@ -268,10 +268,12 @@ class ConstruirEstadosTest(unittest.TestCase):
 
 
 class ColoresTest(unittest.TestCase):
-    """Ruling 5: the mock's own rgb values; sin_datos and no_medido both untinted."""
+    """Ruling 5: the mock's own rgb values; sin_datos and no_medido both untinted.
+    BODY-DESPENSA-PULIDO-1 ruling 4: historial_corto untinted too -- no comparison, no judgement."""
 
-    def test_four_tinted_states_two_untinted(self):
+    def test_four_tinted_states_three_untinted(self):
         self.assertIsNone(giro.COLORES["sin_datos"])
+        self.assertIsNone(giro.COLORES["historial_corto"])
         self.assertIsNone(giro.COLORES["no_medido"])
         for estado in ("en_rango", "recuperando", "subentrenado", "sobrecargado"):
             self.assertIsInstance(giro.COLORES[estado], tuple)
@@ -294,7 +296,7 @@ class EtiquetasTest(unittest.TestCase):
         for lang in ("es", "en"):
             textos = giro.etiquetas_estado(_T(lang))
             self.assertEqual(set(textos), {"en_rango", "recuperando", "subentrenado", "sobrecargado",
-                                            "sin_datos", "no_medido"})
+                                            "sin_datos", "historial_corto", "no_medido"})
             for estado, texto in textos.items():
                 self.assertTrue(texto.strip(), estado)
 

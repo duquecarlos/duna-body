@@ -1764,6 +1764,7 @@
   "cuerpo.giro.estado.subentrenado": "Little work these weeks",
   "cuerpo.giro.estado.sobrecargado": "More load than usual",
   "cuerpo.giro.estado.sin_datos": "No training data",
+  "cuerpo.giro.estado.historial_corto": "Not enough history to compare yet",
   "cuerpo.giro.estado.no_medido": "Body doesn't track this muscle yet",
   "cuerpo.giro.region.triceps": "Triceps",
   "cuerpo.giro.region.antebrazos": "Forearms",
