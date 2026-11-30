@@ -19,10 +19,13 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from tests._db import open_conn
 
-from body import db, despensa_envio, despensa_llave, garmin_cuenta
+from fastapi.testclient import TestClient
+
+from body import config, db, despensa_envio, despensa_llave, garmin_cuenta, identity, web
 
 TOKEN_KEY_HEX = "55" * 32
 LLAVE_DEMO = "llave-de-prueba-envio-1"
+client = TestClient(web.app, follow_redirects=False)
 
 
 def _conn(case: unittest.TestCase, name: str = "a.db"):
@@ -310,6 +313,43 @@ class CandidatosPasadosTest(unittest.TestCase):
         candidatos = despensa_envio.candidatos_pasados(conn2, 1, date(2026, 11, 20), date(2026, 11, 30))
         self.assertEqual(candidatos, [])
 
+    # ---- BODY-DESPENSA-ENVIO-2 ruling 3: item names in the person's own language -------------
+
+    def _comida_sin_outbox(self, descripcion: str) -> int:
+        """Inserts the comida_producto line directly (bypassing crear_comida's own `productos`
+        hook into the outbox) so the meal stays a past-meals CANDIDATE instead of being written
+        straight to comida_despensa_envio -- same technique as
+        test_a_despensa_product_line_is_a_candidate above."""
+        comida_id = db.crear_comida(
+            self.conn, 1, "2026-11-25", [{"metric_key": "protein_g", "amount": 10.0, "estimado": False}],
+            descripcion, productos=None)
+        self.conn.execute(
+            "INSERT INTO comida_producto (comida_id, producto_id, cantidad, unidad, created_at) "
+            "VALUES (?, ?, 2.0, 'unidad', '2026-01-01T00:00:00+00:00')", (comida_id, self.huevos))
+        self.conn.commit()
+        return comida_id
+
+    def test_item_name_shown_in_english_when_person_is_english(self):
+        self.conn.execute("UPDATE producto SET nombre_es = 'Huevos', nombre_en = 'Eggs' WHERE id = ?",
+                           (self.huevos,))
+        self.conn.execute("UPDATE person SET language = 'en' WHERE id = 1")
+        comida_id = self._comida_sin_outbox("ate eggs")
+        candidatos = despensa_envio.candidatos_pasados(self.conn, 1, date(2026, 11, 20), date(2026, 11, 30))
+        self.assertEqual([c["items"] for c in candidatos if c["comida_id"] == comida_id], [["Eggs"]])
+
+    def test_item_name_shown_in_spanish_when_person_is_spanish(self):
+        self.conn.execute(
+            "UPDATE producto SET nombre_es = 'Huevos frescos', nombre_en = 'Eggs' WHERE id = ?",
+            (self.huevos,))
+        comida_id = self._comida_sin_outbox("huevos")
+        candidatos = despensa_envio.candidatos_pasados(self.conn, 1, date(2026, 11, 20), date(2026, 11, 30))
+        self.assertEqual([c["items"] for c in candidatos if c["comida_id"] == comida_id], [["Huevos frescos"]])
+
+    def test_item_with_neither_translation_falls_back_to_nombre(self):
+        comida_id = self._comida_sin_outbox("huevos")
+        candidatos = despensa_envio.candidatos_pasados(self.conn, 1, date(2026, 11, 20), date(2026, 11, 30))
+        self.assertEqual([c["items"] for c in candidatos if c["comida_id"] == comida_id], [["Huevos"]])
+
 
 class EnviarPasadasTest(unittest.TestCase):
     def setUp(self):
@@ -535,6 +575,137 @@ class EstadoDiaTest(unittest.TestCase):
         for key in despensa_envio._ESTADOS_DIA_TEXTO.values():
             self.assertIn(key, es, f"{key} missing from es.json")
             self.assertIn(key, en, f"{key} missing from en.json")
+
+
+def _reset_web_db(tc: unittest.TestCase):
+    """BODY-DESPENSA-ENVIO-2: /comida/despensa/enviar's own route-level checks (rulings 1, 2, 4
+    and 5) live here rather than in tests/test_comida.py, which is not in this slice's `touches`
+    -- the same precedent that file's own PickerRouteTest comment set for a route module whose
+    test file is not touched."""
+    orig = config.DB_PATH
+    tc.addCleanup(lambda: setattr(config, "DB_PATH", orig))
+    tc.addCleanup(web.app.dependency_overrides.clear)
+    config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / "despensa-envio-web.db"
+    conn = db.connect()
+    tc.addCleanup(conn.close)
+    db.init(conn)
+    conn.commit()
+    web.app.dependency_overrides[identity.current_person_id] = lambda: 1
+    return conn
+
+
+class EnviarPasadasRouteRulingsTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = _reset_web_db(self)
+        patcher = mock.patch.dict(os.environ, {garmin_cuenta.KEY_ENV: TOKEN_KEY_HEX})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        _hogar(self.conn, "hogar-1", 1)
+        _elegible(self.conn)
+        now = "2026-01-01T00:00:00+00:00"
+        self.conn.execute(
+            "INSERT INTO producto (hogar_id, origen, origen_ref, nombre, nombre_es, nombre_en, "
+            "en_despensa, created_at) VALUES ('hogar-1', 'despensa', '10', 'Huevos', 'Huevos', "
+            "'Eggs', 1, ?)", (now,))
+        self.conn.commit()
+
+    # ---- ruling 1: unchecked by default --------------------------------------------------------
+
+    def test_get_shows_two_unchecked_checkboxes(self):
+        db.crear_comida(self.conn, 1, "2026-11-01",
+                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+        db.crear_comida(self.conn, 1, "2026-11-02",
+                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi mas huevos")
+        self.conn.commit()
+        r = client.get("/comida/despensa/enviar?desde=2026-10-25")
+        self.assertEqual(r.text.count('name="marcar"'), 2)
+        self.assertNotIn("checked", r.text)
+
+    def test_post_with_nothing_ticked_writes_nothing_and_shows_no_success_line(self):
+        db.crear_comida(self.conn, 1, "2026-11-01",
+                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+        self.conn.commit()
+        r = client.post("/comida/despensa/enviar", data={"desde": "2026-10-25"})
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0], 0)
+        page = client.get(r.headers["location"])
+        self.assertNotIn("en camino a Hogar", page.text)
+
+    # ---- ruling 2: date and time, in the person's language -------------------------------------
+
+    def test_row_shows_short_date_and_time_in_spanish(self):
+        db.crear_comida(self.conn, 1, "2026-11-28",
+                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos",
+                         ts_local="2026-11-28T08:15:00")
+        self.conn.commit()
+        r = client.get("/comida/despensa/enviar?desde=2026-11-20")
+        self.assertIn("28 nov 2026&nbsp;· 08:15&nbsp;— comi huevos", r.text)
+
+    def test_row_shows_short_date_and_time_in_english(self):
+        self.conn.execute("UPDATE person SET language = 'en' WHERE id = 1")
+        self.conn.commit()
+        db.crear_comida(self.conn, 1, "2026-11-28",
+                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "ate eggs",
+                         ts_local="2026-11-28T08:15:00")
+        self.conn.commit()
+        r = client.get("/comida/despensa/enviar?desde=2026-11-20")
+        self.assertIn("28 Nov 2026&nbsp;· 08:15&nbsp;— ate eggs", r.text)
+
+    def test_row_with_no_ts_local_omits_the_time(self):
+        db.crear_comida(self.conn, 1, "2026-11-28",
+                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+        self.conn.commit()
+        r = client.get("/comida/despensa/enviar?desde=2026-11-20")
+        self.assertIn("28 nov 2026&nbsp;— comi huevos", r.text)
+        self.assertNotIn("28 nov 2026&nbsp;· ", r.text)
+
+    # ---- ruling 4: the words -------------------------------------------------------------------
+
+    def test_explica_no_longer_repeats_the_tick_sentence(self):
+        r = client.get("/comida/despensa/enviar")
+        self.assertIn(
+            "Elige comidas que ya registraste y pide a Hogar que las descuente de tu despensa.", r.text)
+        self.assertNotIn("Solo se envían las que marques abajo.", r.text)
+
+    def test_nota_marcadas_shown_once_above_the_list(self):
+        db.crear_comida(self.conn, 1, "2026-11-01",
+                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+        self.conn.commit()
+        r = client.get("/comida/despensa/enviar?desde=2026-10-25")
+        nota = "Solo se envían las que marques. Si ya bajaste algo de la despensa a mano, no lo marques."
+        self.assertEqual(r.text.count(nota), 1)
+        self.assertLess(r.text.index(nota), r.text.index('name="marcar"'))
+
+    def test_empty_state_text(self):
+        r = client.get("/comida/despensa/enviar")
+        self.assertIn("No hay comidas con productos de tu despensa en esas fechas.", r.text)
+
+    # ---- ruling 5: singular and plural -----------------------------------------------------------
+
+    def test_success_line_is_singular_for_one_meal(self):
+        comida_id = db.crear_comida(self.conn, 1, "2026-11-01",
+                                     [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+        self.conn.commit()
+        lineas_json = '[{"item_id": 10, "cantidad": null, "unidad": null, "se_acabo": false}]'
+        r = client.post("/comida/despensa/enviar", data={
+            "marcar": [str(comida_id)], f"lineas_{comida_id}": lineas_json,
+        })
+        page = client.get(r.headers["location"])
+        self.assertIn("1 comida en camino a Hogar.", page.text)
+        self.assertNotIn("1 comidas en camino a Hogar.", page.text)
+
+    def test_success_line_stays_plural_for_more_than_one_meal(self):
+        ids = [db.crear_comida(self.conn, 1, day,
+                                [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+               for day in ("2026-11-01", "2026-11-02")]
+        self.conn.commit()
+        lineas_json = '[{"item_id": 10, "cantidad": null, "unidad": null, "se_acabo": false}]'
+        data = {"marcar": [str(i) for i in ids]}
+        for i in ids:
+            data[f"lineas_{i}"] = lineas_json
+        r = client.post("/comida/despensa/enviar", data=data)
+        page = client.get(r.headers["location"])
+        self.assertIn("2 comidas en camino a Hogar.", page.text)
 
 
 if __name__ == "__main__":
