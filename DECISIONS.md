@@ -39302,3 +39302,9 @@ No health figure, password, token or key value appears above or in any commit on
 Committed as `42d55c7` (WIP, the account-switch park point) and `6513a70` (this continuation, ruling
 8) on `feat/body-despensa-envio-1`; merged `--no-ff` into `main`; merge sha recorded in the next
 line. Branch deleted.
+
+Merged `--no-ff` into `main` at `d8ce04de9c5c2d08ac3e2ba7af1f135aa1aeb9bc`; merge tree
+`0c9e1f0648efb239e9810ffea559770fd003c74c` equals the branch tip's own tree, proving the merge
+carried the diff with no changes. `feat/body-despensa-envio-1` deleted.
+
+The "Open follow-up" above is named `BODY-DESPENSA-SE-ACABO-INPUT-1`.
