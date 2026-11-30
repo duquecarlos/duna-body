@@ -39156,3 +39156,32 @@ condition its own text never mentions.
 No health figure, password, token or key value appears above or in any commit on this branch.
 
 Work is committed on `feat/body-despensa-lector-1`, not merged, branch left in place.
+
+## BODY-DESPENSA-LECTOR-1-M -- approved by the orchestrator under ORCH-CARLOS-DELEGATES-TIER-1-1;
+schema reviewed; merged (2026-11-30)
+
+Finishes BODY-DESPENSA-LECTOR-1 above, under its own approval: ORCH-CARLOS-DELEGATES-TIER-1-1. The
+orchestrator reviewed `body/db.py`'s `_migrate` diff and the schema change the prior slice's own
+AWAITING_APPROVAL stop named but its approval-reason never covered: two additive, nullable columns
+on `despensa_llave` (`completa_en`, this person's own last FULL read date; `reintentar_despues_de`,
+a 503's own backoff instant), owned by `body/despensa_llave.py` alone, carrying no health figure
+and no key. Both deviations the prior entry recorded are accepted: Hogar's own `actualizado_en` is
+stored in `producto.sincronizado_en` with no new `producto` column; the per-person sync state stays
+on `despensa_llave` rather than a new person table (which would have needed a `privacidad.py`
+classification outside this slice's own `touches`); `estado_en` is reused as the throttle's own
+last-attempt time. The three customer strings ("En tu despensa"/"In your pantry"; "Despensa no
+conectada"/"Pantry not connected"; "Conectala en Ajustes"/"Connect it in Settings") are approved as
+committed.
+
+`main` had not moved since `feat/body-despensa-lector-1`'s own base (`4377e40b11a07ddecee8df7c
+87f124ef56864ee7`), so the tree to merge is exactly the tree the prior slice's own gate already
+measured green at 6468/6468 (30 chunks reconciled). Per this slice's own ruling, a single smoke
+check was run once in the foreground instead of the whole gate: `.venv/Scripts/python.exe -m
+unittest tests.test_despensa_adapter tests.test_despensa_llave tests.test_migraciones tests.
+test_mudanza tests.test_web_entry tests.test_productos tests.test_get_sin_escritura` -- 222 tests,
+OK (no failure, no error).
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+Committed on `feat/body-despensa-lector-1`, merged `--no-ff` into `main`; merge sha recorded in the
+next line.
