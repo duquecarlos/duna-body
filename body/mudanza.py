@@ -86,6 +86,7 @@ SKIPPED_TABLES = {
     "metric_def": "catalog",
     "period_kind": "catalog",
     "bloque_tipo": "catalog",
+    "plan_cancelacion_motivo": "catalog",
     "precio_modelo": "catalog",
     "sesion": "session",
     "inicio_sesion": "session",
