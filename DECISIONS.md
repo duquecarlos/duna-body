@@ -39426,7 +39426,7 @@ fechas." / "No meals with pantry products in those dates."
 `settings.lugares.conectado_one`/`history.periodo_excluido_one` already use; `comida.py` picks it
 at `enviadas == 1`, plural (`exito`) unchanged for every other count.
 
-**Tests, `tests/test_despensa_envio.py` (new, 18 methods):** `CandidatosPasadosTest` gains three
+**Tests, `tests/test_despensa_envio.py` (new, 13 methods):** `CandidatosPasadosTest` gains three
 (ruling 3 -- en sees `nombre_en`, es sees `nombre_es`, neither falls back to `nombre`, each via a
 comida_producto row inserted directly so the meal stays an unsent CANDIDATE rather than triggering
 `actualizar_para_comida`'s own immediate outbox write). A new route-level class,
@@ -39452,7 +39452,7 @@ BODY-TEXTO-PULIDO-1 hit and recorded above:
 * `tests/test_comida.py:745` -- `EnviarPasadasRouteTest.test_post_shows_the_success_flash_on_redirect`
   asserts the pre-ruling-5 literal `"1 comidas en camino a Hogar."` (no singular).
 
-Every other test in the module, and in the whole gate, is green, including this slice's own 18 new
+Every other test in the module, and in the whole gate, is green, including this slice's own 13 new
 ones and `tests/test_i18n_paridad.py`/`tests/test_rendimiento.py` named in `touches`. The fix is a
 one-line literal update in each of the two tests above (the new `vacio` text; the singular "1
 comida..." text) -- never a logic change -- but `tests/test_comida.py` is not in this slice's
@@ -39464,5 +39464,5 @@ No health figure, password, token or key value appears above or in any commit on
 **BODY-DESPENSA-ENVIO-2-TESTS-FOLLOWUP**: update the two literal assertions above
 (`tests/test_comida.py:712,745`) to the new text, either as a `touches` amendment to this same
 slice or a tiny follow-up slice -- no other change needed, the other 6572 tests (and this slice's
-own 18 new ones) are green on this exact tree. Not merged; work committed on
+own 13 new ones) are green on this exact tree. Not merged; work committed on
 `feat/body-despensa-envio-2`, branch left in place.
