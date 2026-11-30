@@ -68,6 +68,13 @@ def _plan_hecho(conn, person_id: int, day: str) -> None:
         (person_id, day))
 
 
+def _plan_cancelado(conn, person_id: int, day: str) -> int:
+    cur = conn.execute(
+        "INSERT INTO plan (person_id, day, title, status, ejercicios_json) VALUES (?, ?, 'ZZ', 'proposed', '[]')",
+        (person_id, day))
+    return cur.lastrowid
+
+
 # Three invented ISO weeks, Monday to Sunday.
 START = "2026-01-05"       # Monday, week 1
 DEADLINE = "2026-01-25"    # Sunday, week 3
@@ -184,6 +191,17 @@ class EntrenoCountsPlanSessionsDoneTest(unittest.TestCase):
         conn.commit()
         out = registro_cobertura.cobertura(conn, PERSON_A, gid, hasta=date(2026, 1, 25))
         self.assertTrue(out["streams"]["entreno"]["sin_uso"])
+
+    def test_a_cancelled_plan_session_never_counts_as_done(self):
+        """BODY-PLAN-MOVER-1 ruling 2: `status = 'done'`'s own equality check already excludes
+        'skipped' -- cancelar_sesion_plan sets the SAME status a person never confuses with done."""
+        conn = _mkconn(self)
+        gid = _milestone(conn, PERSON_A, START, DEADLINE)
+        plan_id = _plan_cancelado(conn, PERSON_A, "2026-01-14")  # week 2, no activity row at all
+        conn.commit()
+        db.cancelar_sesion_plan(conn, PERSON_A, plan_id, "turno", origen="persona")
+        out = registro_cobertura.cobertura(conn, PERSON_A, gid, hasta=date(2026, 1, 25))
+        self.assertTrue(out["streams"]["entreno"]["sin_uso"])  # week 2's Monday NOT covered
 
 
 class WeeklyStreamAnyWeekdayTest(unittest.TestCase):

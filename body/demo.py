@@ -1694,6 +1694,39 @@ def _seed_plan_hoy(conn, anchor: date, person_id: int, idioma: str) -> int:
     return 1
 
 
+# BODY-PLAN-MOVER-1 ruling 7: two invented titles for the moved/cancelled demo rows below -- the
+# move keeps "Gimnasio"/"Gym" (just moved later), the cancel is a session that never happens.
+_PLAN_MOVER_ORIGEN_TITLE = {"es": "Gimnasio", "en": "Gym"}
+_PLAN_CANCELAR_TITLE = {"es": "Natación", "en": "Swimming"}
+
+
+def _seed_plan_mover(conn, db, anchor: date, person_id: int, idioma: str) -> dict:
+    """BODY-PLAN-MOVER-1 ruling 7: one MOVED row and one CANCELLED row, invented, through the real
+    writers (db.mover_sesion_plan/db.cancelar_sesion_plan) rather than a hand-written INSERT of
+    their own movido_*/cancelado_* columns, so the later screen slice (BODY-PLAN-MOVER-SCREEN-1)
+    renders the exact shapes those writers actually produce. Days are chosen well clear of every
+    other plan row this seed inserts (`_seed_plan_hoy`'s own `anchor`, `_seed_plan_horizonte`'s own
+    martes/jueves of `anchor_monday`), so neither write ever collides."""
+    origen_day = (anchor + timedelta(10)).isoformat()
+    destino_day = (anchor + timedelta(11)).isoformat()
+    cancelado_day = (anchor + timedelta(12)).isoformat()
+    cur = conn.execute(
+        "INSERT INTO plan (person_id, day, time, title, status) VALUES (?, ?, ?, ?, 'proposed')",
+        (person_id, origen_day, "18:00", _PLAN_MOVER_ORIGEN_TITLE[idioma]),
+    )
+    movido_id = cur.lastrowid
+    conn.commit()
+    db.mover_sesion_plan(conn, person_id, movido_id, destino_day, "07:00", origen="persona")
+    cur2 = conn.execute(
+        "INSERT INTO plan (person_id, day, time, title, status) VALUES (?, ?, ?, ?, 'proposed')",
+        (person_id, cancelado_day, "19:00", _PLAN_CANCELAR_TITLE[idioma]),
+    )
+    cancelado_id = cur2.lastrowid
+    conn.commit()
+    db.cancelar_sesion_plan(conn, person_id, cancelado_id, "turno", origen="persona")
+    return {"movido_id": movido_id, "cancelado_id": cancelado_id}
+
+
 # BODY-MOCK-R2-HOY-1 ruling 8: "a shift today" -- BODY-DEMO-TURNOS-1 always leaves the last 7 days
 # (today included) in a PROPOSED batch, never confirmed, so without this Hoy's "day ahead" card
 # would have no shift to show on any given run. A confirmed 'day' shift, regardless of where the
@@ -1935,6 +1968,7 @@ def _seed(conn, *, dias: int, idioma: str, today: date | None = None) -> dict[st
     _seed_noche_inusual(conn, db, baselines, anchor, person_id)
     _seed_captura_sueno(conn, db, captura_sueno, anchor, person_id)
     planes_hoy = _seed_plan_hoy(conn, anchor, person_id, idioma)
+    plan_mover = _seed_plan_mover(conn, db, anchor, person_id, idioma)
 
     practicas_count, practica_pasos_id = _seed_practicas(conn, practicas, person_id, idioma)
     viajes_lugares = _seed_lugares(conn, person_id, anchor)
@@ -1968,7 +2002,8 @@ def _seed(conn, *, dias: int, idioma: str, today: date | None = None) -> dict[st
         "recuperacion_actividades": recuperacion_rows,
         "turno_fc_turnos": turno_fc_turnos, "sueno_fc_noches": sueno_fc_noches,
         "despertar_correcciones": despertar_correcciones,
-        "planes_hoy": planes_hoy, "desplazamiento_dias": desplazamiento_dias,
+        "planes_hoy": planes_hoy, "plan_mover_id": plan_mover["movido_id"],
+        "plan_cancelar_id": plan_mover["cancelado_id"], "desplazamiento_dias": desplazamiento_dias,
         "comidas_compartidas_pendientes": comidas_compartidas_pendientes,
         "practicas": practicas_count,
         "viajes_lugares": viajes_lugares,

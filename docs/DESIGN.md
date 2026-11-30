@@ -203,6 +203,16 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     reader needs (a flag, a JSON rule); the reader is ONE interpreter of that shape. Adding a new one later is a
     row and its i18n strings, never a new `if`/`elif` branch or a new CHECK value.*
 
+21. **A planned session moves, cancels or swaps -- never forks into a second row** (BODY-PLAN-MOVER-1,
+    ORCH-CARLOS-DELEGATES-TIER-1-1). *Moving a session to another day/time, cancelling it with a reason, or
+    swapping it for a different session the same day are each the SAME row, updated in place -- the row Hoy,
+    the week card and every other reader already follow, with no second record to go stale. A cancel sets the
+    existing "skipped" state, never a new one, with the reason from a short closed list (shift change, injury,
+    travel, feeling unwell, other) -- a vocabulary, rule 20's own pattern. All three are proposals: the
+    assistant drafts the card, the person approves it, nothing is stored until then. In a household, writing
+    on a shared session this way is open to whoever shares it; writing on a person's own, unshared session is
+    not (the same guard Hoy's shared notes use).*
+
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with
 tabular numerals, no shadows, light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

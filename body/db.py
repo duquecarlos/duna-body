@@ -119,7 +119,8 @@ _PROPUESTA_AGENTE_COLUMNS = """
                          'proponer_plan', 'corregir_meta_plan', 'ampliar_plan', 'anotar_sesion',
                          'corregir_entreno', 'importar_desplazamiento', 'proponer_practica',
                          'corregir_despertar', 'registrar_dolor', 'corregir_fase', 'registrar_altitud',
-                         'crear_producto', 'proponer_meta_musculo', 'proponer_tipo_bloque')),
+                         'crear_producto', 'proponer_meta_musculo', 'proponer_tipo_bloque',
+                         'mover_sesion', 'cancelar_sesion', 'cambiar_sesion')),
     objetivo_id     INTEGER REFERENCES goal(id),
     antes_json      TEXT CHECK (antes_json IS NULL OR json_valid(antes_json)),
     despues_json    TEXT NOT NULL CHECK (json_valid(despues_json)),
@@ -613,6 +614,19 @@ CREATE TABLE IF NOT EXISTS plan (
     -- existing note, or no note at all) reads as "written for the person", the conservative
     -- reading; db.anotar_sesion_plan is still the one writer.
     nota_sesion_origen TEXT CHECK (nota_sesion_origen IS NULL OR nota_sesion_origen IN ('persona', 'hogar'))
+);
+
+-- BODY-PLAN-MOVER-1 ruling 2: why a planned session was cancelled -- a closed, seeded vocabulary
+-- like period_kind/bloque_tipo above, read by db.cancelar_sesion_plan's own activo check. A
+-- reason added later is one row here (and its own "plan_cancelacion_motivo.<clave>" i18n entry),
+-- never a code branch. `plan.cancelado_motivo` (added only via the guarded ALTER below, the same
+-- after-this-table-exists ordering BODY-ENTRENO-BLOQUE-TIPO-1's own goal.bloque_tipo ALTER
+-- relies on) is the one column that points at it.
+CREATE TABLE IF NOT EXISTS plan_cancelacion_motivo (
+    clave       TEXT PRIMARY KEY,
+    nombre_i18n TEXT NOT NULL,
+    orden       INTEGER NOT NULL,
+    activo      INTEGER NOT NULL DEFAULT 1 CHECK (activo IN (0, 1))
 );
 
 -- How much health data the assistant's tools may read for this person (wave 7, stage one).
@@ -1571,6 +1585,18 @@ BLOQUE_TIPOS = [
     ("mantenimiento", "bloque_tipo.mantenimiento", json.dumps({"modo": "plano", "factor": 0.8}), 1, 1, 3),
 ]
 
+# BODY-PLAN-MOVER-1 ruling 2 (ORCH-CARLOS-DELEGATES-TIER-1-1): the five seeded reasons, data like
+# PERIOD_KINDS/BLOQUE_TIPOS above -- (clave, nombre_i18n, orden, activo). A sixth reason later is
+# one more row here (and its own "plan_cancelacion_motivo.<clave>" i18n entry), never a code
+# branch.
+PLAN_CANCELACION_MOTIVOS = [
+    ("turno", "plan_cancelacion_motivo.turno", 0, 1),
+    ("lesion", "plan_cancelacion_motivo.lesion", 1, 1),
+    ("viaje", "plan_cancelacion_motivo.viaje", 2, 1),
+    ("malestar", "plan_cancelacion_motivo.malestar", 3, 1),
+    ("otro", "plan_cancelacion_motivo.otro", 4, 1),
+]
+
 
 def kind_excluye_del_rango(kind: str) -> bool:
     """BODY-PLAN-FASES-4 ruling 4: whether `kind` (any live PERIOD_KINDS row) leaves its days OUT of
@@ -1807,6 +1833,35 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE plan ADD COLUMN nota_sesion_origen TEXT "
             "CHECK (nota_sesion_origen IS NULL OR nota_sesion_origen IN ('persona', 'hogar'))"
+        )
+    # BODY-PLAN-MOVER-1 ruling 1: four additive, nullable columns -- MOVE updates the row in place
+    # (never a second record); the FIRST move keeps the original day/time in movido_desde_day/
+    # movido_desde_time, a later move never overwrites that original pair. Every existing plan row
+    # reads as never-moved (NULL), never backfilled.
+    if plcols and "movido_desde_day" not in plcols:
+        conn.execute("ALTER TABLE plan ADD COLUMN movido_desde_day TEXT")
+    if plcols and "movido_desde_time" not in plcols:
+        conn.execute("ALTER TABLE plan ADD COLUMN movido_desde_time TEXT")
+    if plcols and "movido_en" not in plcols:
+        conn.execute("ALTER TABLE plan ADD COLUMN movido_en TEXT")
+    if plcols and "movido_origen" not in plcols:
+        conn.execute(
+            "ALTER TABLE plan ADD COLUMN movido_origen TEXT "
+            "CHECK (movido_origen IS NULL OR movido_origen IN ('persona', 'hogar'))"
+        )
+    # BODY-PLAN-MOVER-1 ruling 2: three additive, nullable columns -- CANCEL sets the existing,
+    # unwritten status='skipped' CHECK value (never widened) and records why. Run after
+    # `plan_cancelacion_motivo` (cancelado_motivo's own REFERENCES target) already exists -- that
+    # table is created in SCHEMA, above, executed in full before this function ever runs, the same
+    # ordering BODY-ENTRENO-BLOQUE-TIPO-1's own goal.bloque_tipo ALTER relies on.
+    if plcols and "cancelado_en" not in plcols:
+        conn.execute("ALTER TABLE plan ADD COLUMN cancelado_en TEXT")
+    if plcols and "cancelado_motivo" not in plcols:
+        conn.execute("ALTER TABLE plan ADD COLUMN cancelado_motivo TEXT REFERENCES plan_cancelacion_motivo(clave)")
+    if plcols and "cancelado_origen" not in plcols:
+        conn.execute(
+            "ALTER TABLE plan ADD COLUMN cancelado_origen TEXT "
+            "CHECK (cancelado_origen IS NULL OR cancelado_origen IN ('persona', 'hogar'))"
         )
     # BODY-PLAN-ESQUEMA-1: two additive, nullable columns on old databases -- every existing goal
     # and experimento row reads as not-part-of-a-plan (NULL), never backfilled.
@@ -2327,6 +2382,13 @@ def _propuesta_agente_needs_tipo_bloque_rebuild(conn: sqlite3.Connection) -> boo
     return row is not None and "proponer_tipo_bloque" not in row[0]
 
 
+def _propuesta_agente_needs_plan_mover_rebuild(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'propuesta_agente'"
+    ).fetchone()
+    return row is not None and "mover_sesion" not in row[0]
+
+
 def _migrate_propuestas(conn: sqlite3.Connection) -> None:
     if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_rebuild(conn):
         _rebuild_propuesta_agente_table(conn)
@@ -2419,6 +2481,11 @@ def _migrate_propuestas(conn: sqlite3.Connection) -> None:
     # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: a twenty-second widening (proponer_tipo_bloque), same
     # reusable rebuild.
     if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_tipo_bloque_rebuild(conn):
+        _rebuild_propuesta_agente_table(conn)
+
+    # BODY-PLAN-MOVER-1 ruling 4: a twenty-third widening, all three new actions (mover_sesion,
+    # cancelar_sesion, cambiar_sesion) in ONE rebuild, same reusable rebuild.
+    if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_plan_mover_rebuild(conn):
         _rebuild_propuesta_agente_table(conn)
 
 
@@ -2756,6 +2823,13 @@ def init(conn: sqlite3.Connection) -> None:
         "INSERT OR IGNORE INTO bloque_tipo (clave, nombre_i18n, progresion_json, version, activo, orden) "
         "VALUES (?, ?, ?, ?, ?, ?)",
         BLOQUE_TIPOS,
+    )
+    # BODY-PLAN-MOVER-1 ruling 2: INSERT OR IGNORE, same reasoning as bloque_tipo above -- a
+    # person may have deactivated a reason; this seed never overwrites that, it only ensures the
+    # five rows exist on a fresh or upgraded database.
+    conn.executemany(
+        "INSERT OR IGNORE INTO plan_cancelacion_motivo (clave, nombre_i18n, orden, activo) VALUES (?, ?, ?, ?)",
+        PLAN_CANCELACION_MOTIVOS,
     )
     # One owner row so a single-person install works; no personal details.
     conn.execute(
@@ -5238,3 +5312,101 @@ def anotar_sesion_plan(conn: sqlite3.Connection, person_id: int, plan_id: int, n
             "WHERE id = ? AND person_id = ?",
             (nota, nota_en, status, origen, plan_id, person_id),
         )
+
+
+def _verificar_origen_plan_mover(fila: sqlite3.Row, origen: str) -> None:
+    """BODY-PLAN-MOVER-1 ruling 6 (ORCH-CARLOS-DELEGATES-TIER-1-1, the BODY-HOGAR-NOTA-SESION-
+    GUARD-1 shape): the household never moves, cancels or swaps a person's own session -- a write
+    with origen 'hogar' is refused unless `fila`'s own hogar_id is set (the plan row belongs to
+    the household). 'persona' (every caller in this slice) is always allowed."""
+    if origen == "hogar" and fila["hogar_id"] is None:
+        raise ValueError("origen: hogar cannot write a person-only plan row")
+
+
+def mover_sesion_plan(conn: sqlite3.Connection, person_id: int, plan_id: int, day: str, time: str | None = None,
+                       *, origen: str) -> None:
+    """BODY-PLAN-MOVER-1 ruling 1: the one writer of a MOVE -- updates `day`/`time` on the SAME
+    row, never a second record, so every other reader (all keyed on `day`) follows with no change.
+    The FIRST move keeps the original day/time in movido_desde_day/movido_desde_time; a later move
+    never overwrites that original pair. Refuses: a plan_id that is not this person's own, a done
+    row, a target day in the past, and a collision -- the target day already holding another
+    non-skipped plan row for this person (Hoy's own `!= 'skipped'` reader would then hide one of
+    the two)."""
+    fila = conn.execute(
+        "SELECT day, time, status, hogar_id, movido_desde_day, movido_desde_time FROM plan "
+        "WHERE id = ? AND person_id = ?", (plan_id, person_id),
+    ).fetchone()
+    if fila is None:
+        raise ValueError("plan_id: not this person's own plan")
+    _verificar_origen_plan_mover(fila, origen)
+    if fila["status"] == "done":
+        raise ValueError("plan_id: a done session cannot move")
+    hoy = fechas.hoy_local(person(conn, person_id)).isoformat()
+    if day < hoy:
+        raise ValueError("day: cannot move to a past day")
+    choque = conn.execute(
+        "SELECT 1 FROM plan WHERE person_id = ? AND day = ? AND status != 'skipped' AND id != ?",
+        (person_id, day, plan_id),
+    ).fetchone()
+    if choque is not None:
+        raise ValueError("day: another planned session already holds that day")
+    ya_movida = fila["movido_desde_day"] is not None
+    desde_day = fila["movido_desde_day"] if ya_movida else fila["day"]
+    desde_time = fila["movido_desde_time"] if ya_movida else fila["time"]
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with conn:
+        conn.execute(
+            "UPDATE plan SET day = ?, time = ?, movido_desde_day = ?, movido_desde_time = ?, "
+            "movido_en = ?, movido_origen = ? WHERE id = ? AND person_id = ?",
+            (day, time, desde_day, desde_time, now, origen, plan_id, person_id),
+        )
+
+
+def cancelar_sesion_plan(conn: sqlite3.Connection, person_id: int, plan_id: int, motivo: str, *,
+                          origen: str) -> None:
+    """BODY-PLAN-MOVER-1 ruling 2: the one writer of a CANCEL -- sets the existing, unwritten
+    `status = 'skipped'` CHECK value (the CHECK itself is never widened) and records why, through
+    `plan_cancelacion_motivo`'s own closed vocabulary. Refuses a plan_id that is not this person's
+    own, a done row, and an unknown or inactive `motivo`."""
+    fila = conn.execute(
+        "SELECT status, hogar_id FROM plan WHERE id = ? AND person_id = ?", (plan_id, person_id),
+    ).fetchone()
+    if fila is None:
+        raise ValueError("plan_id: not this person's own plan")
+    _verificar_origen_plan_mover(fila, origen)
+    if fila["status"] == "done":
+        raise ValueError("plan_id: a done session cannot be cancelled")
+    activo = conn.execute(
+        "SELECT 1 FROM plan_cancelacion_motivo WHERE clave = ? AND activo = 1", (motivo,)
+    ).fetchone()
+    if activo is None:
+        raise ValueError(f"motivo: unknown or inactive {motivo!r}")
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with conn:
+        conn.execute(
+            "UPDATE plan SET status = 'skipped', cancelado_en = ?, cancelado_motivo = ?, "
+            "cancelado_origen = ? WHERE id = ? AND person_id = ?",
+            (now, motivo, origen, plan_id, person_id),
+        )
+
+
+def cambiar_sesion_plan(conn: sqlite3.Connection, person_id: int, plan_id: int, titulo: str,
+                         ejercicios: list | None = None, *, origen: str) -> None:
+    """BODY-PLAN-MOVER-1 ruling 3: the one writer of a SWAP -- retitles the SAME row (gym becomes
+    yoga), updating `ejercicios_json` only when `ejercicios` is given (left out, or None, keeps the
+    row's current exercise list untouched); no new column -- the previous title lives in the
+    proposal's own despues_json for the audit, not in a column here. Refuses a plan_id that is not
+    this person's own."""
+    fila = conn.execute("SELECT hogar_id FROM plan WHERE id = ? AND person_id = ?", (plan_id, person_id)).fetchone()
+    if fila is None:
+        raise ValueError("plan_id: not this person's own plan")
+    _verificar_origen_plan_mover(fila, origen)
+    with conn:
+        if ejercicios is not None:
+            conn.execute(
+                "UPDATE plan SET title = ?, ejercicios_json = ? WHERE id = ? AND person_id = ?",
+                (titulo, json.dumps(ejercicios, ensure_ascii=False), plan_id, person_id),
+            )
+        else:
+            conn.execute("UPDATE plan SET title = ? WHERE id = ? AND person_id = ?",
+                         (titulo, plan_id, person_id))

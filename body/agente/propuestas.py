@@ -683,6 +683,167 @@ def _deshacer_anotar_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
                           antes["nota_sesion_en"], antes["status"], antes.get("nota_sesion_origen"))
 
 
+# -- mover_sesion / cancelar_sesion / cambiar_sesion (BODY-PLAN-MOVER-1: update-shaped like
+# anotar_sesion above -- this module calls db.mover_sesion_plan/cancelar_sesion_plan/
+# cambiar_sesion_plan directly, the one writers of their own plan columns; each undo here is a
+# direct UPDATE restoring the FULL pre-apply row state these writers themselves snapshotted into
+# antes, the same documented exception `registrar_entreno`'s own deshacer already uses, since
+# none of the three writers exposes a "restore to this exact prior state" call of its own) --------
+
+def _plan_mover_estado(conn: sqlite3.Connection, person_id: int, plan_id: int) -> dict | None:
+    fila = conn.execute(
+        "SELECT day, time, status, movido_desde_day, movido_desde_time, movido_en, movido_origen "
+        "FROM plan WHERE id = ? AND person_id = ?", (plan_id, person_id),
+    ).fetchone()
+    return dict(fila) if fila is not None else None
+
+
+def _drift_aplicar_mover_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    antes = json.loads(row["antes_json"])
+    despues = json.loads(row["despues_json"])
+    actual = _plan_mover_estado(conn, row["person_id"], despues["plan_id"])
+    if actual is None:
+        return True
+    esperado = {"day": antes["day"], "time": antes["time"], "status": antes["status"],
+                "movido_desde_day": antes["movido_desde_day"], "movido_desde_time": antes["movido_desde_time"],
+                "movido_en": antes["movido_en"], "movido_origen": antes["movido_origen"]}
+    if actual != esperado:
+        return True
+    hoy = fechas.hoy_local(db.person(conn, row["person_id"])).isoformat()
+    if despues["day"] < hoy:
+        return True
+    choque = conn.execute(
+        "SELECT 1 FROM plan WHERE person_id = ? AND day = ? AND status != 'skipped' AND id != ?",
+        (row["person_id"], despues["day"], despues["plan_id"]),
+    ).fetchone()
+    return choque is not None
+
+
+def _aplicar_mover_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    despues = json.loads(row["despues_json"])
+    db.mover_sesion_plan(conn, row["person_id"], despues["plan_id"], despues["day"], despues.get("time"),
+                          origen="persona")
+    actual = _plan_mover_estado(conn, row["person_id"], despues["plan_id"])
+    return {"movido_desde_day": actual["movido_desde_day"], "movido_desde_time": actual["movido_desde_time"],
+            "movido_en": actual["movido_en"]}
+
+
+def _drift_deshacer_mover_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    despues = json.loads(row["despues_json"])
+    actual = _plan_mover_estado(conn, row["person_id"], despues["plan_id"])
+    if actual is None:
+        return True
+    esperado = {"day": despues["day"], "time": despues.get("time"), "movido_desde_day": despues["movido_desde_day"],
+                "movido_desde_time": despues["movido_desde_time"], "movido_en": despues["movido_en"]}
+    actual_cmp = {"day": actual["day"], "time": actual["time"], "movido_desde_day": actual["movido_desde_day"],
+                  "movido_desde_time": actual["movido_desde_time"], "movido_en": actual["movido_en"]}
+    return actual_cmp != esperado
+
+
+def _deshacer_mover_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+    antes = json.loads(row["antes_json"])
+    despues = json.loads(row["despues_json"])
+    with conn:
+        conn.execute(
+            "UPDATE plan SET day = ?, time = ?, status = ?, movido_desde_day = ?, movido_desde_time = ?, "
+            "movido_en = ?, movido_origen = ? WHERE id = ? AND person_id = ?",
+            (antes["day"], antes["time"], antes["status"], antes["movido_desde_day"], antes["movido_desde_time"],
+             antes["movido_en"], antes["movido_origen"], despues["plan_id"], row["person_id"]),
+        )
+
+
+def _plan_cancelar_estado(conn: sqlite3.Connection, person_id: int, plan_id: int) -> dict | None:
+    fila = conn.execute(
+        "SELECT status, cancelado_en, cancelado_motivo, cancelado_origen FROM plan WHERE id = ? AND person_id = ?",
+        (plan_id, person_id),
+    ).fetchone()
+    return dict(fila) if fila is not None else None
+
+
+def _drift_aplicar_cancelar_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    antes = json.loads(row["antes_json"])
+    despues = json.loads(row["despues_json"])
+    actual = _plan_cancelar_estado(conn, row["person_id"], despues["plan_id"])
+    if actual is None:
+        return True
+    esperado = {"status": antes["status"], "cancelado_en": antes["cancelado_en"],
+                "cancelado_motivo": antes["cancelado_motivo"], "cancelado_origen": antes["cancelado_origen"]}
+    if actual != esperado:
+        return True
+    activo = conn.execute("SELECT 1 FROM plan_cancelacion_motivo WHERE clave = ? AND activo = 1",
+                           (despues["motivo"],)).fetchone()
+    return activo is None
+
+
+def _aplicar_cancelar_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    despues = json.loads(row["despues_json"])
+    db.cancelar_sesion_plan(conn, row["person_id"], despues["plan_id"], despues["motivo"], origen="persona")
+    actual = _plan_cancelar_estado(conn, row["person_id"], despues["plan_id"])
+    return {"cancelado_en": actual["cancelado_en"]}
+
+
+def _drift_deshacer_cancelar_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    despues = json.loads(row["despues_json"])
+    actual = _plan_cancelar_estado(conn, row["person_id"], despues["plan_id"])
+    if actual is None:
+        return True
+    esperado = {"status": "skipped", "cancelado_en": despues["cancelado_en"],
+                "cancelado_motivo": despues["motivo"], "cancelado_origen": "persona"}
+    return actual != esperado
+
+
+def _deshacer_cancelar_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+    antes = json.loads(row["antes_json"])
+    despues = json.loads(row["despues_json"])
+    with conn:
+        conn.execute(
+            "UPDATE plan SET status = ?, cancelado_en = ?, cancelado_motivo = ?, cancelado_origen = ? "
+            "WHERE id = ? AND person_id = ?",
+            (antes["status"], antes["cancelado_en"], antes["cancelado_motivo"], antes["cancelado_origen"],
+             despues["plan_id"], row["person_id"]),
+        )
+
+
+def _plan_cambiar_estado(conn: sqlite3.Connection, person_id: int, plan_id: int) -> dict | None:
+    fila = conn.execute("SELECT title, ejercicios_json FROM plan WHERE id = ? AND person_id = ?",
+                         (plan_id, person_id)).fetchone()
+    return dict(fila) if fila is not None else None
+
+
+def _drift_aplicar_cambiar_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    antes = json.loads(row["antes_json"])
+    despues = json.loads(row["despues_json"])
+    actual = _plan_cambiar_estado(conn, row["person_id"], despues["plan_id"])
+    return actual is None or actual != antes
+
+
+def _aplicar_cambiar_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+    despues = json.loads(row["despues_json"])
+    db.cambiar_sesion_plan(conn, row["person_id"], despues["plan_id"], despues["titulo"], despues.get("ejercicios"),
+                            origen="persona")
+
+
+def _drift_deshacer_cambiar_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    antes = json.loads(row["antes_json"])
+    despues = json.loads(row["despues_json"])
+    actual = _plan_cambiar_estado(conn, row["person_id"], despues["plan_id"])
+    if actual is None:
+        return True
+    ejercicios = despues.get("ejercicios")
+    esperado = {"title": despues["titulo"],
+                "ejercicios_json": json.dumps(ejercicios, ensure_ascii=False) if ejercicios is not None
+                else antes["ejercicios_json"]}
+    return actual != esperado
+
+
+def _deshacer_cambiar_sesion(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+    antes = json.loads(row["antes_json"])
+    despues = json.loads(row["despues_json"])
+    with conn:
+        conn.execute("UPDATE plan SET title = ?, ejercicios_json = ? WHERE id = ? AND person_id = ?",
+                     (antes["title"], antes["ejercicios_json"], despues["plan_id"], row["person_id"]))
+
+
 # -- descartar_series (BODY-SERIES-ORDEN-1 ruling 4: this module writes workout_set.excluded_by_person
 # directly, through db.set_series_excluida -- correct_exercise_set has no equivalent toggle) --------
 
@@ -2044,6 +2205,12 @@ TABLA: dict[str, _Accion] = {
                              _deshacer_ampliar_plan),
     "anotar_sesion": _Accion(_drift_aplicar_anotar_sesion, _drift_deshacer_anotar_sesion,
                               _aplicar_anotar_sesion, _deshacer_anotar_sesion),
+    "mover_sesion": _Accion(_drift_aplicar_mover_sesion, _drift_deshacer_mover_sesion,
+                             _aplicar_mover_sesion, _deshacer_mover_sesion),
+    "cancelar_sesion": _Accion(_drift_aplicar_cancelar_sesion, _drift_deshacer_cancelar_sesion,
+                                _aplicar_cancelar_sesion, _deshacer_cancelar_sesion),
+    "cambiar_sesion": _Accion(_drift_aplicar_cambiar_sesion, _drift_deshacer_cambiar_sesion,
+                               _aplicar_cambiar_sesion, _deshacer_cambiar_sesion),
     "importar_desplazamiento": _Accion(_drift_aplicar_importar_desplazamiento, _drift_deshacer_importar_desplazamiento,
                                         _aplicar_importar_desplazamiento, _deshacer_importar_desplazamiento),
     "proponer_practica": _Accion(_sin_drift, _drift_deshacer_proponer_practica,
