@@ -122,8 +122,36 @@ class RoundTripTest(unittest.TestCase):
         self.assertEqual(
             despensa_llave.estado(self.conn, 1),
             {"estado": None, "guardada_en": None, "estado_en": None, "ultimo_error": None,
-             "completa_en": None, "reintentar_despues_de": None},
+             "completa_en": None, "reintentar_despues_de": None, "proponer": None},
         )
+
+    def test_proponer_defaults_true_once_a_key_is_saved(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        self.assertIs(despensa_llave.estado(self.conn, 1)["proponer"], True)
+
+    def test_establecer_proponer_toggles(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.establecer_proponer(self.conn, 1, False)
+        self.assertIs(despensa_llave.estado(self.conn, 1)["proponer"], False)
+        despensa_llave.establecer_proponer(self.conn, 1, True)
+        self.assertIs(despensa_llave.estado(self.conn, 1)["proponer"], True)
+
+    def test_establecer_proponer_with_no_row_is_a_no_op(self):
+        despensa_llave.establecer_proponer(self.conn, 1, False)
+        self.assertIsNone(despensa_llave.estado(self.conn, 1)["proponer"])
+
+    def test_establecer_proponer_does_not_touch_another_person(self):
+        despensa_llave.guardar(self.conn, 1, "llave-de-prueba-a")
+        despensa_llave.guardar(self.conn, 2, "llave-de-prueba-b")
+        despensa_llave.establecer_proponer(self.conn, 1, False)
+        self.assertIs(despensa_llave.estado(self.conn, 1)["proponer"], False)
+        self.assertIs(despensa_llave.estado(self.conn, 2)["proponer"], True)
+
+    def test_guardar_a_new_key_leaves_proponer_untouched(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.establecer_proponer(self.conn, 1, False)
+        despensa_llave.guardar(self.conn, 1, "llave-de-prueba-nueva")
+        self.assertIs(despensa_llave.estado(self.conn, 1)["proponer"], False)
 
     def test_marcar_rechazada_never_deletes_the_row(self):
         despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
@@ -388,6 +416,33 @@ class SettingsPageTest(unittest.TestCase):
         self.assertEqual(
             self.conn.execute("SELECT COUNT(*) FROM despensa_llave").fetchone()[0], 0
         )
+
+    def test_proponer_toggle_hidden_with_no_key_saved(self):
+        r = client.get("/settings")
+        self.assertNotIn("/settings/despensa/proponer", r.text)
+        self.assertNotIn("/comida/despensa/enviar", r.text)
+
+    def test_proponer_toggle_shown_once_a_key_is_saved(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        self.conn.commit()
+        r = client.get("/settings")
+        self.assertIn("Proponer a Hogar lo que como", r.text)
+        self.assertIn("/settings/despensa/proponer", r.text)
+
+    def test_enviar_pasadas_link_shown_once_a_key_is_saved(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        self.conn.commit()
+        r = client.get("/settings")
+        self.assertIn('href="/comida/despensa/enviar"', r.text)
+
+    def test_proponer_toggle_posts_si(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        self.conn.commit()
+        r = client.post("/settings/despensa/proponer", data={"valor": "no"})
+        self.assertEqual(r.status_code, 303)
+        self.assertIs(despensa_llave.estado(self.conn, 1)["proponer"], False)
+        r = client.post("/settings/despensa/proponer", data={"valor": "si"})
+        self.assertIs(despensa_llave.estado(self.conn, 1)["proponer"], True)
 
 
 if __name__ == "__main__":

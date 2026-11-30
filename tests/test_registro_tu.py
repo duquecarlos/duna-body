@@ -95,6 +95,7 @@ _THIRD_PERSON_ALLOW = {
     "vence.linea.mcp_one": "'tiene' subject is 'tu asistente', not the reader",
     "vence.linea.mcp_other": "'tiene' subject is 'tu asistente', not the reader",
     "settings.despensa.error.sin_cifrado": "'puede' subject is 'este equipo' (the device), not the reader",
+    "despensa_envio.dia.retenida": "'tiene' subject is 'Hogar', not the reader",
 }
 
 

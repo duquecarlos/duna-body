@@ -1148,6 +1148,55 @@ class ProductoExportDeleteTest(unittest.TestCase):
             self.conn.execute("SELECT COUNT(*) FROM producto WHERE hogar_id = 'hogar-1'").fetchone()[0], 1)
 
 
+class DespensaEnvioExportDeleteTest(unittest.TestCase):
+    """BODY-DESPENSA-ENVIO-1 ruling 9: comida_despensa_envio carries no literal person_id (reached
+    through comida_id -> comida's own person_id, like comida_producto above) -- exported as COUNTS
+    PER ESTADO only, never a line's own content or the Hogar proposal id; deleted with its own
+    meal, by hand, same FK-order reasoning."""
+
+    def setUp(self):
+        orig_db_path = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", orig_db_path))
+        config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / "despensa_envio.db"
+        self.conn = db.connect()
+        self.addCleanup(self.conn.close)
+        db.init(self.conn)
+        self.conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'B')")
+        self.comida_id = db.crear_comida(
+            self.conn, 1, "2026-11-10", [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "huevos")
+        self.conn.commit()
+
+    def _fila(self, comida_id: int, revision: int, estado: str, origen_id: str) -> None:
+        self.conn.execute(
+            "INSERT INTO comida_despensa_envio (comida_id, revision, origen_id, origen, estado, "
+            "lineas_json, comida_txt, momento, creada_en) VALUES (?, ?, ?, 'comida', ?, '[]', "
+            "'huevos', '2026-11-10T08:00:00+00:00', '2026-11-10T08:00:00+00:00')",
+            (comida_id, revision, origen_id, estado))
+        self.conn.commit()
+
+    def test_export_is_counts_per_estado_only(self):
+        self._fila(self.comida_id, 1, "enviada", "body-a")
+        otro = db.crear_comida(
+            self.conn, 1, "2026-11-11", [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "leche")
+        self._fila(otro, 1, "pendiente", "body-b")
+        data = privacidad.export_person(self.conn, 1)
+        self.assertEqual(data["despensa_envio_estados"], {"enviada": 1, "pendiente": 1})
+        self.assertNotIn("origen_id", str(data["despensa_envio_estados"]))
+
+    def test_export_of_another_person_sees_nothing(self):
+        self._fila(self.comida_id, 1, "enviada", "body-a")
+        data = privacidad.export_person(self.conn, 2)
+        self.assertEqual(data["despensa_envio_estados"], {})
+
+    def test_delete_all_removes_this_persons_own_outbox_rows(self):
+        self._fila(self.comida_id, 1, "enviada", "body-a")
+        privacidad.delete_person(self.conn, 1)
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM comida_despensa_envio WHERE comida_id = ?", (self.comida_id,)
+            ).fetchone()[0], 0)
+
+
 class UsoHerramientaExternaExportDeleteTest(unittest.TestCase):
     """BODY-MCP-LOCAL-1: one row per call an outside caller (the local MCP server) made against the
     tool registry -- tool name, UTC time, caller id only -- FULLY exported and deleted."""

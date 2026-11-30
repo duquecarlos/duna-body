@@ -24,14 +24,14 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from urllib.parse import parse_qs, urlencode
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from .. import db, despensa_adapter, despensa_llave, household, identity
+from .. import db, despensa_adapter, despensa_envio, despensa_llave, household, identity
 from ..agente import cliente as agente_cliente
 from ..agente import conversacion as agente_conversacion
 from ..agente import herramientas as agente_herramientas
@@ -467,3 +467,59 @@ async def comida_productos_etiqueta_deshacer(propuesta_id: int, request: Request
     except agente_propuestas.PropuestaAjena:
         pass
     return _volver_a_productos(f)
+
+
+# ---- "Enviar comidas pasadas a Hogar" (BODY-DESPENSA-ENVIO-1 ruling 7) -----------------------
+
+def _parse_desde(valor: str | None, hoy: date) -> date:
+    if valor:
+        try:
+            return date.fromisoformat(valor)
+        except ValueError:
+            pass
+    return hoy - timedelta(days=despensa_envio.RANGO_PASADAS_DIAS_DEFECTO)
+
+
+@router.get("/comida/despensa/enviar")
+@comun._cierra_conexion
+def comida_despensa_enviar_view(desde: str | None = None, enviadas: int | None = None,
+                                 person_id: int = Depends(identity.current_person_id)):
+    conn, person, t = comun._ctx(person_id)
+    hoy = comun._today_local(person)
+    fecha_desde = _parse_desde(desde, hoy)
+    error = None
+    candidatos = []
+    try:
+        despensa_envio.validar_desde(fecha_desde, hoy)
+        candidatos = despensa_envio.candidatos_pasados(conn, person_id, fecha_desde, hoy)
+    except despensa_envio.FechaInvalida:
+        error = t("comida.despensa.enviar.fecha_invalida")
+    exito = t("comida.despensa.enviar.exito", n=enviadas) if enviadas is not None and enviadas > 0 else None
+    resp = comun._render(
+        "despensa_enviar.html", t=t, tab="today", desde=fecha_desde.isoformat(), candidatos=candidatos,
+        error=error, exito=exito, turnos=db.trabaja_turnos_si(conn, person_id),
+    )
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@router.post("/comida/despensa/enviar")
+@comun._cierra_conexion_async
+async def comida_despensa_enviar_guardar(request: Request, person_id: int = Depends(identity.current_person_id)):
+    f = await _form_multi(request)
+    conn, _, _ = comun._ctx(person_id)
+    desde = _uno(f, "desde")
+    marcados = f.get("marcar", [])
+    filas = []
+    for valor in marcados:
+        try:
+            comida_id = int(valor)
+        except ValueError:
+            continue
+        lineas_json = _uno(f, f"lineas_{comida_id}")
+        if lineas_json:
+            filas.append({"comida_id": comida_id, "lineas_json": lineas_json})
+    n = despensa_envio.enviar_pasadas(conn, person_id, filas)
+    pares = [("desde", desde)] if desde else []
+    pares.append(("enviadas", str(n)))
+    return RedirectResponse(f"/comida/despensa/enviar?{urlencode(pares)}", status_code=303)

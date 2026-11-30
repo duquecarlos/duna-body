@@ -814,8 +814,40 @@ CREATE TABLE IF NOT EXISTS despensa_llave (
     estado_en      TEXT,
     ultimo_error   TEXT,
     completa_en    TEXT,
-    reintentar_despues_de TEXT
+    reintentar_despues_de TEXT,
+    -- BODY-DESPENSA-ENVIO-1 ruling 2: the person's own choice, read/written only through
+    -- body/despensa_llave.py's establecer_proponer -- whether a meal naming pantry products is
+    -- proposed to Hogar at all. Default on: proposing is the point of saving a reader key.
+    proponer       INTEGER NOT NULL DEFAULT 1 CHECK (proponer IN (0, 1))
 );
+
+-- BODY-DESPENSA-ENVIO-1 ruling 1: the outbox of pantry draw-down proposals a logged meal makes to
+-- Hogar (despensa-v1 section 4b) -- read and written only through body/despensa_envio.py. No
+-- literal person_id (reached through comida_id -> comida.person_id, like comida_producto).
+-- `origen_id` is a random token minted per row, never derived from comida_id (SQLite can reuse a
+-- deleted rowid). `lineas_json` holds exactly section 4b's `usados` array. `ultimo_error` holds a
+-- CODE only, never a body. `estado_hogar` is null until the row is 'enviada'.
+CREATE TABLE IF NOT EXISTS comida_despensa_envio (
+    id            INTEGER PRIMARY KEY,
+    comida_id     INTEGER NOT NULL REFERENCES comida(id),
+    revision      INTEGER NOT NULL,
+    origen_id     TEXT NOT NULL UNIQUE,
+    origen        TEXT NOT NULL CHECK (origen IN ('comida', 'pasada')),
+    estado        TEXT NOT NULL CHECK (estado IN ('pendiente', 'enviada', 'rechazada', 'retenida')),
+    lineas_json   TEXT NOT NULL,
+    comida_txt    TEXT NOT NULL,
+    momento       TEXT NOT NULL,
+    propuesta_id  TEXT,
+    estado_hogar  TEXT CHECK (estado_hogar IN ('pendiente', 'aplicada', 'descartada', 'vencida')),
+    intentos      INTEGER NOT NULL DEFAULT 0,
+    ultimo_error  TEXT,
+    creada_en     TEXT NOT NULL,
+    enviada_en    TEXT,
+    consultada_en TEXT,
+    UNIQUE (comida_id, revision)
+);
+CREATE INDEX IF NOT EXISTS idx_comida_despensa_envio_comida ON comida_despensa_envio(comida_id);
+CREATE INDEX IF NOT EXISTS idx_comida_despensa_envio_estado ON comida_despensa_envio(estado);
 
 -- A proposal the assistant made: nothing on the target changes until the person taps Aplicar in
 -- the chat (agent-capabilities-v1 section 2 + amendment 1, BODY-ASISTENTE-PROPUESTAS-1).
@@ -1843,6 +1875,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE despensa_llave ADD COLUMN completa_en TEXT")
     if dlcols and "reintentar_despues_de" not in dlcols:
         conn.execute("ALTER TABLE despensa_llave ADD COLUMN reintentar_despues_de TEXT")
+    # BODY-DESPENSA-ENVIO-1 ruling 2: every existing saved key reads as "propose" (DEFAULT 1) once
+    # this column exists, same as a fresh row would.
+    if dlcols and "proponer" not in dlcols:
+        conn.execute("ALTER TABLE despensa_llave ADD COLUMN proponer INTEGER NOT NULL DEFAULT 1 "
+                     "CHECK (proponer IN (0, 1))")
     wscols = {r[1] for r in conn.execute("PRAGMA table_info(workout_set)")}
     if wscols and "excluded_by_person" not in wscols:
         conn.execute("ALTER TABLE workout_set ADD COLUMN excluded_by_person INTEGER NOT NULL DEFAULT 0 "
@@ -4756,6 +4793,8 @@ def _crear_comida_tx(conn: sqlite3.Connection, person_id: int, day: str, cantida
     _, lineas = _lineas_producto_comida(productos)
     if lineas:
         _escribir_comida_producto(conn, comida_id, lineas, now)
+    from . import despensa_envio  # local import: despensa_envio imports this module's own helpers
+    despensa_envio.actualizar_para_comida(conn, person_id, comida_id, day, ts_local, descripcion)
     return comida_id
 
 
@@ -4786,6 +4825,8 @@ def _borrar_comida_tx(conn: sqlite3.Connection, person_id: int, comida_id: int) 
     # BODY-COMIDA-PRODUCTO-1: this meal's own product lines, if any -- deleted first, same FK-order
     # reasoning as every other child row above (comida_producto.comida_id carries no CASCADE).
     conn.execute("DELETE FROM comida_producto WHERE comida_id = ?", (comida_id,))
+    from . import despensa_envio  # local import: see _crear_comida_tx's own comment
+    despensa_envio.borrar_para_comida(conn, comida_id)
     conn.execute("DELETE FROM comida WHERE id = ?", (comida_id,))
     for metric_key in claves:
         _recalcular_ingesta_dia(conn, person_id, day, metric_key)
@@ -4853,6 +4894,8 @@ def corregir_comida(conn: sqlite3.Connection, person_id: int, comida_id: int, *,
         if dia_anterior != nuevo_day:
             for metric_key in claves:
                 _recalcular_ingesta_dia(conn, person_id, dia_anterior, metric_key)
+        from . import despensa_envio  # local import: see _crear_comida_tx's own comment
+        despensa_envio.actualizar_para_comida(conn, person_id, comida_id, nuevo_day, ts_local, descripcion)
 
 
 def comidas_del_dia(conn: sqlite3.Connection, person_id: int, day: str) -> list[dict]:

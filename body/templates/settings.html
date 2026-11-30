@@ -86,7 +86,20 @@
   <form method="post" action="/settings/despensa/quitar" class="mt-12">
     <button class="btn" type="submit">{{ t('settings.despensa.quitar') }}</button>
   </form>
+  {% if despensa_llave_guardada %}
+  <div class="q mt-12">{{ t('settings.despensa.proponer.titulo') }}</div>
+  <form method="post" action="/settings/despensa/proponer" class="seg">
+    <button class="btn {{ 'on' if despensa_proponer==True }}" name="valor" value="si">{{ t('settings.turnos.si') }}</button>
+    <button class="btn {{ 'on' if despensa_proponer==False }}" name="valor" value="no">{{ t('settings.turnos.no') }}</button>
+  </form>
+  <p class="note mt-8">{{ t('settings.despensa.proponer.desc') }}</p>
+  {% endif %}
 </div>
+{% if despensa_llave_guardada %}
+<a href="/comida/despensa/enviar" class="card settings-row">
+  <span class="q m-0">{{ t('settings.despensa.enviar_pasadas') }}</span><span class="k">→</span>
+</a>
+{% endif %}
 <div class="card">
   <div class="q">{{ t('settings.nutriente.titulo') }}</div>
   {% if nutriente_vigentes %}

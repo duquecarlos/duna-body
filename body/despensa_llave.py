@@ -43,7 +43,9 @@ def _validar(llave: str) -> str:
 
 def guardar(conn: sqlite3.Connection, person_id: int, llave: str) -> None:
     """Saving a new key resets `estado` to 'sin_probar' (ruling 4) -- the next read attempt starts
-    fresh, even over a key that was previously 'rechazada'."""
+    fresh, even over a key that was previously 'rechazada'. `proponer` (BODY-DESPENSA-ENVIO-1
+    ruling 2) is left untouched: it is the person's own standing choice, not reset by pasting a
+    replacement key -- the schema's own DEFAULT 1 covers the first INSERT alone."""
     recortada = _validar(llave)
     try:
         cifrado, nonce = garmin_cuenta.cifrar(recortada, _aad(person_id))
@@ -59,6 +61,16 @@ def guardar(conn: sqlite3.Connection, person_id: int, llave: str) -> None:
             "nonce = excluded.nonce, guardada_en = excluded.guardada_en, estado = 'sin_probar', "
             "estado_en = NULL, ultimo_error = NULL, completa_en = NULL, reintentar_despues_de = NULL",
             (person_id, cifrado, nonce, now),
+        )
+
+
+def establecer_proponer(conn: sqlite3.Connection, person_id: int, valor: bool) -> None:
+    """BODY-DESPENSA-ENVIO-1 ruling 2: the person's own checkbox in Ajustes -- whether a meal with
+    pantry products is proposed to Hogar at all. No-op when this person has no key saved (nothing
+    to flip)."""
+    with conn:
+        conn.execute(
+            "UPDATE despensa_llave SET proponer = ? WHERE person_id = ?", (1 if valor else 0, person_id)
         )
 
 
@@ -78,19 +90,22 @@ def quitar(conn: sqlite3.Connection, person_id: int) -> None:
 
 
 def estado(conn: sqlite3.Connection, person_id: int) -> dict:
-    """estado, guardada_en, estado_en, ultimo_error, completa_en, reintentar_despues_de -- never
-    the key. `estado` is None when this person has never saved one (no row), one of ESTADOS
-    otherwise. `estado_en` doubles as "this person's own last sync attempt" (BODY-DESPENSA-
-    LECTOR-1 ruling 5a): `marcar` below sets it on every outcome, success or not."""
+    """estado, guardada_en, estado_en, ultimo_error, completa_en, reintentar_despues_de, proponer
+    -- never the key. `estado` is None when this person has never saved one (no row), one of
+    ESTADOS otherwise. `estado_en` doubles as "this person's own last sync attempt" (BODY-
+    DESPENSA-LECTOR-1 ruling 5a): `marcar` below sets it on every outcome, success or not.
+    `proponer` (BODY-DESPENSA-ENVIO-1 ruling 2) is None with no row, else a bool."""
     row = conn.execute(
-        "SELECT estado, guardada_en, estado_en, ultimo_error, completa_en, reintentar_despues_de "
-        "FROM despensa_llave WHERE person_id = ?",
+        "SELECT estado, guardada_en, estado_en, ultimo_error, completa_en, reintentar_despues_de, "
+        "proponer FROM despensa_llave WHERE person_id = ?",
         (person_id,),
     ).fetchone()
     if row is None:
         return {"estado": None, "guardada_en": None, "estado_en": None, "ultimo_error": None,
-                "completa_en": None, "reintentar_despues_de": None}
-    return dict(row)
+                "completa_en": None, "reintentar_despues_de": None, "proponer": None}
+    d = dict(row)
+    d["proponer"] = bool(d["proponer"])
+    return d
 
 
 def marcar(conn: sqlite3.Connection, person_id: int, estado_nuevo: str, error: str | None = None,

@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}{{ t('comida.despensa.enviar.title') }} · {{ t('app.name') }}{% endblock %}
+{% block main %}
+<div class="top"><div><h1>{{ t('comida.despensa.enviar.title') }}</h1></div></div>
+{% if exito %}
+<div class="card"><p class="read">{{ exito }}</p></div>
+{% endif %}
+<div class="card">
+  <p class="read">{{ t('comida.despensa.enviar.explica') }}</p>
+  <form method="get" action="/comida/despensa/enviar" class="mt-12">
+    <div class="q">{{ t('comida.despensa.enviar.desde_label') }}</div>
+    <input type="date" name="desde" value="{{ desde }}" class="field mb-12"
+           aria-label="{{ t('comida.despensa.enviar.desde_label') }}">
+    <button class="btn" type="submit">{{ t('comida.despensa.enviar.ver_btn') }}</button>
+  </form>
+</div>
+{% if error %}
+<div class="card"><p class="read bad">{{ error }}</p></div>
+{% elif candidatos %}
+<form method="post" action="/comida/despensa/enviar">
+  <input type="hidden" name="desde" value="{{ desde }}">
+  {% for c in candidatos %}
+  <div class="card">
+    <label class="radio">
+      <input type="checkbox" name="marcar" value="{{ c.comida_id }}" checked>
+      <span>{{ c.day }} — {{ c.texto }}</span>
+    </label>
+    <p class="note mt-8">{{ c['items']|join(', ') }}</p>
+    <input type="hidden" name="lineas_{{ c.comida_id }}" value='{{ c.lineas_json }}'>
+  </div>
+  {% endfor %}
+  <div class="card">
+    <p class="note">{{ t('comida.despensa.enviar.nota_marcadas') }}</p>
+    <button class="btn" type="submit">{{ t('comida.despensa.enviar.enviar_btn') }}</button>
+  </div>
+</form>
+{% else %}
+<div class="card"><p class="read">{{ t('comida.despensa.enviar.vacio') }}</p></div>
+{% endif %}
+{% endblock %}

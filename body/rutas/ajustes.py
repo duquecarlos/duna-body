@@ -122,13 +122,16 @@ def settings(request: Request, person_id: int = Depends(identity.current_person_
                           for k in comun._defs(conn)] if hh else []
     defs = comun._defs(conn)
     despensa_error_key = _DESPENSA_FORM_ERROR_KEYS.get(request.query_params.get("despensa_error"))
+    despensa_estado = despensa_llave.estado(conn, person_id)
     return comun._render("settings.html", t=t, tab="settings", nivel_datos=nivel_datos,
                    turnos=db.trabaja_turnos_si(conn, person_id),
                    lugares_estado_texto=_lugares_estado_texto(t, conn, person, person_id),
                    has_household=bool(hh), metrics_compartir=metrics_compartir,
                    aplicar_mcp=db.get_aplicar_mcp(conn, person_id),
                    recibir_comidas_compartidas=compartir.recibe_comidas(conn, person_id, hh=hh),
-                   despensa_estado_texto=_despensa_estado_texto(t, despensa_llave.estado(conn, person_id)),
+                   despensa_estado_texto=_despensa_estado_texto(t, despensa_estado),
+                   despensa_llave_guardada=despensa_estado["guardada_en"] is not None,
+                   despensa_proponer=bool(despensa_estado["proponer"]),
                    despensa_error=t(despensa_error_key) if despensa_error_key else None,
                    nutriente_metric_keys=[{"key": k, "label": t("metric." + k),
                                             "sentido_defecto": nutriente_objetivo.sentido_por_defecto(k)}
@@ -235,6 +238,19 @@ async def post_despensa_guardar(request: Request, person_id: int = Depends(ident
 def post_despensa_quitar(person_id: int = Depends(identity.current_person_id)):
     conn, _, _ = comun._ctx(person_id)
     despensa_llave.quitar(conn, person_id)
+    return RedirectResponse("/settings", status_code=303)
+
+
+@router.post("/settings/despensa/proponer")
+@comun._cierra_conexion_async
+async def post_despensa_proponer(request: Request, person_id: int = Depends(identity.current_person_id)):
+    """BODY-DESPENSA-ENVIO-1 ruling 2: the person's own checkbox -- whether a meal naming pantry
+    products is proposed to Hogar at all."""
+    f = parse_qs((await request.body()).decode())
+    valor = f.get("valor", [""])[0]
+    if valor in ("si", "no"):
+        conn, _, _ = comun._ctx(person_id)
+        despensa_llave.establecer_proponer(conn, person_id, valor == "si")
     return RedirectResponse("/settings", status_code=303)
 
 

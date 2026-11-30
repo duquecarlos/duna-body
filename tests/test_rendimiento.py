@@ -193,8 +193,19 @@ client = TestClient(web.app, follow_redirects=False)
 # split -- one extra despensa_llave.estado read (the "no conectada" line) plus
 # productos.agrupar_despensa's own in-memory grouping (no new query). Measured 26 statements (24
 # before), still comfortably under 29 -- ceiling unchanged.
+# BODY-DESPENSA-ENVIO-1.W ruling 8: /day/{day} gained its own one-statement despensa_envio.
+# estado_dia read, for the whole day, inside _comidas_dia_ctx (never per meal), plus the same
+# bounded comida_id-matching query body/agente/herramientas.py's own _comidas_del_dia_con_id
+# already uses (db.comidas_del_dia's own shape stays untouched, so a legacy standalone ingesta
+# entry keeps carrying no comida_id key at all, same as tests/test_agente_leer_dia.py already
+# asserts). Measured 80 statements on this file's own fixture (both always run, finding nothing),
+# still under the ceiling of 81 -- unchanged.
 _CEILINGS = {
     "/": 208,
+    # BODY-DESPENSA-ENVIO-1: the past-meals backlog page's own GET, default 7-day window over this
+    # file's own fixture (a real household, no despensa key saved). Measured 38 statements,
+    # ceil(38 * 1.3) = 50.
+    "/comida/despensa/enviar": 50,
     "/comida/productos": 29,
     "/comida/productos/agregar": 17,
     "/ajustes/asistente": 16,

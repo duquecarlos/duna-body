@@ -1571,5 +1571,86 @@ class DespensaLlaveNewTableMigrationTest(unittest.TestCase):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despensa_llave").fetchone()[0], 1)
 
 
+class DespensaLlaveProponerColumnMigrationTest(unittest.TestCase):
+    """BODY-DESPENSA-ENVIO-1 ruling 2: a database whose despensa_llave predates `proponer` gains
+    it, additive and defaulting to true for the existing row (the schema's own DEFAULT 1).
+    Invented demo key only, never a real secret."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        db.init(self.conn)
+        self.conn.execute("PRAGMA foreign_keys = OFF")
+        self.conn.execute("DROP TABLE despensa_llave")
+        self.conn.execute(
+            "CREATE TABLE despensa_llave (person_id INTEGER PRIMARY KEY REFERENCES person(id), "
+            "llave_cifrada BLOB NOT NULL, nonce BLOB NOT NULL, guardada_en TEXT NOT NULL, "
+            "estado TEXT NOT NULL DEFAULT 'sin_probar' "
+            "CHECK (estado IN ('sin_probar', 'conectada', 'rechazada', 'sin_respuesta')), "
+            "estado_en TEXT, ultimo_error TEXT, completa_en TEXT, reintentar_despues_de TEXT)"
+        )
+        self.conn.execute(
+            "INSERT INTO despensa_llave (person_id, llave_cifrada, nonce, guardada_en, estado) VALUES "
+            "(1, X'aa', X'bb', '2026-11-09T00:00:00+00:00', 'conectada')"
+        )
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.commit()
+
+    def test_migration_adds_the_column_defaulting_true_for_the_old_row(self):
+        db.init(self.conn)
+        row = self.conn.execute("SELECT person_id, estado, proponer FROM despensa_llave").fetchone()
+        self.assertEqual(row["person_id"], 1)
+        self.assertEqual(row["estado"], "conectada")
+        self.assertEqual(row["proponer"], 1)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despensa_llave").fetchone()[0], 1)
+
+    def test_migration_is_idempotent(self):
+        db.init(self.conn)
+        db.init(self.conn)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despensa_llave").fetchone()[0], 1)
+
+
+class ComidaDespensaEnvioNewTableMigrationTest(unittest.TestCase):
+    """BODY-DESPENSA-ENVIO-1 ruling 1: a database built before comida_despensa_envio existed
+    gains the table additively -- CREATE TABLE IF NOT EXISTS, no ALTER needed since nothing
+    predates it -- and a second init() is a no-op that keeps the first run's own row."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        db.init(self.conn)
+        self.conn.execute("DROP TABLE comida_despensa_envio")
+        self.conn.commit()
+
+    def test_migration_creates_the_table(self):
+        self.assertIsNone(self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'comida_despensa_envio'").fetchone())
+        db.init(self.conn)
+        self.assertIsNotNone(self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'comida_despensa_envio'").fetchone())
+        comida_id = db.crear_comida(
+            self.conn, 1, "2026-11-10", [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "huevos")
+        self.conn.execute(
+            "INSERT INTO comida_despensa_envio (comida_id, revision, origen_id, origen, estado, "
+            "lineas_json, comida_txt, momento, creada_en) VALUES (?, 1, 'body-a', 'comida', "
+            "'pendiente', '[]', 'huevos', '2026-11-10T08:00:00+00:00', '2026-11-10T08:00:00+00:00')",
+            (comida_id,))
+        self.conn.commit()
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0], 1)
+
+    def test_migration_is_idempotent_and_keeps_existing_rows(self):
+        db.init(self.conn)
+        comida_id = db.crear_comida(
+            self.conn, 1, "2026-11-10", [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "huevos")
+        self.conn.execute(
+            "INSERT INTO comida_despensa_envio (comida_id, revision, origen_id, origen, estado, "
+            "lineas_json, comida_txt, momento, creada_en) VALUES (?, 1, 'body-a', 'comida', "
+            "'pendiente', '[]', 'huevos', '2026-11-10T08:00:00+00:00', '2026-11-10T08:00:00+00:00')",
+            (comida_id,))
+        self.conn.commit()
+        db.init(self.conn)
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

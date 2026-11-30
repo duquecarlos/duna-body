@@ -51,9 +51,9 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import (config, cuenta, db, despensa_adapter, despensa_llave, entreno_sesion, errores, experimentos, fechas,
-               garmin_adapter, garmin_cuenta, goals, lugares, privacidad, readiness, recuperacion, sueno_fc,
-               turno_fc)
+from . import (config, cuenta, db, despensa_adapter, despensa_envio, despensa_llave, entreno_sesion, errores,
+               experimentos, fechas, garmin_adapter, garmin_cuenta, goals, lugares, privacidad, readiness,
+               recuperacion, sueno_fc, turno_fc)
 
 PAUSE_S = 1.0  # be gentle with Garmin's servers during a backfill
 EMPTY_STOP = 60  # --all stops after this many consecutive days with no watch data
@@ -583,6 +583,23 @@ def _sincronizar_despensa_seguro(conn, person_id: int) -> None:
         print(f"despensa failed: {errores.texto_seguro(e)}", flush=True)
 
 
+def _enviar_despensa_seguro(conn, person_id: int) -> None:
+    """BODY-DESPENSA-ENVIO-1 ruling 6: the outbox drain -- sends this person's own 'pendiente'
+    rows, then reads back the outcome of 'enviada' ones still waiting in Hogar. Never a Garmin
+    failure, never stops the pull for this or the next person, never for `--backfill`: caught,
+    printed as a counts-only line with the exception TYPE, nothing else happens."""
+    try:
+        envio = despensa_envio.enviar_pendientes(conn, person_id)
+        if envio["enviadas"] or envio["rechazadas"]:
+            print(f"despensa_envio: {envio['enviadas']} enviadas, {envio['rechazadas']} rechazadas", flush=True)
+        resultado = despensa_envio.leer_resultados(conn, person_id)
+        if resultado["consultadas"] or resultado["vencidas"]:
+            print(f"despensa_envio: {resultado['consultadas']} consultadas, {resultado['vencidas']} vencidas",
+                  flush=True)
+    except Exception as e:
+        print(f"despensa_envio failed: {errores.texto_seguro(e)}", flush=True)
+
+
 def _cerrar_semanas_todas(conn, desde_por_persona: dict[int, date] | None = None) -> None:
     """Closes weeks, once each, for EVERY person who can see an active goal (own or shared
     household milestone, `goals.personas_con_meta_activa`) -- connected to Garmin or not, pulled
@@ -805,6 +822,7 @@ def pull_hoy_todos(conn) -> tuple[int, int, int, int, int, int | None]:
             en_espera += 1
             continue
         exito, vacios_persona = _pull_hoy_persona(conn, person_id, ahora_local, ahora_utc, "hoy")
+        _enviar_despensa_seguro(conn, person_id)
         vacios += vacios_persona
         ultima_persona = person_id
         if exito:
@@ -973,6 +991,7 @@ def pull_hosted(conn, *, fecha: str | None = None, n_days: int | None = None) ->
         resultado = _pull_persona(conn, person_id, days, "diaria")
         _sincronizar_lugares_seguro(conn, person_id)
         _sincronizar_despensa_seguro(conn, person_id)
+        _enviar_despensa_seguro(conn, person_id)
         ultima_persona = person_id
         saved += resultado["saved"]
         vacios += resultado["vacios"]
@@ -1720,6 +1739,7 @@ def _run(conn, a) -> int:
     _recalcular_sueno_fc_seguro(conn, person_id)
     _sincronizar_lugares_seguro(conn, person_id)
     _sincronizar_despensa_seguro(conn, person_id)
+    _enviar_despensa_seguro(conn, person_id)
     return 0
 
 

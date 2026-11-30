@@ -674,6 +674,146 @@ class PickerDespensaSincronizarRouteTest(unittest.TestCase):
         m.assert_not_called()
 
 
+class EnviarPasadasRouteTest(unittest.TestCase):
+    """BODY-DESPENSA-ENVIO-1 ruling 7: GET/POST /comida/despensa/enviar."""
+
+    def setUp(self):
+        self.conn = _reset_web_db(self)
+        patcher = mock.patch.dict(os.environ, {garmin_cuenta.KEY_ENV: TOKEN_KEY_HEX})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        _hogar(self.conn, "hogar-1", 1)
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        now = "2026-01-01T00:00:00+00:00"
+        self.conn.execute(
+            "INSERT INTO producto (hogar_id, origen, origen_ref, nombre, en_despensa, created_at) "
+            "VALUES ('hogar-1', 'despensa', '10', 'Huevos', 1, ?)", (now,))
+        self.conn.commit()
+
+    def test_get_never_writes(self):
+        db.crear_comida(self.conn, 1, "2026-11-01",
+                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "huevos")
+        self.conn.commit()
+        before = self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0]
+        client.get("/comida/despensa/enviar")
+        after = self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0]
+        self.assertEqual(before, after)
+
+    def test_get_lists_a_matching_past_meal(self):
+        db.crear_comida(self.conn, 1, "2026-11-01",
+                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+        self.conn.commit()
+        r = client.get("/comida/despensa/enviar?desde=2026-10-25")
+        self.assertIn("comi huevos", r.text)
+        self.assertIn("Huevos", r.text)
+
+    def test_empty_state_shown_with_no_candidates(self):
+        r = client.get("/comida/despensa/enviar")
+        self.assertIn("No hay comidas sin enviar en ese rango de fechas.", r.text)
+
+    def test_invalid_desde_shows_the_refusal(self):
+        r = client.get("/comida/despensa/enviar?desde=2099-01-01")
+        self.assertIn("Elige una fecha entre hoy y los últimos 60 días.", r.text)
+
+    def test_post_writes_only_the_ticked_meal(self):
+        comida_id = db.crear_comida(self.conn, 1, "2026-11-01",
+                                     [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+        otro_id = db.crear_comida(self.conn, 1, "2026-11-02",
+                                   [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+        self.conn.commit()
+        lineas_json = '[{"item_id": 10, "cantidad": null, "unidad": null, "se_acabo": false}]'
+        r = client.post("/comida/despensa/enviar", data={
+            "desde": "2026-10-25", "marcar": [str(comida_id)], f"lineas_{comida_id}": lineas_json,
+        })
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio WHERE comida_id = ?",
+                               (comida_id,)).fetchone()[0], 1)
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio WHERE comida_id = ?",
+                               (otro_id,)).fetchone()[0], 0)
+
+    def test_post_shows_the_success_flash_on_redirect(self):
+        comida_id = db.crear_comida(self.conn, 1, "2026-11-01",
+                                     [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+        self.conn.commit()
+        lineas_json = '[{"item_id": 10, "cantidad": null, "unidad": null, "se_acabo": false}]'
+        r = client.post("/comida/despensa/enviar", data={
+            "marcar": [str(comida_id)], f"lineas_{comida_id}": lineas_json,
+        })
+        page = client.get(r.headers["location"])
+        self.assertIn("1 comidas en camino a Hogar.", page.text)
+
+    def test_nothing_ticked_writes_nothing(self):
+        db.crear_comida(self.conn, 1, "2026-11-01",
+                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
+        self.conn.commit()
+        client.post("/comida/despensa/enviar", data={})
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0], 0)
+
+
+class DayViewDespensaLineTest(unittest.TestCase):
+    """BODY-DESPENSA-ENVIO-1.W ruling 8: /day/{day}'s own muted per-meal outbox line, one
+    `despensa_envio.estado_dia` read for the whole day. One date per (estado, estado_hogar) pair
+    so each subTest reads its own untouched day -- `db.comidas_del_dia` is scoped by `day`, so this
+    needs no cleanup between them."""
+
+    # (day, estado, estado_hogar, texto_es, texto_en) -- the exact seven pairs
+    # despensa_envio._ESTADOS_DIA_TEXTO maps, each a distinct day.
+    _ESTADOS = [
+        ("2026-11-01", "pendiente", None, "Va a Hogar", "Going to Hogar"),
+        ("2026-11-02", "enviada", "pendiente", "En Hogar, por aplicar", "In Hogar, waiting to be applied"),
+        ("2026-11-03", "enviada", "aplicada", "Hogar bajó la despensa", "Hogar updated the pantry"),
+        ("2026-11-04", "enviada", "descartada", "Hogar la descartó", "Hogar skipped it"),
+        ("2026-11-05", "enviada", "vencida", "La propuesta venció en Hogar", "The proposal expired in Hogar"),
+        ("2026-11-06", "rechazada", None, "Hogar no aceptó esta comida", "Hogar did not accept this meal"),
+        ("2026-11-07", "retenida", None, "Hogar ya tiene la versión anterior de esta comida",
+         "Hogar already has the earlier version of this meal"),
+    ]
+
+    def setUp(self):
+        self.conn = _reset_web_db(self)
+
+    def _comida_con_estado(self, day: str, estado: str, estado_hogar: str | None) -> int:
+        cid = db.crear_comida(self.conn, 1, day,
+                               [{"metric_key": "protein_g", "amount": 10.0, "estimado": False}],
+                               descripcion="huevos", ts_local=f"{day}T08:00:00")
+        self.conn.execute(
+            "INSERT INTO comida_despensa_envio (comida_id, revision, origen_id, origen, estado, "
+            "lineas_json, comida_txt, momento, estado_hogar, creada_en) VALUES "
+            "(?, 1, ?, 'comida', ?, '[]', 'huevos', ?, ?, '2026-11-01T00:00:00+00:00')",
+            (cid, f"body-{cid}", estado, f"{day}T08:00:00-05:00", estado_hogar))
+        self.conn.commit()
+        return cid
+
+    def test_every_state_shows_its_own_muted_line_es(self):
+        for day, estado, estado_hogar, texto_es, _texto_en in self._ESTADOS:
+            with self.subTest(estado=estado, estado_hogar=estado_hogar):
+                self._comida_con_estado(day, estado, estado_hogar)
+                r = client.get(f"/day/{day}")
+                self.assertIn(texto_es, r.text)
+
+    def test_every_state_shows_its_own_muted_line_en(self):
+        self.conn.execute("UPDATE person SET language = 'en' WHERE id = 1")
+        self.conn.commit()
+        for day, estado, estado_hogar, _texto_es, texto_en in self._ESTADOS:
+            with self.subTest(estado=estado, estado_hogar=estado_hogar):
+                self._comida_con_estado(day, estado, estado_hogar)
+                r = client.get(f"/day/{day}")
+                self.assertIn(texto_en, r.text)
+
+    def test_a_day_with_no_outbox_rows_renders_exactly_as_before(self):
+        db.crear_comida(self.conn, 1, "2026-11-10",
+                         [{"metric_key": "protein_g", "amount": 10.0, "estimado": False}],
+                         descripcion="huevos", ts_local="2026-11-10T08:00:00")
+        self.conn.commit()
+        r = client.get("/day/2026-11-10")
+        self.assertIn("huevos", r.text)
+        for _day, _estado, _estado_hogar, texto_es, texto_en in self._ESTADOS:
+            self.assertNotIn(texto_es, r.text)
+            self.assertNotIn(texto_en, r.text)
+
+
 # ---- export / delete ------------------------------------------------------------------------------
 
 class PrivacyTest(unittest.TestCase):

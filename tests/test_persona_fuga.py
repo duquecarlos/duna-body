@@ -494,6 +494,7 @@ EXPECTED_GET_PATHS = sorted([
     "/trends", "/shifts", "/shifts/como", "/shifts/patron",
     "/asistente/conversacion/{conversacion_id}",
     "/comida/productos", "/comida/productos/agregar",  # BODY-COMIDA-PRODUCTO-1 ruling 4
+    "/comida/despensa/enviar",  # BODY-DESPENSA-ENVIO-1 ruling 7
 ])
 
 # Routes that need no identity-scoped id substitution and are safe to call plainly.
@@ -503,7 +504,7 @@ PLAIN_GET_ROUTES = [
     "/privacidad/consentimiento", "/privacidad", "/privacidad/exportar",
     "/sw.js", "/login", "/login/cuenta/start", "/login/cuenta/callback",
     "/trends", "/shifts", "/shifts/como", "/shifts/patron",
-    "/comida/productos",
+    "/comida/productos", "/comida/despensa/enviar",
 ]
 
 READ_TOOLS = ["leer_hoy", "leer_dia", "leer_como_calculo", "leer_tendencias", "leer_historia",
