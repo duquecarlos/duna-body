@@ -633,6 +633,42 @@ class PerfilHrvReachableTest(unittest.TestCase):
         self.assertGreater(vueltas_vistas, 20)  # a return is the common case, not a rare one
 
 
+class PlanHorizonteCardioCuentaBaloncestoTest(unittest.TestCase):
+    """BODY-CARDIO-TIPOS-1 ruling 4: the demo person's own invented basketball session (the
+    'other'-typed «Baloncesto» game `_seed_entreno_vista_sesion_actividades` seeds the day before
+    the anchor) counts toward the seeded plan's weekly sesiones_cardio target, the same as a
+    measured run or ride -- the 23 Nov audit this slice answers (Carlos's own basketball games
+    counted zero toward it)."""
+
+    def test_basketball_day_counts_toward_its_own_week(self):
+        from body import fechas, horizonte
+        hoy = date(2026, 1, 8)
+        conn = _seed_at(self, hoy, demo.DIAS_DEFAULT)
+        hid = conn.execute(
+            "SELECT id FROM goal WHERE title = ? AND kind = 'milestone'",
+            (demo._PLAN_TEXTOS["es"]["horizonte"],)).fetchone()[0]
+        dia_basket = (hoy - timedelta(1)).isoformat()
+        fila = conn.execute(
+            "SELECT type, name, duration_s FROM activity WHERE person_id = 1 AND day = ? AND name = ?",
+            (dia_basket, demo._SESION_BASKET_TITULO["es"])).fetchone()
+        self.assertIsNotNone(fila, "no seeded basketball session on the demo's own day before the anchor")
+        self.assertEqual(fila["type"], "other")
+
+        monday = fechas.lunes_de(date.fromisoformat(dia_basket)).isoformat()
+        con_basket = horizonte.semana(conn, hid, 1, monday, hoy=hoy)
+        real_con = next(l["real"] for l in con_basket["lineas"] if l["medida"] == "sesiones_cardio")
+
+        # Renamed, not deleted -- the basketball row carries a per-session check-in/zone detail
+        # elsewhere (BODY-PARTIDO-1/2) with its own foreign key on (person_id, source, source_id).
+        conn.execute("UPDATE activity SET name = 'Otra actividad' WHERE person_id = 1 AND day = ? AND name = ?",
+                     (dia_basket, demo._SESION_BASKET_TITULO["es"]))
+        conn.commit()
+        sin_basket = horizonte.semana(conn, hid, 1, monday, hoy=hoy)
+        real_sin = next(l["real"] for l in sin_basket["lineas"] if l["medida"] == "sesiones_cardio")
+
+        self.assertEqual(real_con, real_sin + 1)
+
+
 class BasketEsfuerzoCurvaCoherenteTest(unittest.TestCase):
     """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 4: every demo basketball game's invented curve agrees
     with that SAME game's own seeded avg_hr/max_hr, and its zone minutes come from that SAME curve

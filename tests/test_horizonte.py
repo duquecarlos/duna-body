@@ -30,11 +30,11 @@ def _metric(conn, day, key, value, person_id=1, source="garmin"):
 
 
 def _activity(conn, person_id, source_id, day, *, type, source="garmin", start_local=None,
-              duration_s=None, vinculo_manual=None):
+              duration_s=None, vinculo_manual=None, name=None):
     conn.execute(
-        "INSERT INTO activity (person_id, source_id, day, type, source, start_local, duration_s, "
-        "vinculo_manual) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (person_id, source_id, day, type, source, start_local, duration_s, vinculo_manual),
+        "INSERT INTO activity (person_id, source_id, day, type, name, source, start_local, duration_s, "
+        "vinculo_manual) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (person_id, source_id, day, type, name, source, start_local, duration_s, vinculo_manual),
     )
     conn.commit()
 

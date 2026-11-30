@@ -16,7 +16,7 @@ import re
 import statistics
 from datetime import date, timedelta
 
-from . import anatomia, db, entreno_racha, fechas, goals, musculo
+from . import anatomia, db, deportes, entreno_racha, fechas, goals, musculo
 from .turnos_costo import bloques_noche
 
 # Garmin typeKeys this app already classifies (grepped from body/history.py's own
@@ -31,6 +31,10 @@ TIPOS_CARDIO = frozenset({
     "swimming", "lap_swimming", "open_water_swimming",
     "walking", "hiking", "elliptical", "cardio",
 })
+# BODY-CARDIO-TIPOS-1 (ORCH-CARLOS-DELEGATES-TIER-1-1): a sustained team-sport session is cardio by
+# any reasonable reading (zone 2-4 heart rate) even though Garmin's own typeKey vocabulary never
+# names it one -- deportes.familia's own clave, never a second copy of its tipos/nombres_other here.
+FAMILIAS_CARDIO = frozenset({"basketball", "soccer"})
 MIN_CARDIO_S = 20 * 60  # a session shorter than this does not count toward sesiones_cardio
 
 SENTIDOS_CUENTA = ("al_menos", "como_maximo")
@@ -225,18 +229,26 @@ def _sesiones_sueno(conn, person_id: int, desde: date, hasta: date) -> dict[str,
 
 def _es_cardio(row, pareja) -> bool:
     def cumple(r):
-        return r is not None and r["type"] in TIPOS_CARDIO and (r["duration_s"] or 0) >= MIN_CARDIO_S
+        if r is None or (r["duration_s"] or 0) < MIN_CARDIO_S:
+            return False
+        if r["type"] in TIPOS_CARDIO:
+            return True
+        # BODY-CARDIO-TIPOS-1 ruling 2: a team-sport session (deportes.familia, by typeKey or its
+        # folded 'other' name) counts the same as any TIPOS_CARDIO session, past the same floor.
+        return deportes.familia(r["type"], r["name"]) in FAMILIAS_CARDIO
     return cumple(row) or cumple(pareja)
 
 
 def _sesiones_cardio(conn, person_id: int, desde: date | None = None, hasta: date | None = None) -> list[dict]:
     """Ruling 2's own cardio measure: an `activity` row (or its linked manual pair -- counted
     once, the same dedup entreno_racha.sesiones_fuerza applies to strength) whose type is in
-    TIPOS_CARDIO and whose duration_s >= MIN_CARDIO_S. One SQL statement over this person's whole
-    activity history, regardless of the range -- same reasoning as entreno_racha.sesiones_fuerza
-    (ruling 1): callers slice by date in Python."""
+    TIPOS_CARDIO, OR whose deportes.familia is in FAMILIAS_CARDIO (BODY-CARDIO-TIPOS-1), and whose
+    duration_s >= MIN_CARDIO_S. `name` rides along in this SAME SELECT -- `deportes.familia` needs
+    it for the 'other' case, and a per-row query would break ruling 1's bounded statement count.
+    One SQL statement over this person's whole activity history, regardless of the range -- same
+    reasoning as entreno_racha.sesiones_fuerza (ruling 1): callers slice by date in Python."""
     filas = conn.execute(
-        "SELECT source, source_id, day, type, duration_s, start_local, vinculo_manual FROM activity "
+        "SELECT source, source_id, day, type, name, duration_s, start_local, vinculo_manual FROM activity "
         "WHERE person_id = ?", (person_id,),
     ).fetchall()
     por_clave = {(r["source"], r["source_id"]): r for r in filas}

@@ -51,8 +51,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from . import (config, cuenta, db, despensa_adapter, despensa_envio, despensa_llave, entreno_sesion, errores,
-               experimentos, fechas, garmin_adapter, garmin_cuenta, goals, lugares, privacidad, readiness,
+from . import (config, cuenta, db, deportes, despensa_adapter, despensa_envio, despensa_llave, entreno_sesion,
+               errores, experimentos, fechas, garmin_adapter, garmin_cuenta, goals, lugares, privacidad, readiness,
                recuperacion, sueno_fc, turno_fc)
 
 PAUSE_S = 1.0  # be gentle with Garmin's servers during a backfill
@@ -1440,9 +1440,11 @@ def _pull_detalle_pendientes(conn, person_id: int, hoy: date, token_str: str | N
 # falls into the last, catch-all group ("otro"). GRUPOS_PRIORIDAD_HISTORIA_NOMBRES names each
 # group (plus "otro") in the same order, for anything printing the group a source_id landed in
 # without re-deriving it.
+# BODY-CARDIO-TIPOS-1 ruling 1: the basketball entry's own `tipos`/`nombres_other` now comes from
+# deportes.FAMILIAS -- the one recognition rule -- instead of a second copy of it here; the soccer
+# entry below is this module's own (never shared with checkin_sesion.py), unchanged.
 _PRIORIDAD_HISTORIA: tuple[dict, ...] = (
-    {"tipos": frozenset({"basketball"}),
-     "nombres_other": frozenset({"basketball", "baloncesto", "basquetbol"})},
+    next(f for f in deportes.FAMILIAS if f["clave"] == "basketball"),
     {"tipos": frozenset(), "nombres_other": frozenset({"futbol", "football", "soccer"})},
     {"tipos": frozenset({"strength_training"}), "nombres_other": frozenset()},
 )
