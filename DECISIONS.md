@@ -39189,3 +39189,116 @@ next line.
 Merged `--no-ff` into `main` at `7da815703495d217bbc206fd78884d5f540c89e0`; merge tree
 `15e4480de918e74f62ce09ab00a4b215f12aefec` equals the branch tip's own tree, proving the merge
 carried the diff with no changes. `feat/body-despensa-lector-1` deleted.
+
+## BODY-DESPENSA-ENVIO-1 + BODY-DESPENSA-ENVIO-1.W -- approved by the orchestrator under
+ORCH-CARLOS-DELEGATES-TIER-1-1; schema and strings reviewed; merged (2026-11-30)
+
+The sender half of despensa-v1 (Main's contract, section 4b): a logged meal that names a
+pantry product PROPOSES a draw-down to Hogar; nothing in Hogar changes until the person applies
+the card there. Third of three BODY-DESPENSA-* slices (BODY-DESPENSA-LLAVE-1/.W and
+BODY-DESPENSA-LECTOR-1/-M, both merged, come first).
+
+**Surface.** Carlos, dictated 29 Nov and relayed by the Personal desk: «you haven't like updated
+[the pantry] ... quitting the meals that I already logged in body this last week». The desk had
+already drawn down his 23-27 Nov Body meals from Hogar BY HAND (a Hogar batch, not proposals) --
+Hogar's own ±2h duplicate check compares proposals only, so a fixed automatic backfill over that
+window would have deducted those same meals a second time. That is why "Enviar comidas pasadas"
+(ruling 7) is a MANUAL pick -- the person ticks which past meals to send, never an automatic
+backfill -- so the person who already knows which days the desk covered can leave them unticked.
+
+**What leaves the PC, per proposal (never more):** Hogar's own item ids (`usados[].item_id`), an
+amount and its unit or null ("used some, amount unknown"), a `se_acabo` flag, the meal's own short
+text (`comida_txt`, cut to 120 chars on a word boundary, never an ellipsis) and its `momento`.
+Never nutrition, never a health figure, never the Hogar reader key itself (`despensa_adapter` is
+the only reader of `despensa_llave.leer`, same one-owner discipline as the lector slice).
+
+**The outbox (`comida_despensa_envio`, additive table) and the proponer toggle (`despensa_llave.
+proponer`, additive column, DEFAULT 1):**
+
+    CREATE TABLE IF NOT EXISTS comida_despensa_envio (
+        id            INTEGER PRIMARY KEY,
+        comida_id     INTEGER NOT NULL REFERENCES comida(id),
+        revision      INTEGER NOT NULL,
+        origen_id     TEXT NOT NULL UNIQUE,
+        origen        TEXT NOT NULL CHECK (origen IN ('comida', 'pasada')),
+        estado        TEXT NOT NULL CHECK (estado IN ('pendiente', 'enviada', 'rechazada', 'retenida')),
+        lineas_json   TEXT NOT NULL,
+        comida_txt    TEXT NOT NULL,
+        momento       TEXT NOT NULL,
+        propuesta_id  TEXT,
+        estado_hogar  TEXT CHECK (estado_hogar IN ('pendiente', 'aplicada', 'descartada', 'vencida')),
+        intentos      INTEGER NOT NULL DEFAULT 0,
+        ultimo_error  TEXT,
+        creada_en     TEXT NOT NULL,
+        enviada_en    TEXT,
+        consultada_en TEXT,
+        UNIQUE (comida_id, revision)
+    );
+    -- despensa_llave gains: proponer INTEGER NOT NULL DEFAULT 1 CHECK (proponer IN (0, 1))
+
+**Edit/delete rules (ruling 5, `despensa_envio.actualizar_para_comida`), called from the SAME
+transaction as the meal's own save:** no previous row and at least one despensa line -> a fresh
+'pendiente' revision 1; a previous UNSENT row whose lines now differ -> deleted and replaced
+(nothing lost, nothing sent twice); once ANY revision of this meal has reached Hogar ('enviada'),
+a later edit is written as a NEW 'retenida' revision on top, never touching what Hogar already
+holds; the lines become empty -> an unsent row is deleted, a sent one is left alone. Deleting the
+meal (`borrar_para_comida`) removes every outbox row whatever its estado -- Hogar has no cancel
+code, so a sent proposal is left to Hogar's own Skip/7-day expiry.
+
+**The drain (ruling 6, `body/pull.py`'s `_enviar_despensa_seguro`):** sends 'pendiente' rows at
+least 2 minutes old (so a same-second correction never ships), reads back the outcome of 'enviada'
+rows still 'pendiente' in Hogar, honours a 503's Retry-After backoff, never raises, prints counts
+only.
+
+**Ruling 8, this continuation's own work (.W):** one muted line per meal on `/day/{day}`, read
+from `despensa_envio.estado_dia` in ONE statement for the whole day (never per meal), the newest
+revision deciding when a meal carries more than one row. The exact seven strings (approved in this
+slice's own approval-reason, es/en) --
+
+    pendiente            Va a Hogar                                      / Going to Hogar
+    enviada+pendiente    En Hogar, por aplicar                           / In Hogar, waiting to be applied
+    enviada+aplicada     Hogar bajó la despensa                          / Hogar updated the pantry
+    enviada+descartada   Hogar la descartó                               / Hogar skipped it
+    enviada+vencida      La propuesta venció en Hogar                    / The proposal expired in Hogar
+    rechazada            Hogar no aceptó esta comida                     / Hogar did not accept this meal
+    retenida             Hogar ya tiene la versión anterior de esta comida / Hogar already has the earlier
+                                                                            version of this meal
+
+`despensa_envio.dia.retenida`'s own "tiene" is allow-listed in `tests/test_registro_tu.py` as
+third person about Hogar, not the reader.
+
+**A deviation found and corrected while wiring ruling 8.** The WIP had `db.comidas_del_dia` (body/
+db.py) grow a `comida_id` key on every entry, including a legacy standalone-ingesta row -- which
+broke `tests/test_agente_leer_dia.py`'s own existing assertion that such a row carries NO
+`comida_id` key at all (`body/agente/herramientas.py`'s own `_comidas_del_dia_con_id` relies on
+that absence to add `ingesta_id` instead, a precedent already documented in that test file's own
+comment). `body/db.py` is reverted to byte-identical with the WIP's own committed shape; `body/
+rutas/hoy.py` instead runs the SAME bounded second query `_comidas_del_dia_con_id` already uses,
+locally, to line up each entry with its own comida_id. `/day/{day}` re-measured at 80 statements
+(was 78 before this continuation: +1 for `despensa_envio.estado_dia`, +1 for the id-matching
+query), still under its ceiling of 81 -- unchanged, `tests/test_rendimiento.py` comment updated.
+
+**The three fixes the WIP's own worker made and this continuation kept (all accepted):** a Jinja
+`c.items` shadowing bug in `despensa_enviar.html`; a missing `commit()` in `despensa_envio.
+enviar_pasadas`; the key read moved INSIDE `despensa_adapter.proponer`/`consultar` (conn,
+person_id, ...) so that module stays the only reader of `despensa_llave.leer`.
+
+**Open follow-up:** nothing today lets the person say "that was the last of it" when a meal is
+logged -- `se_acabo` is always sent `false` by both the automatic path (`actualizar_para_comida`)
+and the manual backfill (`enviar_pasadas`). A later slice would add that input, most naturally
+beside the product line in the meal picker, before `_cantidad_unidad`/`_fusionar` ever run.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`: the whole suite, run
+in 27 foreground chunks of about 10 dotted modules each (5 for the `test_garmin_*`/`test_host_*`/
+`test_deploy_host`/`test_installer` groups), reconciled against an independent collect-only count
+of 6554 (`unittest.TestLoader().discover(...)`, counted without running -- 3 more than the WIP's
+own 6551, exactly this continuation's own three new `DayViewDespensaLineTest` tests). The chunks'
+own "Ran N tests" counts, plus every already-touched module re-verified on the final tree, sum to
+exactly 6554. Every chunk green (one pre-existing expected failure, one pre-existing skip, neither
+touched here).
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+Committed as `42d55c7` (WIP, the account-switch park point) and `6513a70` (this continuation, ruling
+8) on `feat/body-despensa-envio-1`; merged `--no-ff` into `main`; merge sha recorded in the next
+line. Branch deleted.
