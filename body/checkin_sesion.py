@@ -16,7 +16,7 @@ basketball games are not a type code Garmin hands out, they land as type 'other'
 "Baloncesto" (body/demo.py's own basketball session; body/reentrada.py's own folded-name table)."""
 from __future__ import annotations
 
-from . import entreno_sesion
+from . import deportes, entreno_sesion
 
 KIND_UNICA = "opcion_unica"
 KIND_ESCALA = "escala"
@@ -85,12 +85,15 @@ def enfoque_de_sets(sets: list[dict]) -> str | None:
         return None
     return "completo" if len(grupos) > 1 else next(iter(grupos))
 
+# BODY-CARDIO-TIPOS-1 ruling 1: the basketball entry's own `tipos`/`nombres_other` now comes from
+# deportes.FAMILIAS -- the one recognition rule -- instead of a second copy of it here.
+_FAMILIA_BASKETBALL = next(f for f in deportes.FAMILIAS if f["clave"] == "basketball")
+
 # Each entry: the Garmin `type` codes this set covers, the folded 'other' names that also cover it
 # (basketball is never a type code Garmin hands out -- it lands as 'other'), and the preguntas in
 # display order. Checked in order; the first match wins.
 _CONJUNTOS: tuple[dict, ...] = (
-    {"tipos": frozenset({"basketball"}),
-     "nombres_other": frozenset({"basketball", "baloncesto", "basquetbol"}),
+    {"tipos": _FAMILIA_BASKETBALL["tipos"], "nombres_other": _FAMILIA_BASKETBALL["nombres_other"],
      "preguntas": (_FORMATO, _SENSACION, _CALENTAMIENTO, _COMIDA)},
     {"tipos": _TIPOS_RUNNING, "nombres_other": frozenset(),
      "preguntas": (_TERRENO, _SENSACION, _CALENTAMIENTO, _COMIDA)},

@@ -248,6 +248,11 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     this existed is never swept automatically (the desk had already applied some of it by hand) -- a plain page in
     Ajustes lets the person tick exactly the past meals they want sent, nothing more.*
 
+26. **Cardio is a family, not a typeKey list** (BODY-CARDIO-TIPOS-1, the 23 Nov audit: Carlos's own basketball
+    games are his main cardio, and they counted zero toward his weekly target). *A sustained team-sport session
+    (basketball, soccer -- `body/deportes.py`'s own `familia()`, by Garmin's typeKey or its folded "other" name)
+    counts toward a weekly cardio target the same as a run or a ride, past the same minimum-duration floor.*
+
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with
 tabular numerals, no shadows, light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:
