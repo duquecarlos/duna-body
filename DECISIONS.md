@@ -39563,3 +39563,7 @@ cardio.py`, 1 in `tests/test_demo.py`). Every chunk OK, including `tests/test_ch
 historia.py`, all unchanged in behaviour.
 
 Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-cardio-tipos-1` deleted.
+
+Merged `--no-ff` into `main` at `9c0def8f36b55fe9d7e100448986f797b8e7d10e`; merge tree
+`73aeb4cd5442ab8d8a0339b76396920f16e9d7af` equals the branch tip's own tree, proving the merge carried the
+diff with no changes. `feat/body-cardio-tipos-1` deleted.
