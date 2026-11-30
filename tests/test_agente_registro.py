@@ -189,7 +189,8 @@ PROPUESTA_NOMBRES = {"proponer_meta", "proponer_cambio_meta", "proponer_confirma
                      "proponer_objetivo_nutriente",
                      "proponer_plan", "corregir_meta_plan", "ampliar_plan", "anotar_sesion",
                      "importar_desplazamiento", "proponer_practica", "corregir_despertar", "registrar_dolor",
-                     "corregir_fase", "registrar_altitud", "proponer_meta_musculo", "proponer_tipo_bloque"}
+                     "corregir_fase", "registrar_altitud", "proponer_meta_musculo", "proponer_tipo_bloque",
+                     "mover_sesion", "cancelar_sesion", "cambiar_sesion"}
 # Privacy and account controls deliberately NEVER become proposal tools (BODY-ASISTENTE-PROPUESTAS-1
 # approval reason): nivel_datos, consent, export, delete-all, device keys, Garmin connection,
 # household membership all stay on their own screens.
@@ -264,6 +265,8 @@ class RegistryShapeTest(unittest.TestCase):
         # entry, also at nivel 'ninguno'.
         # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: extended from 37 -- proponer_tipo_bloque is the one
         # new entry, also at nivel 'ninguno'.
+        # BODY-PLAN-MOVER-1 ruling 5: extended from 38 -- mover_sesion, cancelar_sesion and
+        # cambiar_sesion are the three new entries, also at nivel 'ninguno'.
         propuesta = [h for h in herramientas.HERRAMIENTAS if h["tipo"] == "propuesta"]
         self.assertEqual({h["nombre"] for h in propuesta}, PROPUESTA_NOMBRES)
         niveles = {h["nombre"]: h["nivel"] for h in propuesta}
@@ -296,7 +299,9 @@ class RegistryShapeTest(unittest.TestCase):
         # is the one new entry.
         # BODY-ENTRENO-BLOQUE-TIPO-1 ruling 5: extended from 64 -- proponer_tipo_bloque is the one
         # new entry.
-        self.assertEqual(len(herramientas.HERRAMIENTAS), 65)
+        # BODY-PLAN-MOVER-1 ruling 5: extended from 65 -- mover_sesion, cancelar_sesion and
+        # cambiar_sesion are the three new entries.
+        self.assertEqual(len(herramientas.HERRAMIENTAS), 68)
 
     def test_every_entry_carries_the_reserved_plan_field_unset(self):
         # BODY-ASISTENTE-CONFORMIDAD-1 ruling 2 (agent-capabilities-v1 section 5): the field

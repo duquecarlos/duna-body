@@ -52,8 +52,11 @@ def _seed_todo(conn) -> dict:
     28 with corregir_entreno; BODY-DESPLAZAMIENTO-ASISTENTE-1-W: extended from 29 with
     importar_desplazamiento; BODY-HISTORIA-VIDA-2: extended from 30 with proponer_practica;
     BODY-DESPERTAR-REAL-4: extended from 31 with corregir_despertar; BODY-PLAN-FASES-2: extended
-    with corregir_fase, its own phase written through db.crear_fase_horizonte) -- real production
-    writers only (`goals`, `db.*`), never a hand-typed row for a table one of those writers owns."""
+    with corregir_fase, its own phase written through db.crear_fase_horizonte; BODY-PLAN-MOVER-1:
+    mover_sesion/cancelar_sesion/cambiar_sesion all reuse the SAME seeded plan row anotar_sesion
+    already does, their own writers never run here -- only planear_entreno's apply builds the row) --
+    real production writers only (`goals`, `db.*`), never a hand-typed row for a table one of those
+    writers owns."""
     ids: dict = {}
 
     gid = goals.propose(conn, 1, "Bajar FC en reposo", "2020-01-01", metric_key="resting_hr",
@@ -233,6 +236,9 @@ def _argumentos(ids: dict) -> dict:
         "corregir_meta_plan": {"meta_id": ids["meta_semanal_id"], "valor": 2},
         "corregir_fase": {"fase_id": ids["fase_id"], "titulo": "Fase corregida"},
         "anotar_sesion": {"plan_id": ids["plan_id"], "nota": "Nota de conformidad"},
+        "mover_sesion": {"plan_id": ids["plan_id"], "day": "2027-04-01"},
+        "cancelar_sesion": {"plan_id": ids["plan_id"], "motivo": "turno"},
+        "cambiar_sesion": {"plan_id": ids["plan_id"], "titulo": "Sesión swap conformidad"},
         "corregir_entreno": {"dia": ids["dia_a1"], "orden": 1, "reps": 9},
         "importar_desplazamiento": {"contenido": _commute_csv()},
         "proponer_practica": {"titulo": "Práctica conformidad", "fuente": "actividad",
@@ -258,7 +264,7 @@ def _tabla_conteos(conn) -> dict[str, int]:
 
 class ConformidadTestCase(unittest.TestCase):
     """Shared setUp for every clause (2) test: one fresh database, the full demo seed, and the
-    35-tool arguments table built from it."""
+    38-tool arguments table built from it."""
 
     def setUp(self):
         self.conn, self.orig = _reset_db()

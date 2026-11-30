@@ -348,6 +348,84 @@ class ToolsCallTest(_McpTestCase):
         self.assertIn("propuesta_id", salida)
         self.assertEqual(salida["estado"], "propuesta")
 
+    def test_mover_sesion_is_offered_and_callable(self):
+        """BODY-PLAN-MOVER-1 ruling 5: same generic `tipo: propuesta` path as anotar_sesion above --
+        body.mcp needs no new code to list or call it. A call proposes the move, never writing it
+        on the call itself."""
+        self.conn.execute(
+            "INSERT INTO plan (person_id, day, title, status) VALUES (?, '2026-11-05', "
+            "'Sesión de piernas', 'proposed')", (self.person_id,))
+        self.conn.commit()
+        plan_id = self.conn.execute("SELECT id FROM plan WHERE person_id = ?", (self.person_id,)).fetchone()["id"]
+
+        _, listado = self._ejecutar([{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}])
+        nombres = {t["name"] for t in listado[0]["result"]["tools"]}
+        self.assertIn("mover_sesion", nombres)
+
+        _, respuestas = self._ejecutar([
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "mover_sesion", "arguments": {"plan_id": plan_id, "day": "2027-01-20"}}},
+        ])
+        r = respuestas[0]["result"]
+        self.assertNotIn("isError", r)
+        fila = self.conn.execute("SELECT day FROM plan WHERE id = ?", (plan_id,)).fetchone()
+        self.assertEqual(fila["day"], "2026-11-05")  # still unapplied
+        salida = json.loads(r["content"][-1]["text"])
+        self.assertIn("propuesta_id", salida)
+        self.assertEqual(salida["estado"], "propuesta")
+
+    def test_cancelar_sesion_is_offered_and_callable(self):
+        """BODY-PLAN-MOVER-1 ruling 5: same generic `tipo: propuesta` path as anotar_sesion above --
+        body.mcp needs no new code to list or call it. A call proposes the cancel, never writing
+        it on the call itself."""
+        self.conn.execute(
+            "INSERT INTO plan (person_id, day, title, status) VALUES (?, '2026-11-05', "
+            "'Sesión de piernas', 'proposed')", (self.person_id,))
+        self.conn.commit()
+        plan_id = self.conn.execute("SELECT id FROM plan WHERE person_id = ?", (self.person_id,)).fetchone()["id"]
+
+        _, listado = self._ejecutar([{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}])
+        nombres = {t["name"] for t in listado[0]["result"]["tools"]}
+        self.assertIn("cancelar_sesion", nombres)
+
+        _, respuestas = self._ejecutar([
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "cancelar_sesion", "arguments": {"plan_id": plan_id, "motivo": "turno"}}},
+        ])
+        r = respuestas[0]["result"]
+        self.assertNotIn("isError", r)
+        fila = self.conn.execute("SELECT status FROM plan WHERE id = ?", (plan_id,)).fetchone()
+        self.assertEqual(fila["status"], "proposed")  # still unapplied
+        salida = json.loads(r["content"][-1]["text"])
+        self.assertIn("propuesta_id", salida)
+        self.assertEqual(salida["estado"], "propuesta")
+
+    def test_cambiar_sesion_is_offered_and_callable(self):
+        """BODY-PLAN-MOVER-1 ruling 5: same generic `tipo: propuesta` path as anotar_sesion above --
+        body.mcp needs no new code to list or call it. A call proposes the swap, never writing it
+        on the call itself."""
+        self.conn.execute(
+            "INSERT INTO plan (person_id, day, title, status) VALUES (?, '2026-11-05', "
+            "'Sesión de piernas', 'proposed')", (self.person_id,))
+        self.conn.commit()
+        plan_id = self.conn.execute("SELECT id FROM plan WHERE person_id = ?", (self.person_id,)).fetchone()["id"]
+
+        _, listado = self._ejecutar([{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}])
+        nombres = {t["name"] for t in listado[0]["result"]["tools"]}
+        self.assertIn("cambiar_sesion", nombres)
+
+        _, respuestas = self._ejecutar([
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "cambiar_sesion", "arguments": {"plan_id": plan_id, "titulo": "Yoga"}}},
+        ])
+        r = respuestas[0]["result"]
+        self.assertNotIn("isError", r)
+        fila = self.conn.execute("SELECT title FROM plan WHERE id = ?", (plan_id,)).fetchone()
+        self.assertEqual(fila["title"], "Sesión de piernas")  # still unapplied
+        salida = json.loads(r["content"][-1]["text"])
+        self.assertIn("propuesta_id", salida)
+        self.assertEqual(salida["estado"], "propuesta")
+
     def test_corregir_entreno_is_offered_and_callable(self):
         """BODY-CORREGIR-MEDIDA-ENTRENO-1-W ruling B: same generic `tipo: propuesta` path as
         anotar_sesion above -- body.mcp needs no new code to list or call it."""

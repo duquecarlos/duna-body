@@ -70,6 +70,16 @@ def _cid(conn, person_id: int = 1) -> int:
     return agente_conversacion.crear(conn, person_id)
 
 
+def _seed_plan_sesion(conn, person_id: int, day: str, time: str | None, title: str,
+                       status: str = "proposed") -> int:
+    cur = conn.execute(
+        "INSERT INTO plan (person_id, day, time, title, status) VALUES (?, ?, ?, ?, ?)",
+        (person_id, day, time, title, status),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
 def _evento_data(texto: str, nombre: str) -> dict:
     lineas = texto.splitlines()
     idx = lineas.index(f"event: {nombre}")
@@ -152,7 +162,8 @@ class NoProponibleTest(unittest.TestCase):
                                     "proponer_plan", "corregir_meta_plan", "ampliar_plan", "anotar_sesion",
                                     "importar_desplazamiento", "proponer_practica", "corregir_despertar",
                                     "registrar_dolor", "corregir_fase", "registrar_altitud",
-                                    "crear_producto", "proponer_meta_musculo", "proponer_tipo_bloque"})
+                                    "crear_producto", "proponer_meta_musculo", "proponer_tipo_bloque",
+                                    "mover_sesion", "cancelar_sesion", "cambiar_sesion"})
 
 
 class UnaPropuestaPorRondaTest(unittest.TestCase):
@@ -239,6 +250,139 @@ class AplicarEscribeTest(unittest.TestCase):
         self.assertEqual(self.conn.execute("SELECT target_value FROM goal WHERE id = ?", (gid,)).fetchone()[0], 55.0)
         row = self.conn.execute("SELECT estado FROM propuesta_agente WHERE id = ?", (out["propuesta_id"],)).fetchone()
         self.assertEqual(row["estado"], "propuesta")
+
+
+class PlanMoverPropuestaTest(unittest.TestCase):
+    """BODY-PLAN-MOVER-1 ruling 5: mover_sesion/cancelar_sesion/cambiar_sesion store nothing until
+    applied, write through the real db.py writers on apply, refuse another person's plan row, and
+    undo restores the exact prior row."""
+
+    def setUp(self):
+        self.conn, self.orig = _reset_db()
+        self.addCleanup(self.conn.close)
+        self.addCleanup(lambda: setattr(config, "DB_PATH", self.orig))
+
+    def test_mover_sesion_writes_nothing_until_applied_then_moves_in_place(self):
+        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        cid = _cid(self.conn)
+        out = herramientas.ejecutar(self.conn, 1, "mover_sesion",
+                                    {"plan_id": plan_id, "day": "2026-12-02", "time": "08:00"}, "ninguno", cid)
+        self.assertEqual(out["estado"], "propuesta")
+        fila = self.conn.execute("SELECT day, time FROM plan WHERE id = ?", (plan_id,)).fetchone()
+        self.assertEqual((fila["day"], fila["time"]), ("2026-12-01", "07:00"))
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM plan").fetchone()[0], 1)
+
+        resultado = propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        self.assertEqual(resultado["estado"], "aplicada")
+        fila = self.conn.execute(
+            "SELECT day, time, movido_desde_day, movido_desde_time, movido_origen FROM plan WHERE id = ?",
+            (plan_id,)).fetchone()
+        self.assertEqual(fila["day"], "2026-12-02")
+        self.assertEqual(fila["time"], "08:00")
+        self.assertEqual(fila["movido_desde_day"], "2026-12-01")
+        self.assertEqual(fila["movido_desde_time"], "07:00")
+        self.assertEqual(fila["movido_origen"], "persona")
+
+    def test_mover_sesion_refuses_another_persons_plan_row(self):
+        plan_id = _seed_plan_sesion(self.conn, 2, "2026-12-01", "07:00", "Gimnasio")
+        cid = _cid(self.conn)
+        with self.assertRaises(herramientas.ToolError):
+            herramientas.ejecutar(self.conn, 1, "mover_sesion", {"plan_id": plan_id, "day": "2026-12-02"},
+                                  "ninguno", cid)
+
+    def test_mover_sesion_drift_when_a_collision_appears_before_apply(self):
+        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        cid = _cid(self.conn)
+        out = herramientas.ejecutar(self.conn, 1, "mover_sesion", {"plan_id": plan_id, "day": "2026-12-02"},
+                                    "ninguno", cid)
+        _seed_plan_sesion(self.conn, 1, "2026-12-02", "06:00", "Otra")  # collides after the proposal
+        resultado = propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        self.assertEqual(resultado["estado"], "propuesta_desactualizada")
+        fila = self.conn.execute("SELECT day FROM plan WHERE id = ?", (plan_id,)).fetchone()
+        self.assertEqual(fila["day"], "2026-12-01")
+
+    def test_mover_sesion_deshacer_restores_the_original_day(self):
+        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        cid = _cid(self.conn)
+        out = herramientas.ejecutar(self.conn, 1, "mover_sesion", {"plan_id": plan_id, "day": "2026-12-02"},
+                                    "ninguno", cid)
+        propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        resultado = propuestas.deshacer(self.conn, 1, out["propuesta_id"])
+        self.assertEqual(resultado["estado"], "deshecha")
+        fila = self.conn.execute(
+            "SELECT day, time, movido_desde_day FROM plan WHERE id = ?", (plan_id,)).fetchone()
+        self.assertEqual(fila["day"], "2026-12-01")
+        self.assertEqual(fila["time"], "07:00")
+        self.assertIsNone(fila["movido_desde_day"])
+
+    def test_cancelar_sesion_writes_nothing_until_applied_then_sets_skipped(self):
+        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        cid = _cid(self.conn)
+        out = herramientas.ejecutar(self.conn, 1, "cancelar_sesion", {"plan_id": plan_id, "motivo": "lesion"},
+                                    "ninguno", cid)
+        self.assertEqual(out["estado"], "propuesta")
+        self.assertEqual(
+            self.conn.execute("SELECT status FROM plan WHERE id = ?", (plan_id,)).fetchone()[0], "proposed")
+
+        resultado = propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        self.assertEqual(resultado["estado"], "aplicada")
+        fila = self.conn.execute(
+            "SELECT status, cancelado_motivo, cancelado_origen FROM plan WHERE id = ?", (plan_id,)).fetchone()
+        self.assertEqual(fila["status"], "skipped")
+        self.assertEqual(fila["cancelado_motivo"], "lesion")
+        self.assertEqual(fila["cancelado_origen"], "persona")
+
+    def test_cancelar_sesion_unknown_motivo_refused_at_the_door(self):
+        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        cid = _cid(self.conn)
+        with self.assertRaises(herramientas.ToolError):
+            herramientas.ejecutar(self.conn, 1, "cancelar_sesion", {"plan_id": plan_id, "motivo": "no_existe"},
+                                  "ninguno", cid)
+
+    def test_cancelar_sesion_deshacer_restores_proposed(self):
+        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        cid = _cid(self.conn)
+        out = herramientas.ejecutar(self.conn, 1, "cancelar_sesion", {"plan_id": plan_id, "motivo": "lesion"},
+                                    "ninguno", cid)
+        propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        resultado = propuestas.deshacer(self.conn, 1, out["propuesta_id"])
+        self.assertEqual(resultado["estado"], "deshecha")
+        fila = self.conn.execute(
+            "SELECT status, cancelado_motivo FROM plan WHERE id = ?", (plan_id,)).fetchone()
+        self.assertEqual(fila["status"], "proposed")
+        self.assertIsNone(fila["cancelado_motivo"])
+
+    def test_cambiar_sesion_writes_nothing_until_applied_then_retitles(self):
+        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        cid = _cid(self.conn)
+        out = herramientas.ejecutar(self.conn, 1, "cambiar_sesion", {"plan_id": plan_id, "titulo": "Yoga"},
+                                    "ninguno", cid)
+        self.assertEqual(out["estado"], "propuesta")
+        self.assertEqual(
+            self.conn.execute("SELECT title FROM plan WHERE id = ?", (plan_id,)).fetchone()[0], "Gimnasio")
+
+        resultado = propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        self.assertEqual(resultado["estado"], "aplicada")
+        self.assertEqual(
+            self.conn.execute("SELECT title FROM plan WHERE id = ?", (plan_id,)).fetchone()[0], "Yoga")
+
+    def test_cambiar_sesion_deshacer_restores_the_original_title(self):
+        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        cid = _cid(self.conn)
+        out = herramientas.ejecutar(self.conn, 1, "cambiar_sesion", {"plan_id": plan_id, "titulo": "Yoga"},
+                                    "ninguno", cid)
+        propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        resultado = propuestas.deshacer(self.conn, 1, out["propuesta_id"])
+        self.assertEqual(resultado["estado"], "deshecha")
+        self.assertEqual(
+            self.conn.execute("SELECT title FROM plan WHERE id = ?", (plan_id,)).fetchone()[0], "Gimnasio")
+
+    def test_cambiar_sesion_refuses_another_persons_plan_row(self):
+        plan_id = _seed_plan_sesion(self.conn, 2, "2026-12-01", "07:00", "Gimnasio")
+        cid = _cid(self.conn)
+        with self.assertRaises(herramientas.ToolError):
+            herramientas.ejecutar(self.conn, 1, "cambiar_sesion", {"plan_id": plan_id, "titulo": "Yoga"},
+                                  "ninguno", cid)
 
 
 class CorregirDespertarReadinessRecomputeTest(unittest.TestCase):

@@ -346,6 +346,46 @@ def _tarjeta_planear_entreno(t: T, defs: dict, despues: dict, antes_json: dict |
     return None, despues_txt, None
 
 
+def _motivo_cancelacion_txt(t: T, conn, motivo: str) -> str:
+    """BODY-PLAN-MOVER-1-M ruling 3: the active plan_cancelacion_motivo vocabulary's own i18n key
+    by clave, mirroring `_tarjeta_proponer_tipo_bloque`'s own `_nombre` catalog lookup below -- an
+    unknown clave (never stored by this slice's own tools, but possible from an older or injected
+    row) falls back to the catalog's own 'otro' label, never the raw code."""
+    fila = conn.execute("SELECT nombre_i18n FROM plan_cancelacion_motivo WHERE clave = ?", (motivo,)).fetchone()
+    return t(fila["nombre_i18n"]) if fila else t("plan_cancelacion_motivo.otro")
+
+
+def _tarjeta_mover_sesion(t: T, defs: dict, despues: dict, antes_json: dict | None, conn, person_id: int) -> tuple:
+    """BODY-PLAN-MOVER-1-M ruling 1: the session's own title, from day to day. Ruling 2: the same
+    _choque_turno_txt line `_tarjeta_planear_entreno` above already appends under the date, when the
+    TARGET day collides with a confirmed shift -- never hides Aplicar, just a plain line."""
+    desde = comun._short_date(t, date.fromisoformat(despues["desde_day"]))
+    hasta = comun._short_date(t, date.fromisoformat(despues["day"]))
+    despues_txt = t("asistente.propuesta.mover_sesion", titulo=despues["titulo"], desde=desde, hasta=hasta)
+    if conn is not None:
+        motivo = turnos_costo.motivo_no_libre(conn, person_id, date.fromisoformat(despues["day"]))
+        if motivo is not None:
+            despues_txt += "\n" + _choque_turno_txt(t, motivo)
+    return None, despues_txt, None
+
+
+def _tarjeta_cancelar_sesion(t: T, defs: dict, despues: dict, antes_json: dict | None, conn, person_id: int) -> tuple:
+    """Ruling 1: the session's own title, day and reason -- the reason read through the active
+    vocabulary's own i18n key, never a raw code."""
+    fecha = comun._short_date(t, date.fromisoformat(despues["day"]))
+    motivo_txt = _motivo_cancelacion_txt(t, conn, despues["motivo"])
+    despues_txt = t("asistente.propuesta.cancelar_sesion", titulo=despues["titulo"], dia=fecha, motivo=motivo_txt)
+    return None, despues_txt, None
+
+
+def _tarjeta_cambiar_sesion(t: T, defs: dict, despues: dict, antes_json: dict | None, conn, person_id: int) -> tuple:
+    """Ruling 1: the old title swapped for the new one, on the session's own day."""
+    fecha = comun._short_date(t, date.fromisoformat(despues["day"]))
+    despues_txt = t("asistente.propuesta.cambiar_sesion", titulo=despues["titulo_anterior"],
+                     nuevo=despues["titulo"], dia=fecha)
+    return None, despues_txt, None
+
+
 def _tarjeta_registrar_entreno(t: T, defs: dict, despues: dict, antes_json: dict | None, conn, person_id: int) -> tuple:
     fecha = comun._short_date(t, date.fromisoformat(despues["day"]))
     titulo_manual = despues.get("titulo") if despues["manual"] else None
@@ -1094,6 +1134,9 @@ TARJETAS = {
     "proponer_confirmar_turnos": _tarjeta_confirmar_turnos,
     "proponer_idioma": _tarjeta_idioma,
     "planear_entreno": _tarjeta_planear_entreno,
+    "mover_sesion": _tarjeta_mover_sesion,
+    "cancelar_sesion": _tarjeta_cancelar_sesion,
+    "cambiar_sesion": _tarjeta_cambiar_sesion,
     "registrar_entreno": _tarjeta_registrar_entreno,
     "corregir_entreno": _tarjeta_corregir_entreno,
     "registrar_medida": _tarjeta_registrar_medida,

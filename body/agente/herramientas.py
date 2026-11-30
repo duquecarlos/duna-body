@@ -473,6 +473,53 @@ _PARAM_ANOTAR_SESION = {
     "required": ["plan_id", "nota"],
     "additionalProperties": False,
 }
+# BODY-PLAN-MOVER-1 ruling 5: plan_id names an existing PLANNED session row, the same convention
+# as _PARAM_ANOTAR_SESION above (leer_entreno's own "planeado" context now carries it, ruling 5).
+_PARAM_MOVER_SESION = {
+    "type": "object",
+    "properties": {
+        "plan_id": {"type": "integer"},
+        "day": {"type": "string", "format": "date"},
+        "time": {"type": "string"},
+    },
+    "required": ["plan_id", "day"],
+    "additionalProperties": False,
+}
+# BODY-PLAN-MOVER-1 ruling 2: `motivo` is one of the active plan_cancelacion_motivo claves, read
+# from the same seed list the table itself is built from (db.PLAN_CANCELACION_MOTIVOS) rather than
+# a hand-typed enum -- a reason added or deactivated there is reflected here with no code change.
+_MOTIVOS_CANCELACION_ACTIVOS = [c[0] for c in db.PLAN_CANCELACION_MOTIVOS if c[3]]
+_PARAM_CANCELAR_SESION = {
+    "type": "object",
+    "properties": {
+        "plan_id": {"type": "integer"},
+        "motivo": {"type": "string", "enum": _MOTIVOS_CANCELACION_ACTIVOS},
+    },
+    "required": ["plan_id", "motivo"],
+    "additionalProperties": False,
+}
+_PARAM_CAMBIAR_SESION = {
+    "type": "object",
+    "properties": {
+        "plan_id": {"type": "integer"},
+        "titulo": {"type": "string"},
+        "ejercicios": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "ejercicio": {"type": "string"},
+                    "series": {"type": "integer"},
+                    "reps": {},
+                    "categoria": {"type": "string", "enum": list(anatomia.CATEGORIA_ENUM)},
+                },
+                "required": ["ejercicio", "series"],
+            },
+        },
+    },
+    "required": ["plan_id", "titulo"],
+    "additionalProperties": False,
+}
 _PARAM_DESCARTAR_SERIES = {
     "type": "object",
     "properties": {
@@ -2375,7 +2422,9 @@ def _leer_entreno(conn: sqlite3.Connection, person_id: int, day: str | None = No
         "ORDER BY day",
         (person_id, ini, fin),
     ).fetchall()
-    planeado = [{"dia": p["day"], "titulo": p["title"], "hora": p["time"],
+    # BODY-PLAN-MOVER-1 ruling 5: `id` rides along so the assistant can propose mover_sesion/
+    # cancelar_sesion/cambiar_sesion against a specific row -- the one plan context it reads today.
+    planeado = [{"id": p["id"], "dia": p["day"], "titulo": p["title"], "hora": p["time"],
                  "ejercicios": json.loads(p["ejercicios_json"])} for p in planes]
     return {"sesiones": sesiones, "planeado": planeado}
 
@@ -2736,6 +2785,22 @@ def _convertir_criterios_reloj(campo: str, criterios):
     return out
 
 
+def _validar_ejercicios(t: T, ejercicios: list) -> None:
+    """The ejercicios-list door validation `planear_entreno` and `cambiar_sesion` (BODY-PLAN-
+    MOVER-1 ruling 3) share verbatim, in place: at least one item, each needing a non-empty
+    'ejercicio' and an integer 'series' >= 1, its optional 'categoria' validated/normalised through
+    `_categoria_entreno`."""
+    if not ejercicios:
+        raise ToolError("se necesita al menos un ejercicio")
+    for e in ejercicios:
+        ejercicio = (e.get("ejercicio") or "").strip()
+        if not ejercicio:
+            raise ToolError("cada ejercicio necesita 'ejercicio'")
+        if not isinstance(e.get("series"), int) or e["series"] < 1:
+            raise ToolError("cada ejercicio necesita 'series' (entero >= 1)")
+        e["categoria"] = _categoria_entreno(t, ejercicio, e.get("categoria"))
+
+
 def _planear_entreno(conn: sqlite3.Connection, person_id: int, conversacion_id: int, day: str, titulo: str,
                       ejercicios: list, time: str | None = None, goal_id: int | None = None,
                       horizonte_goal_id: int | None = None) -> dict:
@@ -2763,16 +2828,8 @@ def _planear_entreno(conn: sqlite3.Connection, person_id: int, conversacion_id: 
     titulo = (titulo or "").strip()
     if not titulo:
         raise ToolError("falta el título del plan")
-    if not ejercicios:
-        raise ToolError("se necesita al menos un ejercicio")
     t = T(db.person(conn, person_id)["language"])
-    for e in ejercicios:
-        ejercicio = (e.get("ejercicio") or "").strip()
-        if not ejercicio:
-            raise ToolError("cada ejercicio necesita 'ejercicio'")
-        if not isinstance(e.get("series"), int) or e["series"] < 1:
-            raise ToolError("cada ejercicio necesita 'series' (entero >= 1)")
-        e["categoria"] = _categoria_entreno(t, ejercicio, e.get("categoria"))
+    _validar_ejercicios(t, ejercicios)
     if goal_id is not None and horizonte_goal_id is not None:
         raise ToolError("usa goal_id o horizonte_goal_id, no los dos")
     if goal_id is not None:
@@ -3013,6 +3070,94 @@ def _anotar_sesion(conn: sqlite3.Connection, person_id: int, conversacion_id: in
     despues = {"plan_id": plan_id, "day": fila["day"], "titulo": fila["title"], "nota": nota,
                "hecha": bool(hecha), "status": nuevo_status, "nota_sesion_origen": nuevo_origen}
     registro = propuestas.crear(conn, person_id, conversacion_id, "anotar_sesion", despues, antes=antes)
+    return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
+
+
+def _mover_sesion(conn: sqlite3.Connection, person_id: int, conversacion_id: int, plan_id: int, day: str,
+                   time: str | None = None) -> dict:
+    """Proposes MOVING an existing planned session to another day/time (BODY-PLAN-MOVER-1 ruling
+    1): the person approves it before anything is saved. Validates at the door exactly what
+    db.mover_sesion_plan itself re-checks at apply time -- a plan_id that is not this person's
+    own, a done row, a target day in the past, and a collision (the target day already holding
+    another non-skipped plan row, which would make Hoy hide one of the two) -- so a bad request
+    never even creates a stored proposal."""
+    try:
+        dia_d = date.fromisoformat(day)
+    except ValueError:
+        raise ToolError("day debe ser una fecha ISO (AAAA-MM-DD)")
+    fila = conn.execute(
+        "SELECT day, time, status, title, movido_desde_day, movido_desde_time, movido_en, movido_origen "
+        "FROM plan WHERE id = ? AND person_id = ?", (plan_id, person_id),
+    ).fetchone()
+    if fila is None:
+        raise ToolError(f"plan desconocido: {plan_id!r}")
+    if fila["status"] == "done":
+        raise ToolError("esa sesión ya está hecha, no se puede mover")
+    hoy = fechas.hoy_local(db.person(conn, person_id))
+    if dia_d < hoy:
+        raise ToolError(f"day no puede ser pasado: {day!r}")
+    choque = conn.execute(
+        "SELECT 1 FROM plan WHERE person_id = ? AND day = ? AND status != 'skipped' AND id != ?",
+        (person_id, day, plan_id),
+    ).fetchone()
+    if choque is not None:
+        raise ToolError(f"ya hay otra sesión planeada ese día: {day!r}")
+    antes = {"day": fila["day"], "time": fila["time"], "status": fila["status"],
+             "movido_desde_day": fila["movido_desde_day"], "movido_desde_time": fila["movido_desde_time"],
+             "movido_en": fila["movido_en"], "movido_origen": fila["movido_origen"]}
+    despues = {"plan_id": plan_id, "titulo": fila["title"], "desde_day": fila["day"], "desde_time": fila["time"],
+               "day": day, "time": time}
+    registro = propuestas.crear(conn, person_id, conversacion_id, "mover_sesion", despues, antes=antes)
+    return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
+
+
+def _cancelar_sesion(conn: sqlite3.Connection, person_id: int, conversacion_id: int, plan_id: int,
+                      motivo: str) -> dict:
+    """Proposes CANCELLING an existing planned session, with a reason from the active
+    plan_cancelacion_motivo vocabulary (BODY-PLAN-MOVER-1 ruling 2): the person approves it before
+    anything is saved. Refuses a plan_id that is not this person's own, a done row, and an unknown
+    or inactive motivo -- the same at-the-door validation db.cancelar_sesion_plan itself re-checks
+    at apply time."""
+    fila = conn.execute(
+        "SELECT day, title, status, cancelado_en, cancelado_motivo, cancelado_origen FROM plan "
+        "WHERE id = ? AND person_id = ?", (plan_id, person_id),
+    ).fetchone()
+    if fila is None:
+        raise ToolError(f"plan desconocido: {plan_id!r}")
+    if fila["status"] == "done":
+        raise ToolError("esa sesión ya está hecha, no se puede cancelar")
+    activo = conn.execute("SELECT 1 FROM plan_cancelacion_motivo WHERE clave = ? AND activo = 1",
+                           (motivo,)).fetchone()
+    if activo is None:
+        raise ToolError(f"motivo desconocido: {motivo!r}")
+    antes = {"status": fila["status"], "cancelado_en": fila["cancelado_en"],
+             "cancelado_motivo": fila["cancelado_motivo"], "cancelado_origen": fila["cancelado_origen"]}
+    despues = {"plan_id": plan_id, "titulo": fila["title"], "day": fila["day"], "motivo": motivo}
+    registro = propuestas.crear(conn, person_id, conversacion_id, "cancelar_sesion", despues, antes=antes)
+    return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
+
+
+def _cambiar_sesion(conn: sqlite3.Connection, person_id: int, conversacion_id: int, plan_id: int, titulo: str,
+                     ejercicios: list | None = None) -> dict:
+    """Proposes SWAPPING an existing planned session for another on the same day -- a retitle,
+    optionally with a new exercise list (BODY-PLAN-MOVER-1 ruling 3): the person approves it
+    before anything is saved. `ejercicios`, when given, is validated exactly as planear_entreno
+    validates its own list (`_validar_ejercicios`, never a copy); left out, the row's current
+    exercises stay untouched. Refuses a plan_id that is not this person's own."""
+    titulo = (titulo or "").strip()
+    if not titulo:
+        raise ToolError("falta el título")
+    fila = conn.execute("SELECT day, title, ejercicios_json FROM plan WHERE id = ? AND person_id = ?",
+                         (plan_id, person_id)).fetchone()
+    if fila is None:
+        raise ToolError(f"plan desconocido: {plan_id!r}")
+    if ejercicios is not None:
+        t = T(db.person(conn, person_id)["language"])
+        _validar_ejercicios(t, ejercicios)
+    antes = {"title": fila["title"], "ejercicios_json": fila["ejercicios_json"]}
+    despues = {"plan_id": plan_id, "titulo": titulo, "ejercicios": ejercicios, "day": fila["day"],
+               "titulo_anterior": fila["title"]}
+    registro = propuestas.crear(conn, person_id, conversacion_id, "cambiar_sesion", despues, antes=antes)
     return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
 
 
@@ -4885,6 +5030,16 @@ HERRAMIENTAS = [
                      "falso o sin dar si la persona todavía no la hizo o solo está comentando el plan. No "
                      "guarda la nota: registra la propuesta para que la persona la apruebe en el chat.",
      "parametros": _PARAM_ANOTAR_SESION, "funcion": _anotar_sesion},
+    {"nombre": "mover_sesion", "tipo": "propuesta", "nivel": "ninguno",
+     "descripcion": "Mueve una sesión planeada a otro día u hora. La persona lo aprueba antes de guardarse.",
+     "parametros": _PARAM_MOVER_SESION, "funcion": _mover_sesion},
+    {"nombre": "cancelar_sesion", "tipo": "propuesta", "nivel": "ninguno",
+     "descripcion": "Cancela una sesión planeada, con un motivo. La persona lo aprueba antes de guardarse. "
+                     f"Motivos activos: {', '.join(_MOTIVOS_CANCELACION_ACTIVOS)}.",
+     "parametros": _PARAM_CANCELAR_SESION, "funcion": _cancelar_sesion},
+    {"nombre": "cambiar_sesion", "tipo": "propuesta", "nivel": "ninguno",
+     "descripcion": "Cambia una sesión planeada por otra el mismo día. La persona lo aprueba antes de guardarse.",
+     "parametros": _PARAM_CAMBIAR_SESION, "funcion": _cambiar_sesion},
     {"nombre": "descartar_series", "tipo": "propuesta", "nivel": "ninguno",
      "descripcion": "Propone marcar como no hechas una o más series del reloj de un día ya "
                      "registrado (por ejemplo una serie que quedó de un ejercicio que la persona "

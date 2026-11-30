@@ -1526,6 +1526,57 @@ class PlanSesionNotaExportDeleteTest(unittest.TestCase):
         )
 
 
+class PlanMoverCancelarExportDeleteTest(unittest.TestCase):
+    """BODY-PLAN-MOVER-1 ruling 7: movido_desde_day/movido_desde_time/movido_en/movido_origen and
+    cancelado_en/cancelado_motivo/cancelado_origen are ordinary plan columns -- they flow through
+    plan's existing export/delete, generically, with no code change to privacidad.py."""
+
+    def setUp(self):
+        orig_db_path = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", orig_db_path))
+        config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / "plan_mover_cancelar.db"
+        self.conn = db.connect()
+        self.addCleanup(self.conn.close)
+        db.init(self.conn)
+        self.movido_id = self.conn.execute(
+            "INSERT INTO plan (person_id, day, title, status) VALUES (1, '2026-12-05', 'Gimnasio', "
+            "'proposed')"
+        ).lastrowid
+        self.cancelado_id = self.conn.execute(
+            "INSERT INTO plan (person_id, day, title, status) VALUES (1, '2026-12-06', 'Natación', "
+            "'proposed')"
+        ).lastrowid
+        self.conn.commit()
+        db.mover_sesion_plan(self.conn, 1, self.movido_id, "2026-12-10", "07:00", origen="persona")
+        db.cancelar_sesion_plan(self.conn, 1, self.cancelado_id, "turno", origen="persona")
+
+    def test_export_includes_the_move_and_cancel_columns(self):
+        data = privacidad.export_person(self.conn, 1)
+        movida = next(p for p in data["vida"]["plans"] if p["id"] == self.movido_id)
+        self.assertEqual(movida["movido_desde_day"], "2026-12-05")
+        self.assertEqual(movida["movido_origen"], "persona")
+        self.assertIsNotNone(movida["movido_en"])
+        cancelada = next(p for p in data["vida"]["plans"] if p["id"] == self.cancelado_id)
+        self.assertEqual(cancelada["cancelado_motivo"], "turno")
+        self.assertEqual(cancelada["cancelado_origen"], "persona")
+        self.assertIsNotNone(cancelada["cancelado_en"])
+
+    def test_export_of_another_person_sees_nothing(self):
+        self.conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'B')")
+        self.conn.commit()
+        data = privacidad.export_person(self.conn, 2)
+        self.assertEqual(data["vida"]["plans"], [])
+
+    def test_delete_all_removes_both_rows(self):
+        privacidad.delete_person(self.conn, 1)
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM plan WHERE id IN (?, ?)", (self.movido_id, self.cancelado_id)
+            ).fetchone()[0],
+            0,
+        )
+
+
 class MomentoComidaExportDeleteTest(unittest.TestCase):
     """BODY-HOGAR-ESCRIBE-1-W ruling 2/6: a person's own meal-moment settings are fully exported and
     deleted -- the same FULLY_HANDLED_TABLES membership ajuste_agente already has."""

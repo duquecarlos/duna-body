@@ -38621,4 +38621,208 @@ moved, which is not a customer-visible byte.
 No health figure appears above or in any commit on this branch. Merged `--no-ff` into `main`, branch
 `feat/body-form-retencion-1` deleted.
 
+## BODY-PLAN-MOVER-1 -- MOVE/CANCEL/SWAP a planned session, proposal-only; BLOCKED before merge, a
+fix needs a file outside `touches` (2026-11-29)
+
+BODY-PLAN-MOVER-1-INV (OBSERVED) and Carlos's own 2026-11-23 case: a planned session the person
+cannot act on except by deleting the plan and starting over. ORCH-CARLOS-DELEGATES-TIER-1-1's
+approval reason: `planear_entreno` already lets the assistant propose a session; the same shape
+should let it propose moving one to another day, cancelling it with a reason, or swapping it for a
+different session the same day -- the person approves each one before anything is stored, same as
+every other proposal.
+
+**Ruling 1, MOVE (`mover_sesion` / `db.mover_sesion_plan`).** Updates `day`/`time` on the SAME `plan`
+row, never a second record -- every other reader (all keyed on `day`) follows with no change of its
+own. The FIRST move records the original day/time in new `movido_desde_day`/`movido_desde_time`
+columns; a later move never overwrites that original pair (checked by whether `movido_desde_day` is
+already set). Refuses: a `plan_id` that is not this person's own, a `done` row, a target day before
+`fechas.hoy_local`, and a collision (the target day already holding another `!= 'skipped'` row for
+this person -- Hoy's own reader would then hide one of the two). Two more additive, nullable
+columns ride along for the record: `movido_en` (UTC instant) and `movido_origen` (`persona`/`hogar`).
+
+**Ruling 2, CANCEL (`cancelar_sesion` / `db.cancelar_sesion_plan`).** Sets the plan row's EXISTING,
+unwritten `status = 'skipped'` CHECK value -- the CHECK itself is never widened -- with a reason
+from a new closed vocabulary table, `plan_cancelacion_motivo` (`clave` PK, `nombre_i18n`, `orden`,
+`activo`), seeded with `INSERT OR IGNORE` (never overwrites a person's own deactivation) with five
+rows: `turno`/`lesion`/`viaje`/`malestar`/`otro`, orden 0-4. Refuses a `done` row and an unknown or
+inactive `motivo`. Two more additive columns: `cancelado_en`, `cancelado_motivo` (REFERENCES
+`plan_cancelacion_motivo`), `cancelado_origen`. A cancelled row already reads as not-done and hidden
+from Hoy through the EXISTING `status != 'skipped'` readers (`body/rutas/hoy.py`'s `_plan_hoy_row`,
+`horizonte.py`'s `status = 'done'` equality, `registro_cobertura.py`'s own `status = 'done'` check)
+-- proved by test, none of those three modules touched.
+
+**Ruling 3, SWAP (`cambiar_sesion` / `db.cambiar_sesion_plan`).** Retitles the SAME row (optionally
+replacing `ejercicios_json` too, left out or `None` keeps the current list) -- no new column; the
+previous title lives in the proposal's own `antes_json` for the audit trail, not in a plan column.
+Its exercise list, when given, is validated by the EXACT SAME door `planear_entreno` already uses,
+extracted into a shared `_validar_ejercicios(t, ejercicios)` (`body/agente/herramientas.py`) rather
+than copied.
+
+**Ruling 4 (household guard).** `_verificar_origen_plan_mover(fila, origen)`: a write with
+`origen='hogar'` is refused unless the plan row's own `hogar_id` is set -- the same shape
+BODY-HOGAR-NOTA-SESION-GUARD-1 gave `anotar_sesion_plan`, now shared by all three new writers (a
+judgement call: the ruling named "moves or cancels" literally; extended to the swap too, since a
+retitle is exactly as much a household-visible write as the other two -- see deviations).
+
+**Ruling 5 (registration).** All three registered as `propuesta`-kind tools in
+`herramientas.HERRAMIENTAS` (with the approved Spanish descriptions, naming the active motivos in
+`cancelar_sesion`'s own description) and in `propuestas.TABLA` (update-shaped like `anotar_sesion`:
+each undo is a direct UPDATE restoring the pre-apply snapshot, the same documented exception
+`registrar_entreno`'s own undo already uses, since none of the three writers exposes a
+"restore-to-this-state" call of its own). `body/mcp.py` needed no code change -- proved by three new
+`tests/test_mcp.py` cases, the generic `tipo: propuesta` path every prior tool already rides.
+
+**Ruling 6 (one rebuild).** `_PROPUESTA_AGENTE_COLUMNS`'s `accion` CHECK widened once for all three
+names together, through the SAME `_rebuild_propuesta_agente_table` precedent every prior widening in
+this file uses -- the nineteenth widening, migration-tested in `tests/test_plan_mover.py` (not
+`tests/test_migraciones.py`, outside this slice's `touches`) with the full prior CHECK list minus
+these three, keeping two pre-existing rows byte-for-byte and then accepting all three new values.
+
+**Ruling 7 (demo).** `body/demo.py`'s `_seed_plan_mover` seeds one MOVED row ("Gimnasio"/"Gym") and
+one CANCELLED row ("Natación"/"Swimming"), invented, through the real writers, never a hand-typed
+`movido_*`/`cancelado_*` column -- so the later screen slice renders the exact shapes those writers
+produce. `destino_day`, the only one of the three days `mover_sesion_plan` itself validates, is
+anchored to `max(anchor + 11, fechas.hoy_local(...) + 1)`, not `anchor` alone: `_seed` is called by
+many historical-fixture tests with an `anchor` well in the past, where `anchor + 11` would itself be
+a past day and the move would refuse (caught by the gate, fixed before this entry).
+
+**Ruling 8 (context).** `_leer_entreno`'s `planeado` list (the plan context the assistant reads) now
+carries each row's own `id`, so the assistant can propose against it -- open follow-up
+BODY-PLAN-MOVER-SCREEN-1 (below) is the first consumer.
+
+**New i18n keys, es/en together:** `plan_cancelacion_motivo.turno/lesion/viaje/malestar/otro`
+("Cambio de turno"/"Lesión"/"Viaje"/"Malestar"/"Otro" -- "Shift change"/"Injury"/"Travel"/"Feeling
+unwell"/"Other"); `asistente.propuesta.titulo.mover_sesion/cancelar_sesion/cambiar_sesion` ("Mover
+sesión"/"Cancelar sesión"/"Cambiar sesión" -- "Move session"/"Cancel session"/"Swap session");
+`asistente.propuesta.mover_sesion` = `Mover «{titulo}» del {desde} al {hasta}` / `Move "{titulo}"
+from {desde} to {hasta}`; `.cancelar_sesion` = `Cancelar «{titulo}» del {dia} · {motivo}` / `Cancel
+"{titulo}" on {dia} · {motivo}`; `.cambiar_sesion` = `Cambiar «{titulo}» por «{nuevo}» el {dia}` /
+`Swap "{titulo}" for "{nuevo}" on {dia}`.
+
+**docs/DESIGN.md rule 20 (new):** "A planned session moves, cancels or swaps -- never forks into a
+second row", describing the in-place-update behaviour and the household guard for a general reader,
+alongside rule 20's own "a vocabulary is data, not a code branch" this slice's `plan_cancelacion_motivo`
+follows.
+
+**Tests, new file `tests/test_plan_mover.py` (34 tests):** schema (the seven new columns, the five
+seeded motivos, idempotent re-seed never un-deactivating one, the CHECK accepting all three new
+actions); the nineteenth-widening migration test (old-shape fixture, two pre-existing rows kept
+byte-for-byte, then accepting all three); `mover_sesion_plan` (basic move; first-move-records/
+second-move-keeps-original; refuses unowned/done/past/collision; a skipped row on the target day
+never collides; the household guard both ways; two people never mix); `cancelar_sesion_plan` (sets
+status and reason; all five seeded reasons accepted; refuses unknown/inactive reason, unowned, done;
+the household guard both ways; the CHECK itself is provably unwidened); `cambiar_sesion_plan`
+(retitles; updates or leaves `ejercicios_json`; refuses unowned; the household guard both ways); a
+cancelled row hidden from `_plan_hoy_row` and excluded from `status = 'done'` counts. Ten more cases
+in `tests/test_agente_propuestas.py`'s new `PlanMoverPropuestaTest` (create-writes-nothing,
+apply-writes, refuses-other-person, drift, undo, for all three). Three new cases in
+`tests/test_mcp.py` (each tool offered and callable, still unapplied after the call). Three new
+cases in `tests/test_privacidad.py` (export includes the seven new columns; export of another
+person sees nothing; delete-all removes both rows) -- `body/privacidad.py` needed no code change.
+One new case in `tests/test_registro_cobertura.py` (a cancelled plan session never counts toward
+`entreno` coverage). `tests/test_i18n_paridad.py` (8 tests, unmodified) is green, auto-deriving the
+required keys from `propuestas.TABLA`.
+
+**Gate's own generic registries, fixed as a direct consequence of the schema/tool change (test-only,
+plus one catalog-registration line) -- not scope creep, each is the SAME bookkeeping every prior
+tool/table addition in this codebase needed:**
+* `tests/test_agente_conformidad.py`: `_argumentos()` extended with the three new tools' valid
+  arguments, reusing the already-seeded plan row `anotar_sesion` uses; its own tool-count docstring
+  bumped 35 -> 38.
+* `tests/test_agente_bucle.py`: the three names added to the hardcoded set of tools offered at
+  `nivel_datos='ninguno'` (every proposal tool belongs there, since none reads health data).
+* `body/mudanza.py`: `plan_cancelacion_motivo` added to `SKIPPED_TABLES` as `"catalog"` -- the same
+  shape as `period_kind`/`bloque_tipo`, no `person_id`, never hand-moved between installs. The one
+  non-test line in this slice's gate-driven fixes, inside `db.py`'s own schema area, not a new
+  behaviour.
+
+**Gate.** `.venv/Scripts/python.exe -m unittest discover tests -t .`, the whole suite, run in 27
+foreground/background chunks of 10 modules each (the last, 4), reconciled against an independent
+collect-only count of 6349 (`unittest.TestLoader().discover` summed without running) -- the 27
+chunks' own "Ran N tests" (227, 205, 210, 354, 224, 149, 237, 251, 167, 165, 263, 289, 417, 200, 249,
+289, 233, 227, 371, 284, 218, 149, 165, 293, 297, 138, 78) sum to exactly 6349. One red, in a file
+OUTSIDE this slice's `touches`, not a pre-existing red on `main`:
+
+* `tests/test_propuestas_tabla.py:25` -- `PropuestasTablaTests.test_tabla_tarjetas_y_herramientas_
+  nombran_el_mismo_conjunto` asserts `set(asistente.TARJETAS.keys()) == nombres_herramientas`:
+  `body/rutas/asistente.py`'s `TARJETAS` dict (the proposal CARDS the assistant panel renders) is
+  missing `mover_sesion`/`cancelar_sesion`/`cambiar_sesion`.
+
+Ruling 5 names "the cards" as part of this same registration ("registered in herramientas, TABLA,
+the cards and body/mcp.py like planear_entreno"), and `body/rutas/asistente.py` is not in this
+slice's `touches`. Building the three card constructors is customer-facing UI work (new screen
+text, a new rendering branch asistente.py's reviewer has never seen), not a mechanical registry line
+like the three fixes above it -- so this stops BLOCKED naming it, after the whole gate ran, rather
+than widening `touches` on its own judgement. The three i18n card-body strings are already staged
+and approved (`asistente.propuesta.mover_sesion`/`cancelar_sesion`/`cambiar_sesion` above), so the
+follow-up slice only needs the three `TARJETAS` constructors themselves.
+
+Work is committed (`dd9f6cb`, `973558c`, `aa402ad`, `76ccc3b`, `f109092`) on
+`feat/body-plan-mover-1`, not merged, branch left in place.
+
+**BODY-PLAN-MOVER-SCREEN-1 (open follow-up):** build `body/rutas/asistente.py`'s three missing
+`TARJETAS` constructors for `mover_sesion`/`cancelar_sesion`/`cambiar_sesion`, using the i18n keys
+already staged above, to close `tests/test_propuestas_tabla.py`'s own parity guard; then the screen
+work to let a person actually ask to move/cancel/swap from Hoy or the plan screen, consuming the
+`id` ruling 8 added to `_leer_entreno`'s own plan context.
+
+No health figure appears above or in any commit on this branch.
+
 Merged as `372687814a9307306be5ae63eabed2c99f6f882b` on `main`.
+
+## BODY-PLAN-MOVER-1-M -- the three missing card constructors; BODY-PLAN-MOVER-1 and -M land
+together (2026-11-29)
+
+Lands BODY-PLAN-MOVER-1's MOVE/CANCEL/SWAP work (the entry above) together with the one gap that
+left it BLOCKED: `body/rutas/asistente.py` carried no card for `mover_sesion`/`cancelar_sesion`/
+`cambiar_sesion`, so `tests/test_propuestas_tabla.py`'s own parity guard (`propuestas.TABLA`,
+`herramientas.HERRAMIENTAS` and `asistente.TARJETAS` must name the same set) was red. ORCH-CARLOS-
+DELEGATES-TIER-1-1 approved this slice to add exactly those three constructors from the i18n card
+strings BODY-PLAN-MOVER-1 already committed, and then merge.
+
+**The three constructors**, `_tarjeta_mover_sesion`, `_tarjeta_cancelar_sesion`,
+`_tarjeta_cambiar_sesion`, registered in `TARJETAS` beside `planear_entreno`. Each builds its line
+from the proposal's own stored `despues` through the already-committed `asistente.propuesta.<tool>`
+key, dates through `comun._short_date`, never a raw ISO date or a live-plan recompute:
+* `mover_sesion`: the title and both dates (`desde_day` -> `day`). When `conn` is given and
+  `turnos_costo.motivo_no_libre` finds the TARGET day not free, the same `_choque_turno_txt` line
+  `_tarjeta_planear_entreno` already appends is added underneath -- never hides Aplicar, never
+  shown for a free day.
+* `cancelar_sesion`: the title, day and reason, the reason read through a new helper
+  `_motivo_cancelacion_txt` -- the active `plan_cancelacion_motivo` row's own `nombre_i18n` key by
+  `clave`, mirroring `_tarjeta_proponer_tipo_bloque`'s own catalog lookup; an unknown `clave` (never
+  stored by this slice's own tools, but possible from an older or injected row) falls back to the
+  catalog's own `otro` label, never the raw code.
+* `cambiar_sesion`: the old title (`titulo_anterior`) swapped for the new one (`titulo`), on the
+  session's own day.
+
+No new i18n keys: every string the three constructors use was already committed on the branch
+(`asistente.propuesta.titulo.*`/`asistente.propuesta.*` for the three tools, `plan_cancelacion_motivo.*`
+for the five reasons, es and en). `customer_bytes.changed` is false for this slice's own diff.
+
+**The three deviations the orchestrator reviewed and accepted, from BODY-PLAN-MOVER-1's own
+report:** the household guard extended from "moves or cancels" to the swap writer too (ruling 4 of
+the entry above); the cards left for this follow-up slice rather than widening BODY-PLAN-MOVER-1's
+own `touches`; and the migration-rebuild test written directly in `tests/test_plan_mover.py` rather
+than `tests/test_migraciones.py`. All three stand unchanged.
+
+**Tests**, added to `tests/test_plan_mover.py` (invented demo data, `tests/_isolate.py` first,
+already imported): a new `TarjetasMoverCancelarCambiarTest` -- each card renders in es and en from a
+stored proposal, with no raw `{` placeholder and no raw code; the move card on a confirmed
+(`morning`) shift carries the shift line, on a free day it does not; an unknown cancel motivo
+renders as `Otro`/`Other`, never the stored code; the swap card shows both the old and the new
+title. `tests/test_propuestas_tabla.py` itself was not touched -- it went green because
+`asistente.TARJETAS` now names the same set its own dynamic census already computed.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`: the whole suite, run
+in 28 foreground chunks (garmin in 2 chunks of 5/4, host+deploy_host in 1 chunk of 5, the rest in 25
+chunks of 10), each inside one 600s foreground call, reconciled against an independent collect-only
+count of 6355 (`unittest.TestLoader().discover(...).countTestCases()`, run first on the same tree).
+The 28 chunks' own "Ran N tests" counts (70, 143, 266, 227, 205, 210, 354, 224, 131, 250, 231, 175,
+198, 289, 232, 234, 286, 276, 264, 252, 391, 226, 160, 178, 204, 305, 205, 169) sum to exactly 6355.
+Every chunk reported OK (one chunk `expected failures=1`, one `skipped=1`, both already accounted
+for on `main`, no new skip or expected-failure introduced by this slice). Zero reds, including
+`tests/test_propuestas_tabla.py` itself.
+
+No health figure appears above or in any commit on this branch. Merged `--no-ff` into `main`, branch
+`feat/body-plan-mover-1` deleted.
