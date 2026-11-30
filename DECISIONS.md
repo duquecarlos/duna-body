@@ -38769,3 +38769,60 @@ work to let a person actually ask to move/cancel/swap from Hoy or the plan scree
 No health figure appears above or in any commit on this branch.
 
 Merged as `372687814a9307306be5ae63eabed2c99f6f882b` on `main`.
+
+## BODY-PLAN-MOVER-1-M -- the three missing card constructors; BODY-PLAN-MOVER-1 and -M land
+together (2026-11-29)
+
+Lands BODY-PLAN-MOVER-1's MOVE/CANCEL/SWAP work (the entry above) together with the one gap that
+left it BLOCKED: `body/rutas/asistente.py` carried no card for `mover_sesion`/`cancelar_sesion`/
+`cambiar_sesion`, so `tests/test_propuestas_tabla.py`'s own parity guard (`propuestas.TABLA`,
+`herramientas.HERRAMIENTAS` and `asistente.TARJETAS` must name the same set) was red. ORCH-CARLOS-
+DELEGATES-TIER-1-1 approved this slice to add exactly those three constructors from the i18n card
+strings BODY-PLAN-MOVER-1 already committed, and then merge.
+
+**The three constructors**, `_tarjeta_mover_sesion`, `_tarjeta_cancelar_sesion`,
+`_tarjeta_cambiar_sesion`, registered in `TARJETAS` beside `planear_entreno`. Each builds its line
+from the proposal's own stored `despues` through the already-committed `asistente.propuesta.<tool>`
+key, dates through `comun._short_date`, never a raw ISO date or a live-plan recompute:
+* `mover_sesion`: the title and both dates (`desde_day` -> `day`). When `conn` is given and
+  `turnos_costo.motivo_no_libre` finds the TARGET day not free, the same `_choque_turno_txt` line
+  `_tarjeta_planear_entreno` already appends is added underneath -- never hides Aplicar, never
+  shown for a free day.
+* `cancelar_sesion`: the title, day and reason, the reason read through a new helper
+  `_motivo_cancelacion_txt` -- the active `plan_cancelacion_motivo` row's own `nombre_i18n` key by
+  `clave`, mirroring `_tarjeta_proponer_tipo_bloque`'s own catalog lookup; an unknown `clave` (never
+  stored by this slice's own tools, but possible from an older or injected row) falls back to the
+  catalog's own `otro` label, never the raw code.
+* `cambiar_sesion`: the old title (`titulo_anterior`) swapped for the new one (`titulo`), on the
+  session's own day.
+
+No new i18n keys: every string the three constructors use was already committed on the branch
+(`asistente.propuesta.titulo.*`/`asistente.propuesta.*` for the three tools, `plan_cancelacion_motivo.*`
+for the five reasons, es and en). `customer_bytes.changed` is false for this slice's own diff.
+
+**The three deviations the orchestrator reviewed and accepted, from BODY-PLAN-MOVER-1's own
+report:** the household guard extended from "moves or cancels" to the swap writer too (ruling 4 of
+the entry above); the cards left for this follow-up slice rather than widening BODY-PLAN-MOVER-1's
+own `touches`; and the migration-rebuild test written directly in `tests/test_plan_mover.py` rather
+than `tests/test_migraciones.py`. All three stand unchanged.
+
+**Tests**, added to `tests/test_plan_mover.py` (invented demo data, `tests/_isolate.py` first,
+already imported): a new `TarjetasMoverCancelarCambiarTest` -- each card renders in es and en from a
+stored proposal, with no raw `{` placeholder and no raw code; the move card on a confirmed
+(`morning`) shift carries the shift line, on a free day it does not; an unknown cancel motivo
+renders as `Otro`/`Other`, never the stored code; the swap card shows both the old and the new
+title. `tests/test_propuestas_tabla.py` itself was not touched -- it went green because
+`asistente.TARJETAS` now names the same set its own dynamic census already computed.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`: the whole suite, run
+in 28 foreground chunks (garmin in 2 chunks of 5/4, host+deploy_host in 1 chunk of 5, the rest in 25
+chunks of 10), each inside one 600s foreground call, reconciled against an independent collect-only
+count of 6355 (`unittest.TestLoader().discover(...).countTestCases()`, run first on the same tree).
+The 28 chunks' own "Ran N tests" counts (70, 143, 266, 227, 205, 210, 354, 224, 131, 250, 231, 175,
+198, 289, 232, 234, 286, 276, 264, 252, 391, 226, 160, 178, 204, 305, 205, 169) sum to exactly 6355.
+Every chunk reported OK (one chunk `expected failures=1`, one `skipped=1`, both already accounted
+for on `main`, no new skip or expected-failure introduced by this slice). Zero reds, including
+`tests/test_propuestas_tabla.py` itself.
+
+No health figure appears above or in any commit on this branch. Merged `--no-ff` into `main`, branch
+`feat/body-plan-mover-1` deleted.
