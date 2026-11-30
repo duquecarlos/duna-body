@@ -709,7 +709,7 @@ class EnviarPasadasRouteTest(unittest.TestCase):
 
     def test_empty_state_shown_with_no_candidates(self):
         r = client.get("/comida/despensa/enviar")
-        self.assertIn("No hay comidas sin enviar en ese rango de fechas.", r.text)
+        self.assertIn("No hay comidas con productos de tu despensa en esas fechas.", r.text)
 
     def test_invalid_desde_shows_the_refusal(self):
         r = client.get("/comida/despensa/enviar?desde=2099-01-01")
@@ -742,7 +742,7 @@ class EnviarPasadasRouteTest(unittest.TestCase):
             "marcar": [str(comida_id)], f"lineas_{comida_id}": lineas_json,
         })
         page = client.get(r.headers["location"])
-        self.assertIn("1 comidas en camino a Hogar.", page.text)
+        self.assertIn("1 comida en camino a Hogar.", page.text)
 
     def test_nothing_ticked_writes_nothing(self):
         db.crear_comida(self.conn, 1, "2026-11-01",
