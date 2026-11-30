@@ -39499,3 +39499,67 @@ deleted.
 Merged `--no-ff` into `main` at `378de4ad4f0b47c5b844fcc8402c40364a9c9359`; merge tree
 `79ee57d593eac5a9a50f48dd001240f4dbd10f66` equals the branch tip's own tree, proving the merge
 carried the diff with no changes. `feat/body-despensa-envio-2` deleted.
+
+## BODY-CARDIO-TIPOS-1 -- team sports count as cardio, one recognition rule; merged (2026-11-30)
+
+The desk, 30 Nov, carrying Carlos's "yes to all your recs on everything else" for its 23 Nov audit idea (a
+second cardio day on his plan): on `main`, a plan's weekly `sesiones_cardio` target counted only
+`horizonte.TIPOS_CARDIO`'s own typeKeys -- running, cycling, swimming, walking, hiking, elliptical, cardio --
+so a basketball or soccer game (his main cardio) counted ZERO toward it, even though Garmin's own
+check-in/history code (`body/checkin_sesion.py:92-93`, `body/pull.py:1444-1450`) already recognised a
+basketball session twice, each with its own copy of the same {tipos, nombres_other} rule.
+
+ORCH-CARLOS-DELEGATES-TIER-1-1 approved the build (tier 2, no schema, no Tier 1 path, nothing leaves the PC)
+and the merge.
+
+**Ruling 1 -- one recognition rule.** New `body/deportes.py`: `FAMILIAS`, a tuple of
+`{clave, tipos, nombres_other}` (basketball: tipos `{basketball}`, nombres_other `{basketball, baloncesto,
+basquetbol}`; soccer: tipos `{soccer}`, nombres_other `{soccer, futbol, fútbol, football}`), plus one function
+`familia(tipo, nombre) -> clave | None` -- a non-generic type matches by CODE, Garmin's generic `other`
+bucket matches by the folded name (`entreno_sesion._normaliza_nombre`/`entreno_sesion.TIPO_GENERICO`, read
+from there, never re-derived). `familia()`'s own 'other' match is a CONTAINS test, not only equality
+(`"baloncesto" in "baloncesto 3x3"`) -- Garmin names a half-court game "Baloncesto 3x3", never bare
+"Baloncesto" (ruling 5's own test). `body/checkin_sesion.py`'s `_CONJUNTOS` and `body/pull.py`'s
+`_PRIORIDAD_HISTORIA` now read their basketball entry's `tipos`/`nombres_other` from `deportes.FAMILIAS`
+instead of a second copy -- their own matching loop (exact equality) is UNCHANGED, so their existing tests
+prove their behaviour is unchanged; `pull.py`'s own soccer entry (name-only, no `tipos`) is untouched, never
+shared with `deportes.py`.
+
+**Ruling 2 -- cardio counts team sports.** `horizonte.FAMILIAS_CARDIO = frozenset({"basketball", "soccer"})`,
+beside `TIPOS_CARDIO`. `_es_cardio` now also accepts a session whose `deportes.familia(type, name)` is in
+`FAMILIAS_CARDIO`, past the same `MIN_CARDIO_S` floor; `_sesiones_cardio`'s one SQL statement now also
+selects `name` (needed for the 'other' case) -- no second query, no per-row query, same bounded statement
+count `tests/test_horizonte.py::StatementCountBoundedTest` already guards and `tests/test_plan_cardio.py`'s
+own statement-count test confirms for this exact change. The manual-pair dedup is unchanged (the linked
+member, not the skipped manual row, is the one `_es_cardio` is tested against).
+
+**Ruling 3 -- no new screen string.** None needed: no plan screen lists the cardio types by name.
+
+**Ruling 4 -- demo.** No `body/demo.py` code change was needed: the demo person's existing invented
+'other'-typed <<Baloncesto>> session (the day before the anchor, `_seed_entreno_vista_sesion_actividades`)
+already falls inside a week `_seed_plan_horizonte` gives a `sesiones_cardio` target, so it counts the moment
+`horizonte.py` recognises the family -- confirmed by a new regression test,
+`tests/test_demo.py::PlanHorizonteCardioCuentaBaloncestoTest` (renames the row rather than deleting it, since
+it carries its own check-in/zone-detail foreign key).
+
+**Ruling 5 -- tests**, `tests/test_plan_cardio.py` (new, `tests/_isolate.py` imported first): a `basketball`-
+typed session counts; a `soccer`-typed session counts; an `other`-typed session named "Baloncesto 3x3"
+counts; one under `MIN_CARDIO_S` does not; a linked manual pair counts once; a `strength_training` session
+still counts only as `sesiones_fuerza`; the cardio read's own statement count does not grow with a
+basketball session added. 7 new tests here, 1 new regression test in `tests/test_demo.py`.
+
+**Ruling 6.** `docs/DESIGN.md` rule 26: "Cardio is a family, not a typeKey list" -- one line naming
+`deportes.familia()` and the team-sport families, rule 20's own "vocabulary is data" pattern.
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+**Gate**: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 34 foreground chunks (the
+touched modules first in small groups, the five `test_garmin_*` modules in two groups, the four
+`test_host_*`/`test_deploy_host` modules in two groups, the rest in chunks of 10), reconciled against an
+independent collect-only count of 6582 (`unittest.TestLoader().discover(...)`, counted without running) --
+the chunks' own "Ran N tests" counts sum to exactly 6582 (6574 on `main` + 8 new: 7 in `tests/test_plan_
+cardio.py`, 1 in `tests/test_demo.py`). Every chunk OK, including `tests/test_checkin_sesion.py`,
+`tests/test_pull.py` (its basketball/soccer/strength priority-order test) and `tests/test_detalle_
+historia.py`, all unchanged in behaviour.
+
+Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-cardio-tipos-1` deleted.
