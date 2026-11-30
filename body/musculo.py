@@ -27,12 +27,18 @@ private helper.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 from . import anatomia, db
 
 VERSION = "musculo-v3"
+# BODY-GIRO-PERIODO-1: the figure's own colours now follow a chosen window (Carlos's own words,
+# relayed 29 Nov -- "show the muscles in different colors depending on the week ... or the month").
+# compute_ventana's own version, separate from VERSION above since dias==7 still returns compute()'s
+# own Estado objects (version=VERSION) byte for byte -- only 30/90 ever carry this one.
+VERSION_VENTANA = "musculo-ventana-v1"
 
 # Every constant the model uses, together, so a later version change changes data here, not code
 # -- the same promise CATEGORIA_GRUPOS makes in anatomia.py.
@@ -49,6 +55,13 @@ MODELO: dict[str, float] = {
     # byte for byte.
     "ratio_meta_corto": 0.8,
     "ratio_meta_pasado": 1.3,
+}
+
+# BODY-GIRO-PERIODO-1 ruling 1: compute_ventana's own one new constant -- every ratio/gate it uses
+# otherwise is MODELO's own (ratio_meta_pasado/ratio_meta_corto for a region with a window target,
+# min_semanas_base/ratio_sobrecarga/ratio_subentreno for the history fallback), never duplicated.
+VENTANA: dict[str, int] = {
+    "semanas_historial": 12,  # weeks of history read before the window when a region has no target
 }
 
 _DIAS_ACUTE = 7
@@ -220,4 +233,159 @@ def compute(conn, day: str, person_id: int) -> dict[str, "Estado"]:
 
         base_tipo = "meta" if objetivo is not None else "historial"
         resultados[clave] = Estado(estado, series_7d, base_semanal, dias_desde_ultima, objetivo, base_tipo)
+    return resultados
+
+
+def _semanas_ventana(desde: date, hasta: date) -> list[tuple[int, int]]:
+    """Every distinct ISO (year, week) the window [desde, hasta] touches, in no particular order --
+    used only to find each week's own semana_n/phase for _objetivo_ventana below, never as a
+    divisor (that stays the window's own fixed dias/7, the same fixed-divisor shape compute()'s
+    base_semanal already uses for its 4-week base)."""
+    vistas: set[tuple[int, int]] = set()
+    for dia in _rango(desde, hasta):
+        vistas.add(date.fromisoformat(dia).isocalendar()[:2])
+    return sorted(vistas)
+
+
+def _objetivo_ventana(conn, person_id: int, day: str, ventana_start: date,
+                       semanas: list[tuple[int, int]], dias: int) -> dict[str, float]:
+    """BODY-GIRO-PERIODO-1 ruling 1: the average weekly target per region over `semanas`, reading
+    the active horizon goal and its metas/fases/type ONCE (never one query per week) -- the same
+    goal objetivo_musculo_por_region would find for `day`, db.factor_bloque_tipo/semana_n_bloque
+    (musculo.compute's own type interpreter) called once per week in Python instead. A goal that
+    does not cover the window's own start, or a region missing a value for even one of `semanas`,
+    has no window target at all for that region -- judged against history instead (ruling 1's own
+    "no target in the window")."""
+    goal = conn.execute(
+        "SELECT id, start_day, bloque_tipo FROM goal WHERE person_id = ? AND kind = 'milestone' AND "
+        "horizonte_goal_id IS NULL AND status = 'active' AND start_day <= ? AND deadline >= ? "
+        "ORDER BY id DESC LIMIT 1", (person_id, day, day)).fetchone()
+    if goal is None or date.fromisoformat(goal["start_day"]) > ventana_start:
+        return {}
+    fases = conn.execute(
+        "SELECT id, orden, start_day, end_day FROM horizonte_fase WHERE horizonte_goal_id = ? "
+        "ORDER BY start_day", (goal["id"],)).fetchall()
+    por_region: dict[str, dict[int | None, float]] = {}
+    for f in conn.execute(
+        "SELECT region, fase_id, series_semana FROM horizonte_meta_musculo WHERE horizonte_goal_id = ? "
+        "AND vigente = 1", (goal["id"],)):
+        por_region.setdefault(f["region"], {})[f["fase_id"]] = f["series_semana"]
+    progresion = None
+    if goal["bloque_tipo"] is not None:
+        tipo = conn.execute("SELECT progresion_json FROM bloque_tipo WHERE clave = ?",
+                             (goal["bloque_tipo"],)).fetchone()
+        progresion = json.loads(tipo["progresion_json"])
+
+    objetivo_semanal: dict[str, float] = {}
+    for region, mapa in por_region.items():
+        total, contadas = 0.0, 0
+        for anio, num in semanas:
+            semana_dia = date.fromisocalendar(anio, num, 1).isoformat()  # the week's own Monday
+            fase = next((f for f in fases if f["start_day"] <= semana_dia <= f["end_day"]), None)
+            fase_id = fase["id"] if fase else None
+            if fase_id in mapa:
+                base = mapa[fase_id]
+            elif None in mapa:
+                base = mapa[None]
+            else:
+                continue
+            factor = 1.0
+            if progresion is not None:
+                semana_n = db.semana_n_bloque(goal["start_day"], semana_dia)
+                fase_orden = fase["orden"] if fase else None
+                factor, _ = db.factor_bloque_tipo(progresion, semana_n, fase_orden)
+            total += base * factor
+            contadas += 1
+        # Full coverage required (every one of `semanas` found a value) -- the SAME fixed divisor
+        # _promedio_dias uses for the actual side, so both averages are "per week of the window",
+        # never "per week that happened to have a target".
+        if contadas == len(semanas) and contadas > 0:
+            objetivo_semanal[region] = total / (dias / 7)
+    return objetivo_semanal
+
+
+def _promedio_dias(dias_counts: dict, marcados: set[str], desde: date, hasta: date, dias: int,
+                    clave: str) -> float:
+    """Average weekly load over [desde, hasta] -- marked days contribute nothing to the total
+    (exactly as compute()'s own base loop skips them), divided by the window's own fixed dias/7,
+    the same fixed-divisor shape compute() uses for its 4-week base (total_base / 4)."""
+    total = sum(dias_counts[dia].get(clave, 0) for dia in _rango(desde, hasta) if dia not in marcados)
+    return total / (dias / 7)
+
+
+def compute_ventana(conn, day: str, person_id: int, dias: int) -> dict[str, "Estado"]:
+    """musculo-ventana-v1 (BODY-GIRO-PERIODO-1): the SAME ten tracked regions compute() names,
+    judged over a caller-chosen window instead of compute()'s fixed 7-day acute lookback -- Carlos's
+    own request, relayed 29 Nov: colour the figure by the week or month he is looking at, like
+    Tendencias' own range. dias == 7 returns compute()'s own states, unchanged, byte for byte --
+    today's figure never moves. For dias in (30, 90): the window is the last `dias` days ending at
+    `day`; each region's own average weekly load over it (_promedio_dias) is judged against the
+    average weekly target the active training-block names for those same weeks (_objetivo_ventana,
+    MODELO's own ratio_meta_pasado/ratio_meta_corto -- the SAME ratios compute() judges a single
+    day's acute total against). A region with no window target at all falls back to the person's
+    own base rate from the VENTANA['semanas_historial'] weeks immediately before the window
+    (MODELO's own min_semanas_base/ratio_sobrecarga/ratio_subentreno, compute()'s own history
+    fallback, read over that many weeks instead of 4). `recuperando` is a same-day recency state
+    and is never judged over a multi-week window -- the precedence below never reaches it. Any
+    other `dias` is a programming error, not a user choice -- ValueError, never a silent default."""
+    if dias == 7:
+        return compute(conn, day, person_id)
+    if dias not in (30, 90):
+        raise ValueError(f"dias: unknown window {dias!r}")
+
+    d = date.fromisoformat(day)
+    ventana_start = d - timedelta(dias - 1)
+    semanas_historial = VENTANA["semanas_historial"]
+    historial_end = ventana_start - timedelta(1)
+    historial_start = historial_end - timedelta(semanas_historial * 7 - 1)
+
+    dias_counts = series_por_dia(conn, person_id, historial_start, d)
+    marcados = db.dias_marcados(conn, person_id, historial_start.isoformat(), d.isoformat())
+    semanas = _semanas_ventana(ventana_start, d)
+    objetivo_semanal = _objetivo_ventana(conn, person_id, day, ventana_start, semanas, dias)
+    hay_datos = any(dias_counts[dia] for dia in dias_counts)
+
+    resultados: dict[str, Estado] = {}
+    for region in anatomia.REGIONES:
+        if region["tipo"] != "musculo":
+            continue
+        clave = region["clave"]
+
+        promedio_actual = _promedio_dias(dias_counts, marcados, ventana_start, d, dias, clave)
+        base_semanal = None
+        semanas_con_datos: set[tuple[int, int]] = set()
+        total_historial = 0
+        for dia in _rango(historial_start, historial_end):
+            if dia in marcados:
+                continue
+            c = dias_counts[dia].get(clave, 0)
+            if c:
+                total_historial += c
+                semanas_con_datos.add(date.fromisoformat(dia).isocalendar()[:2])
+        if len(semanas_con_datos) >= MODELO["min_semanas_base"]:
+            base_semanal = total_historial / semanas_historial
+        objetivo = objetivo_semanal.get(clave)
+
+        if not hay_datos:
+            estado = "sin_datos"
+        elif objetivo is not None:
+            if promedio_actual > MODELO["ratio_meta_pasado"] * objetivo:
+                estado = "sobrecargado"
+            elif promedio_actual < MODELO["ratio_meta_corto"] * objetivo:
+                estado = "subentrenado"
+            else:
+                estado = "en_rango"
+        elif (base_semanal is not None and base_semanal >= MODELO["base_minima_series"]
+              and promedio_actual > MODELO["ratio_sobrecarga"] * base_semanal):
+            estado = "sobrecargado"
+        elif base_semanal is not None and promedio_actual < MODELO["ratio_subentreno"] * base_semanal:
+            estado = "subentrenado"
+        elif base_semanal is None:
+            estado = "sin_datos"
+        else:
+            estado = "en_rango"
+
+        base_tipo = "meta" if objetivo is not None else "historial"
+        resultados[clave] = Estado(estado, promedio_actual, base_semanal, None, objetivo, base_tipo,
+                                    VERSION_VENTANA)
     return resultados

@@ -32,7 +32,7 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 from fastapi.testclient import TestClient
 
 from body import config, cuenta, db, demo, dispositivo, fechas, garmin_cuenta, goals, identity, mcp, \
-    noche_rasgos, practicas, registro_cobertura, shift_import, web
+    musculo, noche_rasgos, practicas, registro_cobertura, shift_import, web
 from body.agente import conversacion as agente_conversacion
 from body.agente import herramientas
 from body.rutas import comun as web_comun
@@ -181,6 +181,11 @@ client = TestClient(web.app, follow_redirects=False)
 # bounded query plus its own household.household_of lookup, and this file's own fixture carries no
 # plan horizon beyond PLANES_HOY_MAX (so _lineas_horizontes_extra's two queries never run here).
 # Measured 160 statements (157 before), ceil(160 * 1.3) = 208.
+# BODY-GIRO-PERIODO-1: /'s own cost, raised by the two precomputed 30/90-day window states
+# (musculo.compute_ventana, called once per window -- this file's own fixture carries no active
+# horizon goal, so each call's own objetivo_ventana costs one statement, not four). Measured 171
+# statements (160 before, +11 for both windows together), still comfortably under 208 -- ceiling
+# unchanged.
 _CEILINGS = {
     "/": 208,
     "/comida/productos": 29,
@@ -873,6 +878,42 @@ class RegistroCoberturaCostIndependentOfSpanTest(unittest.TestCase):
             conn, lambda: registro_cobertura.cobertura(conn, 1, gid, hasta=self.HOY + timedelta(days=90)))
         self.assertEqual(corto, largo,
                           f"a 90-day cobertura() cost more statements than a 7-day one: {corto} vs {largo}")
+
+
+class ComputeVentanaStatementCountTest(unittest.TestCase):
+    """BODY-GIRO-PERIODO-1 ruling 4: musculo.compute_ventana's own statement count is a constant --
+    series_por_dia and dias_marcados are each ONE bounded ranged read regardless of the window's
+    length or how much training it covers, and _objetivo_ventana's goal/fases/metas/type reads
+    never run once per week. `conn.set_trace_callback` on the fixture's own already-open
+    connection, the same pattern RegistroCoberturaCostIndependentOfSpanTest above uses."""
+
+    def _contar(self, conn, llamada):
+        contador = {"n": 0}
+        conn.set_trace_callback(lambda sql: contador.__setitem__("n", contador["n"] + 1))
+        try:
+            return llamada(), contador["n"]
+        finally:
+            conn.set_trace_callback(None)
+
+    def test_30_days_vs_90_days_same_statement_count(self):
+        conn = _reset_db(self)
+        demo._seed(conn, dias=120, idioma="es", today=_ANCHOR)
+        _, treinta = self._contar(conn, lambda: musculo.compute_ventana(conn, _ANCHOR.isoformat(), 1, 30))
+        _, noventa = self._contar(conn, lambda: musculo.compute_ventana(conn, _ANCHOR.isoformat(), 1, 90))
+        self.assertEqual(treinta, noventa,
+                          f"a 90-day window cost more statements than a 30-day one: {treinta} vs {noventa}")
+
+    def test_cost_is_independent_of_how_much_training_the_window_covers(self):
+        conn_pocos = _reset_db(self)
+        demo._seed(conn_pocos, dias=30, idioma="es", today=_ANCHOR)
+        _, pocos = self._contar(conn_pocos, lambda: musculo.compute_ventana(conn_pocos, _ANCHOR.isoformat(), 1, 90))
+
+        conn_muchos = _reset_db(self)
+        demo._seed(conn_muchos, dias=120, idioma="es", today=_ANCHOR)
+        _, muchos = self._contar(
+            conn_muchos, lambda: musculo.compute_ventana(conn_muchos, _ANCHOR.isoformat(), 1, 90))
+        self.assertEqual(pocos, muchos,
+                          f"more logged training cost more statements: {pocos} vs {muchos}")
 
 
 class PlanHoyCostIndependentOfSpanTest(unittest.TestCase):

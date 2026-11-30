@@ -146,6 +146,23 @@ def etiqueta_detalle_lesion(t: T) -> str:
     return t("cuerpo.giro.detalle.lesion")
 
 
+# BODY-GIRO-PERIODO-1 ruling 3: the periodo control's own three windows, Tendencias' own range
+# words reused byte for byte (trends.r.7/30/90) -- never a new vocabulary for the same three days.
+VENTANAS: tuple[int, ...] = (7, 30, 90)
+
+
+def etiqueta_periodo_aria(t: T) -> str:
+    """ruling 3: the periodo control's own group label -- a new key (the control itself is new)."""
+    return t("cuerpo.giro.periodo.aria")
+
+
+def etiqueta_periodo_caption(t: T) -> str:
+    """ruling 3: the muted caption under the legend, its `{n}` placeholder filled in by giro.js
+    with whichever window is showing -- the raw, unformatted template, same reason
+    `cuerpo.giro.vista.angulo` is read raw for the dial's own angle text."""
+    return t("cuerpo.giro.periodo.caption")
+
+
 def etiquetas_capas(t: T) -> dict[str, str]:
     return {
         "giro": t("cuerpo.giro.capa.musculos"),

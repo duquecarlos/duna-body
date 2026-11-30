@@ -300,6 +300,71 @@ class Cuerpo3dJsonRoundtripsTest(unittest.TestCase):
         self.assertNotIn("[]", r.text)
 
 
+class PeriodoControlTest(unittest.TestCase):
+    """BODY-GIRO-PERIODO-1 ruling 2/3/6: the two window alternates render and match
+    musculo.compute_ventana's own states, and the control/caption render in both languages."""
+
+    def setUp(self):
+        self.conn = _reset_db(self)
+
+    def test_ventana_blobs_carry_the_30_and_90_day_alternates(self):
+        from body import fechas, musculo
+        pid = _mk_person(self.conn)
+        _algun_dato_hoy(self.conn, pid)
+        today_local = fechas.hoy_local(db.person(self.conn, pid))
+        _use(pid)
+        r = client.get("/")
+        self.assertEqual(r.status_code, 200)
+        for dias in (30, 90):
+            ventana = _bloque_json(r.text, f"cuerpo3d-ventana-{dias}")
+            estados_modelo = {c: e.estado for c, e in
+                               musculo.compute_ventana(self.conn, today_local.isoformat(), pid, dias).items()}
+            self.assertEqual(ventana, giro.construir_estados(estados_modelo))
+
+    def test_control_and_caption_render_in_spanish(self):
+        pid = _mk_person(self.conn)
+        _algun_dato_hoy(self.conn, pid)
+        _use(pid)
+        r = client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('giro-periodo-seg', r.text)
+        for dias in ("7", "30", "90"):
+            self.assertIn(f'data-periodo="{dias}"', r.text)
+        self.assertIn('giro-periodo-caption', r.text)
+        self.assertIn("7 días", r.text)
+        self.assertIn("30 días", r.text)
+        self.assertIn("90 días", r.text)
+        caption = _bloque_json(r.text, "cuerpo3d-periodo-caption")
+        self.assertIn("{n}", caption)
+
+    def test_control_and_caption_render_in_english(self):
+        pid = _mk_person(self.conn)
+        _algun_dato_hoy(self.conn, pid)
+        db.set_language(self.conn, "en", pid)
+        self.conn.commit()
+        _use(pid)
+        r = client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("7 days", r.text)
+        self.assertIn("30 days", r.text)
+        self.assertIn("90 days", r.text)
+        caption = _bloque_json(r.text, "cuerpo3d-periodo-caption")
+        self.assertIn("{n}", caption)
+
+    def test_first_button_is_checked_aria_checked_true(self):
+        pid = _mk_person(self.conn)
+        _algun_dato_hoy(self.conn, pid)
+        _use(pid)
+        r = client.get("/")
+        self.assertEqual(r.status_code, 200)
+        m = re.search(r'<div class="seg giro-periodo-seg"[^>]*>(.*?)</div>', r.text, re.S)
+        self.assertIsNotNone(m)
+        bloque = re.sub(r"\s+", " ", m.group(1))
+        self.assertIn('data-periodo="7" role="radio" aria-checked="true"', bloque)
+        self.assertIn('data-periodo="30" role="radio" aria-checked="false"', bloque)
+        self.assertIn('data-periodo="90" role="radio" aria-checked="false"', bloque)
+
+
 class ObjetivoLayerTest(unittest.TestCase):
     """BODY-CUERPO-ESTADO-MUSCULO-1 ruling 5, restored: `objetivo` (the plan's own target layer)
     and `estados` (the model's own state layer) never collapse into one word."""
@@ -354,6 +419,7 @@ class I18nKeysExistTest(unittest.TestCase):
         "cuerpo.giro.region.triceps", "cuerpo.giro.region.antebrazos", "cuerpo.giro.region.oblicuos",
         "cuerpo.giro.region.trapecio", "cuerpo.giro.region.cuello", "cuerpo.giro.region.lumbares",
         "cuerpo.giro.region.aductores", "cuerpo.giro.region.gemelos", "cuerpo.giro.region.tibiales",
+        "cuerpo.giro.periodo.aria", "cuerpo.giro.periodo.caption",
     ]
 
     def test_every_key_exists_in_both_languages(self):

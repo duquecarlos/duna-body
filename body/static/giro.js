@@ -13,8 +13,22 @@
                 "cuadriceps", "aductores", "isquios", "gemelos", "tibiales"];
   var ORDEN_ESTADOS = ["en_rango", "recuperando", "subentrenado", "sobrecargado", "sin_datos", "no_medido"];
   var CAPA_TINTADA = "giro";
+  /* BODY-GIRO-PERIODO-1 ruling 2: the three windows the control offers -- "7" reads the 7-day
+     default blob (cuerpo3d-regiones), "30"/"90" read their own alternate off cuerpo3d-ventanas. */
+  var PERIODOS = ["7", "30", "90"];
 
   function mod(a, n) { return ((a % n) + n) % n; }
+
+  function leerPeriodo() {
+    try {
+      var v = localStorage.getItem("body.giro.periodo");
+      return PERIODOS.indexOf(v) !== -1 ? v : "7";
+    } catch (e) { return "7"; }
+  }
+
+  function guardarPeriodo(v) {
+    try { localStorage.setItem("body.giro.periodo", v); } catch (e) { /* stays in memory only */ }
+  }
 
   function leerJson(card, clase) {
     var el = card.querySelector("." + clase);
@@ -40,11 +54,15 @@
       rutasCapas: leerJson(card, "cuerpo3d-rutas-capas") || {},
       rutasMascaras: leerJson(card, "cuerpo3d-rutas-mascaras") || [],
       anguloTexto: leerJson(card, "cuerpo3d-angulo-texto") || "{vista}",
+      ventanas: { "30": leerJson(card, "cuerpo3d-ventana-30") || {}, "90": leerJson(card, "cuerpo3d-ventana-90") || {} },
+      periodoCaption: leerJson(card, "cuerpo3d-periodo-caption") || "",
     };
     var objetivoSet = {};
     datos.objetivo.forEach(function (r) { objetivoSet[r] = true; });
     var lesionSet = {};
     datos.lesion.forEach(function (r) { lesionSet[r] = true; });
+    var periodo = leerPeriodo();
+    function estadosActuales() { return periodo === "7" ? datos.estados : (datos.ventanas[periodo] || datos.estados); }
 
     var escena = track.querySelector(".giro-escena");
     var ca = track.querySelector(".giro-cuadro.a");
@@ -57,8 +75,11 @@
     var leyenda = track.querySelector(".giro-leyenda");
     var detalle = card.querySelector(".cuerpo3d-detalle");
     var objetivoCaption = track.querySelector(".giro-objetivo-caption");
+    var periodoSeg = track.querySelector(".giro-periodo-seg");
+    var periodoCaption = track.querySelector(".giro-periodo-caption");
     var botonesCapa = track.querySelectorAll(".giro-capa-btn");
     var botonesVista = track.querySelectorAll("[data-ir]");
+    var botonesPeriodo = track.querySelectorAll("[data-periodo]");
     if (!escena || !ca || !cb || !tinte || !meta) return;
 
     var ctxT = tinte.getContext("2d"), ctxM = meta.getContext("2d");
@@ -142,6 +163,8 @@
       if (leyenda) leyenda.hidden = !tintar;
       if (objetivoCaption) objetivoCaption.hidden = !tintar;
       if (detalle) detalle.hidden = !tintar;
+      if (periodoSeg) periodoSeg.hidden = !tintar;
+      if (periodoCaption) periodoCaption.hidden = !tintar;
       if (!tintar) return;
       pedidoPintura = k;
       Promise.all([cargarMascara(k), cargarSombra(k)]).then(function (res) {
@@ -164,9 +187,10 @@
         var offBorde = Math.max(1, Math.round(3 * escala));
         var periodoBorde = onBorde + offBorde;
         var img = ctxT.createImageData(L.w, L.h), m = ctxM.createImageData(L.w, L.h), d = img.data, dm = m.data;
+        var estadosActivos = estadosActuales();
         var colores = REGION.map(function (r) {
           if (!r) return null;
-          var e = datos.estados[r];
+          var e = estadosActivos[r];
           return e ? (datos.colores[e] || null) : null;
         });
         var objetivo = REGION.map(function (r) { return !!r && !!objetivoSet[r]; });
@@ -323,6 +347,31 @@
       });
     });
 
+    /* BODY-GIRO-PERIODO-1 ruling 2: switching the window never reloads a frame, a mask or a shadow
+       -- only the tint's own colour lookup (estadosActuales()) and the legend/caption change. */
+    function pulsarPeriodo() {
+      botonesPeriodo.forEach(function (b) {
+        var on = b.dataset.periodo === periodo;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-checked", String(on));
+      });
+    }
+    function actualizarCaptionPeriodo() {
+      if (periodoCaption) periodoCaption.textContent = datos.periodoCaption.replace("{n}", periodo);
+    }
+    botonesPeriodo.forEach(function (b) {
+      b.addEventListener("click", function () {
+        var p = b.dataset.periodo;
+        if (p === periodo) return;
+        periodo = p;
+        guardarPeriodo(p);
+        pulsarPeriodo();
+        actualizarCaptionPeriodo();
+        construirLeyenda();
+        if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
+      });
+    });
+
     /* Ruling 1: the hatch/outline scale is fixed to the mask when it is painted, so a size change
        of the stage (the desktop two-column layout, a rotation, a window resize) needs its own
        repaint to stay at the 2D hatch's own pitch -- the same redraw pintar() already does on
@@ -339,9 +388,10 @@
 
     function construirLeyenda() {
       var cuenta = {};
+      var estadosActivos = estadosActuales();
       REGION.forEach(function (r) {
         if (!r) return;
-        var e = datos.estados[r];
+        var e = estadosActivos[r];
         if (e) cuenta[e] = (cuenta[e] || 0) + 1;
       });
       if (!leyenda) return;
@@ -390,7 +440,7 @@
         }
         if (!ganador || !detalle) return;
         var clave = REGION[ganador];
-        var estado = datos.estados[clave];
+        var estado = estadosActuales()[clave];
         var nombre = datos.nombres[clave] || clave;
         var textoEstado = estado ? (datos.estadosTexto[estado] || estado) : "";
         detalle.textContent = nombre + " — " + textoEstado;
@@ -411,6 +461,8 @@
     });
 
     construirLeyenda();
+    pulsarPeriodo();
+    actualizarCaptionPeriodo();
   }
 
   window.Giro = { iniciar: iniciar };

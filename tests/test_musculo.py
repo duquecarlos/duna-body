@@ -11,7 +11,7 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from tests._db import open_conn
 
-from body import anatomia, db, garmin_adapter, musculo
+from body import anatomia, db, garmin_adapter, goals, musculo
 
 # An arbitrary anchor day, far from any real calendar concern -- only the deltas below matter.
 DAY = date(2027, 3, 15)
@@ -196,6 +196,133 @@ class BaselineMarcadoTest(unittest.TestCase):
         db.crear_periodo(conn, 1, "malestar", BASE_START.isoformat(), BASE_START.isoformat())
         estados = musculo.compute(conn, DAY.isoformat(), 1)
         self.assertIsNone(estados["pecho"].base_semanal)
+
+
+# BODY-GIRO-PERIODO-1: compute_ventana's own anchor day and 30-day window, separate from DAY/
+# ACUTE_START/BASE_START above (compute_ventana's window and 12-week historial span different
+# dates than compute()'s fixed 7/28-day lookback).
+V_DAY = date(2027, 2, 14)
+V_WINDOW_START = date(2027, 1, 16)  # V_DAY - 29 days
+
+
+def _actividad(conn, person_id, source_id, day, category, n):
+    """One strength activity on `day` with `n` active sets, all of `category`."""
+    conn.execute(
+        "INSERT INTO activity (person_id, source_id, day, start_local, type, name, source) "
+        "VALUES (?, ?, ?, ?, 'strength_training', NULL, 'garmin')",
+        (person_id, source_id, day, f"{day}T07:00:00"))
+    conn.commit()
+    db.save_exercise_sets(conn, person_id, "garmin", source_id, [_set(category=category)] * n)
+    conn.commit()
+
+
+class ComputeVentanaSieteTest(unittest.TestCase):
+    """Ruling 1's first bullet: dias == 7 returns compute()'s own states, unchanged."""
+
+    def test_dias_7_equals_compute_byte_for_byte(self):
+        conn = _mkconn(self)
+        _actividad_con_sets(conn, 1, "a1", (DAY - timedelta(1)).isoformat(), ["pecho"] * 3)
+        self.assertEqual(musculo.compute_ventana(conn, DAY.isoformat(), 1, 7),
+                          musculo.compute(conn, DAY.isoformat(), 1))
+
+
+class ComputeVentanaDiasDesconocidosTest(unittest.TestCase):
+    def test_an_unknown_window_raises(self):
+        conn = _mkconn(self)
+        with self.assertRaises(ValueError):
+            musculo.compute_ventana(conn, DAY.isoformat(), 1, 15)
+
+
+class ComputeVentanaConMetaTest(unittest.TestCase):
+    """Ruling 1's second bullet, hand-verified: a lineal training block (week 2's Monday is the
+    window's own start) with a deload week inside the window, and one full week marked 'malestar'
+    (excluded from the actual average, exactly as compute()'s own base loop excludes a marked
+    day) -- the hand table below is this test's own worked arithmetic, reproduced in the docstring
+    so it can be checked without running the code.
+
+    Goal: start_day 2027-01-04 (a Monday), type 'lineal' (+5%/week, a deload at factor 0.6 every
+    4th week), target 10.0 series/week for 'pecho'. The window [2027-01-16, 2027-02-14] (30 days)
+    touches 5 ISO weeks: wk2 (partial, 1.05x), wk3 (1.10x), wk4 (DELOAD, 0.6x), wk5 (1.15x),
+    wk6 (1.20x, ending on V_DAY). Target average = 10*(1.05+1.10+0.6+1.15+1.20) / (30/7)
+    = 51.0 * 7/30 = 11.9.
+
+    Actual: 3 sets/day on every window day EXCEPT the 7 days of wk5 (2027-02-01..07), which are
+    marked 'malestar' and carry 5 sets/day that must NOT count. 23 non-marked days * 3 = 69.
+    Actual average = 69 * 7/30 = 16.1. 16.1 > 1.3*11.9 (15.47) -> sobrecargado."""
+
+    def _goal(self, conn):
+        gid = goals.propose(conn, 1, "Bloque de prueba", "2027-01-04", kind="milestone",
+                             deadline="2027-12-31")
+        goals.activate(conn, gid)
+        db.establecer_bloque_tipo(conn, 1, gid, "lineal")
+        db.escribir_meta_musculo(conn, 1, gid, "pecho", 10.0)
+        conn.commit()
+        return gid
+
+    def _poblar(self, conn):
+        self._goal(conn)
+        sid = 0
+        d = V_WINDOW_START
+        while d <= V_DAY:
+            sid += 1
+            if date(2027, 2, 1) <= d <= date(2027, 2, 7):
+                _actividad(conn, 1, f"m{sid}", d.isoformat(), "pecho", 5)
+            else:
+                _actividad(conn, 1, f"s{sid}", d.isoformat(), "pecho", 3)
+            d += timedelta(1)
+        db.crear_periodo(conn, 1, "malestar", "2027-02-01", "2027-02-07")
+        conn.commit()
+
+    def test_hand_table_target_with_deload_and_a_marked_week_excluded(self):
+        conn = _mkconn(self)
+        self._poblar(conn)
+        e = musculo.compute_ventana(conn, V_DAY.isoformat(), 1, 30)["pecho"]
+        self.assertAlmostEqual(e.objetivo_series, 11.9)
+        self.assertAlmostEqual(e.series_7d, 16.1)
+        self.assertEqual(e.base_tipo, "meta")
+        self.assertEqual(e.estado, "sobrecargado")
+        self.assertEqual(e.version, musculo.VERSION_VENTANA)
+
+    def test_two_people_never_mix(self):
+        conn = _mkconn(self)
+        conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'Otra persona')")
+        conn.commit()
+        self._poblar(conn)  # all of it is person 1's own
+        e2 = musculo.compute_ventana(conn, V_DAY.isoformat(), 2, 30)["pecho"]
+        self.assertEqual(e2.estado, "sin_datos")
+        self.assertIsNone(e2.objetivo_series)
+
+
+class ComputeVentanaSinMetaTest(unittest.TestCase):
+    """Ruling 1's 'no target in the window' fallback -- 'biceps' (categoria 'brazo') carries no
+    horizon target at all, so it always falls back to the person's own base rate from the 12
+    weeks before the window (MODELO's min_semanas_base/ratio_sobrecarga/ratio_subentreno)."""
+
+    def _ventana(self, conn):
+        sid = 0
+        for i in range(10):
+            sid += 1
+            _actividad(conn, 1, f"w{sid}", (V_WINDOW_START + timedelta(i)).isoformat(), "brazo", 2)
+
+    def test_with_enough_history_judges_against_the_base_rate(self):
+        conn = _mkconn(self)
+        hist_start = V_WINDOW_START - timedelta(1 + 12 * 7 - 1)
+        _actividad(conn, 1, "h1", hist_start.isoformat(), "brazo", 4)
+        _actividad(conn, 1, "h2", (hist_start + timedelta(14)).isoformat(), "brazo", 4)
+        self._ventana(conn)
+        e = musculo.compute_ventana(conn, V_DAY.isoformat(), 1, 30)["biceps"]
+        self.assertIsNone(e.objetivo_series)
+        self.assertEqual(e.base_tipo, "historial")
+        self.assertAlmostEqual(e.base_semanal, 8 / 12)
+        self.assertAlmostEqual(e.series_7d, 20 * 7 / 30)
+        self.assertEqual(e.estado, "en_rango")
+
+    def test_without_enough_history_is_sin_datos(self):
+        conn = _mkconn(self)
+        self._ventana(conn)  # window has data, but the 12 weeks before it have none
+        e = musculo.compute_ventana(conn, V_DAY.isoformat(), 1, 30)["biceps"]
+        self.assertIsNone(e.base_semanal)
+        self.assertEqual(e.estado, "sin_datos")
 
 
 if __name__ == "__main__":
