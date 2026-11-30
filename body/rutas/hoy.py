@@ -14,10 +14,10 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from markupsafe import Markup
 
-from .. import (anatomia, captura_sueno, comida_compartida, compartir, cuenta, db, despertar_real, fechas, fuentes,
-                garmin_cuenta, giro, goals, history, horizonte, household, identity, musculo, noche_inusual,
-                nutriente_objetivo, pull, readiness, recuperacion, reentrada, registro_cobertura, turnos_costo,
-                tutoriales, ventana_comida, vence, viajes)
+from .. import (anatomia, captura_sueno, comida_compartida, compartir, cuenta, db, despensa_envio, despertar_real,
+                fechas, fuentes, garmin_cuenta, giro, goals, history, horizonte, household, identity, musculo,
+                noche_inusual, nutriente_objetivo, pull, readiness, recuperacion, reentrada, registro_cobertura,
+                turnos_costo, tutoriales, ventana_comida, vence, viajes)
 from ..agente import conversacion as agente_conversacion
 from ..agente import herramientas as agente_herramientas
 from ..agente import propuestas as agente_propuestas
@@ -1339,18 +1339,48 @@ def _desplazamiento_dia_ctx(t: T, vals: dict) -> str | None:
     return None
 
 
+def _comida_ids_del_dia(conn, person_id: int, day: str) -> list[int | None]:
+    """The SAME bounded second query body/agente/herramientas.py's own `_comidas_del_dia_con_id`
+    reads to line up `db.comidas_del_dia`'s own Nth entry with its real id -- that function's own
+    grouped dict carries no id at all (tests/test_agente_leer_dia.py asserts a legacy standalone
+    ingesta entry carries no `comida_id` key, so db.py is not edited to add one). One comida_id per
+    entry, in the SAME order db.comidas_del_dia groups with; None for a legacy standalone ingesta
+    "meal" (comida_despensa_envio never applies to one of those)."""
+    filas = conn.execute(
+        "SELECT i.id, i.comida_id FROM ingesta i WHERE i.person_id = ? AND i.day = ? "
+        "ORDER BY COALESCE(i.ts_local, ''), i.id", (person_id, day),
+    ).fetchall()
+    orden: list = []
+    vistos: set = set()
+    for r in filas:
+        clave = ("comida", r["comida_id"]) if r["comida_id"] is not None else ("ingesta", r["id"])
+        if clave not in vistos:
+            vistos.add(clave)
+            orden.append(r["comida_id"])
+    return orden
+
+
 def _comidas_dia_ctx(t: T, conn, person_id: int, defs: dict, dia_iso: str) -> list[dict]:
     """Día's own meals (BODY-COMIDA-1): one line per meal -- a `registrar_comida` group or a
     legacy single-amount `ingesta` row, `db.comidas_del_dia` groups both the same way -- each
-    amount in the catalog's own order (db.INGESTA_METRIC_KEYS), marked «≈» when estimated."""
+    amount in the catalog's own order (db.INGESTA_METRIC_KEYS), marked «≈» when estimated.
+
+    BODY-DESPENSA-ENVIO-1.W (ruling 8): `despensa_envio.estado_dia` is read ONCE for the whole
+    day, here -- never per meal -- and each meal with an outbox row gets its own muted
+    `despensa_texto` line; a meal with none (or a legacy standalone-ingesta "meal", whose
+    comida_id is always None) carries `despensa_texto: None`, same as before this ruling."""
+    estados = despensa_envio.estado_dia(conn, person_id, dia_iso)
+    comida_ids = _comida_ids_del_dia(conn, person_id, dia_iso)
     out = []
-    for m in db.comidas_del_dia(conn, person_id, dia_iso):
+    for m, comida_id in zip(db.comidas_del_dia(conn, person_id, dia_iso), comida_ids):
         por_clave = {c["metric_key"]: c for c in m["cantidades"]}
         cantidades = [{"label": t("metric." + k), "valor": comun._fig_unit(t, k, por_clave[k]["amount"], defs),
                        "estimado": por_clave[k]["estimado"]}
                       for k in db.INGESTA_METRIC_KEYS if k in por_clave]
+        clave_despensa = estados.get(comida_id) if comida_id is not None else None
         out.append({"hora": m["ts_local"][11:16] if m["ts_local"] else None,
-                     "descripcion": m["descripcion"], "cantidades": cantidades})
+                     "descripcion": m["descripcion"], "cantidades": cantidades,
+                     "despensa_texto": t(clave_despensa) if clave_despensa else None})
     return out
 
 

@@ -533,8 +533,8 @@ def leer_resultados(conn: sqlite3.Connection, person_id: int) -> dict:
 
 
 # ---- the day view's own per-meal line (ruling 8) ----------------------------------------------
-# Built and tested here; wiring it into /day/{day}'s own context lives in body/rutas/hoy.py,
-# outside this slice's touches (see the ledger entry's own BLOCKED note).
+# Built and tested here; wired into /day/{day}'s own context in body/rutas/hoy.py's own
+# `_comidas_dia_ctx` (BODY-DESPENSA-ENVIO-1.W).
 
 def estado_dia(conn: sqlite3.Connection, person_id: int, day: str) -> dict[int, str]:
     """One statement for the whole day (ruling 8): comida_id -> the i18n key for its own muted
