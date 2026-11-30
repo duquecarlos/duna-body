@@ -267,7 +267,7 @@ class Cuerpo3dJsonRoundtripsTest(unittest.TestCase):
         self.assertEqual(colores, {k: (list(v) if v else None) for k, v in giro.COLORES.items()})
         self.assertEqual(set(nombres), {r for r in giro.GIRO_REGIONES if r is not None})
         self.assertEqual(set(estados_texto), {"en_rango", "recuperando", "subentrenado",
-                                               "sobrecargado", "sin_datos", "no_medido"})
+                                               "sobrecargado", "sin_datos", "historial_corto", "no_medido"})
         self.assertIn("hombros", objetivo)
         self.assertEqual(len(vistas_texto), giro.N_VISTAS)
 
@@ -415,7 +415,8 @@ class I18nKeysExistTest(unittest.TestCase):
         "cuerpo.giro.vista.frente", "cuerpo.giro.vista.lado", "cuerpo.giro.vista.espalda",
         "cuerpo.giro.pista", "cuerpo.giro.cargando", "cuerpo.giro.aria", "cuerpo.giro.objetivo",
         "cuerpo.giro.estado.en_rango", "cuerpo.giro.estado.recuperando", "cuerpo.giro.estado.subentrenado",
-        "cuerpo.giro.estado.sobrecargado", "cuerpo.giro.estado.sin_datos", "cuerpo.giro.estado.no_medido",
+        "cuerpo.giro.estado.sobrecargado", "cuerpo.giro.estado.sin_datos",
+        "cuerpo.giro.estado.historial_corto", "cuerpo.giro.estado.no_medido",
         "cuerpo.giro.region.triceps", "cuerpo.giro.region.antebrazos", "cuerpo.giro.region.oblicuos",
         "cuerpo.giro.region.trapecio", "cuerpo.giro.region.cuello", "cuerpo.giro.region.lumbares",
         "cuerpo.giro.region.aductores", "cuerpo.giro.region.gemelos", "cuerpo.giro.region.tibiales",

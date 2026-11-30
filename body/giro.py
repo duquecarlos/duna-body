@@ -48,12 +48,15 @@ _CAPA_CLAVE_I18N: dict[str, str] = {
 
 # The mock's own `ESTADO` rgb values (ruling 5), plus `no_medido` -- both untinted, same as
 # `sin_datos` (a region with no colour draws plain, same as a layer that is never tinted at all).
+# BODY-DESPENSA-PULIDO-1 ruling 4: `historial_corto` untinted too -- no comparison means no
+# judgement, so it draws exactly as quiet as `sin_datos`, never a colour of its own.
 COLORES: dict[str, tuple[int, int, int] | None] = {
     "en_rango": (120, 190, 120),
     "recuperando": (120, 165, 230),
     "subentrenado": (240, 200, 110),
     "sobrecargado": (235, 120, 100),
     "sin_datos": None,
+    "historial_corto": None,
     "no_medido": None,
 }
 
@@ -123,13 +126,15 @@ def etiquetas_regiones(t: T) -> dict[str, str]:
 
 def etiquetas_estado(t: T) -> dict[str, str]:
     """Ruling 7's new state words -- the legend's and the tap line's own text, one literal `t()`
-    call each, same reason as `etiquetas_regiones` above."""
+    call each, same reason as `etiquetas_regiones` above. BODY-DESPENSA-PULIDO-1 ruling 3 adds
+    `historial_corto`, the same way."""
     return {
         "en_rango": t("cuerpo.giro.estado.en_rango"),
         "recuperando": t("cuerpo.giro.estado.recuperando"),
         "subentrenado": t("cuerpo.giro.estado.subentrenado"),
         "sobrecargado": t("cuerpo.giro.estado.sobrecargado"),
         "sin_datos": t("cuerpo.giro.estado.sin_datos"),
+        "historial_corto": t("cuerpo.giro.estado.historial_corto"),
         "no_medido": t("cuerpo.giro.estado.no_medido"),
     }
 

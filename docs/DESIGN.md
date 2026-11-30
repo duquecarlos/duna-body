@@ -36,6 +36,9 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
    app has gets more than muted `.note` grey under a giant score; amber, never red, and its link never points at a
    page that does not exist behind it (BODY-ESTADOS-VACIOS-2-M2). A chart's legend names only what it draws: an
    entry for a series with zero plotted points is omitted, not shown beside an empty line (BODY-ESTADOS-VACIOS-2-M2).
+   "No comparison yet" (enough data to show, too little history to judge it against) is its own honest state, never
+   folded into "no data" -- a muscle with sets in a 30/90-day window but too few prior weeks for a baseline reads
+   "Not enough history to compare yet" (`historial_corto`), not "No training data" (BODY-DESPENSA-PULIDO-1).
 7. **Shifts are the axis.** *Days are banded by shift kind (bar + tint + word: Día, Noche, Descanso), on every
    time chart.*
 8. **Simple by default, detail on demand** (Sencillo/Detallado). *Hoy shows 4 figures; "Ver todo" opens the rest.

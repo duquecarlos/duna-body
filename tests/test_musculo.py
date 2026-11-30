@@ -317,12 +317,14 @@ class ComputeVentanaSinMetaTest(unittest.TestCase):
         self.assertAlmostEqual(e.series_7d, 20 * 7 / 30)
         self.assertEqual(e.estado, "en_rango")
 
-    def test_without_enough_history_is_sin_datos(self):
+    def test_without_enough_history_is_historial_corto(self):
+        """BODY-DESPENSA-PULIDO-1 ruling 2: the window itself has sets (promedio_actual > 0) --
+        too little PRIOR history to compare is 'historial_corto', never 'sin_datos'."""
         conn = _mkconn(self)
         self._ventana(conn)  # window has data, but the 12 weeks before it have none
         e = musculo.compute_ventana(conn, V_DAY.isoformat(), 1, 30)["biceps"]
         self.assertIsNone(e.base_semanal)
-        self.assertEqual(e.estado, "sin_datos")
+        self.assertEqual(e.estado, "historial_corto")
 
 
 if __name__ == "__main__":

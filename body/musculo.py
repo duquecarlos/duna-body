@@ -381,7 +381,10 @@ def compute_ventana(conn, day: str, person_id: int, dias: int) -> dict[str, "Est
         elif base_semanal is not None and promedio_actual < MODELO["ratio_subentreno"] * base_semanal:
             estado = "subentrenado"
         elif base_semanal is None:
-            estado = "sin_datos"
+            # BODY-DESPENSA-PULIDO-1 ruling 2: the region HAS sets in the window (promedio_actual >
+            # 0) -- Body simply lacks the min_semanas_base weeks of history to compare them against,
+            # which is a different fact from "nothing at all" (the `if not hay_datos` branch above).
+            estado = "historial_corto" if promedio_actual > 0 else "sin_datos"
         else:
             estado = "en_rango"
 

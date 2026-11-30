@@ -11,7 +11,8 @@
   var REGION = [null, "pecho", "hombros", "deltoides_post", "biceps", "triceps", "antebrazos", "abdomen",
                 "oblicuos", "trapecio", "cuello", "espalda_alta", "dorsales", "lumbares", "gluteos",
                 "cuadriceps", "aductores", "isquios", "gemelos", "tibiales"];
-  var ORDEN_ESTADOS = ["en_rango", "recuperando", "subentrenado", "sobrecargado", "sin_datos", "no_medido"];
+  var ORDEN_ESTADOS = ["en_rango", "recuperando", "subentrenado", "sobrecargado", "historial_corto",
+                       "sin_datos", "no_medido"];
   var CAPA_TINTADA = "giro";
   /* BODY-GIRO-PERIODO-1 ruling 2: the three windows the control offers -- "7" reads the 7-day
      default blob (cuerpo3d-regiones), "30"/"90" read their own alternate off cuerpo3d-ventanas. */

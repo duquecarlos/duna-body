@@ -83,10 +83,10 @@
            placeholder="{{ t('settings.despensa.llave_label') }}">
     <button class="btn" type="submit">{{ t('settings.despensa.guardar') }}</button>
   </form>
+  {% if despensa_llave_guardada %}
   <form method="post" action="/settings/despensa/quitar" class="mt-12">
     <button class="btn" type="submit">{{ t('settings.despensa.quitar') }}</button>
   </form>
-  {% if despensa_llave_guardada %}
   <div class="q mt-12">{{ t('settings.despensa.proponer.titulo') }}</div>
   <form method="post" action="/settings/despensa/proponer" class="seg">
     <button class="btn {{ 'on' if despensa_proponer==True }}" name="valor" value="si">{{ t('settings.turnos.si') }}</button>
