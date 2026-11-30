@@ -808,12 +808,22 @@ def _cuerpo_hoy_ctx(t: T, conn, person_id: int, today_local: date) -> dict:
     estados_modelo = {clave: estado.estado for clave, estado in
                       musculo.compute(conn, today_local.isoformat(), person_id).items()}
     vistas = anatomia.contexto(t, "hoy", grupos, grupos_limitados, pendientes, estados_modelo=estados_modelo)
+    giro_ctx = None
+    if CUERPO_GIRO_VISIBLE:
+        # BODY-GIRO-PERIODO-1 ruling 2: the 30/90-day windows precomputed here, once, alongside the
+        # 7-day estados_modelo already built above -- never a second musculo.compute call for the
+        # 7-day figure itself, and never a route/reload for the other two (ruling 2).
+        estados_30 = {c: e.estado for c, e in
+                      musculo.compute_ventana(conn, today_local.isoformat(), person_id, 30).items()}
+        estados_90 = {c: e.estado for c, e in
+                      musculo.compute_ventana(conn, today_local.isoformat(), person_id, 90).items()}
+        giro_ctx = _giro_ctx(t, estados_modelo, estados_30, estados_90, categorias_planeadas, zonas)
     return {"vistas": vistas, "caption": caption, "caption_limitada": caption_limitada,
-            "recorte": "completo",
-            "giro": _giro_ctx(t, estados_modelo, categorias_planeadas, zonas) if CUERPO_GIRO_VISIBLE else None}
+            "recorte": "completo", "giro": giro_ctx}
 
 
-def _giro_ctx(t: T, estados_modelo: dict[str, str], categorias_planeadas: list | None, zonas) -> dict:
+def _giro_ctx(t: T, estados_modelo: dict[str, str], estados_30: dict[str, str], estados_90: dict[str, str],
+              categorias_planeadas: list | None, zonas) -> dict:
     """BODY-CUERPO-SPIN-HOY-1: Hoy's own small JSON blobs for the image spin -- built entirely from
     data `_cuerpo_hoy_ctx` already computed (`estados_modelo`, the SAME dict musculo.compute filled
     once above, never a second call; `categorias_planeadas`, the caller's own plan read; `zonas`,
@@ -826,7 +836,14 @@ def _giro_ctx(t: T, estados_modelo: dict[str, str], categorias_planeadas: list |
     independent of each region's own state (ruling 6: drawn as the spin's pulsing outline).
     `lesion` (BODY-CUERPO-GIRO-LESION-1 ruling 1) is the SAME mapping -- `anatomia.objetivo_regiones`,
     never a second categoria->region function -- applied to `zonas` instead of the plan, so the 3D
-    spin learns an open lesion period the 2D figure already draws as a hatch."""
+    spin learns an open lesion period the 2D figure already draws as a hatch.
+    BODY-GIRO-PERIODO-1 ruling 2: `ventana_30`/`ventana_90` carry ONLY those two alternates
+    (`estados_30`, `estados_90`, both already computed by the caller) -- the 7-day default stays
+    `estados` (musculo.compute's own states, unchanged), so a 7-day page render costs no more than
+    before this slice. Two FLAT blobs, same as every other one here (never one nested object --
+    the template's own leak sweep flags a bare "}}" anywhere in rendered HTML, which a nested dict
+    of dicts would print). `periodo_caption` is the raw `{n}`-placeholder template, same reason
+    `cuerpo.giro.vista.angulo` is passed raw for the dial's own angle text (ruling 3)."""
     rutas_capas = {c: [comun.static_url(f"giro/{giro.nombre_cuadro(c, i)}") for i in range(giro.N_VISTAS)]
                    for c in giro.CAPAS}
     rutas_mascaras = [comun.static_url(f"giro/{giro.nombre_mascara(i)}") for i in range(giro.N_VISTAS)]
@@ -838,7 +855,9 @@ def _giro_ctx(t: T, estados_modelo: dict[str, str], categorias_planeadas: list |
             "lesion_leyenda_texto": giro.etiqueta_leyenda_lesion(t),
             "lesion_detalle_texto": giro.etiqueta_detalle_lesion(t),
             "vistas_texto": giro.vistas_texto(t),
-            "rutas_capas": rutas_capas, "rutas_mascaras": rutas_mascaras}
+            "rutas_capas": rutas_capas, "rutas_mascaras": rutas_mascaras,
+            "ventana_30": giro.construir_estados(estados_30), "ventana_90": giro.construir_estados(estados_90),
+            "periodo_aria": giro.etiqueta_periodo_aria(t), "periodo_caption": giro.etiqueta_periodo_caption(t)}
 
 
 def _hoy_turno_ctx(t: T, turno: dict) -> dict:

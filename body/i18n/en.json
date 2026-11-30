@@ -1744,6 +1744,8 @@
   "cuerpo.giro.region.tibiales": "Shins",
   "cuerpo.giro.leyenda.lesion": "Recovering from an injury · {n}",
   "cuerpo.giro.detalle.lesion": "You marked this area as injured.",
+  "cuerpo.giro.periodo.aria": "Colour window",
+  "cuerpo.giro.periodo.caption": "Colours from the last {n} days",
   "nutriente.objetivo.al_menos": "at least {cantidad} {unidad} a day",
   "nutriente.objetivo.como_maximo": "at most {cantidad} {unidad} a day",
   "nutriente.objetivo.per_kg": "{cantidad} {unidad} per kg of body weight",

@@ -621,6 +621,16 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .cuerpo3d-btn.on{background:var(--card);color:var(--ink);font-weight:600}
 .cuerpo3d-btn:focus-visible{outline:2px solid var(--focus)}
 
+/* BODY-GIRO-PERIODO-1 ruling 3: the periodo control -- Tendencias' own `.seg`/`.btn` look, just
+   spaced above the layer tabs like `.cuerpo3d-seg` is. `.giro-periodo-btn` copies `.btn`'s own
+   declarations rather than using that class directly -- tests/test_experimentos_pantalla.py's
+   own HoyButtonStateTest asserts the literal `class="btn on"` is absent from the whole Hoy page
+   before any experiment is marked done. */
+.giro-periodo-seg{margin-bottom:10px}
+.giro-periodo-btn{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;min-width:44px;min-height:44px;padding:0 12px;border-radius:7px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:14px;color:var(--ink);cursor:pointer;font-family:inherit}
+.giro-periodo-btn:active{background:var(--inset)}
+.giro-periodo-btn.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+
 /* The spin's own layered scene (two frames for the crossfade, the tint canvas, the pulsing-plan
    canvas) -- every layer fills `.giro-escena` the same way, `object-fit:contain` so a shorter
    canvas still lines up with the frame under it. BODY-CUERPO-GIRO-ESCENARIO-1: `.giro-escena` is

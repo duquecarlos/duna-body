@@ -734,6 +734,70 @@ class PistaFueraDeLaEscenaTest(unittest.TestCase):
         self.assertNotIn("position:absolute", m.group(1))
 
 
+class PeriodoControlStaticTest(unittest.TestCase):
+    """BODY-GIRO-PERIODO-1 ruling 2/3/6: the localStorage key and its fallback, the control's own
+    placement above the layer tabs, and the muscles-only hide gate -- checked statically, the same
+    way this file already checks the 2D/3D switch's own preference key."""
+
+    def setUp(self):
+        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.html = (ROOT / "body" / "templates" / "_cuerpo_vista.html").read_text(encoding="utf-8")
+
+    def test_localstorage_key_and_fallback(self):
+        self.assertIn('localStorage.getItem("body.giro.periodo")', self.js)
+        self.assertIn('localStorage.setItem("body.giro.periodo"', self.js)
+        inicio = self.js.index("function leerPeriodo")
+        fin = self.js.index("function guardarPeriodo")
+        bloque = self.js[inicio:fin]
+        self.assertIn('return "7"', bloque, "an unreadable/unknown value must fall back to 7")
+
+    def test_reads_in_a_try_catch_like_the_existing_figure_preference(self):
+        inicio = self.js.index("function leerPeriodo")
+        fin = self.js.index("function guardarPeriodo")
+        bloque = self.js[inicio:fin]
+        self.assertIn("try {", bloque)
+        self.assertIn("catch (e)", bloque)
+
+    def test_the_active_states_lookup_is_used_everywhere_estados_was(self):
+        self.assertIn("function estadosActuales()", self.js)
+        self.assertIn("estadosActuales()", self.js)
+        self.assertNotIn("datos.estados[r]", self.js)
+        self.assertNotIn("datos.estados[clave]", self.js)
+
+    def test_control_sits_above_the_layer_tabs(self):
+        pos_control = self.html.index("giro-periodo-seg")
+        pos_capas = self.html.index('class="giro-capas"')
+        self.assertLess(pos_control, pos_capas)
+
+    def test_control_and_caption_are_hidden_with_the_legend_not_an_inline_style(self):
+        self.assertIn("periodoSeg.hidden", self.js)
+        self.assertIn("periodoCaption.hidden", self.js)
+        self.assertNotIn("periodoSeg.style.display", self.js)
+        self.assertNotIn("periodoCaption.style.display", self.js)
+
+    def test_switching_period_never_reloads_a_frame_mask_or_shadow(self):
+        inicio = self.js.index("botonesPeriodo.forEach")
+        fin = self.js.index("/* Ruling 1: the hatch/outline scale")
+        bloque = self.js[inicio:fin]
+        for prohibido in ("precargar(", "cargarMascara(", "cargarSombra("):
+            self.assertNotIn(prohibido, bloque, f"{prohibido} should not run on a period switch")
+
+
+class PeriodoEtiquetasTest(unittest.TestCase):
+    """BODY-GIRO-PERIODO-1 ruling 3: the periodo control's own group label and the muted caption
+    under the legend (its `{n}` placeholder filled in by giro.js)."""
+
+    def test_aria_label_is_non_empty_and_differs_by_language(self):
+        for lang in ("es", "en"):
+            self.assertTrue(giro.etiqueta_periodo_aria(_T(lang)).strip())
+        self.assertNotEqual(giro.etiqueta_periodo_aria(_T("es")), giro.etiqueta_periodo_aria(_T("en")))
+
+    def test_caption_has_the_n_placeholder_in_both_languages(self):
+        for lang in ("es", "en"):
+            self.assertIn("{n}", giro.etiqueta_periodo_caption(_T(lang)))
+        self.assertNotEqual(giro.etiqueta_periodo_caption(_T("es")), giro.etiqueta_periodo_caption(_T("en")))
+
+
 class LesionTextosTest(unittest.TestCase):
     """BODY-CUERPO-GIRO-LESION-1 ruling 3: the legend's own lesion entry (its `{n}` placeholder
     filled in by giro.js) and the tap card's own second line -- one literal t() call each, in

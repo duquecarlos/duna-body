@@ -47,6 +47,21 @@
       {# role="radiogroup"/aria-checked, not aria-pressed -- one layer is ever on, same reason as
          the 2D/3D switch above; tests/test_experimentos_pantalla.py's own HoyButtonStateTest counts
          every aria-pressed="true"/"false" on this whole page by literal substring. #}
+      {# BODY-GIRO-PERIODO-1 ruling 3: above the layer tabs -- Tendencias' own `.seg`/`.btn` LOOK
+         (copied into `.giro-periodo-btn` below, same declarations) and its existing
+         trends.r.7/30/90 words, never a new vocabulary for the same three days. Never the bare
+         `.btn` class itself: tests/test_experimentos_pantalla.py's own HoyButtonStateTest asserts
+         the literal `class="btn on"` is absent from this whole page before any experiment is
+         marked done. role="radiogroup"/aria-checked, not aria-pressed -- same reason as the
+         layer/vista pickers above: that same test also counts every aria-pressed="true"/"false"
+         on the page by literal substring. giro.js hides this whole row on every layer but
+         muscles, the same gate the legend already hides under. #}
+      <div class="seg giro-periodo-seg" role="radiogroup" aria-label="{{ cuerpo.giro.periodo_aria }}">
+        {% for p in (7, 30, 90) %}
+        <button type="button" class="giro-periodo-btn{% if loop.first %} on{% endif %}" data-periodo="{{ p }}"
+                role="radio" aria-checked="{{ 'true' if loop.first else 'false' }}">{{ t('trends.r.' + p|string) }}</button>
+        {% endfor %}
+      </div>
       <div class="giro-capas" role="radiogroup" aria-label="{{ t('cuerpo.giro.aria') }}">
         {% for id in cuerpo.giro.capas_ids %}
         <button type="button" class="giro-capa-btn{% if loop.first %} on{% endif %}" data-capa="{{ id }}"
@@ -79,6 +94,9 @@
         <button type="button" class="giro-vista-btn" data-ir="8" role="radio" aria-checked="false">{{ t('cuerpo.giro.vista.espalda') }}</button>
       </div>
       <div class="giro-leyenda" aria-hidden="true"></div>
+      {# Ruling 3: the muted caption under the legend -- its `{n}` placeholder filled in by giro.js
+         with whichever window is showing, same gate (muscles-only) as the legend above it. #}
+      <p class="cuerpo-caption giro-periodo-caption" aria-hidden="true"></p>
       <p class="cuerpo-caption cuerpo3d-detalle" aria-live="polite">{{ t('cuerpo.detalle3d.inicial') }}</p>
       {% if cuerpo.giro.objetivo %}<p class="cuerpo-caption giro-objetivo-caption">{{ t('cuerpo.giro.objetivo') }}</p>{% endif %}
     </div>
@@ -114,6 +132,11 @@
   <script type="application/json" class="cuerpo3d-vistas">{{ cuerpo.giro.vistas_texto | tojson }}</script>
   <script type="application/json" class="cuerpo3d-rutas-capas">{{ cuerpo.giro.rutas_capas | tojson }}</script>
   <script type="application/json" class="cuerpo3d-rutas-mascaras">{{ cuerpo.giro.rutas_mascaras | tojson }}</script>
+  {# BODY-GIRO-PERIODO-1 ruling 2: the 30/90-day alternates, each its own flat blob (never nested
+     inside one object -- the 7-day default stays `cuerpo3d-regiones` above, unchanged). #}
+  <script type="application/json" class="cuerpo3d-ventana-30">{{ cuerpo.giro.ventana_30 | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-ventana-90">{{ cuerpo.giro.ventana_90 | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-periodo-caption">{{ cuerpo.giro.periodo_caption | tojson }}</script>
   {# Ruling 3: the raw, unformatted template -- `{vista}`/`{grados}` placeholders intact, since
      `t(...)` with no kwargs returns the literal string (body/i18n/__init__.py's own T.__call__) --
      giro.js fills them in at every angle a continuous drag or an arrow-key step can reach, which

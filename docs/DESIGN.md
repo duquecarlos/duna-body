@@ -213,6 +213,14 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     on a shared session this way is open to whoever shares it; writing on a person's own, unshared session is
     not (the same guard Hoy's shared notes use).*
 
+22. **The figure's colours follow a chosen window** (BODY-GIRO-PERIODO-1, Carlos 29 Nov, relayed by the Personal
+    desk: "show the muscles in different colors depending on the week ... or the month"). *The 3D spin's muscle
+    layer is never pinned to today's 7-day acute reading alone -- a small segmented control, the same one
+    Tendencias already uses for its own 7/30/90-day range, lets the window change client-side with no reload;
+    the rule behind each window is data, `musculo.VENTANA` beside `musculo.MODELO` (rule 20's own pattern), read
+    by one function, `musculo.compute_ventana`, that 7/30/90 all go through -- never a separate code path per
+    window.*
+
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with
 tabular numerals, no shadows, light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

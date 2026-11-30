@@ -1744,6 +1744,8 @@
   "cuerpo.giro.region.tibiales": "Tibiales",
   "cuerpo.giro.leyenda.lesion": "En recuperación de una lesión · {n}",
   "cuerpo.giro.detalle.lesion": "Marcaste esta zona como lesionada.",
+  "cuerpo.giro.periodo.aria": "Ventana de color",
+  "cuerpo.giro.periodo.caption": "Colores de los últimos {n} días",
   "nutriente.objetivo.al_menos": "al menos {cantidad} {unidad} al día",
   "nutriente.objetivo.como_maximo": "como máximo {cantidad} {unidad} al día",
   "nutriente.objetivo.per_kg": "{cantidad} {unidad} por kg de peso corporal",
