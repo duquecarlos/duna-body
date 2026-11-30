@@ -1,13 +1,15 @@
 """BODY-HOGAR-ESCRIBE-1 ruling 1: a database built before 'hogar' existed as an origen/aplicada_via
 value gains the widened CHECKs, keeping every existing row -- same guarded table-rebuild pattern as
 every other CHECK widening in body/db.py. Invented demo data only, never a real figure."""
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
-from body import db
+from body import db, despensa_llave, garmin_cuenta
 from body.agente import conversacion as agente_conversacion
 
 _OLD_PROPUESTA_AGENTE_COLUMNS_SIN_HOGAR = """
@@ -1495,6 +1497,37 @@ class CheckinSesionNewTableMigrationTest(unittest.TestCase):
         db.init(self.conn)
         self.assertEqual(len(db.set_de_persona(self.conn, 1, "other", "zz-baloncesto")), 1)
         self.assertEqual(db.respuestas_de_sesion(self.conn, 1, "garmin", "s1"), {"sensacion": "4"})
+
+
+class DespensaLlaveNewTableMigrationTest(unittest.TestCase):
+    """BODY-DESPENSA-LLAVE-1: a database built before despensa_llave existed gains the table
+    additively -- CREATE TABLE IF NOT EXISTS, no ALTER needed since nothing predates it -- and a
+    second init() is a no-op that keeps the first run's own row. Invented demo key only, never a
+    real secret."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        db.init(self.conn)
+        self.conn.execute("DROP TABLE despensa_llave")
+        self.conn.commit()
+
+    def test_migration_creates_the_table(self):
+        self.assertIsNone(self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'despensa_llave'").fetchone())
+        db.init(self.conn)
+        self.assertIsNotNone(self.conn.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'despensa_llave'").fetchone())
+        with mock.patch.dict(os.environ, {garmin_cuenta.KEY_ENV: "44" * 32}):
+            despensa_llave.guardar(self.conn, 1, "llave-de-prueba-migracion")
+            self.assertEqual(despensa_llave.leer(self.conn, 1), "llave-de-prueba-migracion")
+
+    def test_migration_is_idempotent_and_keeps_existing_rows(self):
+        db.init(self.conn)
+        with mock.patch.dict(os.environ, {garmin_cuenta.KEY_ENV: "44" * 32}):
+            despensa_llave.guardar(self.conn, 1, "llave-de-prueba-migracion")
+            db.init(self.conn)
+            self.assertEqual(despensa_llave.leer(self.conn, 1), "llave-de-prueba-migracion")
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despensa_llave").fetchone()[0], 1)
 
 
 if __name__ == "__main__":

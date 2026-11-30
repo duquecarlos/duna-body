@@ -186,6 +186,9 @@ client = TestClient(web.app, follow_redirects=False)
 # horizon goal, so each call's own objetivo_ventana costs one statement, not four). Measured 171
 # statements (160 before, +11 for both windows together), still comfortably under 208 -- ceiling
 # unchanged.
+# BODY-DESPENSA-LLAVE-1: /settings' own cost, raised for the "Despensa del hogar" card's one
+# status read (despensa_llave.estado). Measured 23 statements (22 before), still comfortably
+# under 24 -- ceiling unchanged.
 _CEILINGS = {
     "/": 208,
     "/comida/productos": 29,

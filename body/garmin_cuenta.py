@@ -69,10 +69,28 @@ def _aad(person_id: int) -> bytes:
     return b"body-garmin:" + str(person_id).encode()
 
 
-def guardar(conn: sqlite3.Connection, person_id: int, token_str: str) -> None:
+def cifrar(texto: str, aad: bytes) -> tuple[bytes, bytes]:
+    """BODY-DESPENSA-LLAVE-1 ruling 2: the one AES-256-GCM primitive this app ever uses to encrypt
+    a secret at rest -- same key (`_key()`), same random 12-byte nonce per call, same algorithm as
+    this module's own token encryption below, generalised to take the caller's own associated
+    data rather than always `_aad(person_id)`. Returns (ciphertext, nonce); raises RuntimeError
+    (from `_key()`) when BODY_TOKEN_KEY is not configured, never a key value."""
     aesgcm = AESGCM(_key())
     nonce = os.urandom(_NONCE_LEN)
-    ciphertext = aesgcm.encrypt(nonce, token_str.encode(), _aad(person_id))
+    return aesgcm.encrypt(nonce, texto.encode(), aad), nonce
+
+
+def descifrar(cifrado: bytes, nonce: bytes, aad: bytes) -> str:
+    """The decrypt half of `cifrar` -- raises `cryptography.exceptions.InvalidTag` when `aad`
+    does not match what the ciphertext was encrypted with (a row moved to another person's id, or
+    to a different caller's own associated-data string, fails here rather than silently handing
+    over the wrong secret)."""
+    aesgcm = AESGCM(_key())
+    return aesgcm.decrypt(nonce, cifrado, aad).decode()
+
+
+def guardar(conn: sqlite3.Connection, person_id: int, token_str: str) -> None:
+    ciphertext, nonce = cifrar(token_str, _aad(person_id))
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with conn:
         conn.execute(
@@ -90,9 +108,7 @@ def leer(conn: sqlite3.Connection, person_id: int) -> str | None:
     ).fetchone()
     if row is None:
         return None
-    aesgcm = AESGCM(_key())
-    plaintext = aesgcm.decrypt(row["nonce"], row["token_cifrado"], _aad(person_id))
-    return plaintext.decode()
+    return descifrar(row["token_cifrado"], row["nonce"], _aad(person_id))
 
 
 def borrar(conn: sqlite3.Connection, person_id: int) -> None:

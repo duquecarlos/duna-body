@@ -221,6 +221,12 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     by one function, `musculo.compute_ventana`, that 7/30/90 all go through -- never a separate code path per
     window.*
 
+23. **Each person connects their own pantry key, never a server-wide one** (BODY-DESPENSA-LLAVE-1, Main's
+    despensa-v1 contract, section 2b). *In Ajustes, each person pastes their own Cuenta assistant key with access to
+    Hogar -- encrypted at rest (`body/garmin_cuenta.py`'s own AES-256-GCM primitive, a different associated-data
+    string, never a second scheme) and never shown again once saved. Hogar's own membership check is the authority;
+    Body's key is only how this person asks, never a second permission system.*
+
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with
 tabular numerals, no shadows, light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

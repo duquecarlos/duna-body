@@ -356,6 +356,66 @@ class GarminExportDeleteTest(unittest.TestCase):
         )
 
 
+class DespensaLlaveExportDeleteTest(unittest.TestCase):
+    """BODY-DESPENSA-LLAVE-1 ruling 6: despensa_llave is a partial-export table (whether a key is
+    saved, its estado and its guardada_en date -- never llave_cifrada/nonce) and the generic
+    delete-all removes it."""
+
+    def setUp(self):
+        orig_db_path = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", orig_db_path))
+        config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / "despensa.db"
+        self.conn = db.connect()
+        self.addCleanup(self.conn.close)
+        db.init(self.conn)
+        self.conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'B')")
+        self.conn.commit()
+
+    def _insert_row(self, person_id: int, estado: str = "conectada"):
+        self.conn.execute(
+            "INSERT INTO despensa_llave (person_id, llave_cifrada, nonce, guardada_en, estado) VALUES "
+            "(?, ?, ?, '2026-11-29T00:00:00+00:00', ?)",
+            (person_id, b"not-a-real-ciphertext-marker", b"\x00" * 12, estado),
+        )
+        self.conn.commit()
+
+    def test_export_shows_estado_and_date_never_the_ciphertext(self):
+        self._insert_row(1, "conectada")
+        data = privacidad.export_person(self.conn, 1)
+        self.assertEqual(data["despensa"], {"conectada": True, "estado": "conectada",
+                                             "guardada_en": "2026-11-29T00:00:00+00:00"})
+        self.assertNotIn("not-a-real-ciphertext-marker", json.dumps(data))
+
+    def test_export_not_connected_state_is_conectada_false(self):
+        self._insert_row(1, "rechazada")
+        data = privacidad.export_person(self.conn, 1)
+        self.assertFalse(data["despensa"]["conectada"])
+        self.assertEqual(data["despensa"]["estado"], "rechazada")
+
+    def test_export_with_no_row_is_none(self):
+        data = privacidad.export_person(self.conn, 1)
+        self.assertIsNone(data["despensa"])
+
+    def test_delete_all_removes_the_row(self):
+        self._insert_row(1)
+        privacidad.delete_person(self.conn, 1)
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM despensa_llave WHERE person_id = 1").fetchone()[0], 0
+        )
+
+    def test_two_people_never_mix(self):
+        self._insert_row(1, "conectada")
+        self._insert_row(2, "rechazada")
+        data_a = privacidad.export_person(self.conn, 1)
+        data_b = privacidad.export_person(self.conn, 2)
+        self.assertEqual(data_a["despensa"]["estado"], "conectada")
+        self.assertEqual(data_b["despensa"]["estado"], "rechazada")
+        privacidad.delete_person(self.conn, 1)
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM despensa_llave WHERE person_id = 2").fetchone()[0], 1
+        )
+
+
 class DispositivoExportDeleteTest(unittest.TestCase):
     """BODY-DISPOSITIVO-1: dispositivo is a partial-export table (name, scopes, dates -- never
     token_hash) and the generic delete-all removes it."""
