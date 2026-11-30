@@ -39308,3 +39308,78 @@ Merged `--no-ff` into `main` at `d8ce04de9c5c2d08ac3e2ba7af1f135aa1aeb9bc`; merg
 carried the diff with no changes. `feat/body-despensa-envio-1` deleted.
 
 The "Open follow-up" above is named `BODY-DESPENSA-SE-ACABO-INPUT-1`.
+
+## BODY-DESPENSA-PULIDO-1 -- approved by the orchestrator under ORCH-CARLOS-DELEGATES-TIER-1-1;
+merged (2026-11-30)
+
+Two honest-state fixes, measured on main `304e926`.
+
+**Ruling 1.** Ajustes -> "Despensa del hogar": the "Quitar / Remove" form (POST
+`/settings/despensa/quitar`) used to render whether or not a key was saved, so a person with no
+key saw a button that removed nothing. `body/templates/settings.html` now wraps that form in the
+same `despensa_llave_guardada` condition the "Proponer a Hogar" block below it already used. The
+save form and the POST route stay exactly as they were (the route was already harmless with no
+key saved; asserted, never changed).
+
+**Ruling 2/3/4.** BODY-GIRO-PERIODO-2 (measured by the orchestrator after GIRO-PERIODO-1,
+`38253d6`): in the 30/90-day window view of the muscle map, a muscle with sets in the window but
+no active target and fewer than `MODELO["min_semanas_base"]` prior weeks for a baseline read "No
+training data / Sin datos de entreno" -- false; Body has the data, it lacks the history to
+compare. In `body/musculo.py`'s `compute_ventana` (musculo-ventana-v1), the window version's last
+branch (`elif base_semanal is None: estado = "sin_datos"`) now reads `"historial_corto" if
+promedio_actual > 0 else "sin_datos"` -- a muscle with zero sets in the window (and no baseline
+either) still reads `sin_datos`. `compute()`'s own 7-day version (musculo-v1) is untouched byte
+for byte; it has the identical shape in its own fallback, named as an open follow-up below.
+
+New state word `historial_corto`, catalogued everywhere the closed list of states is enumerated:
+`body/giro.py` (`COLORES["historial_corto"] = None` -- untinted, ruling 4: no comparison, no
+judgement; `etiquetas_estado`), `body/static/giro.js` (`ORDEN_ESTADOS`), and the census guards
+(`tests/test_giro.py`, `tests/test_avatar3d.py`). `body/rutas/hoy.py` and `body/rutas/historial.py`
+read the state word only through `giro.py`/`musculo.py` and `anatomia.regiones_estado`'s own
+pass-through -- grepped, neither enumerates the closed state list itself, so neither changed.
+`body/agente/herramientas.py`'s own muscle enum (`_MUSCULO_REGIONES_ENUM`,
+`proponer_meta_musculo`'s parameters) names REGIONS, never STATES, so ruling 4's "if it lists
+them" does not apply there -- grepped, confirmed, left alone. `tests/test_anatomia_regiones.py`
+and `tests/test_mcp.py` were in `touches` defensively; grepped for a closed-state enumeration in
+both -- none exists, so neither file changed.
+
+Two new i18n strings, one literal `t()` call each (`cuerpo.giro.estado.historial_corto`): es "Aún
+no hay historial suficiente para comparar", en "Not enough history to compare yet" -- ruling 3's
+exact wording. The 2D view (`_cuerpo_vista.html`) carries no per-state key family of its own (it
+reads `giro.py`'s blobs directly), so no second pair of strings was needed there.
+
+`docs/DESIGN.md`'s honest-gaps rule (#6) gains one line: "no comparison yet" is its own state,
+never folded into "no data".
+
+**Tests.** `tests/test_despensa_pulido.py` (new): ruling 1's two cases (GET `/settings` with/
+without a saved key); ruling 5's four `musculo.compute_ventana` cases with invented demo sets --
+(i) sets in the window, no target, fewer than `min_semanas_base` prior weeks -> `historial_corto`;
+(ii) zero sets in the window at all (another muscle's own window data keeps the module's global
+`hay_datos` flag true, proving the PER-MUSCLE check decides it) -> `sin_datos`, unchanged;
+(iii) enough prior weeks -> `en_rango`/`subentrenado`/`sobrecargado` exactly as main computes it,
+never `historial_corto`; (iv) the 7-day version for the same data, byte-identical to `compute()`.
+One rendered-page case: GET `/` with the 30-day window active shows `historial_corto` for the
+muscle with sets-and-no-history, with its own English text, never "No training data" for that
+muscle. `tests/test_musculo.py`'s own `ComputeVentanaSinMetaTest.
+test_without_enough_history_is_sin_datos` exercised exactly this changed branch (sets in the
+window, no prior history) -- renamed `..._is_historial_corto`, assertion updated. Every other
+existing assertion in that module, and `tests/test_giro.py`/`tests/test_avatar3d.py`'s
+closed-state-set assertions, widened to include the new word (never weakened).
+
+**Open follow-up:** `compute()`'s 7-day version (musculo-v1, `series_7d`) has the identical
+"sin_datos vs. too-little-history" shape in its own baseline fallback (`elif base_semanal is None:
+estado = "sin_datos"`, `body/musculo.py`, inside `compute()`) -- ruling 2 explicitly left it
+untouched. Named `BODY-MUSCULO-7D-HISTORIAL-CORTO-1`.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`: the whole suite, run
+in 30 foreground chunks of about 10 dotted modules each (5 for the `test_garmin_*`/`test_host_*`
+groups), reconciled against an independent collect-only count of 6561
+(`unittest.TestLoader().discover(...)`, counted without running). The chunks' own "Ran N tests"
+counts sum to exactly 6561. Every chunk green (pre-existing simulated-failure log lines from
+Garmin/pull/sync-error test fixtures, and one pre-existing `ResourceWarning` in
+`tests/test_mudanza.py`/`tests/test_turnos_opcional_3.py`, neither touched here).
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+Committed as `eb22a38` on `feat/body-despensa-pulido-1`; merged `--no-ff` into `main`; merge sha
+recorded in the next line. Branch deleted.
