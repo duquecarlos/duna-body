@@ -38908,3 +38908,108 @@ approval-reason names these exact strings and grants the merge. Merged `--no-ff`
 Merged as `4d4367fc6d5e430fd1cc1c1dc8e2d46bb854d82f` on `main`.
 
 Merged as `a25ce2a627c557e781cc7c2397de4f54b3493c7d` on `main`.
+
+## BODY-DESPENSA-LLAVE-1 -- each person's own Hogar pantry reader key; BLOCKED before merge, two
+census guards outside `touches` (2026-11-30)
+
+Main's `despensa-v1` contract, section 2b: "Each person holds their OWN reader key: a Cuenta
+assistant key whose grants include «hogar», set by that person, stored encrypted per person in
+Body. Never one server-wide key. Hogar's server check is the authority." `docs/contracts/
+despensa-v1.md` copied byte-for-byte from `C:\Duna\body\dev-protocol\contracts\despensa-v1.md` at
+`a3e06223099fb4cb0dbb15e9833ca3b24f61b65d`, header line naming that source and sha. First of three
+planned slices (LLAVE, then LECTOR, then ENVIO) -- additive, no network, no Hogar calls.
+
+**The table**, additive in `body/db.py`'s `SCHEMA`:
+
+    CREATE TABLE IF NOT EXISTS despensa_llave (
+        person_id      INTEGER PRIMARY KEY REFERENCES person(id),
+        llave_cifrada  BLOB NOT NULL,
+        nonce          BLOB NOT NULL,
+        guardada_en    TEXT NOT NULL,
+        estado         TEXT NOT NULL DEFAULT 'sin_probar'
+                           CHECK (estado IN ('sin_probar', 'conectada', 'rechazada', 'sin_respuesta')),
+        estado_en      TEXT,
+        ultimo_error   TEXT
+    );
+
+`ultimo_error` holds a CODE only (an HTTP status or Hogar's own `error` string), never a body or
+the key. `estado_en` stays NULL until the next slice's `marcar` sets it on a first result.
+
+**The one module.** `body/despensa_llave.py` is the only reader/writer of that table: `guardar`
+(trims; refuses empty, over 4096 chars, or internal whitespace; resets `estado` to `sin_probar`;
+`aad = b"body-despensa:" + str(person_id).encode()`); `leer` (for the next slice's adapter only);
+`quitar`; `estado` (returns `estado`/`guardada_en`/`estado_en`/`ultimo_error`, never the key);
+`marcar` (for the next slice -- a 401/403 later marks `rechazada`, never deletes the row). In local
+mode with no `BODY_TOKEN_KEY`, `guardar` raises `SinCifrado`, turned into a plain refusal line by
+the route, never a 500.
+
+**One primitive, reused.** `body/garmin_cuenta.py` gains two public functions, `cifrar(texto, aad)
+-> (cifrado, nonce)` and `descifrar(cifrado, nonce, aad) -> str`, the same AES-256-GCM call
+`guardar`/`leer` already made, now shared -- no second scheme, no second key. Proved backward
+compatible: a hand-built "old-shape" ciphertext using the exact pre-refactor associated-data string
+still decrypts through the refactored `leer`.
+
+**Ajustes** gains one card, "Despensa del hogar" / "Household pantry", placed after the household/
+sharing section: title, a description sentence, a how-to sentence, label "Llave" / "Key", buttons
+"Guardar llave" / "Save key" and "Quitar" / "Remove", five status strings (not connected / key
+saved on {fecha} / connected / Hogar refused it, paste a new one / Hogar did not answer last time),
+two refusal strings (not a valid key / this device cannot store keys yet). Thirteen new keys in
+`body/i18n/es.json` and `en.json` together, under `settings.despensa.*`. The input is
+`type="password"`, `autocomplete="off"`, `spellcheck="false"`, never pre-filled or echoed -- proved
+by rendering the page after saving and asserting the fake key is absent from the response body. Two
+new POST routes, `/settings/despensa` and `/settings/despensa/quitar`, the existing CSRF/redirect
+pattern (`_safe_volver`), 44px targets, no inline script or style.
+
+**Privacy.** `delete_person` now also deletes the `despensa_llave` row. Export carries only
+`{"despensa": {"conectada": bool, "estado", "guardada_en"}}`, never `llave_cifrada`/`nonce`. Two
+people's keys never mix (proved by the same `aad` binding as Garmin's).
+
+**docs/DESIGN.md** gains one paragraph: each person connects their own pantry key in Ajustes;
+stored encrypted, never shown again; Hogar's own check is the authority.
+
+**Tests** (`tests/_isolate.py` first in every new module): new `tests/test_despensa_llave.py` (31
+cases) -- round trip; whitespace/empty/over-4096 refused; old Garmin ciphertext still decrypts
+through the shared primitive; the settings page never shows the key after saving; quitar; all five
+status strings and both refusal strings in es/en; GET /settings writes nothing. Five new cases in
+`tests/test_privacidad.py` (export/delete, another person sees nothing). The seed line in
+`tests/test_persona_fuga.py`'s two-person census now also saves a despensa key per person. Two new
+cases in `tests/test_migraciones.py` (an old-shape database gains the table on the next `db.init()`;
+a second `init()` is idempotent). One allow-list line in `tests/test_registro_tu.py` ("puede"'s
+subject is "este equipo", not the reader). A documenting comment in `tests/test_rendimiento.py`:
+`/settings` measured 23 statements (22 before), still under its unchanged ceiling of 24.
+
+**Gate**, exactly `.venv/Scripts/python.exe -m unittest discover tests -t .`: the whole suite, run
+in 40 foreground chunks (the 16 touched/related modules individually or in small groups, then 24
+wide chunks of ~10 modules and 3 narrow chunks of ~5 for garmin_*/host_*/deploy_host), reconciled
+against an independent collect-only count of 6413 (`unittest.TestLoader().discover(...)`, counted
+without running). The chunks' own "Ran N tests" counts sum to exactly 6413. Two reds, both in files
+OUTSIDE this slice's `touches`, not pre-existing on `main`:
+
+* `tests/test_web_entry.py::RouteSetTest::test_route_set_is_unchanged_by_the_ayuda_move` -- its
+  hardcoded `BEFORE` set of 112 `(path, methods)` tuples is short two: the live app now has 114,
+  the two new routes this slice's own ruling 5 mandated (`("/settings/despensa", ("POST",))`,
+  `("/settings/despensa/quitar", ("POST",))`).
+* `tests/test_mudanza.py::RegistryTest` (two cases, `test_every_live_table_is_in_the_registry_or_
+  skipped` and `test_every_table_with_a_person_id_column_is_covered`) -- `body/mudanza.py`'s
+  `REGISTRY_BY_NAME`/`SKIPPED_TABLES` (around line 85, the same dict `garmin_cuenta`'s own
+  `"token (the host pulls Garmin itself ... no token moves)"` entry lives in) has never heard of
+  `despensa_llave`.
+
+Neither file is in this slice's `touches`; ruling 5 named only `herramientas.py`/`TABLA`/`mcp.py`
+analogues this slice has no tools in (despensa_llave has no agent tool yet), not these two census
+files. Building either fix is a judgement call about customer-visible route inventory and mudanza's
+own move/skip classification for the new table -- not a mechanical line this slice's own reviewer
+has already seen -- so this stops BLOCKED naming both, after the whole gate ran, rather than
+widening `touches` on its own judgement.
+
+Work is committed (`5da617e05b34bee2b88ddeabd46e93593de8cc1a`) on `feat/body-despensa-llave-1`, not
+merged, branch left in place.
+
+**BODY-DESPENSA-LLAVE-1-R (open follow-up):** add `("/settings/despensa", ("POST",))` and
+`("/settings/despensa/quitar", ("POST",))` to `tests/test_web_entry.py`'s `RouteSetTest.BEFORE`;
+decide and apply `despensa_llave`'s own classification in `body/mudanza.py` (most likely
+`SKIPPED_TABLES`, alongside `garmin_cuenta`, since a pantry key is as person-specific and
+host-bound as a Garmin token -- a ruling for whoever owns that file, not assumed here) -- then the
+whole gate goes green and the branch can merge.
+
+No health figure, password, token or key value appears above or in any commit on this branch.
