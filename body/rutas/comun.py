@@ -25,6 +25,7 @@ import contextvars
 import hashlib
 import html
 import json
+import os
 from datetime import date, datetime
 from functools import wraps
 from pathlib import Path
@@ -105,6 +106,8 @@ env.globals["static_url"] = static_url
 env.globals["hosted"] = cuenta.hosted
 env.globals["es_demo"] = es_demo
 env.globals["asistente_configurado"] = lambda: agente_cliente.proveedor_configurado() is not None
+env.globals["voz_configurada"] = agente_cliente.voz_configurada
+env.globals["voz_nota_gemini"] = lambda: _voz_nota_gemini()
 env.globals["tarea_en_contexto"] = lambda: tutoriales.tarea_en_ruta(_RUTA_ACTUAL.get())
 # BODY-HISTORIA-VIDA-3 ruling 5: base.html's language switch posts back to the page the person is
 # actually on -- the raw ASGI path _RUTA_ACTUAL already carries (web.py's middleware sets it from
@@ -121,6 +124,13 @@ env.globals["ruta_actual"] = lambda: _RUTA_ACTUAL.get()
 # worker thread than the one that opened the connection.
 _REQUEST_CONN: contextvars.ContextVar = contextvars.ContextVar("_request_conn", default=None)
 
+# BODY-AGENTE-VOZ-1: the current request's own person dict, set by _ctx() below -- so base.html's
+# `voz_nota_gemini()` global (ruling 2's "chosen provider" line) can read the person's OWN stored
+# provider choice without every route that extends base.html passing it down separately. None on a
+# page whose route never called _ctx() (nothing to read database state for): the note stays hidden,
+# same "never crashes" choice `asistente_configurado()` already makes for the env-only case.
+_PERSON_ACTUAL: contextvars.ContextVar = contextvars.ContextVar("_person_actual", default=None)
+
 
 def _ctx(person_id: int) -> tuple:
     conn = _REQUEST_CONN.get()
@@ -129,7 +139,24 @@ def _ctx(person_id: int) -> tuple:
         db.ensure_ready(conn)
         _REQUEST_CONN.set(conn)
     person = db.person(conn, person_id)
+    _PERSON_ACTUAL.set(person)
     return conn, person, T(person.get("language", "es"))
+
+
+def _voz_nota_gemini() -> bool:
+    """BODY-AGENTE-VOZ-1 ruling 2: true only while the person's OWN chosen chat provider is
+    configured and is not Gemini -- demo mode never shows it (its voice answer is the demo's own
+    fixed sentence, not really Gemini) and a page with no open connection shows nothing rather than
+    guess."""
+    conn = _REQUEST_CONN.get()
+    person = _PERSON_ACTUAL.get()
+    if conn is None or person is None:
+        return False
+    if os.environ.get("BODY_AGENTE_PROVEEDOR", agente_cliente.PROVEEDOR_DEFAULT) == "demo":
+        return False
+    disponibles = agente_cliente.proveedores_configurados()
+    elegido = agente_cliente.nombre_elegido(disponibles, conn, person["id"])
+    return elegido is not None and elegido != "gemini"
 
 
 def _cierra_conexion(fn):

@@ -269,3 +269,42 @@ single-use durably (section 2); (3) the provider switch selects among the config
 with no price fails closed (sections 5-7, amendment 5); (4) one usage row per request with the section 6 fields; (5) the
 spend ceiling refuses and the quota never does. A product adds its own cases on top. Body is the first to build to it;
 Lotes, Finanzas and Pedidos add theirs to their own queues.
+
+## AMENDMENT 8 -- 2026-11-30, DECIDED by Main on Carlos's direction (the parity floor)
+
+Carlos, typed in the Personal desk 30 Nov, relayed verbatim: «about the AI agent, we have to equalize the body agent
+with the other Apps ones, same capabilities, multi-provider and so on». Measured the same day across every product's
+code (census in DECISIONS ORCH-AGENT-PARIDAD-2026-11-30, Body's own census included).
+
+**The floor.** Every Duna product with an in-app agent offers ALL of these, built to this contract in its own
+language (Amendment 7 still holds: a contract plus a conformance eval, never a shared library):
+
+  1. Providers: Anthropic, OpenAI and Gemini, standard models per modelos-ia-v1.
+  2. PER-USER provider choice among the configured providers, stored server-side, shown in the product's settings
+     (or the agent panel where a product has no settings screen). A per-user MODEL choice inside a provider is NOT in
+     the floor: no product has it, and modelos-ia-v1's one-model-per-provider stands.
+  3. Usage metering visible in the console's «Consumo de IA»: the product serves `GET /admin/usage/daily` per
+     admin-plane-v1-amendment-usage, and the console reads it. The report carries counts, provider, model, tokens,
+     cost and outcome ONLY -- never the question, the answer or any figure from the user's data. (Body's constraint,
+     made universal: what is private in one product is private in all.)
+  4. Tools and proposals: reads, plus writes proposed in the conversation and applied/discarded/undone by the person
+     (agent-write-contract-v3, asistente-accion-ui-v1).
+  5. Server-stored conversations the person can reopen.
+  6. Voice IN: dictation transcribed server-side, the transcript editable before sending.
+  7. Attachments IN THE CHAT: at least images (a photo of a receipt, a label, a document), size-capped, passed to the
+     model as an image block; the product decides what else it accepts.
+  8. Streaming answers (SSE or equivalent).
+  9. The `/mcp` door for Cuenta assistant keys (contrato-llave-asistente), so an external assistant reaches the same
+     tools.
+  10. A data-scope gate where the product holds sensitive data (Body's `nivel_datos`): tools are filtered by it and
+      the gate is enforced at dispatch, not only in the prompt.
+
+**Above the floor, not parity (nobody has it; a new capability, proposed to Carlos separately):** long-term memory
+across conversations, and voice OUT. When one is built it is built here first, as an amendment, then everywhere.
+
+**The console's provider choice.** ADMIN-AGENT-PROVIDERS-1 chose deployment config ("two staff users gain nothing").
+Carlos's «same capabilities» supersedes that call: the console offers the per-user choice too.
+
+**Forks.** duna-hogar's agent is a literal copy of Body's. That is a fork in the sense this contract forbids only if
+it drifts: each copy runs its own conformance eval against THIS text, and a fix in one is posted to the other the
+same day.

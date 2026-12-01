@@ -158,6 +158,8 @@ class SecurityHeadersTest(SeguridadTestCase):
         self.assertNotIn("'unsafe-eval'", script_src)
         self.assertIn("form-action 'self'", directives)
         self.assertEqual(r.headers.get("cross-origin-opener-policy"), "same-origin")
+        # BODY-AGENTE-VOZ-1 ruling 6: the mic is used on this origin only, never embedded.
+        self.assertEqual(r.headers.get("permissions-policy"), "microphone=(self)")
 
     def test_200_page(self):
         self._assert_headers(self.client.get("/"))

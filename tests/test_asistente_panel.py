@@ -131,6 +131,52 @@ class NotConfiguredNoButtonTest(unittest.TestCase):
         self.assertNotIn("assistant.js", r.text)
 
 
+class VozBotonTest(unittest.TestCase):
+    """BODY-AGENTE-VOZ-1 ruling 2: the mic shows only when a Gemini provider is configured on this
+    install, and the "transcribed with Gemini" note shows only while the person's own chosen chat
+    provider is NOT Gemini."""
+
+    def setUp(self):
+        self.conn, self.orig_db_path = _reset_db()
+        self.addCleanup(self.conn.close)
+        self.addCleanup(lambda: setattr(config, "DB_PATH", self.orig_db_path))
+        self.addCleanup(_borrar_env(*_PROVIDER_ENV_VARS))
+        for n in _PROVIDER_ENV_VARS:
+            os.environ.pop(n, None)
+        self.client = TestClient(web.app, follow_redirects=False)
+
+    def test_demo_mode_shows_the_mic_with_no_gemini_note(self):
+        os.environ["BODY_AGENTE_PROVEEDOR"] = "demo"
+        r = self.client.get("/")
+        self.assertIn('id="asis-voz"', r.text)
+        self.assertNotIn(T("es")("asistente.voz.nota_gemini"), r.text)
+
+    def test_only_anthropic_configured_shows_no_mic(self):
+        os.environ["BODY_AGENTE_ANTHROPIC_API_KEY"] = "sk-fake"
+        r = self.client.get("/")
+        self.assertIn('id="asis-btn"', r.text)  # the chat panel itself is configured
+        self.assertNotIn('id="asis-voz"', r.text)
+
+    def test_gemini_key_with_anthropic_as_chat_default_shows_mic_and_note(self):
+        os.environ["BODY_AGENTE_ANTHROPIC_API_KEY"] = "sk-fake"
+        os.environ["BODY_AGENTE_GEMINI_API_KEY"] = "key-fake"
+        r = self.client.get("/")
+        self.assertIn('id="asis-voz"', r.text)
+        self.assertIn(T("es")("asistente.voz.nota_gemini"), r.text)
+
+    def test_gemini_as_the_chosen_chat_provider_shows_mic_with_no_note(self):
+        os.environ["BODY_AGENTE_PROVEEDOR"] = "gemini"
+        os.environ["BODY_AGENTE_GEMINI_API_KEY"] = "key-fake"
+        r = self.client.get("/")
+        self.assertIn('id="asis-voz"', r.text)
+        self.assertNotIn(T("es")("asistente.voz.nota_gemini"), r.text)
+
+    def test_no_provider_at_all_shows_no_mic_and_no_panel(self):
+        r = self.client.get("/")
+        self.assertNotIn('id="asis-btn"', r.text)
+        self.assertNotIn('id="asis-voz"', r.text)
+
+
 class CssContentTest(unittest.TestCase):
     def test_message_list_contains_the_scroll_containment_rule(self):
         css = Path(__file__).resolve().parent.parent / "body" / "static" / "body.css"

@@ -81,6 +81,9 @@ def _security_headers() -> tuple[tuple[bytes, bytes], ...]:
         (b"x-frame-options", b"DENY"),
         (b"content-security-policy", content_security_policy().encode("latin-1")),
         (b"cross-origin-opener-policy", b"same-origin"),
+        # BODY-AGENTE-VOZ-1 ruling 6: the mic (getUserMedia) is used on this origin only, never by
+        # an embedded third party -- 'self' on every response, not only the assistant's own pages.
+        (b"permissions-policy", b"microphone=(self)"),
     )
 
 

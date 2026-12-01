@@ -111,6 +111,17 @@
   'limite_rondas': t('agente.error.limite_rondas'),
   'red': t('agente.error.red'),
 } %}
+{% set asis_voz = {
+  'dictar': t('asistente.voz.dictar'),
+  'detener': t('asistente.voz.detener'),
+  'grabando': t('asistente.voz.grabando'),
+  'transcribiendo': t('asistente.voz.transcribiendo'),
+  'muy_largo': t('asistente.voz.error.muy_largo'),
+  'sin_texto': t('asistente.voz.error.sin_texto'),
+  'proveedor': t('asistente.voz.error.proveedor'),
+  'sin_soporte': t('asistente.voz.error.sin_soporte'),
+  'permiso': t('asistente.voz.error.permiso'),
+} %}
 {% set asis_i18n = {
   'abrir': t('asistente.abrir'),
   'titulo': t('asistente.titulo'),
@@ -125,6 +136,7 @@
   'reintentar': t('asistente.reintentar'),
   'herramientas': asis_herramientas,
   'errores': asis_errores,
+  'voz': asis_voz,
 } %}
 <button id="asis-btn" class="asis-btn" type="button" aria-label="{{ t('asistente.abrir') }}"
         aria-haspopup="dialog" aria-controls="asis-panel" aria-expanded="false">
@@ -151,10 +163,21 @@
   <form id="asis-form" class="asis-form">
     <textarea id="asis-input" class="field" rows="1" maxlength="2000"
               placeholder="{{ t('asistente.placeholder') }}"></textarea>
+    {% if voz_configurada() %}
+    <button type="button" id="asis-voz" class="asis-icon-btn" aria-label="{{ t('asistente.voz.dictar') }}">
+      <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></svg>
+    </button>
+    {% endif %}
     <button type="submit" class="asis-icon-btn asis-enviar" aria-label="{{ t('asistente.enviar') }}">
       <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
     </button>
   </form>
+  {% if voz_configurada() %}
+  <p class="asis-voz-estado" id="asis-voz-estado" hidden></p>
+  {% if voz_nota_gemini() %}
+  <p class="asis-voz-nota">{{ t('asistente.voz.nota_gemini') }}</p>
+  {% endif %}
+  {% endif %}
   <p class="asis-nota">{{ t('asistente.nota') }}</p>
 </div>
 <script id="asis-i18n" type="application/json">{{ asis_i18n | tojson }}</script>

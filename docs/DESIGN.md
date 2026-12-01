@@ -272,6 +272,11 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     Garmin category and a person's own hand-typed one. An exercise Body cannot place lights no muscle and is
     counted as unmapped (`musculo.categorias_sin_mapa`), never silently guessed at -- the same honest-gap rule
     (rule 6) applied to a vocabulary gap instead of a missing reading.*
+30. **Dictation is transcribed on Body's own server, shown for editing, never sent on its own** (BODY-AGENTE-VOZ-1,
+    agent-capabilities-v1 amendment 8 floor item 6). *A tap records; a second tap transcribes and lands the text in
+    the input box for the person to edit -- the assistant never answers a recording directly. The mic always reaches
+    Gemini, whichever provider the person's own chat is set to, and the panel says so in plain words when those two
+    differ.*
 
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with
