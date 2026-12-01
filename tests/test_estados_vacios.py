@@ -7,12 +7,16 @@ only some metrics, shifts turned on with no shift yet (plus a night block with n
 a goal with no data, and a watch that stopped syncing -- each in Spanish AND English, and sweeps
 every GET route tests/_rutas.rutas_planas finds for each one.
 
-Excluded from the sweep, deliberately: "/asistente/conversacion/{conversacion_id}" and
-"/api/vida/semana". The first needs a seeded conversation (body/agente, not in this slice's
-touches); the second (device-key auth) always 404s in local mode regardless of person state
-(identity.person_from_device raises HTTPException(404) before any person is resolved) -- both are
-still reached structurally by every other local-mode test that sweeps the full GET set, so neither
-is a coverage gap this slice leaves silently open.
+Excluded from the sweep, deliberately: "/asistente/conversacion/{conversacion_id}",
+"/asistente/adjunto/{mensaje_id}/{n}" and "/api/vida/semana". The first two both need a seeded
+conversation/message (body/agente, not in this slice's touches) -- left un-substituted, the second
+one's `n: int` path param (unlike `conversacion_id: str`) fails FastAPI's own type coercion before
+the route body ever runs, 422, not the clean 404 a missing/foreign id gets everywhere else this
+sweep checks, so it is skipped the same way its sibling already is rather than asserting a
+different status for one single route. The third (device-key auth) always 404s in local mode
+regardless of person state (identity.person_from_device raises HTTPException(404) before any
+person is resolved) -- all three are still reached structurally by every other local-mode test that
+sweeps the full GET set, so none is a coverage gap this slice leaves silently open.
 
 Non-vacuous: every state/language combination must reach "/" with 200, and the total number of
 (route, state, language) calls is asserted well above a token sample.
@@ -55,8 +59,9 @@ _TURNOS_GATED = {"/shifts", "/shifts/como", "/shifts/patron"}
 # docstring) -- called with no query string (every other param-less route in this sweep), it has
 # nothing to add and redirects straight back to the picker, never a page of its own.
 _ALWAYS_REDIRECT = {"/comida/productos/agregar"}
-# Needs a seeded conversation (body/agente, outside this slice's touches) -- see module docstring.
-_SKIPPED_PARAM_ROUTES = {"/asistente/conversacion/{conversacion_id}"}
+# Needs a seeded conversation/message (body/agente, outside this slice's touches) -- see module
+# docstring.
+_SKIPPED_PARAM_ROUTES = {"/asistente/conversacion/{conversacion_id}", "/asistente/adjunto/{mensaje_id}/{n}"}
 
 # ---- raw-value-leak detection -------------------------------------------------------------------
 # Word-boundary match for the five leak words, so a real word that merely CONTAINS one of them

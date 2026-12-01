@@ -10,13 +10,14 @@ carries neither `_cierra_conexion` decorator, by name alone (no other route in t
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import sys
 from datetime import date, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from .. import anatomia, comidas, db, history, horizonte, identity, nutriente_objetivo, turnos_costo
 from ..agente import bucle as agente_bucle
@@ -32,6 +33,13 @@ router = APIRouter()
 
 MAX_PREGUNTA_CHARS = 2000
 IDIOMA_LABEL = {"es": "Español", "en": "English"}
+
+# BODY-AGENTE-ADJUNTOS-1 ruling 1: images attached in the chat -- the server's own caps, never
+# trusting the client's own downscale (body/static/assistant.js, which reuses body/static/
+# etiqueta_foto.js's own downscale function so there is only ever one implementation of it).
+MAX_IMAGENES = 3
+MAX_IMAGEN_BYTES = 1_000_000
+_TIPOS_IMAGEN_PERMITIDOS = ("image/jpeg", "image/png", "image/webp")
 
 # BODY-AGENTE-VOZ-1 ruling 4: the streamed-byte-ceiling shape body/rutas/comida.py's own
 # `_leer_cuerpo_etiqueta` already uses, raised here to 2 MiB.
@@ -1250,6 +1258,41 @@ def _tarjeta_propuesta_segura(t: T, defs: dict, registro: dict, origen_conversac
         }
 
 
+def _validar_imagenes(crudo) -> list[dict]:
+    """BODY-AGENTE-ADJUNTOS-1 rulings 1-2: the wire's own optional `imagenes: [{media_type,
+    datos_b64}]`, turned into the user message's own "imagen" blocks (body/agente/cliente.py's
+    generic shape) -- in the order given. Anything the rulings name a refusal for raises the exact
+    status they name (415/413/422); anything else malformed (not a list, a bad item shape, b64 that
+    does not decode) raises the same plain HTTPException(400) this route already uses for a
+    malformed `pregunta`/`conversacion_id`. Never re-encodes or re-checks beyond size and declared
+    type -- the client already downscaled (ruling 1), and this module never looks at the bytes'
+    actual content."""
+    if crudo is None:
+        return []
+    if not isinstance(crudo, list):
+        raise HTTPException(400)
+    if len(crudo) > MAX_IMAGENES:
+        raise HTTPException(422, detail={"error": "demasiadas_imagenes"})
+    bloques = []
+    for item in crudo:
+        if not isinstance(item, dict):
+            raise HTTPException(400)
+        media_type = item.get("media_type")
+        datos_b64 = item.get("datos_b64")
+        if not isinstance(media_type, str) or not isinstance(datos_b64, str):
+            raise HTTPException(400)
+        if media_type not in _TIPOS_IMAGEN_PERMITIDOS:
+            raise HTTPException(415, detail={"error": "tipo_no_admitido"})
+        try:
+            decodificado = base64.b64decode(datos_b64, validate=True)
+        except Exception:
+            raise HTTPException(400)
+        if len(decodificado) > MAX_IMAGEN_BYTES:
+            raise HTTPException(413, detail={"error": "imagen_muy_grande"})
+        bloques.append({"tipo": "imagen", "media_type": media_type, "datos_b64": datos_b64})
+    return bloques
+
+
 @router.post("/asistente/preguntar")
 async def asistente_preguntar(request: Request, person_id: int = Depends(identity.current_person_id)):
     try:
@@ -1259,7 +1302,12 @@ async def asistente_preguntar(request: Request, person_id: int = Depends(identit
     if not isinstance(cuerpo, dict):
         raise HTTPException(400)
     pregunta = cuerpo.get("pregunta")
-    if not isinstance(pregunta, str) or not (1 <= len(pregunta) <= MAX_PREGUNTA_CHARS):
+    if not isinstance(pregunta, str) or len(pregunta) > MAX_PREGUNTA_CHARS:
+        raise HTTPException(400)
+    imagenes = _validar_imagenes(cuerpo.get("imagenes"))
+    # Ruling 1: the 1-char floor relaxes only when at least one image is attached -- a bare empty
+    # question with no image is still refused, exactly as before this slice.
+    if not pregunta and not imagenes:
         raise HTTPException(400)
     conversacion_id = cuerpo.get("conversacion_id")
     if conversacion_id is not None and not isinstance(conversacion_id, int):
@@ -1304,7 +1352,11 @@ async def asistente_preguntar(request: Request, person_id: int = Depends(identit
                 return
 
             historial = agente_conversacion.historial(conn, conversacion_id, person_id)
-            historial.append({"rol": "usuario", "bloques": [{"tipo": "texto", "texto": pregunta}]})
+            # Ruling 2: the text block first, then every attached image -- stored exactly this way
+            # too (below), so `historial()` resends the same blocks on a later turn and the model
+            # still sees the photo.
+            bloques_usuario = [{"tipo": "texto", "texto": pregunta}, *imagenes]
+            historial.append({"rol": "usuario", "bloques": bloques_usuario})
             sistema = t("agente.sistema")
             estados = agente_propuestas.estado_conversacion(conn, person_id, conversacion_id)
             if estados:
@@ -1334,8 +1386,7 @@ async def asistente_preguntar(request: Request, person_id: int = Depends(identit
                 else:
                     yield _evento_sse("texto", {"delta": ev.texto})
 
-            agente_conversacion.agregar_mensaje(conn, conversacion_id, person_id, "usuario",
-                                                [{"tipo": "texto", "texto": pregunta}])
+            agente_conversacion.agregar_mensaje(conn, conversacion_id, person_id, "usuario", bloques_usuario)
             for m in resultado.nuevos_mensajes:
                 agente_conversacion.agregar_mensaje(conn, conversacion_id, person_id, m["rol"], m["bloques"])
             agente_uso.registrar(conn, person_id, proveedor_nombre, modelo, resultado.uso_total, resultado.rondas,
@@ -1388,6 +1439,30 @@ def asistente_conversacion(conversacion_id: str, person_id: int = Depends(identi
                 for r in agente_propuestas.listar(conn, person_id, resuelto)]
     conn.close()
     return JSONResponse({"conversacion_id": resuelto, "turnos": turnos, "propuestas": tarjetas})
+
+
+@router.get("/asistente/adjunto/{mensaje_id}/{n}")
+@comun._cierra_conexion
+def asistente_adjunto(mensaje_id: int, n: int, person_id: int = Depends(identity.current_person_id)):
+    """BODY-AGENTE-ADJUNTOS-1 ruling 3: a reopened conversation's own attached image, served from
+    its stored bytes -- never a data: URL for a stored image (that is only ever the LIVE preview,
+    before sending, body/static/assistant.js's own doing). 404 for a message that does not exist,
+    belongs to someone else, or whose own `n`'th "imagen" block does not exist -- the same shape
+    `asistente_conversacion`'s own ownership check already uses, never a different error page for
+    another person's message than for a bad index."""
+    conn, _, _ = comun._ctx(person_id)
+    fila = conn.execute(
+        "SELECT person_id, contenido_json FROM mensaje_agente WHERE id = ?", (mensaje_id,)
+    ).fetchone()
+    if fila is None or fila["person_id"] != person_id:
+        raise HTTPException(404)
+    imagenes = [b for b in json.loads(fila["contenido_json"]) if b.get("tipo") == "imagen"]
+    if not (0 <= n < len(imagenes)):
+        raise HTTPException(404)
+    bloque = imagenes[n]
+    datos = base64.b64decode(bloque["datos_b64"])
+    return Response(content=datos, media_type=bloque["media_type"],
+                     headers={"Cache-Control": "private", "X-Content-Type-Options": "nosniff"})
 
 
 def _propuesta_respuesta(conn, person_id: int, propuesta_id: int, accion, *, ruta: str = "") -> JSONResponse:

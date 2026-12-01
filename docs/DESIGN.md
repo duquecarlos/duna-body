@@ -284,6 +284,18 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     figure. A usage row stays even after the person who caused it is deleted (`body/privacidad.py`'s deletion
     today still removes it with the rest of their rows -- a gap named BODY-AGENTE-USO-RETENCION-1, a schema
     change outside this slice's reach, since usage rows are meant to outlive the data they came from).*
+32. **A photo attached in the chat travels like any other block, to whichever provider the person chose**
+    (BODY-AGENTE-ADJUNTOS-1, agent-capabilities-v1 amendment 8 floor item 7). *Up to 3 images per question, JPEG/PNG/
+    WebP, downscaled on the device first and capped again by the server at 1,000,000 bytes decoded -- the SAME
+    client-side canvas re-encode BODY-ETIQUETA-FOTO-1 built for the food label, moved to its own shared file
+    (`body/static/imagen_reducir.js`) so there is ONE implementation rather than two drifting copies: the label page
+    and the chat panel each load it from their own template and call it, neither keeping a private copy, even though
+    the label's page loads whether or not an AI provider is configured and the chat panel does not. Stored as an
+    ordinary `imagen` block beside the question's text, inside the same `mensaje_agente` row the conversation already
+    uses -- no schema change, no separate upload route -- so a later turn resends it and the model still sees the
+    photo, and it is exported and deleted with the rest of the conversation. A stored image is only ever reopened
+    through `GET /asistente/adjunto/{mensaje_id}/{n}`, ownership-checked and served with `Cache-Control: private`,
+    never as a `data:` URL once it is saved (a live pre-send thumbnail may still use one).*
 
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with

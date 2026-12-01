@@ -104,11 +104,15 @@ def agregar_mensaje(conn: sqlite3.Connection, conversacion_id: int, person_id: i
 
 
 def historial(conn: sqlite3.Connection, conversacion_id: int, person_id: int) -> list[dict]:
+    """BODY-AGENTE-ADJUNTOS-1: each entry also carries its own stored `id` -- never read by the
+    provider adapters (they only ever look at `rol`/`bloques`), but `turnos_visibles` below needs
+    it to build the attached image's own `/asistente/adjunto/{mensaje_id}/{n}` URL."""
     rows = conn.execute(
-        "SELECT rol, contenido_json FROM mensaje_agente WHERE conversacion_id = ? AND person_id = ? ORDER BY id",
+        "SELECT id, rol, contenido_json FROM mensaje_agente WHERE conversacion_id = ? AND person_id = ? "
+        "ORDER BY id",
         (conversacion_id, person_id),
     ).fetchall()
-    return [{"rol": r["rol"], "bloques": json.loads(r["contenido_json"])} for r in rows]
+    return [{"id": r["id"], "rol": r["rol"], "bloques": json.loads(r["contenido_json"])} for r in rows]
 
 
 def turnos_visibles(conn: sqlite3.Connection, conversacion_id: int, person_id: int) -> list[dict]:
@@ -126,7 +130,15 @@ def turnos_visibles(conn: sqlite3.Connection, conversacion_id: int, person_id: i
         if mensaje["rol"] == "usuario":
             textos = [b["texto"] for b in bloques if b.get("tipo") == "texto"]
             if textos:
-                turnos.append({"rol": "persona", "texto": "".join(textos), "pasos": 0})
+                turno = {"rol": "persona", "texto": "".join(textos), "pasos": 0}
+                # BODY-AGENTE-ADJUNTOS-1: an attached image's own count and the message's own id,
+                # for the panel to build "/asistente/adjunto/{mensaje_id}/{n}" thumbnails -- left
+                # out entirely for a text-only turn, so every existing reader's shape is unchanged.
+                n_imagenes = sum(1 for b in bloques if b.get("tipo") == "imagen")
+                if n_imagenes:
+                    turno["imagenes"] = n_imagenes
+                    turno["mensaje_id"] = mensaje["id"]
+                turnos.append(turno)
                 actual = None
             continue
         textos = [b["texto"] for b in bloques if b.get("tipo") == "texto" and b.get("texto")]

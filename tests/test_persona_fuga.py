@@ -80,6 +80,12 @@ FIGS_B = {k: _fig_text(k, METRICS_B[k]) for k in _FIGURE_KEYS}
 
 ENLACE_REF = {"A": "123456789012", "B": "987654321098"}
 
+# BODY-AGENTE-ADJUNTOS-1: a tiny invented PNG (1x1), never a real photo -- only its storage and
+# ownership-checked re-serving are under test here, never its actual pixel content.
+_TINY_PNG_B64 = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUAIacCr8kAAAAASUVORK5CYII="
+)
+
 client = TestClient(web.app, follow_redirects=False)
 
 # ---- table census: every table with a literal person_id column, per body/privacidad.py, plus the
@@ -367,8 +373,15 @@ def _seed_person(conn, person_id: int, tag: str) -> dict:
     privacidad.record_consent(conn, person_id)
 
     conv_id = agente_conversacion.crear(conn, person_id, titulo=f"ZZ{tag}-CONVERSACION")
+    # BODY-AGENTE-ADJUNTOS-1: the same message also carries an attached image, so this fixture
+    # exercises /asistente/adjunto/{mensaje_id}/{n}'s own ownership check alongside everything else
+    # this conversation already covers.
     agente_conversacion.agregar_mensaje(conn, conv_id, person_id, "usuario",
-                                        [{"tipo": "texto", "texto": f"ZZ{tag}-MENSAJE"}])
+                                        [{"tipo": "texto", "texto": f"ZZ{tag}-MENSAJE"},
+                                         {"tipo": "imagen", "media_type": "image/png", "datos_b64": _TINY_PNG_B64}])
+    adjunto_mensaje_id = conn.execute(
+        "SELECT id FROM mensaje_agente WHERE conversacion_id = ? ORDER BY id DESC LIMIT 1", (conv_id,)
+    ).fetchone()["id"]
     propuesta = agente_propuestas.crear(conn, person_id, conv_id, "proponer_idioma", {"lang": "en"},
                                         antes={"lang": "es"})
 
@@ -438,7 +451,7 @@ def _seed_person(conn, person_id: int, tag: str) -> dict:
 
     return {
         "gid": gid, "hid": hid, "gid_proposed": gid_proposed, "gid_archived": gid_archived,
-        "conv_id": conv_id, "batch_id": batch_id, "device_id": conn.execute(
+        "conv_id": conv_id, "adjunto_mensaje_id": adjunto_mensaje_id, "batch_id": batch_id, "device_id": conn.execute(
             "SELECT id FROM dispositivo WHERE person_id = ?", (person_id,)).fetchone()["id"],
         "device_key": device_key, "device_key_mcp": device_key_mcp,
         "device_key_hogar_escribir": device_key_hogar_escribir, "propuesta_id": propuesta["id"], "eid": eid,
@@ -494,6 +507,7 @@ EXPECTED_GET_PATHS = sorted([
     "/sw.js", "/login", "/login/cuenta/start", "/login/cuenta/callback",
     "/trends", "/shifts", "/shifts/como", "/shifts/patron",
     "/asistente/conversacion/{conversacion_id}",
+    "/asistente/adjunto/{mensaje_id}/{n}",  # BODY-AGENTE-ADJUNTOS-1
     "/comida/productos", "/comida/productos/agregar",  # BODY-COMIDA-PRODUCTO-1 ruling 4
     "/comida/despensa/enviar",  # BODY-DESPENSA-ENVIO-1 ruling 7
 ])
@@ -615,6 +629,21 @@ class _BaseFugaTest(unittest.TestCase):
         texts.append(r.text)
         r = client.get(f"/asistente/conversacion/{other_ids['conv_id']}")
         self.assertEqual(r.status_code, 404, f"{viewer_tag} GET /asistente/conversacion/<{other_tag}'s id> did not 404")
+
+        # BODY-AGENTE-ADJUNTOS-1 ruling 3: own attached image serves; the other person's own
+        # message id 404s, and so does a bad index on the viewer's own message -- never appended
+        # to `texts`, since its body is raw image bytes, not text.
+        r = client.get(f"/asistente/adjunto/{ids['adjunto_mensaje_id']}/0")
+        n += 1
+        self.assertEqual(r.status_code, 200, f"{viewer_tag} GET /asistente/adjunto/{{mensaje_id}}/0")
+        self.assertEqual(r.headers.get("content-type"), "image/png")
+        r = client.get(f"/asistente/adjunto/{other_ids['adjunto_mensaje_id']}/0")
+        n += 1
+        self.assertEqual(r.status_code, 404,
+                         f"{viewer_tag} GET /asistente/adjunto/<{other_tag}'s mensaje_id>/0 did not 404")
+        r = client.get(f"/asistente/adjunto/{ids['adjunto_mensaje_id']}/9")
+        n += 1
+        self.assertEqual(r.status_code, 404, f"{viewer_tag} GET /asistente/adjunto/<own mensaje_id>/9 did not 404")
 
         r = client.get("/api/vida/semana", headers={"Authorization": f"Bearer {ids['device_key']}"})
         n += 1

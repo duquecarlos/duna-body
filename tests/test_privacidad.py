@@ -510,6 +510,50 @@ class AsistenteExportDeleteTest(unittest.TestCase):
         )
 
 
+class AgenteAdjuntoExportDeleteTest(unittest.TestCase):
+    """BODY-AGENTE-ADJUNTOS-1 ruling 4: an attached image stores inside `mensaje_agente`'s own
+    `contenido_json`, the same column AsistenteExportDeleteTest's own export/delete already cover
+    for a text-only message -- this only confirms the "imagen" block itself (its base64 bytes, not
+    just the surrounding row) travels with export and is gone after delete, since that block is new
+    with this slice. A tiny invented PNG, never a real photo."""
+
+    _TINY_PNG_B64 = (
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUAIacCr8kAAAAASUVORK5CYII="
+    )
+
+    def setUp(self):
+        orig_db_path = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", orig_db_path))
+        config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / "adjunto.db"
+        self.conn = db.connect()
+        self.addCleanup(self.conn.close)
+        db.init(self.conn)
+
+    def _seed(self):
+        cid = agente_conversacion.crear(self.conn, 1, "Mi conversación")
+        agente_conversacion.agregar_mensaje(
+            self.conn, cid, 1, "usuario",
+            [{"tipo": "texto", "texto": "¿qué es esto?"},
+             {"tipo": "imagen", "media_type": "image/png", "datos_b64": self._TINY_PNG_B64}],
+        )
+        self.conn.commit()
+        return cid
+
+    def test_export_carries_the_attached_images_own_base64_bytes(self):
+        self._seed()
+        data = privacidad.export_person(self.conn, 1)
+        bloques = data["asistente"]["mensajes"][0]["contenido_json"]
+        self.assertIn(self._TINY_PNG_B64, bloques)
+
+    def test_delete_all_leaves_no_message_behind(self):
+        cid = self._seed()
+        privacidad.delete_person(self.conn, 1)
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM mensaje_agente WHERE conversacion_id = ?", (cid,)).fetchone()[0],
+            0,
+        )
+
+
 class PropuestaExportDeleteTest(unittest.TestCase):
     """BODY-ASISTENTE-PROPUESTAS-1: a proposal record is FULLY exported and deleted -- invented
     demo content only, no real figures."""
