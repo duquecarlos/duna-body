@@ -252,7 +252,12 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     games are his main cardio, and they counted zero toward his weekly target). *A sustained team-sport session
     (basketball, soccer -- `body/deportes.py`'s own `familia()`, by Garmin's typeKey or its folded "other" name)
     counts toward a weekly cardio target the same as a run or a ride, past the same minimum-duration floor.*
-27. **One figure, the 3D spin -- no switch** (BODY-GIRO-SOLO-3D-2, Carlos 29 Nov: "We now should delete all the 2D
+27. **Plan re-checks compare with the plan's own start by default, for a body figure** (BODY-PLAN-
+    CHECKPOINT-REFERENCIA-1, the desk's own "so the next plan doesn't need this step"). *A checkpoint
+    criterion carries `referencia: "inicio"` instead of a guessed absolute `valor` whenever the re-check is
+    "lower/higher than when I started" -- resting heart rate, VO2 max, HRV, sleep. A target is a goal row,
+    never Carlos's own number.*
+28. **One figure, the 3D spin -- no switch** (BODY-GIRO-SOLO-3D-2, Carlos 29 Nov: "We now should delete all the 2D
     avatars inside the app and put only the 3D versions", 30 Nov: "why the 2d versions still appear?"). *Hoy and
     Tendencias show only the 3D spin; Turnos shows it too, restricted to the layers its own figure ever carried
     (nervios/piel), with no 2D/3D toggle anywhere -- the spin is simply the page's figure. One exception: Turnos'

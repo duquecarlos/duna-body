@@ -4,7 +4,7 @@
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
@@ -1017,6 +1017,112 @@ class HoraEntradaToolTest(PlanPropuestasTestCase):
         linea = out["plan_vs_real"][0]["lineas"][0]
         self.assertEqual(linea["medida"], "hora_acostarse")
         self.assertEqual(linea["valor"], "23:00")
+
+
+class ReferenciaInicioToolTest(PlanPropuestasTestCase):
+    """BODY-PLAN-CHECKPOINT-REFERENCIA-1: a checkpoint criterion that compares with the plan's own
+    start (`referencia: "inicio"`, instead of a guessed absolute `valor`) crosses the tool
+    boundary the same way an absolute one does."""
+
+    def test_proponer_plan_accepts_a_referencia_inicio_criterion(self):
+        _, goal_id = self._proponer_y_aplicar_plan(checkpoints=[
+            {"day": "2026-11-02", "titulo": "Chequeo", "criterios": [
+                {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "cambio": 2,
+                 "referencia_dias": 21, "ventana": "semana"},
+            ]},
+        ])
+        row = self.conn.execute(
+            "SELECT criterios FROM horizonte_checkpoint WHERE horizonte_goal_id = ?", (goal_id,)).fetchone()
+        crit = json.loads(row["criterios"])[0]
+        self.assertEqual(crit["referencia"], "inicio")
+        self.assertEqual(crit["cambio"], 2)
+        self.assertEqual(crit["referencia_dias"], 21)
+        self.assertNotIn("valor", crit)
+
+    def test_cambio_hhmm_for_a_clock_medida_is_converted_to_minutes(self):
+        _, goal_id = self._proponer_y_aplicar_plan(checkpoints=[
+            {"day": "2026-11-02", "titulo": "Chequeo", "criterios": [
+                {"medida": "hora_acostarse", "sentido": "antes_de", "referencia": "inicio", "cambio": "0:30",
+                 "ventana": "semana"},
+            ]},
+        ])
+        row = self.conn.execute(
+            "SELECT criterios FROM horizonte_checkpoint WHERE horizonte_goal_id = ?", (goal_id,)).fetchone()
+        self.assertEqual(json.loads(row["criterios"])[0]["cambio"], 30.0)
+
+    def test_valor_and_referencia_together_is_refused_naming_the_item(self):
+        cid = _cid(self.conn)
+        with self.assertRaisesRegex(ToolError, r"checkpoints\[0\]\.criterios: .*mutually exclusive"):
+            herramientas.ejecutar(self.conn, 1, "proponer_plan", dict(PLAN_BASE, checkpoints=[
+                {"day": "2026-11-02", "titulo": "Chequeo", "criterios": [
+                    {"medida": "resting_hr", "sentido": "como_maximo", "valor": 60, "referencia": "inicio",
+                     "ventana": "semana"},
+                ]},
+            ]), "ninguno", cid)
+
+    def test_referencia_refused_for_sesiones_cardio_naming_the_item(self):
+        cid = _cid(self.conn)
+        with self.assertRaisesRegex(ToolError, r"checkpoints\[0\]\.criterios: .*sesiones_cardio"):
+            herramientas.ejecutar(self.conn, 1, "proponer_plan", dict(PLAN_BASE, checkpoints=[
+                {"day": "2026-11-02", "titulo": "Chequeo", "criterios": [
+                    {"medida": "sesiones_cardio", "sentido": "al_menos", "referencia": "inicio",
+                     "ventana": "semana"},
+                ]},
+            ]), "ninguno", cid)
+
+    def test_ampliar_plan_accepts_a_referencia_inicio_criterion(self):
+        _, goal_id = self._proponer_y_aplicar_plan()
+        cid = _cid(self.conn)
+        amp_pid = herramientas.ejecutar(self.conn, 1, "ampliar_plan", {
+            "goal_id": goal_id,
+            "checkpoints": [
+                {"day": "2026-11-02", "titulo": "Chequeo", "criterios": [
+                    {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio",
+                     "ventana": "semana"},
+                ]},
+            ],
+        }, "ninguno", cid)["propuesta_id"]
+        res = propuestas.aplicar(self.conn, 1, amp_pid)
+        self.assertEqual(res["estado"], "aplicada")
+        row = self.conn.execute(
+            "SELECT criterios FROM horizonte_checkpoint WHERE horizonte_goal_id = ?", (goal_id,)).fetchone()
+        self.assertEqual(json.loads(row["criterios"])[0]["referencia"], "inicio")
+
+    def test_leer_plan_returns_base_and_objetivo_none_with_no_data_before_start(self):
+        # BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 2: "Future checkpoint" -- resumen's own
+        # siguiente_checkpoint is the next PENDING one, so the day must stay in the future
+        # whatever real date this gate happens to run on, never the plan's own start_day.
+        _, goal_id = self._proponer_y_aplicar_plan(checkpoints=[
+            {"day": "2027-01-15", "titulo": "Chequeo", "criterios": [
+                {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "cambio": 2,
+                 "ventana": "semana"},
+            ]},
+        ])
+        out = herramientas.ejecutar(self.conn, 1, "leer_plan", {"goal_id": goal_id}, "resumen", None)
+        crit = out["plan"]["siguiente_checkpoint"]["criterios"][0]
+        self.assertEqual(crit["referencia"], "inicio")
+        self.assertIsNone(crit["base"])
+        self.assertIsNone(crit["objetivo"])
+
+    def test_leer_plan_returns_hhmm_base_and_objetivo_for_a_clock_medida(self):
+        _, goal_id = self._proponer_y_aplicar_plan(checkpoints=[
+            {"day": "2027-01-15", "titulo": "Chequeo", "criterios": [
+                {"medida": "hora_acostarse", "sentido": "antes_de", "referencia": "inicio", "cambio": "0:30",
+                 "referencia_dias": 14, "ventana": "semana"},
+            ]},
+        ])
+        d = date(2026, 10, 19)
+        while d <= date(2026, 11, 1):  # the 14 days before start_day (2026-11-02)
+            wake = (d + timedelta(1)).isoformat()
+            self.conn.execute(
+                "INSERT INTO sleep_session (person_id, day, start_local, end_local) VALUES (?, ?, ?, ?)",
+                (1, wake, f"{d.isoformat()}T23:00:00", f"{wake}T06:00:00"))
+            d += timedelta(1)
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_plan", {"goal_id": goal_id}, "resumen", None)
+        crit = out["plan"]["siguiente_checkpoint"]["criterios"][0]
+        self.assertEqual(crit["base"], "23:00")
+        self.assertEqual(crit["objetivo"], "22:30")
 
 
 if __name__ == "__main__":

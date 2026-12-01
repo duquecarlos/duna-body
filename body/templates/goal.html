@@ -152,7 +152,9 @@
   {% if cp.nota %}<p class="read mt-4 mb-0">{{ cp.nota }}</p>{% endif %}
   <ul class="plan mt-6">
     {% for cr in cp.criterios %}
-    <li><div class="row"><div>{{ cr.target }}</div><span class="chip {{ cr.cls }}">{{ cr.chip }}</span></div></li>
+    <li><div class="row"><div>{{ cr.target }}</div><span class="chip {{ cr.cls }}">{{ cr.chip }}</span></div>
+      {% if cr.base %}<div class="k mt-2">{{ cr.base }}</div>{% endif %}
+    </li>
     {% endfor %}
   </ul>
   {% else %}
@@ -166,7 +168,9 @@
     <ul class="plan">
       {% for cr in cp.criterios %}
       <li><div class="row"><div>{{ cr.target }}{% if cr.real %}&nbsp;· {{ cr.real }}{% endif %}</div>
-        <span class="chip {{ cr.cls }}">{{ cr.chip }}</span></div></li>
+        <span class="chip {{ cr.cls }}">{{ cr.chip }}</span></div>
+        {% if cr.base %}<div class="k mt-2">{{ cr.base }}</div>{% endif %}
+      </li>
       {% endfor %}
     </ul>
     {% endfor %}

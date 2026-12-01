@@ -66,6 +66,7 @@ from __future__ import annotations
 import bisect
 import contextvars
 import json
+import re
 import sqlite3
 import statistics
 import threading
@@ -2690,6 +2691,21 @@ def _valor_reloj(campo: str, valor) -> float:
     raise ToolError(f'{campo}: una hora se escribe "HH:MM", p. ej. "23:00"')
 
 
+_CAMBIO_HHMM_RE = re.compile(r"^(\d{1,3}):([0-5]\d)$")
+
+
+def _cambio_reloj(campo: str, cambio) -> float:
+    """BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 1: a clock measure's `cambio` is a DURATION, not a
+    time of day -- "H:MM" crosses the tool boundary and converts to plain minutes, unlike
+    `_valor_reloj` never through horizonte's noon convention (a duration does not wrap), and its
+    hour part is never capped at 23. Anything else is refused naming `campo`."""
+    if isinstance(cambio, str):
+        m = _CAMBIO_HHMM_RE.match(cambio)
+        if m:
+            return float(int(m.group(1)) * 60 + int(m.group(2)))
+    raise ToolError(f'{campo}: una duración se escribe "H:MM", p. ej. "0:30"')
+
+
 def _hora_desde_minutos(total: float) -> str:
     """The inverse conversion, for what a tool returns (ruling 1, out direction) -- the same
     arithmetic as body/rutas/asistente.py's own `_hora_desde_minutos` (minutes after 12:00 noon,
@@ -2773,14 +2789,21 @@ def _convertir_criterios_reloj(campo: str, criterios):
     """Ruling 1: a checkpoint criterio's `valor` is "HH:MM" when its medida is a clock measure --
     converted to minutes-after-noon BEFORE horizonte.validar_criterios sees it (that validator
     requires a number for every medida and is outside these touches). Anything not a list of
-    dicts is passed through unchanged: horizonte.validar_criterios names that shape error itself."""
+    dicts is passed through unchanged: horizonte.validar_criterios names that shape error itself.
+
+    BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 1: a `referencia: "inicio"` criterion has no `valor`
+    at all -- converted only when present -- and its `cambio`, when given as "H:MM", converts
+    through `_cambio_reloj` instead (a duration, not a time of day)."""
     if not isinstance(criterios, list):
         return criterios
     out = []
     for j, c in enumerate(criterios):
         if isinstance(c, dict) and c.get("medida") in _MEDIDAS_HORA:
             c = dict(c)
-            c["valor"] = _valor_reloj(f"{campo}[{j}].valor", c.get("valor"))
+            if c.get("valor") is not None:
+                c["valor"] = _valor_reloj(f"{campo}[{j}].valor", c.get("valor"))
+            if c.get("cambio") is not None:
+                c["cambio"] = _cambio_reloj(f"{campo}[{j}].cambio", c.get("cambio"))
         out.append(c)
     return out
 
@@ -4153,6 +4176,9 @@ def _leer_experimentos(conn: sqlite3.Connection, person_id: int, experimento_id:
 
 
 def _convertir_lineas_reloj(lineas) -> None:
+    """BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 4: `base`/`objetivo` (a reference criterion's own
+    new fields, horizonte.checkpoints' ruling 2) convert the same way `valor`/`real` already do --
+    a plain weekly-target `linea` dict carries neither key, so `.get` leaves it untouched."""
     for linea in lineas or ():
         if linea.get("medida") not in _MEDIDAS_HORA:
             continue
@@ -4160,6 +4186,10 @@ def _convertir_lineas_reloj(lineas) -> None:
             linea["valor"] = _hora_desde_minutos(linea["valor"])
         if linea.get("real") is not None:
             linea["real"] = _hora_desde_minutos(linea["real"])
+        if linea.get("base") is not None:
+            linea["base"] = _hora_desde_minutos(linea["base"])
+        if linea.get("objetivo") is not None:
+            linea["objetivo"] = _hora_desde_minutos(linea["objetivo"])
 
 
 def _convertir_plan_salida(plan: dict) -> dict:
@@ -4941,7 +4971,16 @@ HERRAMIENTAS = [
                      "dentro de la lista fases de esta misma llamada, nunca un id; sin fase_index la regla "
                      "aplica en todo el plan. En metas_semanales y en los criterios de un checkpoint, el "
                      "valor de una medida de reloj (hora_acostarse, hora_levantarse) se escribe \"HH:MM\" en "
-                     "formato 24 horas, por ejemplo \"23:00\"; el valor de cualquier otra medida es un número.",
+                     "formato 24 horas, por ejemplo \"23:00\"; el valor de cualquier otra medida es un número. "
+                     "Un criterio de checkpoint puede llevar, en vez de valor, referencia: \"inicio\" para "
+                     "comparar con el propio punto de partida de la persona en vez de un número absoluto -- "
+                     "úsalo siempre para una medida corporal que el plan busca mover (frecuencia cardiaca en "
+                     "reposo, VFC, VO2 max, sueño), por ejemplo 'la frecuencia cardiaca en reposo más baja que "
+                     "al empezar', en vez de inventarle un número a la persona. Lleva cambio (por defecto 0, en "
+                     "la unidad propia de la medida; para una medida de reloj también se escribe \"H:MM\", una "
+                     "duración, no una hora) y referencia_dias (por defecto 14, entre 7 y 60), ambos opcionales. "
+                     "No se permite en sesiones_fuerza, sesiones_cardio ni minutos_intensidad -- esas siguen "
+                     "con un valor absoluto.",
      "parametros": _PARAM_PROPONER_PLAN, "funcion": _proponer_plan},
     {"nombre": "ampliar_plan", "tipo": "propuesta", "nivel": "ninguno",
      "descripcion": "Propone añadir fases, reglas, semanas, metas semanales o checkpoints nuevos a un plan "
@@ -4952,7 +4991,16 @@ HERRAMIENTAS = [
                      "(su posición en la lista fases de esta llamada); no puede unirse a una fase que el "
                      "plan ya tenía. En metas_semanales y en los criterios de un checkpoint, el valor de una "
                      "medida de reloj (hora_acostarse, hora_levantarse) se escribe \"HH:MM\" en formato 24 "
-                     "horas, por ejemplo \"23:00\"; el valor de cualquier otra medida es un número.",
+                     "horas, por ejemplo \"23:00\"; el valor de cualquier otra medida es un número. Un criterio "
+                     "de checkpoint puede llevar, en vez de valor, referencia: \"inicio\" para comparar con el "
+                     "propio punto de partida de la persona en vez de un número absoluto -- úsalo siempre para "
+                     "una medida corporal que el plan busca mover (frecuencia cardiaca en reposo, VFC, VO2 max, "
+                     "sueño), por ejemplo 'la frecuencia cardiaca en reposo más baja que al empezar', en vez de "
+                     "inventarle un número a la persona. Lleva cambio (por defecto 0, en la unidad propia de la "
+                     "medida; para una medida de reloj también se escribe \"H:MM\", una duración, no una hora) "
+                     "y referencia_dias (por defecto 14, entre 7 y 60), ambos opcionales. No se permite en "
+                     "sesiones_fuerza, sesiones_cardio ni minutos_intensidad -- esas siguen con un valor "
+                     "absoluto.",
      "parametros": _PARAM_AMPLIAR_PLAN, "funcion": _ampliar_plan},
     {"nombre": "corregir_meta_plan", "tipo": "propuesta", "nivel": "ninguno",
      "descripcion": "Propone corregir el valor de una meta semanal de un plan (por ejemplo, bajar la meta de "

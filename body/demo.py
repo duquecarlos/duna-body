@@ -1636,7 +1636,14 @@ def _seed_plan_horizonte(conn, db, goals, person_id: int, anchor: date, anchor_m
                      "nota": txt["semana_nota"]}],
         "checkpoints": [
             {"day": (anchor - timedelta(10)).isoformat(), "titulo": txt["checkpoint_pasado"],
-             "criterios": [{"medida": "sesiones_fuerza", "sentido": "al_menos", "valor": 3.0, "ventana": "semana"}]},
+             "criterios": [
+                 {"medida": "sesiones_fuerza", "sentido": "al_menos", "valor": 3.0, "ventana": "semana"},
+                 # BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 6: a re-check against the plan's OWN
+                 # start, never a guessed absolute number -- resting_hr is already seeded for every
+                 # day of the demo window, including the 14 days before start_day.
+                 {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "cambio": 2.0,
+                  "ventana": "semana"},
+             ]},
             {"day": (anchor + timedelta(20)).isoformat(), "titulo": txt["checkpoint_futuro"],
              "criterios": [{"medida": "sueno_minutos", "sentido": "al_menos", "valor": 420.0, "ventana": "semana"}]},
         ],
