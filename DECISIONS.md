@@ -39626,3 +39626,63 @@ Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-giro-s
 Merged `--no-ff` into `main` at `3251e439dab96a5b97f3389098363bb796a84c99`; merge tree
 `7d7a067581ed44700a3f37f8d3e245377788d4ec` equals the branch tip's own tree, proving the merge carried the
 diff with no changes. `feat/body-giro-solo-3d-2` deleted.
+
+## BODY-PLAN-CHECKPOINT-REFERENCIA-1 -- a checkpoint can re-check against the plan's own start, not a guessed number
+
+The desk, relaying Carlos verbatim: "Please still spec BODY-PLAN-CHECKPOINT-REFERENCIA-1 ('compared with the
+start of the plan'), so the next plan doesn't need this step."
+
+**The gap**: his first plan (cardio >=2/week plus a week-8 re-check of resting HR and VO2 max) needed a
+checkpoint criterion that says "lower than when I started" without a guessed absolute number. A target is a
+goal row, never his own figure, so `horizonte.validar_criterios` now accepts `referencia: "inicio"` as an
+alternative to `valor` (never both, never neither), with `cambio` (>=0, default 0, the medida's own unit) and
+`referencia_dias` (7-60, default 14).
+
+**Evaluated on read, never stored, in the same bounded fetch**: `horizonte.checkpoints()` widens its one
+`_recopilar_datos` call by the largest `referencia_dias` among a goal's criteria, then for each `referencia`
+criterion computes `base` = the real figure over `referencia_dias` days before the plan's `start_day` (that
+day excluded) and `objetivo` = base +/- `cambio` by `sentido`. No base data -> estado `sin_referencia` (a
+gap, not a failure, checked after the ordinary `sin_dato` case). A future checkpoint shows the base when one
+exists. `referencia: "inicio"` is refused for `sesiones_fuerza`, `sesiones_cardio` and `minutos_intensidad`
+-- a count says nothing about the person's state before the plan started. The returned criterion dict always
+carries `referencia`/`cambio`/`base`/`objetivo` (None when absent); every caller was checked for a None
+`valor`.
+
+**The assistant**: `proponer_plan`/`ampliar_plan`'s tool descriptions document the new fields and tell the
+model to prefer `referencia: "inicio"` over a guessed number for a body figure (resting HR, HRV, VO2 max,
+sleep) the plan wants to move. `body/agente/herramientas.py` converts an hour-medida's `cambio` from "H:MM"
+to minutes (a duration, never through the noon-wraparound clock convention `valor` uses) and converts a
+returned `base`/`objetivo` back to "H:MM" the same way `valor`/`real` already were. `body/agente/propuestas.py`
+needed no change -- it only ever compares checkpoint row counts, never per-criterion fields.
+
+**The plan screen** (`body/rutas/metas.py`, `body/templates/goal.html`): a reference criterion renders the
+same target sentence built from `objetivo`, with "respecto al inicio" / "compared with the start" appended,
+then the base figure on its own line when one exists. Three new strings, approved by the orchestrator in
+ruling 5 (es/en): `"{objetivo} respecto al inicio"` / `"{objetivo} compared with the start"`, `"Inicio:
+{base}"` / `"Start: {base}"`, `"Sin referencia: no hay datos en los {dias} dias antes del inicio."` / `"No
+reference: no data in the {dias} days before the start."`. The `sin_referencia` chip reuses `sin_dato`'s own
+text and CSS class -- no new chip colour.
+
+**Demo**: `body/demo.py` gains one reference criterion on the existing past checkpoint -- resting HR, como
+maximo, cambio 2, ventana semana -- with invented demo data before its start, never a real figure.
+
+**`docs/DESIGN.md`**: new rule 27 ("plan re-checks compare with the plan's own start by default, for a body
+figure"); the former rule 27 is now rule 28.
+
+**Tests** (invented data only): `tests/test_horizonte.py` gained validator coverage (the valor/referencia
+exclusive-or, `cambio` < 0, `referencia_dias` out of range, the three refused medidas) and a new
+`ReferenciaInicioTest` (base-window boundary excluding `start_day`, each `sentido`'s arithmetic including an
+hour medida, `sin_referencia` not failing the checkpoint, a future checkpoint showing the base).
+`tests/test_plan_propuestas.py` gained `ReferenciaInicioToolTest` for the tool's accepting/returning the new
+fields and its refusal messages. `tests/test_texto_pulido.py` gained the exact es/en plan-screen strings for
+a reference criterion and for `sin_referencia`, including the chip reuse. i18n parity, "tu" register and
+`test_rendimiento`'s statement-count ceilings (`/goals`: 75, `/goals/{goal_id}`: 33) needed no change -- the
+only change to `_recopilar_datos` widens its existing date range, never adds a query.
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+**Gate**: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 21 foreground chunks (17 chunks
+of 15 for the 251 ordinary modules, 4 chunks of <=5 for the 18 `test_garmin_*`/`test_host_*`/
+`test_backup`/`test_deploy_host`/`test_importar_garmin`/`test_persona_garmin`/`test_estados_vacios_hosted`
+modules), reconciled against an independent collect-only count of 6590 (`unittest.TestLoader().discover(...)`,
+counted without running) -- the chunks' own "Ran N tests" counts sum to exactly 6590. Every chunk OK.

@@ -133,6 +133,49 @@ class PlanWeekRowCapitalizedTest(unittest.TestCase):
         ctx = metas._plan_checkpoint_ctx(t, {}, c)
         self.assertEqual(ctx["criterios"][0]["target"], "In bed before 23:00")
 
+    def test_referencia_inicio_criterion_shows_target_and_base_es_en(self):
+        """BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 5: a reference criterion's own target sentence
+        (built from `objetivo`) with "respecto al inicio"/"compared with the start" appended, then
+        its own base line -- the orchestrator's three approved strings."""
+        defs = {"resting_hr": {"key": "resting_hr", "unit": "bpm"}}
+        crit = {"medida": "resting_hr", "sentido": "como_maximo", "valor": None, "referencia": "inicio",
+                "cambio": 2, "referencia_dias": 14, "base": 60.0, "objetivo": 58.0, "estado": "cumple",
+                "real": 55.0}
+        c = {"id": 1, "day": "2027-04-12", "titulo": "Check", "nota": None, "estado": "cumple",
+             "criterios": [crit]}
+
+        ctx_es = metas._plan_checkpoint_ctx(T("es"), defs, c)
+        self.assertEqual(ctx_es["criterios"][0]["target"],
+                         "Pulso en reposo: como máximo 58 lpm respecto al inicio")
+        self.assertEqual(ctx_es["criterios"][0]["base"], "Inicio: 60 lpm")
+
+        ctx_en = metas._plan_checkpoint_ctx(T("en"), defs, c)
+        self.assertEqual(ctx_en["criterios"][0]["target"],
+                         "Resting heart rate: at most 58 bpm compared with the start")
+        self.assertEqual(ctx_en["criterios"][0]["base"], "Start: 60 bpm")
+
+    def test_sin_referencia_reuses_the_sin_dato_chip_and_shows_its_own_line_es_en(self):
+        """Ruling 5's last line: the `sin_referencia` chip reuses `sin_dato`'s own text and class,
+        never a new chip colour -- and its own line replaces the target sentence, since there is
+        no objetivo to build one from."""
+        defs = {"resting_hr": {"key": "resting_hr", "unit": "bpm"}}
+        crit = {"medida": "resting_hr", "sentido": "como_maximo", "valor": None, "referencia": "inicio",
+                "cambio": 2, "referencia_dias": 14, "base": None, "objetivo": None,
+                "estado": "sin_referencia", "real": 55.0}
+        c = {"id": 1, "day": "2027-04-12", "titulo": "Check", "nota": None, "estado": "sin_dato",
+             "criterios": [crit]}
+
+        ctx_es = metas._plan_checkpoint_ctx(T("es"), defs, c)
+        cr_es = ctx_es["criterios"][0]
+        self.assertEqual(cr_es["target"], "Sin referencia: no hay datos en los 14 días antes del inicio.")
+        self.assertIsNone(cr_es["base"])
+        self.assertEqual((cr_es["cls"], cr_es["chip"]), metas._plan_estado_chip(T("es"), "sin_dato"))
+
+        ctx_en = metas._plan_checkpoint_ctx(T("en"), defs, c)
+        cr_en = ctx_en["criterios"][0]
+        self.assertEqual(cr_en["target"], "No reference: no data in the 14 days before the start.")
+        self.assertEqual((cr_en["cls"], cr_en["chip"]), metas._plan_estado_chip(T("en"), "sin_dato"))
+
     def test_mid_sentence_proposal_text_stays_lowercase(self):
         """asistente.py's own `_reloj_txt`/`_sesion_txt`/`_medida_target_txt` -- the SAME catalogue
         keys used mid-sentence in a proposal card -- are never capitalised."""

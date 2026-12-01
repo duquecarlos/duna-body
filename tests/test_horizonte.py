@@ -159,6 +159,77 @@ class ValidarCriteriosTest(unittest.TestCase):
             horizonte.validar_criterios(self.conn, [
                 {"medida": "sesiones_fuerza", "sentido": "al_menos", "valor": 3, "ventana": "mes"}])
 
+    # BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 1: a criterion may compare with the plan's own
+    # start instead of a guessed absolute number.
+    def test_referencia_inicio_valid_with_defaults(self):
+        horizonte.validar_criterios(self.conn, [
+            {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "ventana": "semana"}])
+
+    def test_referencia_inicio_valid_with_explicit_cambio_and_dias(self):
+        horizonte.validar_criterios(self.conn, [
+            {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "cambio": 3,
+             "referencia_dias": 21, "ventana": "semana"}])
+
+    def test_valor_and_referencia_together_refused(self):
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "resting_hr", "sentido": "como_maximo", "valor": 60, "referencia": "inicio",
+                 "ventana": "semana"}])
+
+    def test_neither_valor_nor_referencia_refused(self):
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "resting_hr", "sentido": "como_maximo", "ventana": "semana"}])
+
+    def test_referencia_other_than_inicio_refused(self):
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "fin", "ventana": "semana"}])
+
+    def test_referencia_refused_for_sesiones_fuerza(self):
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "sesiones_fuerza", "sentido": "al_menos", "referencia": "inicio", "ventana": "semana"}])
+
+    def test_referencia_refused_for_sesiones_cardio(self):
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "sesiones_cardio", "sentido": "al_menos", "referencia": "inicio", "ventana": "semana"}])
+
+    def test_referencia_refused_for_minutos_intensidad(self):
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "minutos_intensidad", "sentido": "al_menos", "referencia": "inicio",
+                 "ventana": "semana"}])
+
+    def test_cambio_negative_refused(self):
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "cambio": -1,
+                 "ventana": "semana"}])
+
+    def test_cambio_not_a_number_refused(self):
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "cambio": "2",
+                 "ventana": "semana"}])
+
+    def test_referencia_dias_out_of_range_refused(self):
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "referencia_dias": 6,
+                 "ventana": "semana"}])
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "referencia_dias": 61,
+                 "ventana": "semana"}])
+
+    def test_referencia_dias_not_an_int_refused(self):
+        with self.assertRaises(ValueError):
+            horizonte.validar_criterios(self.conn, [
+                {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio",
+                 "referencia_dias": 14.5, "ventana": "semana"}])
+
 
 class RealFigurePorMedidaTest(unittest.TestCase):
     """Every MEDIDAS key's real figure, on invented data for the past week 2026-11-02..08."""
@@ -587,6 +658,119 @@ class CheckpointsTest(unittest.TestCase):
         ])
         cps = horizonte.checkpoints(self.conn, self.horizon, 1, hoy=HOY)
         self.assertEqual(cps[0]["estado"], "no_cumple")
+
+
+class ReferenciaInicioTest(unittest.TestCase):
+    """BODY-PLAN-CHECKPOINT-REFERENCIA-1: a criterion that compares with the plan's own start
+    instead of a guessed absolute number (ruling 1/2) -- invented resting_hr/sleep data only, the
+    horizon's `start_day` ("2026-10-05") is a Monday, same as HOY's own week."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        self.horizon = _horizonte(self.conn, start_day="2026-10-05")
+
+    def _rango(self, key, desde: str, hasta: str, value: float):
+        d, fin = date.fromisoformat(desde), date.fromisoformat(hasta)
+        while d <= fin:
+            _metric(self.conn, d.isoformat(), key, value)
+            d += timedelta(1)
+
+    def test_future_checkpoint_shows_the_base_when_it_already_exists(self):
+        self._rango("resting_hr", "2026-09-21", "2026-10-04", 60.0)  # the 14 days before start_day
+        _metric(self.conn, "2026-10-05", "resting_hr", 600.0)  # start_day itself: must be excluded
+        db.crear_checkpoint_horizonte(self.conn, 1, self.horizon, "2026-12-01", "Chequeo futuro", [
+            {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "cambio": 0,
+             "ventana": "semana"}])
+        cps = horizonte.checkpoints(self.conn, self.horizon, 1, hoy=HOY)
+        self.assertEqual(cps[0]["estado"], "pendiente")
+        crit = cps[0]["criterios"][0]
+        self.assertIsNone(crit["real"])
+        self.assertIsNone(crit["estado"])
+        self.assertEqual(crit["base"], 60.0)  # the 14-day average, never the 600 from start_day
+        self.assertEqual(crit["objetivo"], 60.0)
+
+    def test_future_checkpoint_with_no_base_data_shows_nothing(self):
+        db.crear_checkpoint_horizonte(self.conn, 1, self.horizon, "2026-12-01", "Chequeo futuro", [
+            {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "ventana": "semana"}])
+        cps = horizonte.checkpoints(self.conn, self.horizon, 1, hoy=HOY)
+        crit = cps[0]["criterios"][0]
+        self.assertIsNone(crit["base"])
+        self.assertIsNone(crit["objetivo"])
+
+    def test_base_window_excludes_the_start_day_itself(self):
+        self._rango("resting_hr", "2026-09-28", "2026-10-04", 55.0)  # the 7 days before start_day
+        _metric(self.conn, "2026-10-05", "resting_hr", 999.0)  # start_day: outside the window
+        db.crear_checkpoint_horizonte(self.conn, 1, self.horizon, "2026-12-01", "Chequeo futuro", [
+            {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio",
+             "referencia_dias": 7, "ventana": "semana"}])
+        cps = horizonte.checkpoints(self.conn, self.horizon, 1, hoy=HOY)
+        self.assertEqual(cps[0]["criterios"][0]["base"], 55.0)
+
+    def test_al_menos_target_is_base_plus_cambio(self):
+        self._rango("resting_hr", "2026-09-21", "2026-10-04", 50.0)
+        self._rango("resting_hr", "2026-11-02", "2026-11-08", 56.0)
+        db.crear_checkpoint_horizonte(self.conn, 1, self.horizon, "2026-11-02", "Chequeo", [
+            {"medida": "resting_hr", "sentido": "al_menos", "referencia": "inicio", "cambio": 5,
+             "ventana": "semana"}])
+        cps = horizonte.checkpoints(self.conn, self.horizon, 1, hoy=HOY)
+        crit = cps[0]["criterios"][0]
+        self.assertEqual(crit["base"], 50.0)
+        self.assertEqual(crit["objetivo"], 55.0)
+        self.assertEqual(crit["estado"], "cumple")  # 56 >= 55
+
+    def test_como_maximo_target_is_base_minus_cambio(self):
+        self._rango("resting_hr", "2026-09-21", "2026-10-04", 60.0)
+        self._rango("resting_hr", "2026-11-02", "2026-11-08", 59.0)
+        db.crear_checkpoint_horizonte(self.conn, 1, self.horizon, "2026-11-02", "Chequeo", [
+            {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "cambio": 2,
+             "ventana": "semana"}])
+        cps = horizonte.checkpoints(self.conn, self.horizon, 1, hoy=HOY)
+        crit = cps[0]["criterios"][0]
+        self.assertEqual(crit["base"], 60.0)
+        self.assertEqual(crit["objetivo"], 58.0)
+        self.assertEqual(crit["estado"], "no_cumple")  # 59 > 58
+
+    def test_antes_de_hour_medida_target_is_base_minus_cambio(self):
+        d = date(2026, 9, 28)
+        while d <= date(2026, 10, 4):  # 7 nights before start_day, bedtime 23:00
+            _sueno(self.conn, 1, d.isoformat(), "23:00", "06:00")
+            d += timedelta(1)
+        _sueno(self.conn, 1, "2026-11-03", "22:00", "06:00")  # the checkpoint week's own bedtime
+        db.crear_checkpoint_horizonte(self.conn, 1, self.horizon, "2026-11-02", "Chequeo", [
+            {"medida": "hora_acostarse", "sentido": "antes_de", "referencia": "inicio", "cambio": 30,
+             "referencia_dias": 7, "ventana": "semana"}])
+        cps = horizonte.checkpoints(self.conn, self.horizon, 1, hoy=HOY)
+        crit = cps[0]["criterios"][0]
+        self.assertEqual(crit["base"], 660.0)  # 23:00 -> minutes-after-noon
+        self.assertEqual(crit["objetivo"], 630.0)  # 23:00 minus 30 min -> 22:30
+        self.assertEqual(crit["estado"], "cumple")  # 22:00 <= 22:30
+
+    def test_despues_de_hour_medida_target_is_base_plus_cambio(self):
+        d = date(2026, 9, 28)
+        while d <= date(2026, 10, 4):  # 7 nights before start_day, wake at 06:00
+            _sueno(self.conn, 1, d.isoformat(), "23:00", "06:00")
+            d += timedelta(1)
+        _sueno(self.conn, 1, "2026-11-03", "23:00", "07:00")  # the checkpoint week's own wake time
+        db.crear_checkpoint_horizonte(self.conn, 1, self.horizon, "2026-11-02", "Chequeo", [
+            {"medida": "hora_levantarse", "sentido": "despues_de", "referencia": "inicio", "cambio": 30,
+             "referencia_dias": 7, "ventana": "semana"}])
+        cps = horizonte.checkpoints(self.conn, self.horizon, 1, hoy=HOY)
+        crit = cps[0]["criterios"][0]
+        self.assertEqual(crit["base"], 1080.0)  # 06:00 -> minutes-after-noon
+        self.assertEqual(crit["objetivo"], 1110.0)  # 06:00 plus 30 min -> 06:30
+        self.assertEqual(crit["estado"], "cumple")  # 07:00 >= 06:30
+
+    def test_sin_referencia_when_no_base_data_and_does_not_fail_the_checkpoint(self):
+        self._rango("resting_hr", "2026-11-02", "2026-11-08", 50.0)  # no data before start_day
+        db.crear_checkpoint_horizonte(self.conn, 1, self.horizon, "2026-11-02", "Chequeo", [
+            {"medida": "resting_hr", "sentido": "como_maximo", "referencia": "inicio", "cambio": 2,
+             "ventana": "semana"}])
+        cps = horizonte.checkpoints(self.conn, self.horizon, 1, hoy=HOY)
+        crit = cps[0]["criterios"][0]
+        self.assertEqual(crit["estado"], "sin_referencia")
+        self.assertIsNone(crit["base"])
+        self.assertIsNone(crit["objetivo"])
+        self.assertEqual(cps[0]["estado"], "sin_dato")  # a gap, never a failure
 
 
 class EsHorizonteTest(unittest.TestCase):

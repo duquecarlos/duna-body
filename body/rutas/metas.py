@@ -372,14 +372,31 @@ def _plan_sesiones_dias(t: T, sesiones: list[dict]) -> list[dict]:
 
 
 def _plan_checkpoint_ctx(t: T, defs: dict, c: dict) -> dict:
+    """BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 5: a reference criterion (`crit["referencia"]`)
+    reads as the existing target sentence built from `objetivo` (base +/- cambio, ruling 2) with
+    "respecto al inicio"/"compared with the start" appended, then its own `base` line -- or, with
+    no base at all, the honest "sin_referencia" line in its place. The `sin_referencia` chip
+    reuses `sin_dato`'s own text and class (ruling 5's last line), never a new chip colour."""
     cls, chip = _plan_estado_chip(t, c["estado"])
     criterios = []
     for crit in c["criterios"]:
-        ccls, cchip = _plan_estado_chip(t, crit["estado"] or "pendiente")
+        estado_c = crit["estado"] or "pendiente"
+        ccls, cchip = _plan_estado_chip(t, "sin_dato" if estado_c == "sin_referencia" else estado_c)
+        if crit.get("referencia"):
+            if crit["objetivo"] is not None:
+                objetivo_txt = _plan_target_txt(t, defs, crit["medida"], crit["sentido"], crit["objetivo"])
+                target = capitalizar(t("goals.plan.target_referencia", objetivo=objetivo_txt))
+            else:
+                target = t("goals.plan.sin_referencia", dias=t.num(crit["referencia_dias"] or 14))
+            base = (t("goals.plan.inicio", base=_plan_real_txt(t, defs, crit["medida"], crit["base"]))
+                    if crit["base"] is not None else None)
+        else:
+            target = capitalizar(_plan_target_txt(t, defs, crit["medida"], crit["sentido"], crit["valor"]))
+            base = None
         criterios.append({
-            "target": capitalizar(_plan_target_txt(t, defs, crit["medida"], crit["sentido"], crit["valor"])),
+            "target": target,
             "real": _plan_real_txt(t, defs, crit["medida"], crit["real"]) if crit["estado"] else None,
-            "cls": ccls, "chip": cchip,
+            "base": base, "cls": ccls, "chip": cchip,
         })
     return {"id": c["id"], "date": comun._short_date(t, date.fromisoformat(c["day"])), "titulo": c["titulo"],
             "nota": c.get("nota"), "cls": cls, "chip": chip, "criterios": criterios}

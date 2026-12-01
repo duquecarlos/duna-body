@@ -40,6 +40,12 @@ MIN_CARDIO_S = 20 * 60  # a session shorter than this does not count toward sesi
 SENTIDOS_CUENTA = ("al_menos", "como_maximo")
 SENTIDOS_HORA = ("antes_de", "despues_de")
 
+# BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 3: a session count says nothing about a plan BEFORE it
+# started (nobody was training toward it yet), so `referencia: "inicio"` is refused for these --
+# they keep an absolute `valor`, same as before this slice.
+_MEDIDAS_SIN_REFERENCIA = frozenset({"sesiones_fuerza", "sesiones_cardio", "minutos_intensidad"})
+_REFERENCIA_DIAS_MIN, _REFERENCIA_DIAS_MAX = 7, 60
+
 # Ruling 2: the weekly-target vocabulary. 'metodo' documents how each one's real figure is
 # computed (used by this module's own docstrings and the ledger entry; _real_medida below branches
 # on the medida key itself, not on this field). Any metric_def key not listed here is also valid
@@ -168,20 +174,41 @@ def validar_chequeo(chequeo) -> None:
 
 
 def validar_criterios(conn, criterios) -> None:
-    """The validator for a checkpoint's `criterios` list (ruling 7). Raises ValueError naming the
-    invalid field first; the proposal slice calls this before writing a horizonte_checkpoint row
-    -- db.crear_checkpoint_horizonte checks only "a non-empty list"."""
+    """The validator for a checkpoint's `criterios` list (ruling 7; BODY-PLAN-CHECKPOINT-
+    REFERENCIA-1 ruling 1 widens it). Raises ValueError naming the invalid field first; the
+    proposal slice calls this before writing a horizonte_checkpoint row -- db.crear_checkpoint_
+    horizonte checks only "a non-empty list". A criterion carries EITHER an absolute `valor` (as
+    before this slice) OR `referencia: "inicio"` -- never both, never neither -- so a plan re-check
+    can compare with the person's OWN starting figure instead of a guessed absolute number."""
     if not isinstance(criterios, list) or not criterios:
         raise ValueError("criterios: must be a non-empty list")
     for c in criterios:
         if not isinstance(c, dict):
             raise ValueError("criterios: each item must be a dict")
-        validar_medida(conn, c.get("medida"), c.get("sentido"))
-        valor = c.get("valor")
-        if not isinstance(valor, (int, float)) or isinstance(valor, bool):
-            raise ValueError("criterios: valor must be a number")
+        medida = c.get("medida")
+        validar_medida(conn, medida, c.get("sentido"))
         if c.get("ventana") not in _VENTANAS:
             raise ValueError(f"criterios: ventana must be one of {_VENTANAS!r}")
+        valor, referencia = c.get("valor"), c.get("referencia")
+        if valor is not None and referencia is not None:
+            raise ValueError("criterios: valor and referencia are mutually exclusive")
+        if valor is None and referencia is None:
+            raise ValueError("criterios: must carry either valor or referencia")
+        if referencia is not None:
+            if referencia != "inicio":
+                raise ValueError(f"criterios: referencia must be 'inicio', got {referencia!r}")
+            if medida in _MEDIDAS_SIN_REFERENCIA:
+                raise ValueError(f"criterios: referencia not allowed for medida {medida!r}")
+            cambio = c.get("cambio", 0)
+            if not isinstance(cambio, (int, float)) or isinstance(cambio, bool) or cambio < 0:
+                raise ValueError("criterios: cambio must be a number >= 0")
+            referencia_dias = c.get("referencia_dias", 14)
+            if (not isinstance(referencia_dias, int) or isinstance(referencia_dias, bool)
+                    or not (_REFERENCIA_DIAS_MIN <= referencia_dias <= _REFERENCIA_DIAS_MAX)):
+                raise ValueError(f"criterios: referencia_dias must be an integer between "
+                                 f"{_REFERENCIA_DIAS_MIN} and {_REFERENCIA_DIAS_MAX}")
+        elif not isinstance(valor, (int, float)) or isinstance(valor, bool):
+            raise ValueError("criterios: valor must be a number")
 
 
 def historial_meta(conn, meta_id: int) -> list[dict]:
@@ -699,12 +726,39 @@ def info_bloque(conn, horizonte_goal_id: int, day: str) -> dict | None:
             "factor": factor, "es_descarga": es_descarga, "semanas": semanas}
 
 
+def _dias_base(inicio: date, referencia_dias: int) -> list[str]:
+    """BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 2: the `referencia_dias` days BEFORE the plan's
+    own start_day, start_day itself excluded -- the window a reference criterion's `base` is read
+    over."""
+    return [(inicio - timedelta(d)).isoformat() for d in range(referencia_dias, 0, -1)]
+
+
+def _base_objetivo(datos: dict, c: dict, inicio: date) -> tuple[float | None, float | None]:
+    """Ruling 2: `base` is the medida's own real figure over the days before the plan started
+    (None -- an honest gap, ruling 2's "No base" -- when not one of them has a reading); `objetivo`
+    is base +/- cambio (ruling 2's own arithmetic, the same `sentido` the criterion already
+    carries), None whenever base is."""
+    base = _real_medida(datos, c["medida"], _dias_base(inicio, c.get("referencia_dias", 14)))["real"]
+    if base is None:
+        return None, None
+    cambio = c.get("cambio", 0)
+    if c["sentido"] in ("al_menos", "despues_de"):
+        return base, base + cambio
+    return base, base - cambio
+
+
 def checkpoints(conn, horizonte_goal_id: int, person_id: int, hoy: date | None = None) -> list[dict]:
     """Ruling 7: every checkpoint for this horizon, each criterion evaluated against its own
     ventana ('semana' = the week containing the checkpoint day; 'desde_inicio' = the horizon's own
     start_day up to the checkpoint day). Nothing is stored -- a snapshot, if ever, is a later
     slice. One combined data fetch over the whole span every checkpoint/criterion needs, so the
-    statement count stays bounded regardless of how many checkpoints or criteria there are."""
+    statement count stays bounded regardless of how many checkpoints or criteria there are.
+
+    BODY-PLAN-CHECKPOINT-REFERENCIA-1 ruling 2: a `referencia: "inicio"` criterion's `base` is read
+    over the days right before `inicio` -- widening the SAME combined fetch (never a per-criterion
+    query) by the largest `referencia_dias` any criterion here names. Every criterion's returned
+    dict now always carries `referencia`/`cambio`/`base`/`objetivo` (None when absent), and `valor`
+    stays None for a reference criterion -- every caller handles that."""
     hoy = hoy or date.today()
     goal = conn.execute("SELECT start_day FROM goal WHERE id = ?", (horizonte_goal_id,)).fetchone()
     inicio = _parse(goal["start_day"]) if goal else hoy
@@ -716,21 +770,38 @@ def checkpoints(conn, horizonte_goal_id: int, person_id: int, hoy: date | None =
     if not filas:
         return []
 
+    criterios_por_fila = [json.loads(f["criterios"]) for f in filas]
+    max_referencia_dias = max(
+        (c.get("referencia_dias", 14) for crits in criterios_por_fila for c in crits
+         if c.get("referencia") == "inicio"),
+        default=0)
+
     ultimo_dia = max(_parse(f["day"]) for f in filas)
     rango_desde = min(inicio, ultimo_dia, hoy)
+    if max_referencia_dias:
+        rango_desde = min(rango_desde, inicio - timedelta(max_referencia_dias))
     rango_hasta = max(ultimo_dia, hoy)
     datos = _recopilar_datos(conn, person_id, rango_desde, rango_hasta)
 
     out = []
-    for f in filas:
+    for f, criterios in zip(filas, criterios_por_fila):
         dia = _parse(f["day"])
-        criterios = json.loads(f["criterios"])
         resultado = {"id": f["id"], "day": f["day"], "titulo": f["titulo"], "nota": f["nota"]}
         if dia > hoy:
+            detalle = []
+            for c in criterios:
+                base = objetivo = None
+                if c.get("referencia") == "inicio":
+                    base, objetivo = _base_objetivo(datos, c, inicio)
+                detalle.append({
+                    "medida": c["medida"], "sentido": c["sentido"], "valor": c.get("valor"),
+                    "ventana": c["ventana"], "real": None, "estado": None,
+                    "referencia": c.get("referencia"), "cambio": c.get("cambio"),
+                    "referencia_dias": c.get("referencia_dias", 14) if c.get("referencia") else None,
+                    "base": base, "objetivo": objetivo,
+                })
             resultado["estado"] = "pendiente"
-            resultado["criterios"] = [
-                {"medida": c["medida"], "sentido": c["sentido"], "valor": c["valor"],
-                 "ventana": c["ventana"], "real": None, "estado": None} for c in criterios]
+            resultado["criterios"] = detalle
             out.append(resultado)
             continue
 
@@ -744,16 +815,30 @@ def checkpoints(conn, horizonte_goal_id: int, person_id: int, hoy: date | None =
                 dias_ventana = [(inicio + timedelta(i)).isoformat() for i in range((dia - inicio).days + 1)]
             r = _real_medida(datos, c["medida"], dias_ventana)
             real = r["real"]
+            referencia = c.get("referencia")
+            base = objetivo = None
+            objetivo_para_comparar = c.get("valor")
+            if referencia == "inicio":
+                base, objetivo = _base_objetivo(datos, c, inicio)
+                objetivo_para_comparar = objetivo
             if real is None:
                 estado_c = "sin_dato"
                 hubo_gap = True
-            elif _cumple_valor(real, c["sentido"], c["valor"]):
+            elif referencia == "inicio" and base is None:
+                estado_c = "sin_referencia"
+                hubo_gap = True
+            elif _cumple_valor(real, c["sentido"], objetivo_para_comparar):
                 estado_c = "cumple"
             else:
                 estado_c = "no_cumple"
                 hubo_falla = True
-            detalle.append({"medida": c["medida"], "sentido": c["sentido"], "valor": c["valor"],
-                             "ventana": c["ventana"], "real": real, "estado": estado_c})
+            detalle.append({
+                "medida": c["medida"], "sentido": c["sentido"], "valor": c.get("valor"),
+                "ventana": c["ventana"], "real": real, "estado": estado_c,
+                "referencia": referencia, "cambio": c.get("cambio"),
+                "referencia_dias": c.get("referencia_dias", 14) if referencia else None,
+                "base": base, "objetivo": objetivo,
+            })
         resultado["criterios"] = detalle
         resultado["estado"] = "no_cumple" if hubo_falla else ("sin_dato" if hubo_gap else "cumple")
         out.append(resultado)
