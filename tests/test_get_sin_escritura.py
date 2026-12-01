@@ -43,6 +43,12 @@ _ANCHOR = date(2026, 11, 20)
 # run with a hosted environment.
 _ALLOWED_WRITE_PATHS = {"/login", "/login/cuenta/start"}
 
+# BODY-AGENTE-ADJUNTOS-1: a tiny invented PNG (1x1), never a real photo -- only this sweep's
+# write-nothing guard is under test here.
+_TINY_PNG_B64 = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUAIacCr8kAAAAASUVORK5CYII="
+)
+
 
 def _reset_db(tc: unittest.TestCase):
     orig = config.DB_PATH
@@ -64,6 +70,14 @@ def _seed(conn) -> dict:
     day = conn.execute(
         "SELECT day FROM daily_metric WHERE person_id = 1 ORDER BY day DESC LIMIT 1").fetchone()[0]
     conversacion_id = agente_conversacion.crear(conn, 1)
+    # BODY-AGENTE-ADJUNTOS-1: one attached image, so /asistente/adjunto/{mensaje_id}/{n}'s own real
+    # path (not a 404) is what this sweep's write-nothing guard measures.
+    agente_conversacion.agregar_mensaje(conn, conversacion_id, 1, "usuario",
+                                        [{"tipo": "texto", "texto": "ZZ-MENSAJE"},
+                                         {"tipo": "imagen", "media_type": "image/png", "datos_b64": _TINY_PNG_B64}])
+    mensaje_id = conn.execute(
+        "SELECT id FROM mensaje_agente WHERE conversacion_id = ? ORDER BY id DESC LIMIT 1", (conversacion_id,)
+    ).fetchone()[0]
     experiment_id = db.crear_experimento(
         conn, 1, "ZZ-EXPERIMENTO", ["resting_hr"], {"tipo": "dia"},
         {"turno_en": None, "turno_fuera": None, "excluir_tras_noche": False}, fecha_inicio=day)
@@ -78,7 +92,7 @@ def _seed(conn) -> dict:
         "SELECT id FROM practica WHERE person_id = 1 ORDER BY id LIMIT 1").fetchone()[0]
     conn.commit()
     return {"goal_id": goal_id, "day": day, "conversacion_id": conversacion_id, "experiment_id": experiment_id,
-            "source_id": source_id, "practica_id": practica_id}
+            "source_id": source_id, "practica_id": practica_id, "mensaje_id": mensaje_id, "n": 0}
 
 
 def _dump(conn) -> dict:
