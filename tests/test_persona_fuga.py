@@ -481,7 +481,8 @@ def _figures_of(tag: str) -> dict:
 # and is not in EXPECTED_GET_PATHS fails _assert_route_set_unchanged below instead of silently
 # going unswept.
 EXPECTED_GET_PATHS = sorted([
-    "/", "/how/{day}", "/day/{day}", "/day/{day}/entreno/{source_id}", "/goals", "/goals/new",
+    "/", "/admin/usage/daily",  # BODY-AGENTE-USO-ADMIN-1: bearer-guarded, outside identity entirely
+    "/how/{day}", "/day/{day}", "/day/{day}/entreno/{source_id}", "/goals", "/goals/new",
     "/goals/{goal_id}",
     "/experiments/{experiment_id}",
     "/settings", "/ajustes/asistente", "/ajustes/dispositivos", "/api/vida/semana",

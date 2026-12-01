@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 from datetime import date, datetime, timedelta
 from urllib.parse import parse_qs, urlencode
 from zoneinfo import ZoneInfo
@@ -36,6 +37,7 @@ from ..agente import cliente as agente_cliente
 from ..agente import conversacion as agente_conversacion
 from ..agente import herramientas as agente_herramientas
 from ..agente import propuestas as agente_propuestas
+from ..agente import uso as agente_uso
 from ..i18n import T
 from .. import productos as productos_mod
 from . import comun
@@ -313,7 +315,17 @@ async def comida_productos_nuevo(request: Request, person_id: int = Depends(iden
 
 class EtiquetaNoLegible(Exception):
     """The provider could not be reached, or never named crear_producto with a usable 'nombre' --
-    ruling 7's one honest error, never a guess at what the label said."""
+    ruling 7's one honest error, never a guess at what the label said. Carries the provider's own
+    usage and motivo_fin when a response was received at all (BODY-AGENTE-USO-ADMIN-1 ruling 3: the
+    call is metered either way), so `uso.registrar` below records what the call actually spent --
+    zero usage only when the provider was never reached at all (ProveedorError)."""
+
+    def __init__(self, uso: agente_cliente.Uso | None = None, motivo_fin: str | None = None,
+                 codigo_error: str = "no_legible"):
+        super().__init__()
+        self.uso = uso if uso is not None else agente_cliente.Uso()
+        self.motivo_fin = motivo_fin
+        self.codigo_error = codigo_error
 
 
 # Not localized: sent to the model, never shown to the person (ruling 7's own error text is what
@@ -332,18 +344,18 @@ def _herramienta_crear_producto() -> dict:
     return {"nombre": espec["nombre"], "descripcion": espec["descripcion"], "parametros": espec["parametros"]}
 
 
-def _leer_etiqueta(proveedor: agente_cliente.Proveedor, imagen_b64: str) -> dict:
+def _leer_etiqueta(proveedor: agente_cliente.Proveedor, imagen_b64: str) -> tuple[dict, agente_cliente.Uso, str]:
     mensajes = [{"rol": "usuario", "bloques": [
         {"tipo": "imagen", "media_type": "image/jpeg", "datos_b64": imagen_b64}]}]
     try:
         resp = proveedor.responder(_SISTEMA_ETIQUETA, mensajes, [_herramienta_crear_producto()])
     except agente_cliente.ProveedorError:
-        raise EtiquetaNoLegible()
+        raise EtiquetaNoLegible(codigo_error="proveedor")
     llamada = next((b for b in resp.bloques
                      if isinstance(b, agente_cliente.LlamadaHerramienta) and b.nombre == "crear_producto"), None)
-    if llamada is None:
-        raise EtiquetaNoLegible()
-    return llamada.parametros
+    if llamada is None or not (llamada.parametros.get("nombre") or "").strip():
+        raise EtiquetaNoLegible(resp.uso, resp.motivo_fin)
+    return llamada.parametros, resp.uso, resp.motivo_fin
 
 
 class _EtiquetaRechazada(Exception):
@@ -385,20 +397,42 @@ async def comida_productos_etiqueta(request: Request, person_id: int = Depends(i
     if proveedor is None:
         return JSONResponse({"ok": False, "error": "sin_asistente"}, status_code=409,
                              headers={"Cache-Control": "no-store"})
+    proveedor_env = os.environ.get("BODY_AGENTE_PROVEEDOR", agente_cliente.PROVEEDOR_DEFAULT)
+    if proveedor_env == "demo":
+        proveedor_nombre, modelo = "demo", "demo"
+    else:
+        configurados = agente_cliente.proveedores_configurados()
+        resuelto = agente_cliente.nombre_elegido(configurados, conn, person_id)
+        proveedor_nombre = resuelto or proveedor_env
+        modelo = configurados[resuelto].modelo if resuelto else agente_cliente.MODELO_DEFAULT
+    try:
+        agente_uso.verificar_tope(conn, person_id, proveedor_nombre, modelo)
+    except agente_uso.TopeRefusal:
+        # Ruling 3: a refusal raised BEFORE the provider is reached registers no usage row, the
+        # same choice body/rutas/asistente.py's own /agente/transcripcion already makes.
+        return JSONResponse({"ok": False, "error": "tope_diario"}, status_code=503,
+                             headers={"Cache-Control": "no-store"})
     imagen_b64 = base64.b64encode(cuerpo).decode("ascii")
     try:
-        campos = _leer_etiqueta(proveedor, imagen_b64)
-        nombre = (campos.get("nombre") or "").strip() if isinstance(campos, dict) else ""
-        if not nombre:
-            raise EtiquetaNoLegible()
+        campos, uso, motivo_fin = _leer_etiqueta(proveedor, imagen_b64)
+        nombre = (campos.get("nombre") or "").strip()
         conversacion_id = agente_conversacion.crear(conn, person_id)
         resultado = agente_herramientas._crear_producto(
             conn, person_id, conversacion_id, nombre, marca=campos.get("marca"),
             tamano_neto=campos.get("tamano_neto"), tamano_unidad=campos.get("tamano_unidad"),
             nutrientes=campos.get("nutrientes"))
-    except (EtiquetaNoLegible, agente_herramientas.ToolError):
+    except EtiquetaNoLegible as e:
+        agente_uso.registrar(conn, person_id, proveedor_nombre, modelo, e.uso, 1, e.motivo_fin,
+                              e.codigo_error, es_pregunta=False, superficie="etiqueta")
         return JSONResponse({"ok": False, "error": "no_legible"}, status_code=422,
                              headers={"Cache-Control": "no-store"})
+    except agente_herramientas.ToolError:
+        agente_uso.registrar(conn, person_id, proveedor_nombre, modelo, uso, 1, motivo_fin,
+                              "no_legible", es_pregunta=False, superficie="etiqueta")
+        return JSONResponse({"ok": False, "error": "no_legible"}, status_code=422,
+                             headers={"Cache-Control": "no-store"})
+    agente_uso.registrar(conn, person_id, proveedor_nombre, modelo, uso, 1, motivo_fin, None,
+                          es_pregunta=False, superficie="etiqueta")
     despues = resultado["_registro"]["despues_json"]
     return JSONResponse({"ok": True, "propuesta_id": resultado["propuesta_id"], "campos": despues},
                          headers={"Cache-Control": "no-store"})

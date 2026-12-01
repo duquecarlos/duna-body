@@ -40,6 +40,7 @@ class RouteSetTest(unittest.TestCase):
 
     BEFORE = {
         ("/", ("GET",)),
+        ("/admin/usage/daily", ("GET",)),  # BODY-AGENTE-USO-ADMIN-1
         ("/ajustes/asistente", ("GET",)),
         ("/ajustes/asistente", ("POST",)),
         ("/ajustes/dispositivos", ("GET",)),

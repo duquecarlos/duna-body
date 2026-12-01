@@ -183,7 +183,7 @@ _HTTP_METHODS = {"get", "post", "put", "delete", "patch"}
 # than through comun._ctx -- there is no person_id to scope by before sign-in has happened. A
 # module named here may have routes without a single one of them calling _ctx; every OTHER
 # router module must still have at least one that does.
-_MODULES_WITHOUT_A_CTX_ROUTE = {"pwa.py", "sesion.py"}
+_MODULES_WITHOUT_A_CTX_ROUTE = {"pwa.py", "sesion.py", "admin_uso.py"}
 
 
 def _decorator_name(node) -> str | None:

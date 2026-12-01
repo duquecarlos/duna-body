@@ -125,6 +125,19 @@ ceiling early rather than late. To correct a price, update that row directly (or
 undoes a hand correction. A model with no price anywhere falls back to the daily question-count limit
 instead of the spend ceiling.
 
+## Admin plane
+
+`GET /admin/usage/daily` (admin-plane-v1, admin-plane-v1-amendment-usage) is how Duna's console reads Body's
+AI usage for its shared "Consumo de IA" screen -- counts, provider, model, tokens, cost and outcome ONLY,
+never a question, an answer or any figure from the person's own data. It is bearer-guarded, outside Cuenta
+sign-in entirely: set `BODY_ADMIN_TOKEN` in the host's own environment (`deploy/host/body.env.example` ->
+`/srv/duna/env/body.env`, the same place every other `BODY_AGENTE_*`/`BODY_ADMIN_*` secret lives) and give
+the SAME value to the console's own server-side environment as Body's admin token -- never in this repo,
+never in a log, never in `.env` (only `BODY_AGENTE_*` lines are read from `.env`; `BODY_ADMIN_TOKEN` is a
+host-environment variable, read directly from `os.environ`). With `BODY_ADMIN_TOKEN` unset, the route
+answers `503` (a deployment gap, not a wrong caller) rather than 401 -- this is how the console tells "Body
+hasn't been wired up yet" apart from "the token is wrong".
+
 ## Layout
 
 - `body/garmin_adapter.py`: the only file that knows the unofficial `python-garminconnect` library.

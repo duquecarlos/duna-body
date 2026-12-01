@@ -235,6 +235,11 @@ LANGS = ("es", "en")
 
 
 def _expected_statuses(path: str, turnos_on: bool) -> set:
+    if path == "/admin/usage/daily":
+        # BODY_ADMIN_TOKEN is never set in this sweep's env (ORCH-CARLOS-DELEGATES-TIER-1-1:
+        # with no token configured, the route is closed and never open) -- 503, whoever is
+        # signed in, before the route even looks at the person.
+        return {503}
     if path in _ALWAYS_404_LOCAL:
         return {404}
     if path in _ALWAYS_REDIRECT:

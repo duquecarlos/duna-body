@@ -277,6 +277,13 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     the input box for the person to edit -- the assistant never answers a recording directly. The mic always reaches
     Gemini, whichever provider the person's own chat is set to, and the panel says so in plain words when those two
     differ.*
+31. **The console reads Body's AI usage, never Carlos's data** (BODY-AGENTE-USO-ADMIN-1, agent-capabilities-v1
+    amendment 8 floor item 3). *`GET /admin/usage/daily`, bearer-guarded and outside Cuenta sign-in entirely,
+    answers Duna's console with exactly what admin-plane-v1-amendment-usage asks for: counts, provider, model,
+    tokens and cost per day/surface/model (optionally per person) -- never a question, an answer or a health
+    figure. A usage row stays even after the person who caused it is deleted (`body/privacidad.py`'s deletion
+    today still removes it with the rest of their rows -- a gap named BODY-AGENTE-USO-RETENCION-1, a schema
+    change outside this slice's reach, since usage rows are meant to outlive the data they came from).*
 
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with
