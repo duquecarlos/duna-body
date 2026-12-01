@@ -171,6 +171,95 @@ def verificar_tope(conn: sqlite3.Connection, person_id: int, proveedor: str, mod
         raise TopeRefusal() from e
 
 
+def leer_uso_diario(conn: sqlite3.Connection, inicio_utc: str, fin_utc: str, zona: ZoneInfo, *,
+                     por_usuario: bool) -> list[dict]:
+    """The admin plane's one bounded read (GET /admin/usage/daily, admin-plane-v1-amendment-usage;
+    agent-capabilities-v1 amendment 8 item 3): every `uso_agente` row in [inicio_utc, fin_utc),
+    bucketed by (day, surface, provider, model[, person_id]) and priced with each call's OWN dated
+    price -- no per-day query. Never reads a question, an answer or a health figure: this SELECT
+    names only counts, provider/model strings and the error code column. `day` is `creado_en`'s
+    Bogota calendar day (admin-plane-v1-amendment-usage: Bogota for every person, never the
+    person's own timezone, so days add up the same way across a tenant). Costs are summed as raw
+    (tokens x micro_usd_por_millon) products and divided by 1_000_000 only ONCE per bucket, the same
+    order of operations `_gasto_hoy_micro_usd` already uses, to avoid compounding rounding loss
+    across many small rows."""
+    _asegurar_precios_sembrados(conn)
+    filas = conn.execute(
+        "SELECT person_id, creado_en, proveedor, modelo, entrada, salida, cache_lectura, "
+        "cache_escritura, codigo_error, superficie FROM uso_agente "
+        "WHERE creado_en >= ? AND creado_en < ? ORDER BY creado_en",
+        (inicio_utc, fin_utc),
+    ).fetchall()
+    cubos: dict[tuple, dict] = {}
+    precios_vistos: dict[tuple[str, str, str], dict[str, int] | None] = {}
+    for f in filas:
+        dia = datetime.fromisoformat(f["creado_en"]).astimezone(zona).date().isoformat()
+        clave = (dia, f["superficie"], f["proveedor"], f["modelo"], f["person_id"] if por_usuario else None)
+        cubo = cubos.get(clave)
+        if cubo is None:
+            cubo = {"day": dia, "surface": f["superficie"], "provider": f["proveedor"], "model": f["modelo"],
+                    "person_id": f["person_id"] if por_usuario else None, "requests": 0, "input_tokens": 0,
+                    "output_tokens": 0, "cached_tokens": 0, "cache_write_tokens": 0, "errores": 0,
+                    "_entrada_costo": 0, "_salida_costo": 0, "_cache_lectura_costo": 0,
+                    "_cache_escritura_costo": 0, "_ahorro": 0, "_fuentes": set()}
+            cubos[clave] = cubo
+        cubo["requests"] += 1
+        cubo["input_tokens"] += f["entrada"] + f["cache_lectura"] + f["cache_escritura"]
+        cubo["output_tokens"] += f["salida"]
+        cubo["cached_tokens"] += f["cache_lectura"]
+        cubo["cache_write_tokens"] += f["cache_escritura"]
+        if f["codigo_error"] is not None:
+            cubo["errores"] += 1
+        fecha_precio = f["creado_en"][:10]
+        clave_precio = (f["proveedor"], f["modelo"], fecha_precio)
+        if clave_precio not in precios_vistos:
+            precios_vistos[clave_precio] = _precios(conn, f["proveedor"], f["modelo"], fecha_precio)
+        precios = precios_vistos[clave_precio]
+        if precios is None:
+            cubo["_fuentes"].add("sin_precio")
+            continue
+        cubo["_fuentes"].add("tabla")
+        cubo["_entrada_costo"] += f["entrada"] * precios["entrada"]
+        cubo["_salida_costo"] += f["salida"] * precios["salida"]
+        cubo["_cache_lectura_costo"] += f["cache_lectura"] * precios["cache_lectura"]
+        cubo["_cache_escritura_costo"] += f["cache_escritura"] * precios["cache_escritura"]
+        cubo["_ahorro"] += f["cache_lectura"] * (precios["entrada"] - precios["cache_lectura"])
+
+    resultado = []
+    for cubo in cubos.values():
+        fuentes = cubo.pop("_fuentes")
+        entrada_costo = cubo.pop("_entrada_costo")
+        salida_costo = cubo.pop("_salida_costo")
+        cache_lectura_costo = cubo.pop("_cache_lectura_costo")
+        cache_escritura_costo = cubo.pop("_cache_escritura_costo")
+        ahorro_bruto = cubo.pop("_ahorro")
+        if fuentes == {"tabla"}:
+            fuente = "tabla"
+        elif fuentes == {"sin_precio"}:
+            fuente = "sin_precio"
+        else:
+            fuente = "mixto"
+        unpriced = "sin_precio" in fuentes
+        if unpriced:
+            for campo in ("cost_usd_micro", "input_cost_usd_micro", "output_cost_usd_micro",
+                          "cached_cost_usd_micro", "cache_write_cost_usd_micro",
+                          "ahorro_cache_usd_micro", "costo_sin_cache_usd_micro"):
+                cubo[campo] = None
+        else:
+            cubo["input_cost_usd_micro"] = entrada_costo // 1_000_000
+            cubo["output_cost_usd_micro"] = salida_costo // 1_000_000
+            cubo["cached_cost_usd_micro"] = cache_lectura_costo // 1_000_000
+            cubo["cache_write_cost_usd_micro"] = cache_escritura_costo // 1_000_000
+            cubo["cost_usd_micro"] = (cubo["input_cost_usd_micro"] + cubo["output_cost_usd_micro"]
+                                       + cubo["cached_cost_usd_micro"] + cubo["cache_write_cost_usd_micro"])
+            cubo["ahorro_cache_usd_micro"] = ahorro_bruto // 1_000_000
+            cubo["costo_sin_cache_usd_micro"] = cubo["cost_usd_micro"] + cubo["ahorro_cache_usd_micro"]
+        cubo["unpriced"] = unpriced
+        cubo["precio_fuente"] = fuente
+        resultado.append(cubo)
+    return resultado
+
+
 def registrar(conn: sqlite3.Connection, person_id: int, proveedor: str, modelo: str, uso,
               rondas: int, motivo_fin: str | None, codigo_error: str | None,
               es_pregunta: bool = True, superficie: str = "asistente") -> None:

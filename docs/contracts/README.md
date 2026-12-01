@@ -1,6 +1,6 @@
 # Duna contracts, read-only copies
 
-These nine files are read-only copies of contracts Main (the main orchestrator) owns at
+These eleven files are read-only copies of contracts Main (the main orchestrator) owns at
 `C:\Duna\dev-protocol\contracts\` (two of them, `hogar-v1.md` and `vida-v1.md`, say so themselves at FORK-1). **Main owns
 the source. A change is made there and copied here (`BODY-CONTRATOS-1`'s copy step: `shutil.copyfile` per file, verified
 byte for byte by sha256). Never edit a file in this directory directly** -- edit the source and re-copy.
@@ -10,7 +10,9 @@ restatement of it.
 
 | File | What Body implements from it | sha256 |
 |---|---|---|
-| `agent-capabilities-v1.md` | The capability and write-confirmation rules behind Body's assistant: server-side proposals, confirm-in-chat before a write, the capability-tier vocabulary. | `2636338d1aee1a6783b490a315e7d98f21bbcdd4725ecf32635a4b9baff9cecc` |
+| `admin-plane-v1.md` | Copy of Main's: the bearer-token admin plane transport, auth and per-outcome status/body shapes `body/rutas/admin_uso.py`'s `GET /admin/usage/daily` follows. | `8554f3ccc194bc65e91531b89319a2d573ec3c144c9f414eade39246197e7162` |
+| `admin-plane-v1-amendment-usage.md` | Copy of Main's: the `GET /admin/usage/daily` shape every Duna product serves, which `body/rutas/admin_uso.py` implements so the console's «Consumo de IA» can read Body. | `d1c69154c9543646e3ff19387e685fe540b9921037fafe7054039a628ae34301` |
+| `agent-capabilities-v1.md` | The capability and write-confirmation rules behind Body's assistant: server-side proposals, confirm-in-chat before a write, the capability-tier vocabulary; now including AMENDMENT 8 (the parity floor), item 3 of which this slice builds. | `8e94d6f8521058a48652753eed724e917839dc0037bf0c9144cfa8b22ac26732` |
 | `agent-ui-v1.md` | The standard assistant UI (six rules) that `BODY-ASISTENTE-PANEL-1` built the assistant panel to, on every screen. | `bb40b06e3d171d62031c16b2e0173a94e8dd1279fcf64a857ba4bb63e690c9da` |
 | `cuenta-duna-v1.md` | Sign-in through Cuenta Duna (`body/cuenta.py`) and who-is-signed-in (`body/identity.py`): identity is Cuenta's, authorization stays local to Body. | `7657ffeba2803d9a36a0e2537c56cf33615d47e68d9a75375f74deb83e1b29b4` |
 | `hogar-v1.md` | Household plans and goals: Body reads the hogar claim from Cuenta sign-in (or the service API) once it has a Cuenta client, and keeps health figures private within the household unless a person shares one. | `54f74c133df0665328db3e4f54f871fa5819e93c94892d37dba615017c59233d` |

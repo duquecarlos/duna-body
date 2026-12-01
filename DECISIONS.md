@@ -39874,3 +39874,136 @@ No health figure, password, token or key value appears above or in any commit on
 Merged `--no-ff` into `main` at `07900ed8bc33c8a3be72f7ff23a9c31a4977c787`; merge tree
 `3a7ecdcdd83c3a9ecf20bc117ac35fa6f8a11c26` equals the branch tip's own tree, proving the merge carried the diff
 with no changes. `feat/body-agente-voz-1` deleted.
+
+## BODY-AGENTE-USO-ADMIN-1 -- the admin plane's usage read built and tested, blocked on four guard files outside touches (BLOCKED, not merged)
+
+Carlos, 30 Nov, relayed by the desk: «about the AI agent, we have to equalize the body agent with the other Apps
+ones, same capabilities, multi-provider and so on». Main's agent-capabilities-v1 AMENDMENT 8 (the parity floor,
+Main commit `4e11631b`) names Body's floor item 3 as owed: serve `GET /admin/usage/daily` per
+admin-plane-v1-amendment-usage so the console's «Consumo de IA» can read Body, and meter the food-label photo call.
+`touches:` was `body/rutas/admin_uso.py`, `body/web.py`, `body/seguridad.py`, `body/agente/uso.py`,
+`body/rutas/comida.py`, `README.md`, `docs/contracts/agent-capabilities-v1.md`, `docs/contracts/admin-plane-v1.md`,
+`docs/contracts/admin-plane-v1-amendment-usage.md`, `docs/contracts/README.md`, `docs/DESIGN.md`,
+`tests/test_admin_uso.py`, `tests/test_web_entry.py`, `tests/test_seguridad.py`, `tests/test_mudanza.py`,
+`tests/test_rendimiento.py`, `tests/test_comida.py`, `tests/test_agente_bucle.py`, `tests/test_agente_precios.py`,
+`tests/test_agente_conformidad.py`, `tests/test_modelos_estandar_1.py`, `tests/test_persona_fuga.py`,
+`tests/test_etiqueta_foto.py`, `DECISIONS.md`.
+
+**Ruling 1, the contracts.** `git -C ../../dev-protocol show 4e11631b:contracts/<name>` written byte-for-byte
+(Python `subprocess` + `Path.write_bytes`, never shell redirection) into `docs/contracts/`. All three sha256
+verified equal to the spec's figures: `agent-capabilities-v1.md` `8e94d6f8521058a48652753eed724e917839dc0037bf0c9144cfa8b22ac26732`,
+`admin-plane-v1.md` `8554f3ccc194bc65e91531b89319a2d573ec3c144c9f414eade39246197e7162`,
+`admin-plane-v1-amendment-usage.md` `d1c69154c9543646e3ff19387e685fe540b9921037fafe7054039a628ae34301`.
+**Deviation**: the spec said Body's `agent-capabilities-v1.md` copy was stale, "byte-identical to Main's file ONE
+COMMIT BEFORE" amendment 8 -- measured, it was already byte-identical to the amendment-8 version (the overwrite was
+a no-op, `git diff` shows no change to that one file). `docs/contracts/README.md` gained two rows for the two new
+copies and an updated hash for `agent-capabilities-v1.md`'s row; "nine" became "eleven".
+
+**Ruling 2/2b, the route.** `body/rutas/admin_uso.py` (new), registered in `body/web.py`. Bearer compared with
+`hmac.compare_digest` against `os.environ["BODY_ADMIN_TOKEN"]`, read in this module only (never `body/config.py`,
+Tier 1); unset -> 503, mismatch/missing -> 401, before any database connection opens (measured: 0 statements, 0
+connections on that path). **No allowlist exists in `body/web.py` or `body/seguridad.py` that exempts a route from
+the person session** -- a route is exempt simply by never taking `Depends(identity.current_person_id)`, the same
+shape `POST /mcp` (`body/rutas/mcp_http.py`) already uses for a machine caller; this route joins that shape and adds
+nothing to either file. `tenant_id` fixed at `"body"` (one tenant), any other value -> 404. `from`/`to` required,
+inverted or >92-day range -> 422. `group_by=user` adds `person_id` to the bucket key and the wire's `user.id`; `name`
+is always `null` (a health app). The one bounded read lives in `body/agente/uso.py`'s new `leer_uso_diario`:
+buckets by (Bogota day, surface, provider, model[, person_id]), prices each row at ITS OWN UTC-dated price (reusing
+`_precios`), and sums raw token*price products before dividing by 1_000_000 once per bucket (the same order
+`_gasto_hoy_micro_usd` already uses, to avoid compounding rounding loss). Superficie map found and used:
+`asistente` -> `assistant` («Asistente»), `asistente_voz` -> `assistant_voice` («Dictado por voz», BODY-AGENTE-VOZ-1),
+`etiqueta` -> `food_label` («Foto de etiqueta (comida)», new this slice). `surfaces` in the response lists only keys
+actually present in the range, never every key the map knows. Ruling 2b's extra fields built: `cache_write_tokens`,
+`precio_fuente` (`tabla` | `sin_precio` | `mixto` -- **finding**: `body/agente/precios.py` has no column or any
+other way to distinguish an operator-set price from the seeded table; both go through the same `INSERT OR IGNORE`
+into `precio_modelo`, so `"configuracion"` can never appear today -- `"mixto"` fires only when a bucket mixes a
+priced call with an unpriced one), the four cost shares (summing exactly to `cost_usd_micro`), `ahorro_cache_usd_micro`
+(cache_lectura priced at the input rate minus its own cached rate, 0 with no cache read), `costo_sin_cache_usd_micro`,
+and `errores` (count of rows with a non-null `codigo_error`). The amendment's own `from_date`/`to_date`/`timezone`/
+`surfaces` fields match the DTO ruling 2b named; no naming disagreement found between the amendment text and the DTO
+description given.
+
+**Ruling 3, metering the label photo.** `body/rutas/comida.py`'s `/comida/productos/etiqueta`: `agente_uso.
+verificar_tope` runs before the provider call (refusal -> 503, no row, mirroring `/agente/transcripcion`'s own
+choice); after the call, success or failure, exactly one `uso_agente` row is written through `agente_uso.registrar`
+with `superficie="etiqueta"`, `es_pregunta=False`, `rondas=1`, and the provider's own `Uso`/`motivo_fin` when a
+response came back at all (zero `Uso()` only when `ProveedorError` means no response was ever received).
+`EtiquetaNoLegible` now carries that usage so the route can record it uniformly. Verified against the demo provider
+only, no network.
+
+**Ruling 4, README.** New "Admin plane" section: `BODY_ADMIN_TOKEN` lives in the host's own environment (never
+`.env`, never this repo), the one route, and the 503-when-unset behaviour.
+
+**Ruling 5, tests.** New `tests/test_admin_uso.py` (`tests/_isolate` first), 27 tests covering every item the spec
+named: 503/401/200 auth states, 422 on an inverted and a 93-day range (92 accepted), 404 on a foreign tenant, 200
+`rows: []` on an empty range, Bogota-day bucketing across UTC midnight, the input/cached token arithmetic, the four
+cost shares summing to the total, `ahorro`/`costo_sin_cache`, an unpriced bucket (all six cost fields `null`, never
+0), a mixed-price-source bucket (`"mixto"`), `group_by=user` (`name` always `null`, persons merged when omitted),
+every surface present carrying a label and none invented, the ruling-2 no-content-leak assertion (invented
+question/figure markers absent, no `conversacion`/`mensaje` key anywhere), and the label-photo metering (one row on
+success, none on a pre-call refusal, readable back from this same route).
+
+**Ruling 6, DESIGN.md.** One paragraph (rule 31): what the read carries, what it never carries, and the retention
+gap named as `BODY-AGENTE-USO-RETENCION-1`.
+
+**BLOCKED -- not merged.** Adding this one new GET route breaks FOUR existing guard tests, none of them in this
+slice's `touches:`, confirmed by running the WHOLE gate (not guessed):
+
+1. `tests/test_agente_registro.py:23` (`ROUTE_TOOL`) -- `RouteMappingTest.test_every_get_route_has_a_mapping_decision`
+   asserts every GET route has a tool-mapping decision; needs `"/admin/usage/daily": None,` (a machine admin-plane
+   route the assistant never reads or triggers), the same shape every other `None` entry there already has.
+2. `tests/test_conexiones_cerradas.py:186` (`_MODULES_WITHOUT_A_CTX_ROUTE = {"pwa.py", "sesion.py"}`) --
+   `RouteClosesItsConnectionTest.test_every_route_calling_ctx_carries_a_close_decorator` requires every router
+   module with a route to either call `_ctx(` or be named here; `admin_uso.py` uses a bare `db.connect()`/
+   `finally: conn.close()` (no person to resolve, so `comun._ctx` does not fit) and needs `"admin_uso.py"` added to
+   this set, the same exemption `pwa.py` and `sesion.py` already have.
+3. `tests/test_estados_vacios.py:47` (`_ALWAYS_404_LOCAL`) and its `_expected_statuses` (line 237) -- the local-mode
+   sweep calls every GET route with `BODY_ADMIN_TOKEN` unset, so this route answers 503 unconditionally; no existing
+   category covers 503 (only 404/303/200), so this needs a NEW branch (e.g. an `_ALWAYS_503_LOCAL` set checked
+   first in `_expected_statuses`), not just a one-dict addition.
+4. `tests/test_estados_vacios_hosted.py:67` (`_expected_hosted`) -- the same 503-unconditional behaviour, needing
+   the same kind of new branch checked before the sign-in/consent-dependent ones, so the hosted sweep's seven
+   existing `H1`/`H2`/`anon`/`A`-`F` states all see 503 rather than whatever their sign-in state would otherwise
+   expect.
+
+None of the four is a schema change, a customer-facing byte, or a cross-repo contract -- each is a small, mechanical
+test-fixture addition -- but per this dispatch's own rule ("if a file you must change is not in `touches:`, STOP
+BLOCKED and name it"), this slice stops here rather than widening its own scope. **The four files the next slice
+needs added to its `touches:`**: the ones named above.
+
+**Gate**, full, on the final tree, run in 15 chunks (4 "heavy" groups of 5 -- `test_cuenta_rp`/`test_estados_vacios*`/
+`test_garmin_*`/`test_host_*`/`test_rendimiento*` -- plus 11 "light" groups of ~25), each inside one foreground call
+(one chunk, `LIGHT4`, exceeded 600s and was auto-backgrounded by the harness, then read to completion: `Ran 619
+tests in 888.979s ... OK`). Exact command per chunk: `.venv/Scripts/python.exe -m unittest <dotted module names>`.
+271 modules + this slice's new `tests/test_admin_uso.py` = 272; 6673 tests total (64+119+189+177+595+644+546+577
++619+680+642+716+515+559+31, the last chunk rerun after this slice's own fixes landed, combined with the other 14
+chunks' first-and-only run); 4 failures, all four named above, all pre-existing in the sense that ANY new GET route
+would trip them -- none is a regression in this slice's own logic. `test_rendimiento.py`, `test_web_entry.py` and
+`test_persona_fuga.py` (all three IN `touches:`) each needed and got a one-entry fix (their own census/ceiling
+tables) and are confirmed green on the final tree.
+
+**Price-table finding** (ruling 2b): `body/agente/precios.py` seeds `precio_modelo` from `precios.json` via
+`INSERT OR IGNORE`; an operator setting a price "by hand" today would insert into the exact same table with no
+distinguishing column, so `precio_fuente` can only ever read `"tabla"`, `"sin_precio"` or `"mixto"` in this codebase
+-- `"configuracion"` is reserved for a future operator-price mechanism that does not exist yet.
+
+**Open follow-ups** (named, not built, per the spec): `BODY-AGENTE-USO-RETENCION-1` -- usage rows outlive a
+person's deletion today only in intent, not in code (`body/privacidad.py`'s `delete_person` still removes
+`uso_agente` rows with everything else); fixing it needs a `body/db.py` schema change (Tier 1), so it is
+investigate-first, not this slice. The `BODY_ADMIN_TOKEN` hand step: set it on the host's environment
+(`deploy/host/body.env.example` -> `/srv/duna/env/body.env`) and give the console's own server-side environment the
+same value as Body's admin token.
+
+No health figure, password, token or key value appears above or in any commit on this branch. No network reached;
+every test uses invented data, the demo provider, or hand-built rows.
+
+**Leftover, named rather than removed**: a 0-byte `scratch_chunks.json` was accidentally created at the repository
+root by an early planning command (a Python `open(..., "w")` with a `.replace()` call that reduced to the bare
+filename) and is untracked. No granted git verb removes an untracked file (`rm`, `git clean -fd` and the
+`git rm`-on-an-untracked-path shortcuts are all either unavailable or inapplicable), so per this dispatch's own
+rule it is left in place rather than removed through a non-git workaround, and named here.
+
+`main` untouched. `git status --porcelain` shows every modified/new file named above as the diff, plus the one
+untracked `scratch_chunks.json` named above; nothing else.
+
+**Commits**: on `feat/body-agente-uso-admin-1`. No merge commit -- BLOCKED, not merged.
