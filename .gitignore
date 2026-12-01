@@ -13,3 +13,5 @@ design/**/*.jpeg
 design/**/*.png
 design/**/*.webp
 design/**/*.heic
+# worker gate output and scratch (the dispatcher's prompt names this directory)
+.gate-out/
