@@ -40057,3 +40057,101 @@ four guard fixes). Merged into `main` with `--no-ff`; merge sha recorded on the 
 merge. `git status --porcelain` empty.
 
 Merge sha: `879d38ecccf2353d83642804a0fc57b8ab7ac3f8`.
+
+## BODY-AGENTE-ADJUNTOS-1 -- continuation (first worker's session cut off before any commit): images in chat, rulings A-C applied (BLOCKED, not merged)
+
+Carlos, 30 Nov, relayed by the desk: "about the AI agent, we have to equalize the body agent with the other Apps
+ones, same capabilities, multi-provider and so on." Floor item 7 of Main's agent-capabilities-v1 amendment 8 (the
+parity floor, Main commit `4e11631b`): images attached in the chat, size-capped, passed as the image block the
+provider client already maps for all three providers (`body/agente/cliente.py:22`, untouched -- Tier 1, not in this
+slice's `touches:`).
+
+**Inherited build** (the first worker's session ended before it could commit, 16 uncommitted paths handed to this
+continuation, one new). `/asistente/preguntar` (`body/rutas/asistente.py`) takes an optional `imagenes:
+[{media_type, datos_b64}]`, server-validated regardless of the client (ruling 1): JPEG/PNG/WebP only (415), at most
+3 (422), each at most `MAX_IMAGEN_BYTES = 1_000_000` decoded bytes (413); the 1-char floor on `pregunta` relaxes only
+while at least one image is attached. Stored as a "texto" block followed by the "imagen" blocks, in that order, in
+the SAME `mensaje_agente` row the conversation already uses -- no schema change -- so `historial()` resends them on
+a later turn and the model still sees the photo. `agente_conversacion.historial()` now also carries each entry's own
+message id, read by `GET /asistente/adjunto/{mensaje_id}/{n}` (ownership-checked, 404 for another person's message or
+a bad index, served with `Cache-Control: private` and `X-Content-Type-Options: nosniff`, never a `data:` URL once
+stored -- a live pre-send thumbnail may still use one). The four strings (ruling 6, the orchestrator's own approval):
+es "Adjuntar imagen"/"Quitar imagen"/"La imagen es demasiado grande, incluso reducida."/"Hasta 3 imágenes por
+pregunta."; en "Attach image"/"Remove image"/"The image is too large, even reduced."/"Up to 3 images per question."
+Census entries for the new route, one each, already in `tests/test_agente_registro.py` (`ROUTE_TOOL`, not an agent
+tool), `tests/test_estados_vacios.py`/`tests/test_estados_vacios_hosted.py` (skipped -- the route's own `n: int` path
+param 422s on a missing substitution before the route body runs, unlike `conversacion_id: str`'s clean 404, so it is
+excluded the same way its sibling already is), `tests/test_persona_fuga.py` (own-image 200, foreign-message and
+bad-index 404, inside the existing cross-person sweep) and `tests/test_rendimiento.py` (measured 9 statements, ceil
+to 12). `tests/test_privacidad.py` gained `AgenteAdjuntoExportDeleteTest`: the image's own base64 bytes travel with
+export and are gone after delete (ruling 4 -- an attached image is the person's own act, sent to their own chosen
+provider, never gated by `nivel_datos`; `body/privacidad.py` needed no change, since `mensaje_agente.contenido_json`
+already exports/deletes as a whole). One `uso_agente` row per question regardless of image count (ruling 5),
+confirmed in `tests/test_agente_adjuntos.py`'s own `UnaFilaDeUsoTest` -- `body/demo.py` needed no change. All of this
+verified against `tests/test_agente_adjuntos.py` (new, 24 tests from the first worker: `ValidarImagenesUnitTest`,
+`FloorRelaxationTest`, `AlmacenadoYReenviadoTest`, `UnaFilaDeUsoTest`, `AdjuntoRouteTest`, `CuatroCadenasI18nTest`).
+
+**Ruling A (the continuation), one shared downscale.** The first worker had copied BODY-ETIQUETA-FOTO-1's own
+canvas re-encode into `assistant.js` as a second, private `window.bodyReencodeImagen`, leaving `etiqueta_foto.js`'s
+own `bodyEtiquetaReencode` as a drifting first copy. Moved the ONE implementation (MAX_LADO_PX=1568, CALIDAD=0.85,
+unchanged) into a new `body/static/imagen_reducir.js`; `assistant.js` and `etiqueta_foto.js` now both call
+`window.bodyReencodeImagen` and neither keeps a private copy. Both pages load the shared file from their own
+template -- `base.html`'s assistant block (before `assistant.js`) and `comida_productos.html` (before
+`etiqueta_foto.js`) -- `defer` keeping execution order. `docs/DESIGN.md`'s own paragraph (rule 32) corrected to match
+(it had said "kept as its own copy", which this ruling explicitly overturns). No CSP or static-asset guard outside
+`touches:` names scripts (`tests/test_seguridad.py`'s `StaticUrlScriptsExistTest` and `tests/test_static_version.py`
+are both generic existence/hash checks, not a fixed filename list), so no STOP was needed here. Three new tests added
+(`tests/test_agente_adjuntos.py`'s `DownscaleCompartidoTest`, `tests/test_etiqueta_foto.py`'s own page-order test)
+confirming neither file keeps `MAX_LADO_PX` any more and the shared script loads first on both pages.
+
+**Ruling B, the remove button's own 44px target.** `.asis-adjunto-quitar` (a 20x20px drawn circle, unchanged) gets
+the same borderless inset-`::before` hit-area pattern `tests/test_tap_44.py` already documents for `.boxbtn`/
+`.foot a`/`.month-row` (DESIGN rule 11) -- 12px inset each side (20+12+12=44). Added to both comma-lists in
+`body/static/body.css`; `tests/test_tap_44.py` extended from three to four selectors (its own non-vacuous test
+renamed to say so) plus two new tests (the inset itself, and that the original 20x20/`border-radius:50%` box is
+untouched). `tests/test_pulido_1.py`'s own `.asis-icon-btn` assertion (a different, unrelated 44px pattern) was not
+disturbed.
+
+**Ruling C, the demo provider.** Accepted as the first worker left it: `body/agente/cliente.py` (Tier 1, not
+touched) short-circuits ANY message whose latest round carries an "imagen" block straight to the fixed
+`crear_producto` demo answer (`cliente.py:422-428`), the same path the food-label upload already used -- so in demo
+mode an image attached in chat gets that existing label-flow answer rather than a dedicated "received N images"
+sentence. The orchestrator queues the dedicated sentence as its own Tier 1 slice.
+
+**BLOCKED -- not merged.** The WHOLE gate (below) found ONE failure, outside this slice's `touches:`:
+
+`tests/test_get_sin_escritura.py::GetRoutesWriteNothingTest::test_every_get_route_leaves_the_database_unchanged`
+sweeps every GET route with one populated database, filling each `{param}` in the route's path from a fixed `ids`
+dict (`_seed()`, lines 57-81) via `_fill()` (lines 100-101, `path.format(**ids)`). The new
+`/asistente/adjunto/{mensaje_id}/{n}` needs `ids["mensaje_id"]` and `ids["n"]`; `_seed()` has neither, so the sweep
+raises `KeyError: 'mensaje_id'` at line 121 (`path = _fill(route.path, ids)`) before it ever reaches this route. The
+fix is mechanical and already has two precedents ON THIS SAME BRANCH -- `tests/test_rendimiento.py`'s and
+`tests/test_persona_fuga.py`'s own `_seed()` fixtures (both IN `touches:`) each got one extra `agregar_mensaje(...,
+[{"tipo": "texto", ...}, {"tipo": "imagen", ...}])` call plus the resulting message id added to their own `ids`
+dict/fixture -- but `tests/test_get_sin_escritura.py` is not in this slice's `touches:`, so per this dispatch's own
+rule ("a red whose fix needs a file outside touches -> STOP BLOCKED naming it and the line") this slice stops here
+rather than widening its own scope. **The one file the next slice needs added to its `touches:`**:
+`tests/test_get_sin_escritura.py` (the `_seed()`/`ids`/`_fill()` lines named above).
+
+**Gate**, full, on the final tree, run in 21 chunks of `.venv/Scripts/python.exe -m unittest discover tests -p
+"test_<pattern>.py" -t .` (one chunk per starting letter present among the 273 modules, `test_garmin_*` split into
+three sub-chunks and the rest of `test_g*` run separately, per the dispatch's own "about 5 for test_garmin_*" rule),
+each inside one foreground call (five chunks -- `d`, non-garmin `g`, `p`, and two polled-to-completion garmin/guard
+runs during targeted testing -- exceeded 600s and were auto-backgrounded by the harness, then read to completion).
+273 modules (272 + this slice's own new `tests/test_agente_adjuntos.py`); 6705 tests total
+(680+113+582+430+470+40+60+118+35+178+748+85+227+536+123+1+1079+185+319+563+129+4), reconciling exactly with
+6673 + 32 new tests this slice adds (27 in `tests/test_agente_adjuntos.py`, 2 in `tests/test_privacidad.py`, 1 in
+`tests/test_etiqueta_foto.py`, 2 in `tests/test_tap_44.py`); exactly 1 failure, the one named above, nowhere else.
+Every module this slice's `touches:` names (`test_asistente_panel`, `test_agente_bucle`, `test_agente_proveedores`,
+`test_agente_conformidad`, `test_persona_fuga`, `test_privacidad`, `test_etiqueta_foto`, `test_web_entry`,
+`test_seguridad`, `test_rendimiento`, `test_i18n_paridad`, `test_registro_tu`, `test_accesibilidad`,
+`test_agente_registro`, `test_estados_vacios`, `test_estados_vacios_hosted`, `test_tap_44`, `test_pulido_1`) is green.
+The three named guards (`test_host_import`, `test_deploy_host`, `test_guardia_parches`) are green.
+
+No health figure, password, token or key value appears above or in any commit on this branch. No network reached;
+every test uses invented demo data (a tiny invented PNG) or the demo provider.
+
+`main` untouched. `git status --porcelain` empty (everything named above is committed on the branch).
+
+**Commits** on `feat/body-agente-adjuntos-1`: `c97ce42` (inherited build + rulings A and B). No merge commit --
+BLOCKED, not merged, branch not deleted.
