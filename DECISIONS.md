@@ -39622,3 +39622,7 @@ reconciled against an independent collect-only count of 6561 (`unittest.TestLoad
 without running) -- the chunks' own "Ran N tests" counts sum to exactly 6561. Every chunk OK.
 
 Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-giro-solo-3d-2` deleted.
+
+Merged `--no-ff` into `main` at `3251e439dab96a5b97f3389098363bb796a84c99`; merge tree
+`7d7a067581ed44700a3f37f8d3e245377788d4ec` equals the branch tip's own tree, proving the merge carried the
+diff with no changes. `feat/body-giro-solo-3d-2` deleted.
