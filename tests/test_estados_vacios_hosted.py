@@ -65,6 +65,10 @@ _HOSTED_ONLY_CAN_200 = {"/garmin", "/ajustes/dispositivos", "/privacidad/consent
 
 
 def _expected_hosted(path: str, *, signed_in: bool, consented: bool, turnos_on: bool) -> set:
+    if path == "/admin/usage/daily":
+        # Same as the local sweep: BODY_ADMIN_TOKEN is never set here, so the route answers
+        # 503 before it ever looks at a session or a person -- whoever is signed in.
+        return {503}
     if path in _NO_IDENTITY_200:
         return {200}
     if path in _NO_IDENTITY_303:
