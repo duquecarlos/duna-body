@@ -39686,3 +39686,10 @@ of 15 for the 251 ordinary modules, 4 chunks of <=5 for the 18 `test_garmin_*`/`
 `test_backup`/`test_deploy_host`/`test_importar_garmin`/`test_persona_garmin`/`test_estados_vacios_hosted`
 modules), reconciled against an independent collect-only count of 6590 (`unittest.TestLoader().discover(...)`,
 counted without running) -- the chunks' own "Ran N tests" counts sum to exactly 6590. Every chunk OK.
+
+Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-plan-checkpoint-referencia-1`
+deleted.
+
+Merged `--no-ff` into `main` at `4d7e167a9091447def4bc2f4243048fefae1c521`; merge tree
+`802441b777e10d41f994942ca922268b53a0541b` equals the branch tip's own tree, proving the merge carried the
+diff with no changes. `feat/body-plan-checkpoint-referencia-1` deleted.
