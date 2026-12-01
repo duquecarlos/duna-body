@@ -40155,3 +40155,11 @@ every test uses invented demo data (a tiny invented PNG) or the demo provider.
 
 **Commits** on `feat/body-agente-adjuntos-1`: `c97ce42` (inherited build + rulings A and B). No merge commit --
 BLOCKED, not merged, branch not deleted.
+
+**Open follow-ups, named, not built:** `BODY-AGENTE-ADJUNTOS-1-GET-SWEEP-1` -- the one `touches:` gap named above
+(`tests/test_get_sin_escritura.py`'s `_seed()`/`ids`/`_fill()`), the blocker itself, for whichever slice re-attempts
+this merge. `BODY-AGENTE-ADJUNTOS-1-DEMO-N-IMAGENES-1` -- ruling C's own dedicated "received N images" demo sentence,
+queued by the orchestrator as its own Tier 1 slice (`body/agente/cliente.py`). `BODY-AGENTE-ADJUNTOS-1-OTROS-ADJUNTOS-1`
+-- whether to accept other attachment types (PDF, etc.) is a product question for Carlos, not decided here. Hogar's
+own copy of this agent needs the same parity change once this slice lands; the orchestrator posts it to the hub
+per `para_productos`.
