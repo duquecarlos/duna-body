@@ -39796,3 +39796,7 @@ sum of the 29 chunk counts matches the floor the spec's own investigation record
 chunked run against that figure.
 
 Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-musculo-19-1` deleted.
+
+Merged `--no-ff` into `main` at `e01df14255ff93aba32a4f5078971d2089259b11`; merge tree
+`ab834cbb931f3027f43f1ddef2f6512672090f39` equals the branch tip's own tree, proving the merge carried the diff
+with no changes. `feat/body-musculo-19-1` deleted.
