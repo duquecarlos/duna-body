@@ -40163,3 +40163,38 @@ queued by the orchestrator as its own Tier 1 slice (`body/agente/cliente.py`). `
 -- whether to accept other attachment types (PDF, etc.) is a product question for Carlos, not decided here. Hogar's
 own copy of this agent needs the same parity change once this slice lands; the orchestrator posts it to the hub
 per `para_productos`.
+
+## BODY-AGENTE-ADJUNTOS-1.W -- second continuation: the GET-sweep fixture gap, merged
+
+Starts from `427c97a` (the prior continuation's own last ledger line) as it stands; no rebuild. The whole gate's
+only red, named above (`BODY-AGENTE-ADJUNTOS-1-GET-SWEEP-1`), was this fixture gap and nothing else:
+`tests/test_get_sin_escritura.py`'s `_seed()` had no `ids["mensaje_id"]`/`ids["n"]` for the new
+`/asistente/adjunto/{mensaje_id}/{n}`, so `_fill()`'s `path.format(**ids)` raised `KeyError: 'mensaje_id'` before
+the sweep ever reached the route. Fixed the same mechanical way `tests/test_rendimiento.py` and
+`tests/test_persona_fuga.py` already did on this branch: one extra `agente_conversacion.agregar_mensaje(...,
+[{"tipo": "texto", ...}, {"tipo": "imagen", ...}])` call in `_seed()`, the resulting message id read back and added
+to the returned `ids` dict (`mensaje_id`, `n: 0`). No other assertion in the file changed; the sweep still asserts a
+GET writes nothing, and now actually exercises the new route instead of erroring before it. The other three
+route-walking files this continuation's `touches:` named (`tests/test_guardia_parches.py`,
+`tests/test_tutoriales_catalogo.py`, `tests/test_conexiones_cerradas.py`) and `tests/_rutas.py` itself were all
+already green and needed no change.
+
+**Gate**, full, on the final tree, `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 28 foreground
+chunks (10 modules per chunk, 5 for `test_garmin_*`/`test_host_*`, one chunk auto-backgrounded past the 600s cap and
+read to completion): 273 modules, 6705 tests, all green, zero failures -- the one prior red is gone and no other
+module turned red. Reconciles exactly with the prior continuation's own 273/6705 figure (that run counted the
+KeyError error as one test "run", same as this run counts it as one test passed).
+
+Touched modules besides the fixture itself (`test_rendimiento`, `test_persona_fuga`, `test_privacidad`,
+`test_etiqueta_foto`, `test_i18n_paridad`, `test_tap_44`, `test_seguridad`, `test_web_entry`, `test_agente_registro`,
+`test_estados_vacios`, `test_estados_vacios_hosted`, `test_pulido_1`, `test_agente_adjuntos`) are all green, carried
+over unchanged from the inherited build.
+
+**The measured history size ruling 2 asked for** (invented bytes only, never real data): one turn with 2000 chars
+of text plus 3 images each at the server's own cap (`MAX_IMAGEN_BYTES = 1_000_000` decoded) serialises to about
+4,002,227 bytes (~3.9 MB) of `contenido_json` -- base64 inflates each capped image to roughly 1,333,399 JSON bytes
+including its block's own keys, times three, plus the text block. `historial()` resends this whole row on every
+later turn in the same conversation. This slice does not cap history, per the ruling; it is named here as the size
+the ruling asked to have measured, not acted on.
+
+Merged `--no-ff` into `main`; merge sha on the next line. Branch deleted. `git status --porcelain` empty.
