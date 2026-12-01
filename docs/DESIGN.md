@@ -264,6 +264,14 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     brain (cerebro) stays its own separate 2D card beside the spin, because the spin's own nervios layer has no
     brain asset yet -- until BODY-GIRO-SISTEMAS-1 gives the nervous system a 3D layer, this is the only 2D figure
     left in the app.*
+29. **One exercise->muscle table, read the same way for every set** (BODY-MUSCULO-19-1, Carlos 30 Nov, relayed by
+    the Personal desk: "What about body and muscles painting in the avatar? ... We should use that muscle
+    individualization to later offers exercises or workout focused on those, and obviously to keep track carefully
+    of the workouts"). *Muscle load always comes from one versioned table (`anatomia.EJERCICIO_REGIONES`), never a
+    per-vocabulary guess: a primary mover counts a full set, a secondary one half, for both a watch set's raw
+    Garmin category and a person's own hand-typed one. An exercise Body cannot place lights no muscle and is
+    counted as unmapped (`musculo.categorias_sin_mapa`), never silently guessed at -- the same honest-gap rule
+    (rule 6) applied to a vocabulary gap instead of a missing reading.*
 
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with

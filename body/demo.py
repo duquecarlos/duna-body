@@ -241,7 +241,11 @@ class _SetData:
 _SESION_FUERZA_TITULO = _ENTRENO_WATCH_TITULO
 _SESION_BASKET_TITULO = {"es": "Baloncesto", "en": "Basketball"}
 _SESION_FUERZA_EJERCICIOS = {"es": ["press banca", "sentadilla"], "en": ["bench press", "squat"]}
-_SESION_FUERZA_CATEGORIAS = ["pecho", "pierna"]
+# BODY-MUSCULO-19-1 ruling 5: Garmin's own FIT exercise categories (anatomia.EJERCICIO_REGIONES'
+# own keys), not anatomia.CATEGORIA_ENUM words -- this is the WATCH session's own garmin_category,
+# so the demo exercises the real watch path (BODY-MUSCULO-INDIVIDUAL-1-INV's own bug: a watch set's
+# raw category never matched the old CATEGORIA_GRUPOS, keyed only by the ten CATEGORIA_ENUM words).
+_SESION_FUERZA_CATEGORIAS = ["BENCH_PRESS", "SQUAT"]
 # Per set (8, in order): reps, weight_kg, duration_s, rest_after_s (None on the last -- no rest
 # after a session's own final set), the HR peak this set's own window reaches, and the HR this
 # session settles to by the end of the rest that follows (the "valley" the drop is measured
@@ -389,8 +393,12 @@ def _seed_entreno_vista_sesion_detalle(conn, db, dia_fuerza: str, person_id: int
         for s in sets
     ])
     corregido = sets[_SESION_FUERZA_SET_CORREGIDO]
+    # BODY-MUSCULO-19-1 ruling 5: the correction carries a CATEGORIA_ENUM word ("pecho"), never the
+    # watch's own raw Garmin code -- a person's correction always speaks the manual vocabulary
+    # (body/agente/herramientas.py's own `_categoria_entreno`), the same as the lesion correction
+    # `_seed_periodo` writes below.
     db.correct_exercise_set(conn, person_id, "garmin", sid_fuerza, _SESION_FUERZA_SET_CORREGIDO + 1,
-                             exercise=corregido["exercise"], category=corregido["category"],
+                             exercise=corregido["exercise"], category="pecho",
                              reps=corregido["reps"] - 2, weight_kg=corregido["weight_kg"])
     db.set_series_excluida(conn, person_id, "garmin", sid_fuerza, _SESION_FUERZA_SET_EXCLUIDO + 1, True)
 

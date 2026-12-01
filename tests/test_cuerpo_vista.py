@@ -92,14 +92,17 @@ class AnatomiaDataTest(unittest.TestCase):
                            "cardio", "movilidad", "otro"))
 
     def test_categoria_grupos_is_data(self):
+        # BODY-MUSCULO-19-1 ruling 1: CATEGORIA_GRUPOS is now DERIVED from anatomia.EJERCICIO_
+        # REGIONES (the regions with weight > 0) -- "espalda" and "brazo" widen to their own
+        # secondary movers, "core" now includes its own secondary mover too.
         self.assertEqual(anatomia.CATEGORIA_GRUPOS["pierna"], frozenset({"cuadriceps", "isquios"}))
         self.assertEqual(anatomia.CATEGORIA_GRUPOS["gluteo"], frozenset({"gluteos"}))
         self.assertEqual(anatomia.CATEGORIA_GRUPOS["espalda"],
-                          frozenset({"dorsales", "espalda_alta", "deltoides_post"}))
+                          frozenset({"dorsales", "espalda_alta", "deltoides_post", "lumbares"}))
         self.assertEqual(anatomia.CATEGORIA_GRUPOS["pecho"], frozenset({"pecho"}))
         self.assertEqual(anatomia.CATEGORIA_GRUPOS["hombro"], frozenset({"hombros"}))
-        self.assertEqual(anatomia.CATEGORIA_GRUPOS["brazo"], frozenset({"biceps"}))
-        self.assertEqual(anatomia.CATEGORIA_GRUPOS["core"], frozenset({"abdomen"}))
+        self.assertEqual(anatomia.CATEGORIA_GRUPOS["brazo"], frozenset({"biceps", "triceps", "antebrazos"}))
+        self.assertEqual(anatomia.CATEGORIA_GRUPOS["core"], frozenset({"abdomen", "oblicuos"}))
         for sin_grupo in ("cardio", "movilidad", "otro"):
             self.assertNotIn(sin_grupo, anatomia.CATEGORIA_GRUPOS, f"{sin_grupo!r} lights nothing by design")
 

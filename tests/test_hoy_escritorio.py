@@ -91,7 +91,9 @@ class EntrenadoPendienteGlowTest(unittest.TestCase):
         _use(pid)
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("Entrenado hoy: bíceps, dorsales, espalda alta y deltoides posteriores.", r.text)
+        self.assertIn(
+            "Entrenado hoy: bíceps, antebrazos, dorsales, espalda alta, deltoides posteriores, "
+            "tríceps y lumbares.", r.text)
         self.assertNotIn("Por venir", r.text)
 
     def test_plan_pierna_not_trained_shows_dashed_and_planned_only_caption(self):
@@ -112,7 +114,7 @@ class EntrenadoPendienteGlowTest(unittest.TestCase):
         _use(pid)
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("Entrenado hoy: dorsales, espalda alta y deltoides posteriores.", r.text)
+        self.assertIn("Entrenado hoy: dorsales, espalda alta, deltoides posteriores y lumbares.", r.text)
         self.assertNotIn("Por venir", r.text)
 
     def test_trained_plus_pending_caption_both_languages(self):
@@ -124,7 +126,7 @@ class EntrenadoPendienteGlowTest(unittest.TestCase):
         _use(pid_es)
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("Entrenado hoy: dorsales, espalda alta y deltoides posteriores. "
+        self.assertIn("Entrenado hoy: dorsales, espalda alta, deltoides posteriores y lumbares. "
                        "Por venir: cuádriceps y isquiotibiales.", r.text)
 
         conn2 = _reset_db(self)
@@ -146,7 +148,7 @@ class EntrenadoPendienteGlowTest(unittest.TestCase):
         _use(pid_en)
         r2 = client.get("/")
         self.assertEqual(r2.status_code, 200)
-        self.assertIn("Trained today: lats, upper back, and rear delts. "
+        self.assertIn("Trained today: lats, upper back, rear delts, and lower back. "
                       "Still to come: quads and hamstrings.", r2.text)
 
     def test_done_plan_contributes_no_pending_group(self):

@@ -36,9 +36,11 @@ GIRO_REGIONES: tuple[str | None, ...] = (
     "cuadriceps", "aductores", "isquios", "gemelos", "tibiales",
 )
 
-# The 10 of GIRO_REGIONES' 19 muscles body.musculo.compute actually tracks (musculo-v1) -- the
-# same `anatomia.REGIONES` muscle claves, read from there rather than retyped (ruling 5 / ruling 9:
-# "a region musculo-v1 does not track"). The other 9 get "no_medido" below.
+# BODY-MUSCULO-19-1 ruling 2: every one of GIRO_REGIONES' 19 muscles is now a `body.musculo.compute`
+# region -- the same `anatomia.REGIONES` muscle claves, read from there rather than retyped (ruling
+# 5 / ruling 9). Before this slice only 10 of the 19 were tracked and the other 9 always read
+# "no_medido" below; nothing returns that word for a muscle any more (it stays in the vocabulary --
+# ColoresTest/EtiquetasTest still carry it -- for a muscle a future model version might drop).
 _MODELADAS: frozenset[str] = frozenset(r["clave"] for r in anatomia.REGIONES if r["tipo"] == "musculo")
 
 # The six layers, file-prefix order -- the muscle layer's own file/data-capa prefix is "giro" (the
@@ -82,11 +84,11 @@ def _vista_mas_cercana(indice: int) -> str:
 
 def construir_estados(estados_modelo: dict[str, str]) -> dict[str, str]:
     """Ruling 5: one state per GIRO_REGIONES muscle (18 of them -- index 0 is skipped, it names
-    none) -- musculo.compute's own word for the 10 it tracks (`estados_modelo`, the SAME dict
-    body/rutas/hoy.py already built once for the 2D view, never a second `musculo.compute` call),
-    "no_medido" for the other 9. Never "sin_datos" for an untracked region -- that would read as
-    "Body measured this and found nothing", which is false; "no_medido" says Body does not measure
-    it yet."""
+    none) -- musculo.compute's own word for each (`estados_modelo`, the SAME dict body/rutas/hoy.py
+    already built once for the 2D view, never a second `musculo.compute` call). BODY-MUSCULO-19-1:
+    every GIRO_REGIONES muscle is now in `_MODELADAS`, so "no_medido" never fires in practice any
+    more -- it stays below for a muscle a future model version might drop from tracking, the same
+    reason COLORES/ColoresTest/EtiquetasTest still carry the word."""
     return {clave: (estados_modelo.get(clave, "sin_datos") if clave in _MODELADAS else "no_medido")
             for clave in GIRO_REGIONES if clave is not None}
 

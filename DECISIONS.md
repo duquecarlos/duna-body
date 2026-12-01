@@ -39729,3 +39729,70 @@ Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-gate-o
 Merged `--no-ff` into `main` at `82922b6484ff7e7835fd0cee47c3040f409353de`; merge tree
 `4e3996b79198a5d807eb767a9fcc9bce13bc05a9` equals the branch tip's own tree, proving the merge carried the
 diff with no changes. `feat/body-gate-out-ignore-1` deleted.
+
+## BODY-MUSCULO-19-1 / BODY-MUSCULO-19-1.W -- one exercise->muscle table, read by watch and manual sets alike
+
+Surface: Carlos, 30 Nov, relayed by the desk: *"What about body and muscles painting in the avatar? ... We should
+use that muscle individualization to later offers exercises or workout focused on those, and obviously to keep
+track carefully of the workouts."* BODY-MUSCULO-INDIVIDUAL-1-INV measured two bugs. (1) A watch strength set lit
+NO muscle at all: `db.save_exercise_sets` stores `garmin_category` verbatim from Garmin's own FIT exercise
+vocabulary (`exercises[].category`), but `musculo.series_por_dia` looked it up in `anatomia.CATEGORIA_GRUPOS`,
+keyed only by Body's ten Spanish `CATEGORIA_ENUM` words -- no translation existed anywhere on the sync path. Demo
+and tests hid the bug: `body/demo.py` and `tests/test_musculo.py` seeded `CATEGORIA_ENUM` words AS
+`garmin_category`, something a real watch sync never does. Only manual/corrected sets and set-less cardio
+activities ever lit a muscle. (2) The 3D figure (`body/giro.py` `GIRO_REGIONES`) carries 19 muscle regions, but
+Body judged only the 10 `anatomia.REGIONES` already had -- triceps, antebrazos, oblicuos, trapecio, cuello,
+lumbares, aductores, gemelos, tibiales always read `no_medido`.
+
+**Ruling 1.** One table, `body/anatomia.py` `EJERCICIO_REGIONES`, version `ejercicio-regiones-v1`: normalized
+category key -> {region: weight}, 1.0 primary mover (a set counts a full set), 0.5 secondary. Normalization
+(`normalizar_categoria`): strip, lower-case, runs of spaces/hyphens -> `_`, so Garmin's `BENCH_PRESS` and a
+hand-typed "bench press" both read `bench_press`. Every Garmin FIT category from the spec is a key, including
+`cardio`, `run`, `warm_up`, `total_body`, `unknown` with an EMPTY map (known, lights nothing, never guessed); every
+`CATEGORIA_ENUM` word is a key too (`core` shares Garmin's own `core` entry). `CATEGORIA_GRUPOS` is now DERIVED
+from the table (every region with weight > 0) -- its readers (`anatomia.grupos_de_categorias`,
+`rutas/asistente.py`, `rutas/hoy.py`) needed no change, since they already read `CATEGORIA_GRUPOS` by name.
+
+**Ruling 2.** `anatomia.REGIONES` gains the 9 muscles `giro.py`'s `GIRO_REGIONES` always named but no screen ever
+judged (triceps, lumbares, trapecio, gemelos, antebrazos, oblicuos, cuello, aductores, tibiales), each with a
+`lado` placed from `giro.py`'s own view; `GRUPOS_ORDEN` lists all 19, front then back. No 2D-anchor reader of
+`REGIONES`/`GRUPOS_ORDEN` remained (BODY-GIRO-SOLO-3D-2 already retired them), so no STOP was needed there.
+`giro._MODELADAS` now covers every `GIRO_REGIONES` muscle; `no_medido` stays in the vocabulary but nothing returns
+it for a muscle any more. The 9 new `cuerpo.grupo.<clave>` i18n strings are the SAME words (case aside) as their
+existing `cuerpo.giro.region.<clave>` strings, in both es and en -- the only new customer-facing bytes this slice
+adds, pre-approved by ORCH-CARLOS-DELEGATES-TIER-1-1.
+
+**Ruling 3.** `musculo.series_por_dia` reads `person_category` when corrected, else `garmin_category`, normalizes
+it, sums each region's weight as a float. `VERSION` bumped to `musculo-v4`, `VERSION_VENTANA` to
+`musculo-ventana-v2`; MODELO's thresholds unchanged. `horizonte.validar_region_musculo` and
+`proponer_meta_musculo`'s region enum now accept all 19.
+
+**Ruling 4.** `musculo.categorias_sin_mapa(conn, person_id, desde, hasta)` returns each normalized category on an
+active, not-excluded set in range that is NOT a table key, with its set count -- category names and counts only.
+`body/musculo_diagnostico.py` (new file) is a read-only CLI printing, per person, every distinct normalized
+category with its set count and whether it is mapped/unmapped/known-empty.
+
+**Ruling 5.** `demo.py`'s strength sessions now seed Garmin FIT names (`BENCH_PRESS`, `SQUAT`, `ROW`,
+`TRICEPS_EXTENSION`, `CALF_RAISE`) as `garmin_category`, exercising the watch path the demo always claimed to
+cover; one manual set keeps a `CATEGORIA_ENUM` `person_category`. `tests/test_musculo_19.py` (new file) covers the
+watch-category translation, normalization, the unmapped-vs-known-empty split, person_category precedence, and
+that all 19 regions get a state.
+
+**The caption ruling (ORCH-CARLOS-DELEGATES-TIER-1-1, this .W continuation).** Hoy's own "Entrenado hoy: ..." /
+"Por venir: ..." caption (`body/rutas/hoy.py` `_cuerpo_hoy_ctx`) follows THE SAME `EJERCICIO_REGIONES` table as the
+figure -- there is one derivation, no second, narrower "primary movers only" list: what the caption names is what
+glows. So a logged "espalda" set now names dorsales, espalda alta, deltoides posteriores AND lumbares (not just the
+first three), and "brazo" now also names antebrazos. This widened four caption assertions in
+`tests/test_hoy_escritorio.py`'s `EntrenadoPendienteGlowTest` that asserted the narrower pre-table wording; every
+added region name was verified against the table and `anatomia.grupos_ordenados`'s own order before editing the
+assertion, not copied from the page's rendered output. No region name needed a new string (ruling 2 above already
+added them). No other assertion in that file, and no file outside `touches:`, needed a change.
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+**Gate**: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 29 chunks of ~10 modules (5 for
+`test_garmin_*`/`test_host_*`) across separate foreground calls -- 270 modules, 6612 tests, all green. The 6612
+sum of the 29 chunk counts matches the floor the spec's own investigation recorded for this tree, reconciling the
+chunked run against that figure.
+
+Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-musculo-19-1` deleted.
