@@ -5,6 +5,9 @@
 (function () {
   "use strict";
 
+  // BODY-AGENTE-ADJUNTOS-1 ruling A: the downscale itself is body/static/imagen_reducir.js's own
+  // window.bodyReencodeImagen, loaded by base.html before this file -- this panel only calls it.
+
   var btnEl = document.getElementById("asis-btn");
   var panelEl = document.getElementById("asis-panel");
   if (!btnEl || !panelEl) return;
@@ -19,6 +22,10 @@
   var inputEl = document.getElementById("asis-input");
   var vozBtn = document.getElementById("asis-voz");
   var vozEstadoEl = document.getElementById("asis-voz-estado");
+  var adjuntarBtn = document.getElementById("asis-adjuntar");
+  var adjuntarInput = document.getElementById("asis-adjuntar-input");
+  var adjuntosEl = document.getElementById("asis-adjuntos");
+  var adjuntosEstadoEl = document.getElementById("asis-adjuntos-estado");
 
   var i18n = { herramientas: {}, errores: {} };
   try {
@@ -28,6 +35,7 @@
   i18n.herramientas = i18n.herramientas || {};
   i18n.errores = i18n.errores || {};
   i18n.voz = i18n.voz || {};
+  i18n.adjuntos = i18n.adjuntos || {};
   i18n.pensando = i18n.pensando || "…";
   i18n.como = i18n.como || "{n}|{n}";
   i18n.reintentar = i18n.reintentar || "";
@@ -372,7 +380,7 @@
     }
   }
 
-  function mostrarError(turno, codigo, pregunta) {
+  function mostrarError(turno, codigo, pregunta, imagenes) {
     var div = document.createElement("div");
     div.className = "asis-error";
     var msg = document.createElement("span");
@@ -383,7 +391,7 @@
     retry.textContent = i18n.reintentar;
     retry.addEventListener("click", function () {
       div.remove();
-      preguntar(pregunta);
+      preguntar(pregunta, imagenes);
     });
     div.appendChild(msg);
     div.appendChild(retry);
@@ -572,7 +580,87 @@
     return paso();
   }
 
-  function preguntar(pregunta) {
+  // ---- attaching images (BODY-AGENTE-ADJUNTOS-1): up to 3, each downscaled client-side by the
+  // shared window.bodyReencodeImagen before it ever counts against the cap -- the server re-checks
+  // every cap itself (ruling 1), this is only so a too-big photo never leaves the device at all. --
+  var MAX_IMAGENES = 3;
+  var MAX_BYTES_IMAGEN = 1000000;
+  var imagenesAdjuntas = [];
+  var pendientesAdjuntos = 0;
+
+  function mostrarAdjuntosEstado(texto) {
+    if (!adjuntosEstadoEl) return;
+    adjuntosEstadoEl.textContent = texto || "";
+    adjuntosEstadoEl.hidden = !texto;
+  }
+
+  function renderAdjuntos() {
+    if (!adjuntosEl) return;
+    adjuntosEl.textContent = "";
+    adjuntosEl.hidden = !imagenesAdjuntas.length;
+    imagenesAdjuntas.forEach(function (item, i) {
+      var div = document.createElement("div");
+      div.className = "asis-adjunto";
+      var img = document.createElement("img");
+      img.src = item.dataUrl;
+      img.alt = "";
+      var quitar = document.createElement("button");
+      quitar.type = "button";
+      quitar.className = "asis-adjunto-quitar";
+      quitar.setAttribute("aria-label", i18n.adjuntos.quitar || "");
+      quitar.textContent = "×";
+      quitar.addEventListener("click", function () {
+        imagenesAdjuntas.splice(i, 1);
+        renderAdjuntos();
+      });
+      div.appendChild(img);
+      div.appendChild(quitar);
+      adjuntosEl.appendChild(div);
+    });
+  }
+
+  function agregarArchivo(file) {
+    if (imagenesAdjuntas.length + pendientesAdjuntos >= MAX_IMAGENES) {
+      mostrarAdjuntosEstado(i18n.adjuntos.maximo || "");
+      return;
+    }
+    pendientesAdjuntos++;
+    window.bodyReencodeImagen(file, function (blob, dataUrl) {
+      pendientesAdjuntos--;
+      if (blob.size > MAX_BYTES_IMAGEN) {
+        mostrarAdjuntosEstado(i18n.adjuntos.muy_grande || "");
+        return;
+      }
+      if (imagenesAdjuntas.length >= MAX_IMAGENES) {
+        mostrarAdjuntosEstado(i18n.adjuntos.maximo || "");
+        return;
+      }
+      mostrarAdjuntosEstado("");
+      imagenesAdjuntas.push({ dataUrl: dataUrl, base64: dataUrl.split(",")[1] });
+      renderAdjuntos();
+    }, function () {
+      pendientesAdjuntos--;
+      mostrarAdjuntosEstado(i18n.adjuntos.muy_grande || "");
+    });
+  }
+
+  function limpiarAdjuntos() {
+    imagenesAdjuntas = [];
+    mostrarAdjuntosEstado("");
+    renderAdjuntos();
+  }
+
+  if (adjuntarBtn && adjuntarInput) {
+    adjuntarBtn.addEventListener("click", function () { adjuntarInput.click(); });
+    adjuntarInput.addEventListener("change", function () {
+      var archivos = Array.prototype.slice.call(adjuntarInput.files || []);
+      adjuntarInput.value = "";
+      archivos.forEach(agregarArchivo);
+    });
+  }
+
+  function preguntar(pregunta, imagenes) {
+    imagenes = imagenes || [];
     trabajando = true;
     actualizarDot();
     var turno = nuevoTurno(pregunta);
@@ -611,7 +699,7 @@
       } else if (nombre === "error") {
         huboError = true;
         turno.status.hidden = true;
-        mostrarError(turno.turno, datos.codigo, pregunta);
+        mostrarError(turno.turno, datos.codigo, pregunta, imagenes);
       }
     }
 
@@ -621,6 +709,7 @@
       credentials: "same-origin",
       body: JSON.stringify({
         pregunta: pregunta,
+        imagenes: imagenes.map(function (b64) { return { media_type: "image/jpeg", datos_b64: b64 }; }),
         conversacion_id: leerConversacionId(),
         lugar: location.pathname,
       }),
@@ -630,7 +719,7 @@
     }).catch(function () {
       if (!huboError) {
         turno.status.hidden = true;
-        mostrarError(turno.turno, "red", pregunta);
+        mostrarError(turno.turno, "red", pregunta, imagenes);
       }
     }).then(function () {
       trabajando = false;
@@ -742,9 +831,11 @@
     formEl.addEventListener("submit", function (e) {
       e.preventDefault();
       var texto = (inputEl.value || "").trim();
-      if (!texto) return;
+      if (!texto && !imagenesAdjuntas.length) return;
+      var imagenes = imagenesAdjuntas.map(function (item) { return item.base64; });
       inputEl.value = "";
-      preguntar(texto);
+      limpiarAdjuntos();
+      preguntar(texto, imagenes);
     });
   }
 
@@ -769,6 +860,17 @@
       q.className = "asis-msg-q";
       q.textContent = t.texto;
       turno.appendChild(q);
+      if (t.imagenes) {
+        var cargados = document.createElement("div");
+        cargados.className = "asis-adjuntos-cargados";
+        for (var i = 0; i < t.imagenes; i++) {
+          var img = document.createElement("img");
+          img.src = "/asistente/adjunto/" + t.mensaje_id + "/" + i;
+          img.alt = "";
+          cargados.appendChild(img);
+        }
+        turno.appendChild(cargados);
+      }
       contenedor.appendChild(turno);
       return turno;
     }

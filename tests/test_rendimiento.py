@@ -224,6 +224,9 @@ _CEILINGS = {
     "/api/hogar/turnos": 3,
     "/api/vida/semana": 3,
     "/asistente/conversacion/{conversacion_id}": 17,
+    # BODY-AGENTE-ADJUNTOS-1: comun._ctx's own person lookup plus the message row SELECT --
+    # measured 9, ceil(9 * 1.3) = 12.
+    "/asistente/adjunto/{mensaje_id}/{n}": 12,
     "/ayuda": 15,
     "/day/{day}": 81,
     # BODY-ENTRENO-VISTA-SESION-1: measured 12, ceil(12 * 1.3) = 16. BODY-PLAN-FASES-5
@@ -329,6 +332,12 @@ def _reset_db(tc: unittest.TestCase):
 # down a different branch, e.g. turnos.py's empty-cost-table state, with its own statement count).
 _ANCHOR = date(2026, 11, 20)
 
+# BODY-AGENTE-ADJUNTOS-1: a tiny invented PNG (1x1), never a real photo -- only this route's own
+# statement cost is under test here.
+_TINY_PNG_B64 = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUAIacCr8kAAAAASUVORK5CYII="
+)
+
 
 def _seed(conn) -> dict:
     """Same populated fixture as tests/test_get_sin_escritura.py's sweep, so every parameterised
@@ -342,6 +351,14 @@ def _seed(conn) -> dict:
     day = conn.execute(
         "SELECT day FROM daily_metric WHERE person_id = 1 ORDER BY day DESC LIMIT 1").fetchone()[0]
     conversacion_id = agente_conversacion.crear(conn, 1)
+    # BODY-AGENTE-ADJUNTOS-1: one attached image, so /asistente/adjunto/{mensaje_id}/{n}'s own real
+    # path (not a 404) is what this sweep measures.
+    agente_conversacion.agregar_mensaje(conn, conversacion_id, 1, "usuario",
+                                        [{"tipo": "texto", "texto": "ZZ-MENSAJE"},
+                                         {"tipo": "imagen", "media_type": "image/png", "datos_b64": _TINY_PNG_B64}])
+    mensaje_id = conn.execute(
+        "SELECT id FROM mensaje_agente WHERE conversacion_id = ? ORDER BY id DESC LIMIT 1", (conversacion_id,)
+    ).fetchone()[0]
     experiment_id = db.crear_experimento(
         conn, 1, "ZZ-EXPERIMENTO", ["resting_hr"], {"tipo": "dia"},
         {"turno_en": None, "turno_fuera": None, "excluir_tras_noche": False}, fecha_inicio=day)
@@ -367,7 +384,7 @@ def _seed(conn) -> dict:
         "SELECT id FROM practica WHERE person_id = 1 ORDER BY id LIMIT 1").fetchone()[0]
     conn.commit()
     return {"goal_id": goal_id, "day": day, "conversacion_id": conversacion_id, "experiment_id": experiment_id,
-            "source_id": source_id, "practica_id": practica_id}
+            "source_id": source_id, "practica_id": practica_id, "mensaje_id": mensaje_id, "n": 0}
 
 
 def _fill(path: str, ids: dict) -> str:

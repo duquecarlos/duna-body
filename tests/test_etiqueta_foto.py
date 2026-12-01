@@ -157,6 +157,15 @@ class AvisoYTarjetaTest(unittest.TestCase):
         self.assertIn("Body guarda solo las cifras que confirmes, nunca la foto", r.text)
         self.assertIn('id="etiqueta-input"', r.text)
 
+    def test_the_page_loads_the_shared_downscale_script_before_etiqueta_foto_js(self):
+        """BODY-AGENTE-ADJUNTOS-1 ruling A: the ONE downscale implementation lives in
+        body/static/imagen_reducir.js, loaded here (and by the assistant panel) rather than kept as
+        a private copy -- `defer` keeps execution order, so it must appear before etiqueta_foto.js."""
+        r = client.get("/comida/productos")
+        imagen_reducir_en = r.text.index("imagen_reducir.js")
+        etiqueta_foto_en = r.text.index("etiqueta_foto.js")
+        self.assertLess(imagen_reducir_en, etiqueta_foto_en)
+
     def test_confirm_card_shows_every_field_and_leaves_an_unread_one_empty(self):
         cid = agente_conversacion.crear(self.conn, 1)
         out = herramientas.ejecutar(

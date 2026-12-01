@@ -122,6 +122,12 @@
   'sin_soporte': t('asistente.voz.error.sin_soporte'),
   'permiso': t('asistente.voz.error.permiso'),
 } %}
+{% set asis_adjuntos = {
+  'adjuntar': t('asistente.adjuntar_imagen'),
+  'quitar': t('asistente.quitar_imagen'),
+  'muy_grande': t('asistente.imagen.muy_grande'),
+  'maximo': t('asistente.imagen.max'),
+} %}
 {% set asis_i18n = {
   'abrir': t('asistente.abrir'),
   'titulo': t('asistente.titulo'),
@@ -137,6 +143,7 @@
   'herramientas': asis_herramientas,
   'errores': asis_errores,
   'voz': asis_voz,
+  'adjuntos': asis_adjuntos,
 } %}
 <button id="asis-btn" class="asis-btn" type="button" aria-label="{{ t('asistente.abrir') }}"
         aria-haspopup="dialog" aria-controls="asis-panel" aria-expanded="false">
@@ -160,7 +167,13 @@
     </div>
   </header>
   <div id="asis-mensajes" class="asis-mensajes"></div>
+  <div id="asis-adjuntos" class="asis-adjuntos" hidden></div>
+  <p class="asis-adjuntos-estado hidden" id="asis-adjuntos-estado" role="status" aria-live="polite"></p>
   <form id="asis-form" class="asis-form">
+    <input type="file" id="asis-adjuntar-input" class="hidden" accept="image/*" multiple>
+    <button type="button" id="asis-adjuntar" class="asis-icon-btn" aria-label="{{ t('asistente.adjuntar_imagen') }}">
+      <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M21.4 11.1l-8.9 8.9a5 5 0 0 1-7.1-7.1l9.2-9.2a3.5 3.5 0 0 1 5 5l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.1-8.1"/></svg>
+    </button>
     <textarea id="asis-input" class="field" rows="1" maxlength="2000"
               placeholder="{{ t('asistente.placeholder') }}"></textarea>
     {% if voz_configurada() %}
@@ -181,6 +194,7 @@
   <p class="asis-nota">{{ t('asistente.nota') }}</p>
 </div>
 <script id="asis-i18n" type="application/json">{{ asis_i18n | tojson }}</script>
+<script src="{{ static_url('imagen_reducir.js') }}" defer></script>
 <script src="{{ static_url('assistant.js') }}" defer></script>
 {% endif %}
 <script src="{{ static_url('charts.js') }}" defer></script>

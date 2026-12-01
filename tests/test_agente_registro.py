@@ -54,6 +54,8 @@ ROUTE_TOOL = {
     "/api/hogar/herramientas": None,  # device-key API for Hogar's own writes; mirrors the registry's own list
     "/api/asistente/mcp/herramientas": None,  # hosted MCP door; mirrors leer_ajustes'/the registry's own list
     "/asistente/conversacion/{conversacion_id}": None,  # the panel's own history reload, not a tool
+    "/asistente/adjunto/{mensaje_id}/{n}": None,  # BODY-AGENTE-ADJUNTOS-1: serves a stored image's
+    # own bytes to the panel, never read by a tool
     "/admin/usage/daily": None,  # BODY-AGENTE-USO-ADMIN-1: a bearer-guarded machine read, not an agent tool
     "/ayuda": "leer_tutoriales",
     # ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-PARTIDO-1-ASIS): leer_entreno now reads every session of
