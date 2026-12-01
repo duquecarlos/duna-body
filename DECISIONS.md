@@ -40007,3 +40007,53 @@ rule it is left in place rather than removed through a non-git workaround, and n
 untracked `scratch_chunks.json` named above; nothing else.
 
 **Commits**: on `feat/body-agente-uso-admin-1`. No merge commit -- BLOCKED, not merged.
+
+## BODY-AGENTE-USO-ADMIN-1.W -- continuation: census guards fixed, merged
+
+Picked up from `78c7c9c` as it stood. `touches:` was widened with the four guard files the first worker named:
+`tests/test_agente_registro.py`, `tests/test_conexiones_cerradas.py`, `tests/test_estados_vacios.py`,
+`tests/test_estados_vacios_hosted.py`. `scratch_chunks.json` (0 bytes, untracked) removed with
+`.venv/Scripts/python.exe -c "import os; os.remove(...)"` before anything else -- a granted interpreter call, not a
+workaround of an ungranted `rm`.
+
+**Four guard entries, one each, matching what the route does, nothing else changed**: `tests/test_agente_registro.py`
+ROUTE_TOOL gained `"/admin/usage/daily": None` (a bearer-guarded machine read, not an agent tool);
+`tests/test_conexiones_cerradas.py`'s `_MODULES_WITHOUT_A_CTX_ROUTE` gained `"admin_uso.py"` (it closes its own
+connection in a plain try/finally, never through the `_ctx` decorator); `tests/test_estados_vacios.py` and
+`tests/test_estados_vacios_hosted.py` each gained a branch so `/admin/usage/daily` expects exactly `{503}`, for
+every sparse state, every language, and every signed-in/consent combination in the hosted sweep -- the bearer check
+in `body/rutas/admin_uso.py` reads `BODY_ADMIN_TOKEN` and returns 503 before the route ever opens a database
+connection or looks at a session, so the answer is the same whoever (or no one) is signed in. Per
+ORCH-CARLOS-DELEGATES-TIER-1-1's own ruling, this is the route being correctly closed with no token configured, not
+a workaround. No other assertion in either file was touched; `BODY_ADMIN_TOKEN` itself was never read, printed or
+tested for a value anywhere in this slice's own code or tests, per the dispatch's own rule.
+
+**The three contracts' hashes, re-verified on this tree** (unchanged from the first worker's build, Python
+`hashlib.sha256` on each file's own bytes): `agent-capabilities-v1.md`
+`8e94d6f8521058a48652753eed724e917839dc0037bf0c9144cfa8b22ac26732`, `admin-plane-v1.md`
+`8554f3ccc194bc65e91531b89319a2d573ec3c144c9f414eade39246197e7162`, `admin-plane-v1-amendment-usage.md`
+`d1c69154c9543646e3ff19387e685fe540b9921037fafe7054039a628ae34301` -- all three equal the spec's figures and equal
+`git -C ../../dev-protocol show 4e11631b:contracts/<name>` hashed the same way.
+
+**Gate, full, on the final tree (the branch tree before merge, proven identical to the merge tree below), in 15
+chunks of `.venv/Scripts/python.exe -m unittest <dotted module names>` -- 4 "heavy" groups of 5
+(`test_cuenta_rp`/`test_estados_vacios*`/`test_garmin_*`/`test_host_*`/`test_rendimiento*`) plus 11 "light" groups of
+~23, each inside one foreground call (one chunk, the fifth light group, exceeded 600s and was moved to the
+background by the harness, then read to completion: `Ran 531 tests in 769.942s ... OK`). 272 modules; 6673 tests
+total (64+119+189+177+539+604+473+573+531+616+602+623+583+518+462); every chunk green, reconciling exactly with the
+first worker's own count of 6673 for the same reason -- the same tree, the four guard fixes changing assertions, not
+test counts.
+
+Carlos, 30 Nov, relayed by the desk: «about the AI agent, we have to equalize the body agent with the other Apps
+ones, same capabilities, multi-provider and so on». Floor item 3 of Main's agent-capabilities-v1 amendment 8 (the
+parity floor, Main commit `4e11631b`) is now met: Body serves `GET /admin/usage/daily` per
+admin-plane-v1-amendment-usage, tenant fixed at `"body"` (one tenant, a consumer app), `group_by=user` giving
+`user.id` with `name` always `null` (a health app). Merged per the orchestrator's own ruling
+(ORCH-CARLOS-DELEGATES-TIER-1-1) on Carlos's words: "The orchestrator approves these bytes and the three surface
+labels in ruling 2: you may merge."
+
+**Commits** on `feat/body-agente-uso-admin-1`: `78c7c9c` (the first worker's build), `58186ac` (this continuation's
+four guard fixes). Merged into `main` with `--no-ff`; merge sha recorded on the next line. Branch deleted after the
+merge. `git status --porcelain` empty.
+
+Merge sha: `879d38ecccf2353d83642804a0fc57b8ab7ac3f8`.
