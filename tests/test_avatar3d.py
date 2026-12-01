@@ -208,10 +208,11 @@ class DataAttributesTest(unittest.TestCase):
 
 
 class Cuerpo3dJsonRoundtripsTest(unittest.TestCase):
-    """Ruling 5/9: the inlined `estados` blob carries every GIRO_REGIONES name with a state --
-    a model-tracked region carries musculo's own state, an untracked one `no_medido`, never
-    `sin_datos` for the untracked ones. Six flat blobs, never one nested object (test_estados_
-    vacios.py's own leak sweep flags a bare "{{"/"}}"/"{}"/"[]" anywhere in rendered HTML)."""
+    """Ruling 5/9, widened by BODY-MUSCULO-19-1 ruling 2: the inlined `estados` blob carries every
+    GIRO_REGIONES name with a state -- all 19 are model-tracked now, so a bare `musculo.compute`
+    carries musculo's own state for every one of them; nothing returns `no_medido` for a muscle any
+    more. Six flat blobs, never one nested object (test_estados_vacios.py's own leak sweep flags a
+    bare "{{"/"}}"/"{}"/"[]" anywhere in rendered HTML)."""
 
     def setUp(self):
         self.conn = _reset_db(self)
@@ -246,7 +247,10 @@ class Cuerpo3dJsonRoundtripsTest(unittest.TestCase):
         self.assertIn("hombros", objetivo)
         self.assertEqual(len(vistas_texto), giro.N_VISTAS)
 
-    def test_every_untracked_region_reads_no_medido_never_sin_datos(self):
+    def test_every_region_reads_sin_datos_with_no_sets_never_no_medido(self):
+        # BODY-MUSCULO-19-1 ruling 2: all 19 are tracked now, so a region with no sets at all
+        # reads "sin_datos" (musculo.compute's own word), never "no_medido" (that word is for a
+        # region outside the model entirely, which no longer exists).
         pid = _mk_person(self.conn)
         _algun_dato_hoy(self.conn, pid)
         _use(pid)
@@ -255,7 +259,7 @@ class Cuerpo3dJsonRoundtripsTest(unittest.TestCase):
         estados = _bloque_json(r.text, "cuerpo3d-regiones")
         for clave in ("triceps", "antebrazos", "oblicuos", "trapecio", "cuello", "lumbares",
                       "aductores", "gemelos", "tibiales"):
-            self.assertEqual(estados[clave], "no_medido")
+            self.assertEqual(estados[clave], "sin_datos")
 
     def test_no_training_no_plan_no_lesion_still_renders_every_region_never_a_bare_literal(self):
         pid = _mk_person(self.conn)
@@ -266,7 +270,9 @@ class Cuerpo3dJsonRoundtripsTest(unittest.TestCase):
         estados = _bloque_json(r.text, "cuerpo3d-regiones")
         self.assertEqual(set(estados), {rg for rg in giro.GIRO_REGIONES if rg is not None})
         for clave in ("pecho", "hombros", "biceps", "cuadriceps", "abdomen", "dorsales",
-                      "espalda_alta", "deltoides_post", "gluteos", "isquios"):
+                      "espalda_alta", "deltoides_post", "gluteos", "isquios", "triceps",
+                      "antebrazos", "oblicuos", "trapecio", "cuello", "lumbares", "aductores",
+                      "gemelos", "tibiales"):
             self.assertEqual(estados[clave], "sin_datos")
         self.assertIsNone(_bloque_json(r.text, "cuerpo3d-objetivo"))
         self.assertNotIn("{{", r.text)
@@ -362,11 +368,12 @@ class ObjetivoLayerTest(unittest.TestCase):
         self.assertEqual(estados.get("hombros"), "recuperando")
         self.assertIn("hombros", objetivo)
 
-    def test_an_untracked_region_can_still_be_a_plan_target(self):
-        """`objetivo` is independent of musculo's own model -- a categoria that maps to an
-        untracked region (none do today, CATEGORIA_GRUPOS only ever names the 10 modelled ones)
-        would still show as a target with state no_medido; proven here the other way round: a
-        modelled region stays no_medido's own sibling state untouched by having a target too."""
+    def test_a_plan_target_in_a_region_with_no_sets_still_reads_sin_datos(self):
+        """BODY-MUSCULO-19-1 ruling 2: every region is model-tracked now, so `objetivo` (the
+        plan's own target layer) and `estados` (the model's own state layer) still never collapse
+        -- a region that is a target but has no sets of its own stays "sin_datos", not promoted by
+        carrying a target (the premise this test used to prove the other way round, through an
+        untracked region, no longer applies: there is not one left)."""
         from body import fechas
         pid = _mk_person(self.conn)
         _algun_dato_hoy(self.conn, pid)
@@ -376,8 +383,10 @@ class ObjetivoLayerTest(unittest.TestCase):
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
         estados = _bloque_json(r.text, "cuerpo3d-regiones")
+        objetivo = _bloque_json(r.text, "cuerpo3d-objetivo")
+        self.assertIn("hombros", objetivo)
         for clave in ("triceps", "antebrazos", "oblicuos"):
-            self.assertEqual(estados[clave], "no_medido")
+            self.assertEqual(estados[clave], "sin_datos")
 
 
 class I18nKeysExistTest(unittest.TestCase):

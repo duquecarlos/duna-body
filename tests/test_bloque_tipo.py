@@ -251,7 +251,7 @@ class MusculoComputeConTipoTest(unittest.TestCase):
         estado = musculo.compute(conn, "2027-01-18", 1)["pecho"]
         self.assertEqual(estado.objetivo_series, 8.0)
         self.assertEqual(estado.version, musculo.VERSION)
-        self.assertEqual(musculo.VERSION, "musculo-v3")
+        self.assertEqual(musculo.VERSION, "musculo-v4")
 
 
 class ToolTest(unittest.TestCase):

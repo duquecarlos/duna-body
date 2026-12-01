@@ -15,6 +15,17 @@ The unit is effective sets per region (training-science's usual count, so bodywe
 timed sets add up the same way), read the same corrected/excluded way `_entrenado_hoy_categorias`
 (body/rutas/hoy.py) already reads a day's workout_set rows.
 
+musculo-v4 (BODY-MUSCULO-19-1, BODY-MUSCULO-INDIVIDUAL-1-INV): series_por_dia now weighs each set
+through the ONE exercise->region table (anatomia.EJERCICIO_REGIONES, version ejercicio-regiones-v1)
+instead of anatomia.CATEGORIA_GRUPOS's old direct lookup -- a set's category (normalized through
+anatomia.normalizar_categoria) adds 1.0 to a region it is the primary mover for, 0.5 to a secondary
+one, so a count can now be fractional. This also fixes BODY-MUSCULO-INDIVIDUAL-1-INV's own bug: a
+watch set's raw `garmin_category` (Garmin's FIT vocabulary, e.g. `BENCH_PRESS`) never matched
+CATEGORIA_GRUPOS at all (keyed only by the ten CATEGORIA_ENUM words), so a watch strength set lit
+no muscle; EJERCICIO_REGIONES carries both vocabularies, so it does now. All 19 of anatomia.REGIONES'
+muscles are judged -- the 9 the 3D spin always named but this model never tracked before are no
+longer a special case.
+
 v1's stated assumption (ruling 3): a watch activity with no active sets of its own (a run, a ride,
 a swim) still loads the muscles it clearly works -- ACTIVIDAD_GRUPOS below -- worth
 `series_equivalentes_actividad` sets per region it maps to, SKIPPED entirely when that same
@@ -33,12 +44,12 @@ from datetime import date, timedelta
 
 from . import anatomia, db
 
-VERSION = "musculo-v3"
+VERSION = "musculo-v4"
 # BODY-GIRO-PERIODO-1: the figure's own colours now follow a chosen window (Carlos's own words,
 # relayed 29 Nov -- "show the muscles in different colors depending on the week ... or the month").
 # compute_ventana's own version, separate from VERSION above since dias==7 still returns compute()'s
 # own Estado objects (version=VERSION) byte for byte -- only 30/90 ever carry this one.
-VERSION_VENTANA = "musculo-ventana-v1"
+VERSION_VENTANA = "musculo-ventana-v2"
 
 # Every constant the model uses, together, so a later version change changes data here, not code
 # -- the same promise CATEGORIA_GRUPOS makes in anatomia.py.
@@ -109,7 +120,7 @@ def _rango(desde: date, hasta: date):
         cur += timedelta(1)
 
 
-def series_por_dia(conn, person_id: int, desde: date, hasta: date) -> dict[str, dict[str, int]]:
+def series_por_dia(conn, person_id: int, desde: date, hasta: date) -> dict[str, dict[str, float]]:
     """Effective sets per region, per day, over [desde, hasta] -- two queries total (activities,
     then their sets), never one pair per day. Linking (db.merge_linked_training) only ever pairs
     rows from the SAME day, so rows are grouped by day before merging. Public (BODY-ENTRENO-
@@ -144,15 +155,16 @@ def series_por_dia(conn, person_id: int, desde: date, hasta: date) -> dict[str, 
             if cat:
                 categorias_por_actividad.setdefault(s["activity_source_id"], []).append(cat)
 
-    out: dict[str, dict[str, int]] = {}
+    out: dict[str, dict[str, float]] = {}
     for dia in _rango(desde, hasta):
-        conteo: dict[str, int] = {}
+        conteo: dict[str, float] = {}
         for a in merged_por_dia.get(dia, []):
             cats = categorias_por_actividad.get(a["sets_source_id"], [])
             if cats:
                 for c in cats:
-                    for region in anatomia.CATEGORIA_GRUPOS.get(c.strip().lower(), frozenset()):
-                        conteo[region] = conteo.get(region, 0) + 1
+                    mapa = anatomia.EJERCICIO_REGIONES.get(anatomia.normalizar_categoria(c), {})
+                    for region, peso in mapa.items():
+                        conteo[region] = conteo.get(region, 0) + peso
             else:
                 for region in ACTIVIDAD_GRUPOS.get(a["type"], frozenset()):
                     conteo[region] = conteo.get(region, 0) + MODELO["series_equivalentes_actividad"]
@@ -314,7 +326,8 @@ def _promedio_dias(dias_counts: dict, marcados: set[str], desde: date, hasta: da
 
 
 def compute_ventana(conn, day: str, person_id: int, dias: int) -> dict[str, "Estado"]:
-    """musculo-ventana-v1 (BODY-GIRO-PERIODO-1): the SAME ten tracked regions compute() names,
+    """musculo-ventana-v2 (BODY-GIRO-PERIODO-1, widened BODY-MUSCULO-19-1): the SAME nineteen
+    tracked regions compute() names,
     judged over a caller-chosen window instead of compute()'s fixed 7-day acute lookback -- Carlos's
     own request, relayed 29 Nov: colour the figure by the week or month he is looking at, like
     Tendencias' own range. dias == 7 returns compute()'s own states, unchanged, byte for byte --
@@ -392,3 +405,44 @@ def compute_ventana(conn, day: str, person_id: int, dias: int) -> dict[str, "Est
         resultados[clave] = Estado(estado, promedio_actual, base_semanal, None, objetivo, base_tipo,
                                     VERSION_VENTANA)
     return resultados
+
+
+def _categorias_con_conteo(conn, person_id: int, desde: date, hasta: date) -> dict[str, int]:
+    """Every normalized categoria (anatomia.normalizar_categoria) on an active, not-excluded set in
+    [desde, hasta], with its own set count -- the active/excluded/corrected-wins selection and
+    linked-pair folding `categorias_sin_mapa` below exposes, shared with
+    body/musculo_diagnostico.py (which also wants a MAPPED or known-empty category's own count,
+    not only the unmapped ones). db.merge_linked_training works over a whole range, not only a
+    single day (its own docstring), so this is one pair of statements regardless of the range."""
+    rows = conn.execute(
+        "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ?",
+        (person_id, desde.isoformat(), hasta.isoformat())).fetchall()
+    merged = db.merge_linked_training(rows)
+    ids = [a["sets_source_id"] for a in merged]
+    out: dict[str, int] = {}
+    if not ids:
+        return out
+    placeholders = ",".join("?" * len(ids))
+    sets = conn.execute(
+        f"SELECT set_type, corrected_by_person, excluded_by_person, garmin_category, person_category "
+        f"FROM workout_set WHERE person_id = ? AND activity_source_id IN ({placeholders})",
+        (person_id, *ids)).fetchall()
+    for s in sets:
+        corrected = bool(s["corrected_by_person"])
+        if (("active" if corrected else s["set_type"]) != "active") or bool(s["excluded_by_person"]):
+            continue
+        cat = s["person_category"] if corrected else s["garmin_category"]
+        if not cat:
+            continue
+        norm = anatomia.normalizar_categoria(cat)
+        out[norm] = out.get(norm, 0) + 1
+    return out
+
+
+def categorias_sin_mapa(conn, person_id: int, desde: date, hasta: date) -> dict[str, int]:
+    """BODY-MUSCULO-19-1 ruling 4: every normalized categoria on an active, not-excluded set in
+    [desde, hasta] that is NOT a key of anatomia.EJERCICIO_REGIONES -- its own set count, counted
+    rather than guessed, so an exercise Body cannot place is visible (`python -m
+    body.musculo_diagnostico` is its one reader beyond this module's own tests)."""
+    return {c: n for c, n in _categorias_con_conteo(conn, person_id, desde, hasta).items()
+            if c not in anatomia.EJERCICIO_REGIONES}

@@ -19,16 +19,38 @@ REGIONES_CLAVES = frozenset(r["clave"] for r in anatomia.REGIONES)
 
 
 class RegionesCanonicasTest(unittest.TestCase):
-    """Ruling 1: REGIONES is exactly BRILLOS' own 12 groups, BRILLOS order, front then back."""
+    """Ruling 1 (BODY-AVATAR-3D-REGIONES-1), widened by BODY-MUSCULO-19-1 ruling 2: REGIONES now
+    carries BRILLOS' own original 12 groups (unchanged -- a 2D anchor each) PLUS the 9 muscles the
+    3D spin always named but musculo-v1..v3 never judged -- 21 entries, still front then back."""
 
-    def test_regiones_has_twelve_entries_matching_brillos(self):
-        self.assertEqual(len(anatomia.REGIONES), 12)
-        self.assertEqual(REGIONES_CLAVES,
-                          frozenset(anatomia.BRILLOS["frente"]) | frozenset(anatomia.BRILLOS["espalda"]))
+    _BRILLOS_CLAVES = frozenset(anatomia.BRILLOS["frente"]) | frozenset(anatomia.BRILLOS["espalda"])
+    _NUEVAS_FRENTE = frozenset({"antebrazos", "oblicuos", "cuello", "aductores", "tibiales"})
+    _NUEVAS_ESPALDA = frozenset({"triceps", "lumbares", "trapecio", "gemelos"})
 
-    def test_regiones_order_is_brillos_order_front_then_back(self):
-        self.assertEqual([r["clave"] for r in anatomia.REGIONES],
-                          list(anatomia.BRILLOS["frente"]) + list(anatomia.BRILLOS["espalda"]))
+    def test_regiones_has_twentyone_entries(self):
+        self.assertEqual(len(anatomia.REGIONES), 21)
+        self.assertEqual(REGIONES_CLAVES, self._BRILLOS_CLAVES | self._NUEVAS_FRENTE | self._NUEVAS_ESPALDA)
+
+    def test_original_twelve_keep_brillos_relative_order(self):
+        # The 9 new regions carry no BRILLOS anchor -- filtering them out, the remaining order is
+        # still exactly BRILLOS' own frente-then-espalda order, byte for byte.
+        originales = [r["clave"] for r in anatomia.REGIONES if r["clave"] in self._BRILLOS_CLAVES]
+        self.assertEqual(originales, list(anatomia.BRILLOS["frente"]) + list(anatomia.BRILLOS["espalda"]))
+
+    def test_every_frente_region_precedes_every_espalda_region(self):
+        lados = [r["lado"] for r in anatomia.REGIONES]
+        ultimo_frente = max(i for i, lado in enumerate(lados) if lado == "frente")
+        primero_espalda = min(i for i, lado in enumerate(lados) if lado == "espalda")
+        self.assertLess(ultimo_frente, primero_espalda)
+
+    def test_the_nine_new_regions_are_musculo_on_their_ruled_side(self):
+        por_clave = {r["clave"]: r for r in anatomia.REGIONES}
+        for clave in self._NUEVAS_FRENTE:
+            self.assertEqual(por_clave[clave]["tipo"], "musculo", clave)
+            self.assertEqual(por_clave[clave]["lado"], "frente", clave)
+        for clave in self._NUEVAS_ESPALDA:
+            self.assertEqual(por_clave[clave]["tipo"], "musculo", clave)
+            self.assertEqual(por_clave[clave]["lado"], "espalda", clave)
 
     def test_every_region_names_a_tipo_and_a_lado(self):
         for r in anatomia.REGIONES:
@@ -57,40 +79,86 @@ class RegionesCanonicasTest(unittest.TestCase):
         for clave in anatomia.BRILLOS["espalda"]:
             self.assertEqual(por_clave[clave]["lado"], "espalda")
 
-    def test_every_musculo_or_organo_in_regiones_has_at_least_one_ellipse_in_brillos(self):
+    def test_every_original_region_has_at_least_one_ellipse_in_brillos(self):
+        # BODY-MUSCULO-19-1 ruling 2: only the original 12 carry a 2D anchor -- the 9 new muscles
+        # are 3D-spin-only (BODY-GIRO-SOLO-3D-2 already retired every 2D reader but Turnos' brain).
         for r in anatomia.REGIONES:
+            if r["clave"] not in RegionesCanonicasTest._BRILLOS_CLAVES:
+                continue
             disponibles = anatomia.BRILLOS[r["lado"]]
             self.assertIn(r["clave"], disponibles)
             self.assertGreaterEqual(len(disponibles[r["clave"]]), 1)
 
+    def test_every_new_region_has_no_ellipse_in_brillos(self):
+        for clave in RegionesCanonicasTest._NUEVAS_FRENTE | RegionesCanonicasTest._NUEVAS_ESPALDA:
+            self.assertNotIn(clave, anatomia.BRILLOS["frente"])
+            self.assertNotIn(clave, anatomia.BRILLOS["espalda"])
 
-class CategoriaAGrupoExhaustivoTest(unittest.TestCase):
-    """Ruling 2, training categoria -> regions (CATEGORIA_GRUPOS as it is): exhaustive both ways
-    over CATEGORIA_ENUM, cardio/movilidad/otro asserted empty explicitly, never by omission."""
 
-    def test_every_categoria_in_enum_has_an_explicit_reading_mapping_or_not(self):
+class EjercicioRegionesTest(unittest.TestCase):
+    """BODY-MUSCULO-19-1 ruling 1: the ONE exercise/categoria -> muscle table, version
+    "ejercicio-regiones-v1" -- every CATEGORIA_ENUM word is a table key (mapped or known-empty),
+    every table value names only real regions with a primary (1.0) or secondary (0.5) weight, and
+    CATEGORIA_GRUPOS is exactly its weight > 0 derivation."""
+
+    def test_every_categoria_enum_value_is_a_table_key(self):
         for categoria in anatomia.CATEGORIA_ENUM:
-            grupos = anatomia.CATEGORIA_GRUPOS.get(categoria, frozenset())
-            self.assertIsInstance(grupos, frozenset)
+            self.assertIn(categoria, anatomia.EJERCICIO_REGIONES, categoria)
 
-    def test_cardio_movilidad_otro_map_to_nothing_explicitly(self):
+    def test_cardio_movilidad_otro_are_known_empty_in_the_table(self):
         for sin_grupo in ("cardio", "movilidad", "otro"):
-            self.assertNotIn(sin_grupo, anatomia.CATEGORIA_GRUPOS)
-            self.assertEqual(anatomia.CATEGORIA_GRUPOS.get(sin_grupo, frozenset()), frozenset())
+            self.assertEqual(anatomia.EJERCICIO_REGIONES[sin_grupo], {})
+            self.assertNotIn(sin_grupo, anatomia.CATEGORIA_GRUPOS, f"{sin_grupo!r} lights nothing by design")
 
-    def test_every_categoria_grupos_key_is_in_the_enum(self):
-        for categoria in anatomia.CATEGORIA_GRUPOS:
-            self.assertIn(categoria, anatomia.CATEGORIA_ENUM)
+    def test_every_garmin_known_empty_key_is_also_empty_and_excluded(self):
+        for clave in ("run", "warm_up", "total_body", "unknown"):
+            self.assertEqual(anatomia.EJERCICIO_REGIONES[clave], {})
+            self.assertNotIn(clave, anatomia.CATEGORIA_GRUPOS)
 
-    def test_every_categoria_grupos_value_names_only_real_regions(self):
-        for categoria, grupos in anatomia.CATEGORIA_GRUPOS.items():
-            for g in grupos:
-                self.assertIn(g, REGIONES_CLAVES, f"{categoria!r} names unknown region {g!r}")
+    def test_core_is_one_shared_entry_for_both_vocabularies(self):
+        # Ruling 1: Garmin's own "core" FIT category and Body's "core" CATEGORIA_ENUM word are the
+        # SAME table key -- a single entry, not two.
+        self.assertEqual(anatomia.EJERCICIO_REGIONES["core"], {"abdomen": 1.0, "oblicuos": 0.5})
+
+    def test_every_weight_is_a_primary_or_secondary_mover(self):
+        for categoria, mapa in anatomia.EJERCICIO_REGIONES.items():
+            for region, peso in mapa.items():
+                self.assertIn(peso, (0.5, 1.0), f"{categoria!r}/{region!r}: unexpected weight {peso!r}")
+
+    def test_every_table_value_names_only_real_regions(self):
+        for categoria, mapa in anatomia.EJERCICIO_REGIONES.items():
+            for region in mapa:
+                self.assertIn(region, REGIONES_CLAVES, f"{categoria!r} names unknown region {region!r}")
+
+    def test_categoria_grupos_is_exactly_the_weight_above_zero_derivation(self):
+        esperado = {c: frozenset(r for r, p in m.items() if p > 0)
+                    for c, m in anatomia.EJERCICIO_REGIONES.items() if any(p > 0 for p in m.values())}
+        self.assertEqual(anatomia.CATEGORIA_GRUPOS, esperado)
+
+    def test_a_few_garmin_fit_keys_read_as_expected(self):
+        self.assertEqual(anatomia.CATEGORIA_GRUPOS["bench_press"], frozenset({"pecho", "triceps", "hombros"}))
+        self.assertEqual(anatomia.CATEGORIA_GRUPOS["squat"],
+                          frozenset({"cuadriceps", "gluteos", "aductores", "lumbares"}))
+        self.assertEqual(anatomia.CATEGORIA_GRUPOS["shrug"], frozenset({"trapecio"}))
 
     def test_every_categoria_enum_value_covered_by_categoria_grupos_lookup(self):
-        # Two-way: nothing in the enum is silently skipped by the test itself.
-        covered = set(anatomia.CATEGORIA_GRUPOS) | {"cardio", "movilidad", "otro"}
+        # Two-way over CATEGORIA_ENUM alone -- CATEGORIA_GRUPOS carries many more keys now (every
+        # Garmin FIT category too), so this intersects before comparing, not a bare union.
+        covered = (set(anatomia.CATEGORIA_GRUPOS) & set(anatomia.CATEGORIA_ENUM)) | {
+            "cardio", "movilidad", "otro"}
         self.assertEqual(covered, set(anatomia.CATEGORIA_ENUM))
+
+
+class NormalizarCategoriaTest(unittest.TestCase):
+    """Ruling 1: strip, lower-case, every run of spaces or hyphens folds to one underscore."""
+
+    def test_garmin_uppercase_and_hand_typed_forms_agree(self):
+        for variante in ("BENCH_PRESS", "bench_press", "Bench Press", "bench-press", "  bench press  "):
+            self.assertEqual(anatomia.normalizar_categoria(variante), "bench_press", variante)
+
+    def test_enum_words_pass_through_unchanged(self):
+        for categoria in anatomia.CATEGORIA_ENUM:
+            self.assertEqual(anatomia.normalizar_categoria(categoria.upper()), categoria)
 
 
 class DeAgujetasExhaustivoTest(unittest.TestCase):

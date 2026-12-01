@@ -499,6 +499,15 @@ def _plan_fases_ctx(conn, t: T, goal_id: int, today: date) -> list[dict]:
     } for f in fases_data]
 
 
+def _num_series(t: T, v: float) -> str:
+    """BODY-MUSCULO-19-1 ruling 3: a series count is a float now (secondary-mover weights add
+    0.5) -- shown at most one decimal, and never a trailing ".0" for a whole number. t.num's own
+    `decimals` stays fixed per call, so the choice of 0 vs 1 is made here instead."""
+    redondeado = round(v, 1)
+    decimales = 0 if redondeado == int(redondeado) else 1
+    return t.num(redondeado, decimals=decimales)
+
+
 def _plan_musculo_ctx(conn, t: T, goal_id: int, person_id: int, this_monday: date, today: date) -> list[dict]:
     """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 5: the plan screen's own «Esta semana, series por
     músculo» card -- ALWAYS the current week (this_monday/today), independent of the weekly-
@@ -521,7 +530,8 @@ def _plan_musculo_ctx(conn, t: T, goal_id: int, person_id: int, this_monday: dat
             # "Pecho"), unlike cuerpo.grupo.*'s own mid-sentence uses (hoy.py's lists), which stay
             # lowercase and untouched.
             "label": capitalizar(t("cuerpo.grupo." + f["region"])),
-            "texto": t("goals.plan.musculo_series", hechas=t.num(f["hechas"]), meta=t.num(f["meta"])),
+            "texto": t("goals.plan.musculo_series", hechas=_num_series(t, f["hechas"]),
+                       meta=_num_series(t, f["meta"])),
             "pct": pct, "bar_cls": bar_cls, "chip": chip, "chip_cls": chip_cls,
         })
     return out

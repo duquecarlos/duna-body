@@ -232,33 +232,40 @@ class GiroRegionesTest(unittest.TestCase):
             "cuadriceps", "aductores", "isquios", "gemelos", "tibiales",
         ))
 
-    def test_ten_of_the_nineteen_are_modelled_by_musculo(self):
+    def test_all_nineteen_are_modelled_by_musculo(self):
+        # BODY-MUSCULO-19-1 ruling 2: no more untracked muscle -- modeladas and en_giro are now
+        # the SAME 19-member set.
         modeladas = frozenset(r["clave"] for r in anatomia.REGIONES if r["tipo"] == "musculo")
-        self.assertEqual(len(modeladas), 10)
+        self.assertEqual(len(modeladas), 19)
         en_giro = frozenset(r for r in giro.GIRO_REGIONES if r is not None)
-        self.assertTrue(modeladas.issubset(en_giro))
-        no_modeladas = en_giro - modeladas
-        self.assertEqual(len(no_modeladas), 9)
+        self.assertEqual(modeladas, en_giro)
 
 
 class ConstruirEstadosTest(unittest.TestCase):
-    """Ruling 5: every tracked region reads musculo's own word; every other one reads
-    "no_medido" -- never "sin_datos" (that would claim Body measured it and found nothing)."""
+    """Ruling 5, widened by BODY-MUSCULO-19-1 ruling 2: every tracked region reads musculo's own
+    word -- all 19 now, since none is untracked any more. "no_medido" stays in the vocabulary
+    (ColoresTest/EtiquetasTest) but nothing returns it for a muscle any more."""
 
     def test_every_tracked_region_reads_the_models_word(self):
         modelo = {"pecho": "en_rango", "hombros": "subentrenado", "biceps": "sobrecargado",
                   "cuadriceps": "recuperando", "abdomen": "sin_datos", "dorsales": "en_rango",
                   "espalda_alta": "en_rango", "deltoides_post": "en_rango", "gluteos": "en_rango",
-                  "isquios": "en_rango"}
+                  "isquios": "en_rango", "triceps": "en_rango", "antebrazos": "en_rango",
+                  "oblicuos": "en_rango", "trapecio": "en_rango", "cuello": "en_rango",
+                  "lumbares": "en_rango", "aductores": "en_rango", "gemelos": "en_rango",
+                  "tibiales": "en_rango"}
         estados = giro.construir_estados(modelo)
         for clave, esperado in modelo.items():
             self.assertEqual(estados[clave], esperado)
 
-    def test_every_untracked_region_reads_no_medido(self):
+    def test_a_region_the_model_leaves_out_reads_sin_datos_never_no_medido(self):
+        # Every muscle is now modelled (_MODELADAS == every GIRO_REGIONES name), so an empty
+        # model reads "sin_datos" (estados_modelo.get(clave, "sin_datos")) for all of them --
+        # "no_medido" is for a region outside the model entirely, which no longer exists.
         estados = giro.construir_estados({})
         for clave in ("triceps", "antebrazos", "oblicuos", "trapecio", "cuello", "lumbares",
                       "aductores", "gemelos", "tibiales"):
-            self.assertEqual(estados[clave], "no_medido")
+            self.assertEqual(estados[clave], "sin_datos")
 
     def test_result_carries_every_named_region_once(self):
         estados = giro.construir_estados({})
