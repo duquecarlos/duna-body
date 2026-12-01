@@ -17,6 +17,8 @@
   var mensajesEl = document.getElementById("asis-mensajes");
   var formEl = document.getElementById("asis-form");
   var inputEl = document.getElementById("asis-input");
+  var vozBtn = document.getElementById("asis-voz");
+  var vozEstadoEl = document.getElementById("asis-voz-estado");
 
   var i18n = { herramientas: {}, errores: {} };
   try {
@@ -25,6 +27,7 @@
   } catch (e) {}
   i18n.herramientas = i18n.herramientas || {};
   i18n.errores = i18n.errores || {};
+  i18n.voz = i18n.voz || {};
   i18n.pensando = i18n.pensando || "…";
   i18n.como = i18n.como || "{n}|{n}";
   i18n.reintentar = i18n.reintentar || "";
@@ -633,6 +636,105 @@
       trabajando = false;
       if (!panelAbierto) sinVer = true;
       actualizarDot();
+    });
+  }
+
+  // ---- voice in (BODY-AGENTE-VOZ-1): record, stop, transcribe server-side, land in #asis-input
+  // for the person to edit -- NEVER sent on its own. -----------------------------------------
+  var MAX_GRABACION_MS = 2 * 60 * 1000;
+  var grabando = false;
+  var mediaRecorder = null;
+  var vozChunks = [];
+  var vozTimer = null;
+
+  function mostrarVozEstado(texto) {
+    if (!vozEstadoEl) return;
+    vozEstadoEl.textContent = texto || "";
+    vozEstadoEl.hidden = !texto;
+  }
+
+  function terminarGrabacionUI() {
+    grabando = false;
+    if (vozTimer) { clearTimeout(vozTimer); vozTimer = null; }
+    if (vozBtn) {
+      vozBtn.classList.remove("asis-voz-activo");
+      vozBtn.setAttribute("aria-label", i18n.voz.dictar || "");
+    }
+  }
+
+  function detenerGrabacion() {
+    if (mediaRecorder && mediaRecorder.state !== "inactive") mediaRecorder.stop();
+  }
+
+  function enviarAudio(blob, tipoContenido) {
+    mostrarVozEstado(i18n.voz.transcribiendo);
+    fetch("/agente/transcripcion", {
+      method: "POST",
+      headers: { "Content-Type": tipoContenido },
+      credentials: "same-origin",
+      body: blob,
+    }).then(function (resp) {
+      return resp.json().catch(function () { return {}; }).then(function (datos) {
+        if (!resp.ok) throw new Error(datos.error || "proveedor");
+        mostrarVozEstado("");
+        if (datos.texto) {
+          inputEl.value = inputEl.value ? (inputEl.value + " " + datos.texto) : datos.texto;
+          try { inputEl.focus(); } catch (e) {}
+        }
+      });
+    }).catch(function (e) {
+      var codigo = (e && e.message) || "";
+      var clave = (codigo === "audio_demasiado_largo" || codigo === "sin_texto") ? codigo : "proveedor";
+      mostrarVozEstado(i18n.voz[clave] || i18n.voz.proveedor || "");
+    });
+  }
+
+  function iniciarGrabacion() {
+    if (!window.MediaRecorder || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      mostrarVozEstado(i18n.voz.sin_soporte);
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      var mimeType = "audio/webm";
+      try {
+        if (window.MediaRecorder.isTypeSupported && !window.MediaRecorder.isTypeSupported(mimeType)) mimeType = "";
+      } catch (e) { mimeType = ""; }
+      try {
+        mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType: mimeType }) : new MediaRecorder(stream);
+      } catch (e) {
+        mostrarVozEstado(i18n.voz.sin_soporte);
+        stream.getTracks().forEach(function (tr) { tr.stop(); });
+        return;
+      }
+      vozChunks = [];
+      mediaRecorder.addEventListener("dataavailable", function (e) {
+        if (e.data && e.data.size) vozChunks.push(e.data);
+      });
+      mediaRecorder.addEventListener("stop", function () {
+        stream.getTracks().forEach(function (tr) { tr.stop(); });
+        terminarGrabacionUI();
+        var tipo = (mediaRecorder.mimeType || mimeType || "audio/webm").split(";")[0];
+        var blob = new Blob(vozChunks, { type: tipo });
+        vozChunks = [];
+        enviarAudio(blob, tipo);
+      });
+      grabando = true;
+      if (vozBtn) {
+        vozBtn.classList.add("asis-voz-activo");
+        vozBtn.setAttribute("aria-label", i18n.voz.detener || "");
+      }
+      mostrarVozEstado(i18n.voz.grabando);
+      mediaRecorder.start();
+      vozTimer = setTimeout(detenerGrabacion, MAX_GRABACION_MS);
+    }).catch(function () {
+      mostrarVozEstado(i18n.voz.permiso);
+    });
+  }
+
+  if (vozBtn) {
+    vozBtn.addEventListener("click", function () {
+      if (grabando) { detenerGrabacion(); return; }
+      iniciarGrabacion();
     });
   }
 

@@ -31,6 +31,7 @@ comida.py's own label-read route, never by body/agente/bucle.py's own chat loop.
 """
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -50,6 +51,20 @@ MODELO_DEFAULT = "claude-sonnet-5-5"
 MODELO_DEFAULT_OPENAI = "gpt-6.1-sol"
 MODELO_DEFAULT_GEMINI = "gemini-3.8-flash"
 ORDEN_PROVEEDORES = ("anthropic", "openai", "gemini")
+
+# BODY-AGENTE-VOZ-1 (ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1): voice always goes to Gemini, at this
+# ONE fixed model -- independent of BODY_AGENTE_MODELO_GEMINI, which only ever sets the CHAT model.
+# A cheaper tier later (modelos-ia-v1's carve-out for small fixed tasks) is a one-line change here.
+MODELO_TRANSCRIPCION = "gemini-3.8-flash"
+
+# Ruling 3: never shown to the person -- only the model is told, in their own person.language, to
+# transcribe verbatim and answer with nothing else.
+_INSTRUCCION_TRANSCRIPCION = {
+    "es": "Transcribe textualmente lo que se dice en este audio. Responde solo con la transcripción, "
+          "sin agregar nada más.",
+    "en": "Transcribe verbatim what is said in this audio. Reply with the transcript only, adding "
+          "nothing else.",
+}
 
 _logger = logging.getLogger("body.agente.cliente")
 
@@ -93,6 +108,9 @@ class Proveedor:
         self._transporte = transporte or self._post_real
 
     def responder(self, sistema: str, mensajes: list[dict], herramientas: list[dict]) -> Respuesta:
+        raise NotImplementedError
+
+    def transcribir(self, audio: bytes, tipo_contenido: str, idioma: str) -> str:
         raise NotImplementedError
 
 
@@ -333,6 +351,22 @@ class Gemini(Proveedor):
             payload["tools"] = _herramientas_gemini(herramientas)
         return _desde_gemini(self._transporte(payload))
 
+    def transcribir(self, audio: bytes, tipo_contenido: str, idioma: str) -> str:
+        """BODY-AGENTE-VOZ-1 ruling 1: one generateContent call, the audio as `inlineData`, the
+        model-facing instruction (ruling 3) in the person's own language -- never shown to them.
+        Never stores or logs the audio bytes; the caller's own request body is this method's only
+        copy, discarded when this call returns."""
+        instruccion = _INSTRUCCION_TRANSCRIPCION.get(idioma, _INSTRUCCION_TRANSCRIPCION["es"])
+        payload = {
+            "contents": [{"role": "user", "parts": [
+                {"inlineData": {"mimeType": tipo_contenido, "data": base64.b64encode(audio).decode("ascii")}}]}],
+            "systemInstruction": {"parts": [{"text": instruccion}]},
+        }
+        data = self._transporte(payload)
+        candidato = data["candidates"][0]
+        partes = (candidato.get("content") or {}).get("parts", [])
+        return "".join(p.get("text", "") for p in partes if "text" in p)
+
 
 # ---- Demo (BODY-ASISTENTE-PANEL-1 decision 8): no network, no key, so the panel can be measured
 # in a browser without a real provider. Selected only by BODY_AGENTE_PROVEEDOR=demo, never default.
@@ -357,6 +391,16 @@ _DEMO_RESPUESTA = (
 #  an "imagen" block, so /comida/productos' own label-read flow runs offline in the demo too.
 _DEMO_ETIQUETA = {"nombre": "Galleta de avena (demo)", "marca": "Marca Demo", "tamano_neto": 30,
                    "tamano_unidad": "g", "nutrientes": {"kcal": 140, "protein_g": 2, "carbs_g": 18, "fat_g": 6}}
+
+
+# BODY-AGENTE-VOZ-1 ruling 1: the demo's own fixed, invented transcript -- never a real recording --
+# so /agente/transcripcion runs offline too, in the person's own language, calling nothing.
+_DEMO_TRANSCRIPCION = {
+    "es": "Esta es una transcripción de muestra, para que puedas ver el dictado sin un proveedor de "
+          "IA real conectado.",
+    "en": "This is a sample transcription, so you can see dictation without a real AI provider "
+          "connected.",
+}
 
 
 class Demo(Proveedor):
@@ -389,6 +433,9 @@ class Demo(Proveedor):
             return Respuesta(bloques=[LlamadaHerramienta("demo_1", "leer_ajustes", {})],
                               motivo_fin="tool_use", uso=Uso())
         return Respuesta(bloques=[BloqueTexto(_DEMO_RESPUESTA)], motivo_fin="end_turn", uso=Uso())
+
+    def transcribir(self, audio: bytes, tipo_contenido: str, idioma: str) -> str:
+        return _DEMO_TRANSCRIPCION.get(idioma, _DEMO_TRANSCRIPCION["es"])
 
 
 # ---- selection across every configured provider (BODY-ASISTENTE-PROVEEDORES-1 decision 1/2) --
@@ -453,3 +500,23 @@ def proveedor_configurado(conn=None, person_id: int | None = None) -> Proveedor 
     disponibles = proveedores_configurados()
     nombre = nombre_elegido(disponibles, conn, person_id)
     return disponibles.get(nombre) if nombre else None
+
+
+def voz_configurada() -> bool:
+    """BODY-AGENTE-VOZ-1 ruling 2: whether the mic button may show AT ALL on this install --
+    install-level, like `asistente_configurado()`, never per-person. Demo mode answers offline
+    (ruling 1) so it counts too; otherwise only a real Gemini key does, since Gemini is the only
+    provider that can transcribe (never a dead control)."""
+    if os.environ.get("BODY_AGENTE_PROVEEDOR", PROVEEDOR_DEFAULT) == "demo":
+        return True
+    return bool(os.environ.get("BODY_AGENTE_GEMINI_API_KEY"))
+
+
+def gemini_transcripcion_configurado() -> Gemini | None:
+    """The Gemini instance transcription always calls, at its own fixed MODELO_TRANSCRIPCION --
+    independent of the person's or the install's chosen CHAT provider/model (ruling 1, 2). None
+    when no Gemini key is set on this install."""
+    api_key = os.environ.get("BODY_AGENTE_GEMINI_API_KEY")
+    if not api_key:
+        return None
+    return Gemini(MODELO_TRANSCRIPCION, api_key)

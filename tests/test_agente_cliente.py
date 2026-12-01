@@ -1,5 +1,6 @@
 """BODY-ASISTENTE-PROVEEDOR-1: the provider interface. Every adapter takes an injectable transport
 so no test ever touches the network or reads a real API key."""
+import base64
 import os
 import unittest
 from unittest.mock import patch
@@ -191,6 +192,93 @@ class GeminiAdapterTest(unittest.TestCase):
         self.assertEqual(resp.bloques, [cliente.LlamadaHerramienta("leer_ajustes", "leer_ajustes", {})])
 
 
+class GeminiTranscribirTest(unittest.TestCase):
+    """BODY-AGENTE-VOZ-1 ruling 1/3: one generateContent call, the audio as `inlineData`, the
+    model-facing instruction in the person's own language -- against a fake transport, never the
+    network."""
+
+    _AUDIO = b"not-a-real-recording"
+
+    def test_audio_is_sent_as_base64_inline_data_with_its_own_content_type(self):
+        seen = {}
+
+        def transporte(payload):
+            seen["payload"] = payload
+            return {"candidates": [{"content": {"parts": [{"text": "hola"}]}}]}
+
+        prov = cliente.Gemini(cliente.MODELO_TRANSCRIPCION, "key-fake", transporte=transporte)
+        prov.transcribir(self._AUDIO, "audio/webm", "es")
+        parte = seen["payload"]["contents"][0]["parts"][0]
+        self.assertEqual(parte, {"inlineData": {"mimeType": "audio/webm",
+                                                  "data": base64.b64encode(self._AUDIO).decode("ascii")}})
+
+    def test_instruction_follows_idioma_es(self):
+        seen = {}
+
+        def transporte(payload):
+            seen["payload"] = payload
+            return {"candidates": [{"content": {"parts": [{"text": "x"}]}}]}
+
+        prov = cliente.Gemini(cliente.MODELO_TRANSCRIPCION, "key-fake", transporte=transporte)
+        prov.transcribir(self._AUDIO, "audio/webm", "es")
+        self.assertEqual(seen["payload"]["systemInstruction"]["parts"][0]["text"],
+                         cliente._INSTRUCCION_TRANSCRIPCION["es"])
+
+    def test_instruction_follows_idioma_en(self):
+        seen = {}
+
+        def transporte(payload):
+            seen["payload"] = payload
+            return {"candidates": [{"content": {"parts": [{"text": "x"}]}}]}
+
+        prov = cliente.Gemini(cliente.MODELO_TRANSCRIPCION, "key-fake", transporte=transporte)
+        prov.transcribir(self._AUDIO, "audio/webm", "en")
+        self.assertEqual(seen["payload"]["systemInstruction"]["parts"][0]["text"],
+                         cliente._INSTRUCCION_TRANSCRIPCION["en"])
+
+    def test_unknown_idioma_falls_back_to_es(self):
+        seen = {}
+
+        def transporte(payload):
+            seen["payload"] = payload
+            return {"candidates": [{"content": {"parts": [{"text": "x"}]}}]}
+
+        prov = cliente.Gemini(cliente.MODELO_TRANSCRIPCION, "key-fake", transporte=transporte)
+        prov.transcribir(self._AUDIO, "audio/webm", "fr")
+        self.assertEqual(seen["payload"]["systemInstruction"]["parts"][0]["text"],
+                         cliente._INSTRUCCION_TRANSCRIPCION["es"])
+
+    def test_text_parts_are_joined(self):
+        data = {"candidates": [{"content": {"parts": [{"text": "Hola "}, {"text": "mundo"}]}}]}
+        prov = cliente.Gemini(cliente.MODELO_TRANSCRIPCION, "key-fake", transporte=lambda payload: data)
+        self.assertEqual(prov.transcribir(self._AUDIO, "audio/webm", "es"), "Hola mundo")
+
+    def test_provider_failure_raises_proveedor_error_like_responder(self):
+        def transporte(payload):
+            raise cliente.ProveedorError("http_500")
+        prov = cliente.Gemini(cliente.MODELO_TRANSCRIPCION, "key-fake", transporte=transporte)
+        with self.assertRaises(cliente.ProveedorError):
+            prov.transcribir(self._AUDIO, "audio/webm", "es")
+
+
+class DemoTranscribirTest(unittest.TestCase):
+    """BODY-AGENTE-VOZ-1 ruling 1: the demo's own fixed, invented transcript, in the person's own
+    language, calling nothing."""
+
+    def test_demo_transcribe_es(self):
+        self.assertEqual(cliente.Demo().transcribir(b"x", "audio/webm", "es"),
+                         cliente._DEMO_TRANSCRIPCION["es"])
+
+    def test_demo_transcribe_en(self):
+        self.assertEqual(cliente.Demo().transcribir(b"x", "audio/webm", "en"),
+                         cliente._DEMO_TRANSCRIPCION["en"])
+
+    def test_demo_transcribe_makes_no_transport_call(self):
+        demo = cliente.Demo()
+        demo.transcribir(b"x", "audio/webm", "es")  # no transporte attribute is ever touched
+        self.assertFalse(hasattr(demo, "_transporte"))
+
+
 _ENV_PROVEEDORES = ("BODY_AGENTE_PROVEEDOR", "BODY_AGENTE_MODELO", "BODY_AGENTE_ANTHROPIC_API_KEY",
                     "BODY_AGENTE_MODELO_ANTHROPIC", "BODY_AGENTE_OPENAI_API_KEY", "BODY_AGENTE_MODELO_OPENAI",
                     "BODY_AGENTE_GEMINI_API_KEY", "BODY_AGENTE_MODELO_GEMINI")
@@ -222,6 +310,47 @@ class ProveedorConfiguradoTest(unittest.TestCase):
         self.assertEqual(prov.modelo, cliente.MODELO_DEFAULT_OPENAI)
         os.environ["BODY_AGENTE_MODELO_OPENAI"] = "gpt-x"
         self.assertEqual(cliente.proveedor_configurado().modelo, "gpt-x")
+
+
+class VozConfiguradaTest(unittest.TestCase):
+    """BODY-AGENTE-VOZ-1 ruling 2: the mic shows only when a Gemini provider is configured on this
+    install -- install-level, like `proveedor_configurado()`'s own env-only check -- or demo mode
+    (ruling 1: it answers offline)."""
+
+    def setUp(self):
+        self.addCleanup(_borrar_env(*_ENV_PROVEEDORES))
+        for n in _ENV_PROVEEDORES:
+            os.environ.pop(n, None)
+
+    def test_nothing_configured_is_false(self):
+        self.assertFalse(cliente.voz_configurada())
+        self.assertIsNone(cliente.gemini_transcripcion_configurado())
+
+    def test_demo_mode_is_true_with_no_key_at_all(self):
+        os.environ["BODY_AGENTE_PROVEEDOR"] = "demo"
+        self.assertTrue(cliente.voz_configurada())
+        self.assertIsNone(cliente.gemini_transcripcion_configurado())
+
+    def test_gemini_key_alone_is_true(self):
+        os.environ["BODY_AGENTE_GEMINI_API_KEY"] = "key-fake"
+        self.assertTrue(cliente.voz_configurada())
+        prov = cliente.gemini_transcripcion_configurado()
+        self.assertIsInstance(prov, cliente.Gemini)
+        self.assertEqual(prov.modelo, cliente.MODELO_TRANSCRIPCION)
+        self.assertEqual(prov.api_key, "key-fake")
+
+    def test_only_anthropic_or_openai_configured_is_false(self):
+        os.environ["BODY_AGENTE_ANTHROPIC_API_KEY"] = "sk-fake"
+        self.assertFalse(cliente.voz_configurada())
+        self.assertIsNone(cliente.gemini_transcripcion_configurado())
+
+    def test_transcripcion_model_is_independent_of_the_chat_gemini_model(self):
+        # Ruling 1: MODELO_TRANSCRIPCION is a fixed constant, never read from
+        # BODY_AGENTE_MODELO_GEMINI -- that env var only ever sets the CHAT model.
+        os.environ["BODY_AGENTE_GEMINI_API_KEY"] = "key-fake"
+        os.environ["BODY_AGENTE_MODELO_GEMINI"] = "some-other-gemini-model"
+        self.assertEqual(cliente.gemini_transcripcion_configurado().modelo, cliente.MODELO_TRANSCRIPCION)
+        self.assertNotEqual(cliente.MODELO_TRANSCRIPCION, "some-other-gemini-model")
 
 
 class NoKeyInUrlTest(unittest.TestCase):

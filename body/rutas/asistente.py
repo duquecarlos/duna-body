@@ -32,6 +32,11 @@ router = APIRouter()
 
 MAX_PREGUNTA_CHARS = 2000
 IDIOMA_LABEL = {"es": "Español", "en": "English"}
+
+# BODY-AGENTE-VOZ-1 ruling 4: the streamed-byte-ceiling shape body/rutas/comida.py's own
+# `_leer_cuerpo_etiqueta` already uses, raised here to 2 MiB.
+MAX_AUDIO_BYTES = 2 * 1024 * 1024
+_TIPOS_AUDIO_PERMITIDOS = ("audio/webm", "audio/mp4", "audio/ogg")
 _ETIQUETA_KEYS = {
     "aplicar": "asistente.propuesta.aplicar", "descartar": "asistente.propuesta.descartar",
     "deshacer": "asistente.propuesta.deshacer", "aplicada": "asistente.propuesta.aplicada",
@@ -1426,3 +1431,79 @@ def propuesta_descartar(propuesta_id: int, person_id: int = Depends(identity.cur
 def propuesta_deshacer(propuesta_id: int, person_id: int = Depends(identity.current_person_id)):
     conn, _, _ = comun._ctx(person_id)
     return _propuesta_respuesta(conn, person_id, propuesta_id, agente_propuestas.deshacer, ruta="deshacer")
+
+
+# ---- BODY-AGENTE-VOZ-1: voice in, transcribed server-side, never sent on its own -------------
+
+class _AudioRechazado(Exception):
+    def __init__(self, motivo: str):
+        self.motivo = motivo
+
+
+async def _leer_cuerpo_audio(request: Request) -> bytes:
+    """Ruling 4: the same streamed-byte-ceiling shape body/rutas/comida.py's own
+    `_leer_cuerpo_etiqueta` uses -- read in chunks, abort past MAX_AUDIO_BYTES, never UploadFile or
+    multipart. Ruling 7: the audio lives only in this one request's own memory, discarded when this
+    function returns -- never written to disk, the database, a log or a URL."""
+    content_length = request.headers.get("content-length")
+    if content_length is not None and content_length.isdigit() and int(content_length) > MAX_AUDIO_BYTES:
+        raise _AudioRechazado("audio_demasiado_largo")
+    chunks = bytearray()
+    async for chunk in request.stream():
+        chunks.extend(chunk)
+        if len(chunks) > MAX_AUDIO_BYTES:
+            raise _AudioRechazado("audio_demasiado_largo")
+    return bytes(chunks)
+
+
+def _sin_cache(datos: dict, status_code: int = 200) -> JSONResponse:
+    return JSONResponse(datos, status_code=status_code, headers={"Cache-Control": "no-store"})
+
+
+@router.post("/agente/transcripcion")
+@comun._cierra_conexion_async
+async def agente_transcripcion(request: Request, person_id: int = Depends(identity.current_person_id)):
+    """Ruling 4: a plain request/response, never SSE. Ruling 2: always Gemini, regardless of the
+    person's own chosen chat provider -- the demo provider answers offline instead (ruling 1).
+    Ruling 5: metered like every call, under the one shared daily ceiling, but never before the
+    provider itself is reached (a refusal raised earlier registers no usage row)."""
+    tipo_contenido = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if tipo_contenido not in _TIPOS_AUDIO_PERMITIDOS:
+        return _sin_cache({"error": "tipo_no_admitido"}, status_code=415)
+    try:
+        audio = await _leer_cuerpo_audio(request)
+    except _AudioRechazado as e:
+        return _sin_cache({"error": e.motivo}, status_code=413)
+
+    conn, person, _ = comun._ctx(person_id)
+    idioma = person.get("language", "es")
+    proveedor_env = os.environ.get("BODY_AGENTE_PROVEEDOR", agente_cliente.PROVEEDOR_DEFAULT)
+    if proveedor_env == "demo":
+        transcriptor, proveedor_nombre, modelo = agente_cliente.Demo(), "demo", "demo"
+    else:
+        transcriptor = agente_cliente.gemini_transcripcion_configurado()
+        proveedor_nombre, modelo = "gemini", agente_cliente.MODELO_TRANSCRIPCION
+    if transcriptor is None:
+        return _sin_cache({"error": "sin_proveedor"}, status_code=503)
+
+    try:
+        agente_uso.verificar_tope(conn, person_id, proveedor_nombre, modelo)
+    except agente_uso.TopeRefusal:
+        return _sin_cache({"error": "tope_diario"}, status_code=503)
+
+    try:
+        texto = transcriptor.transcribir(audio, tipo_contenido, idioma)
+    except agente_cliente.ProveedorError:
+        agente_uso.registrar(conn, person_id, proveedor_nombre, modelo, agente_cliente.Uso(), 1, None,
+                              "proveedor", es_pregunta=False, superficie="asistente_voz")
+        return _sin_cache({"error": "proveedor_no_disponible"}, status_code=502)
+
+    texto = (texto or "").strip()
+    if not texto:
+        agente_uso.registrar(conn, person_id, proveedor_nombre, modelo, agente_cliente.Uso(), 1, "sin_texto",
+                              None, es_pregunta=False, superficie="asistente_voz")
+        return _sin_cache({"error": "sin_texto"}, status_code=422)
+
+    agente_uso.registrar(conn, person_id, proveedor_nombre, modelo, agente_cliente.Uso(), 1, "texto", None,
+                          es_pregunta=False, superficie="asistente_voz")
+    return _sin_cache({"texto": texto})
