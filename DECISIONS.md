@@ -39693,3 +39693,39 @@ deleted.
 Merged `--no-ff` into `main` at `4d7e167a9091447def4bc2f4243048fefae1c521`; merge tree
 `802441b777e10d41f994942ca922268b53a0541b` equals the branch tip's own tree, proving the merge carried the
 diff with no changes. `feat/body-plan-checkpoint-referencia-1` deleted.
+
+## BODY-GATE-OUT-IGNORE-1 -- `.gate-out/` ignored, two leftover gate-chunk lists cleared; merged (2026-12-01)
+
+BODY-PLAN-CHECKPOINT-REFERENCIA-1 merged cleanly into `main` but left two untracked files in the repository
+root, `chunks.json` and `tests_modlist.json` -- that worker's own gate-chunking scratch (test module names
+only, confirmed by reading both files: a `{"fast": [...], "slow": [...]}` chunk plan and a flat list of
+module names, nothing else). Root cause, measured by the orchestrator: every worker's dispatch prompt names
+`.gate-out/` as "a directory the repository already gitignores", but `body-app`'s `.gitignore` never had
+that entry, so a worker with scratch to write had nowhere ignored to put it.
+
+ORCH-CARLOS-DELEGATES-TIER-1-1 approved the build: repository hygiene only, one `.gitignore` line and the
+removal of two untracked scratch lists, no data, no customer bytes, no Tier 1 path, reversible in git.
+
+**Ruling 1.** `.gitignore` gained one entry, `.gate-out/`, with a one-line comment above it naming why. LF
+kept.
+
+**Ruling 2.** Both leftovers removed with `git add` then `git rm -f` (never `rm`, never a script-level
+delete) -- neither was ever committed to `main`, so their removal carries no diff against `main`'s own
+history; the working tree matches what a clean history already showed.
+
+**Ruling 3.** `git check-ignore -v .gate-out/x` prints `.gitignore:17:.gate-out/	.gate-out/x`, proving the
+new line matches.
+
+**Rule for future workers here:** gate chunk lists (`chunks.json`, `tests_modlist.json` or equivalent) and
+any other scratch a worker writes in this repository go under `.gate-out/`, never the repository root.
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+**Gate**: this slice touches no code, so the full suite was not re-run. Sanity check only:
+`.venv/Scripts/python.exe -m unittest tests.test_i18n_paridad`, 8 tests, OK.
+
+Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-gate-out-ignore-1` deleted.
+
+Merged `--no-ff` into `main` at `82922b6484ff7e7835fd0cee47c3040f409353de`; merge tree
+`4e3996b79198a5d807eb767a9fcc9bce13bc05a9` equals the branch tip's own tree, proving the merge carried the
+diff with no changes. `feat/body-gate-out-ignore-1` deleted.
