@@ -39800,3 +39800,77 @@ Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-muscul
 Merged `--no-ff` into `main` at `e01df14255ff93aba32a4f5078971d2089259b11`; merge tree
 `ab834cbb931f3027f43f1ddef2f6512672090f39` equals the branch tip's own tree, proving the merge carried the diff
 with no changes. `feat/body-musculo-19-1` deleted.
+
+## BODY-AGENTE-VOZ-1 -- voice in, transcribed server-side by Gemini, editable before sending (2026-12-01)
+
+Carlos, relayed by the Personal desk: *"about the AI agent, we have to equalize the body agent with the other
+Apps ones, same capabilities, multi-provider and so on."* This slice builds `agent-capabilities-v1` amendment 8
+floor item 6 for Body: a mic button records, a second tap stops and transcribes, and the text lands in the chat
+input box for the person to edit -- the assistant never answers a recording directly.
+
+**Ruling 1 (ORCH-CARLOS-DELEGATES-TIER-1-1).** `body/agente/cliente.py`'s `Gemini` adapter gains a separate
+`transcribir(audio, tipo_contenido, idioma) -> str` method; `responder()` and every other adapter are unchanged.
+`MODELO_TRANSCRIPCION = "gemini-3.8-flash"` is fixed, independent of whatever chat model the person has chosen.
+Voice always reaches Gemini regardless of the person's own chat provider; `Demo` answers a fixed invented
+sentence offline, in the person's language, calling nothing.
+
+**Ruling 2.** The mic button (`voz_configurada()`, a Jinja global reading `agente_cliente.voz_configurada()`)
+shows only when a Gemini provider is actually configured on this install -- demo mode counts, since it serves
+its own offline transcript. When the person's chosen chat provider is configured and is NOT Gemini, one muted
+line under the button says their voice is transcribed with Gemini (`voz_nota_gemini()`, reading a new
+`_PERSON_ACTUAL` contextvar set inside `comun._ctx()` so `base.html`, rendered identically on every route, can
+read the signed-in person without any route outside `touches:` passing it explicitly).
+
+**Ruling 3.** `POST /agente/transcripcion` (`body/rutas/asistente.py`), owner-only, plain request/response, RAW
+audio body read in chunks with a 2 MiB ceiling -- the same pattern as `comida.py`'s `_leer_cuerpo_etiqueta`, down
+to checking `Content-Length` before reading the stream. `Content-Type` must be `audio/webm`, `audio/mp4` or
+`audio/ogg` (a `;codecs=...` parameter is stripped before the check). Responses: 200 `{"texto": "..."}`; 413
+`audio_demasiado_largo`; 415 `tipo_no_admitido`; 422 `sin_texto`; 502 `proveedor_no_disponible`; 503
+`sin_proveedor` (no Gemini configured) or `tope_diario` (the daily ceiling). Same CSRF/same-origin checks as
+every other POST route, via the existing global `SeguridadMiddleware` -- no per-route mechanism exists in this
+codebase to add one to.
+
+**Ruling 4 (metering).** Every provider call registers one `uso_agente` row with `superficie = "asistente_voz"`,
+through the unchanged `verificar_tope`/`registrar`. No row is written for a refusal raised before the provider is
+called (413, 415, 503 `sin_proveedor`, 503 `tope_diario`); a row IS written for a 502 (provider reached, failed)
+and a 422 (provider reached, answered empty). `asistente_voz -> assistant_voice` is the console's superficie-key
+mapping Body owns; it does not yet exist in this repository (the console's mapping table is future work --
+BODY-AGENTE-USO-ADMIN-1), so it is named in `open_followups`, not added here.
+
+**Ruling 5 (browser).** `assistant.js` adds a `Dictar`/`Dictate` mic button beside the send button, inside the
+existing chat form; a tap starts `MediaRecorder` (Android Chrome produces `audio/webm` with opus), a second tap
+stops and POSTs the blob; auto-stop at 2 minutes. The transcript is placed in `#asis-input` for the person to
+edit -- it is NEVER sent automatically. `Permissions-Policy: microphone=(self)` was added to `seguridad.py`'s
+fixed header tuple; `media-src` was NOT added to the CSP, because the recorded blob never becomes a `<audio>`/
+`<video>` `src` the browser loads -- it is read in JS and POSTed as a `fetch` body, a path `connect-src` (already
+`'self'`) covers, so no test showed a CSP failure and none was needed. Every customer-facing string is the one
+ruling 6 of the spec pre-approved verbatim, in both `es.json` and `en.json`: button label, stop label, the two
+status lines, the Gemini note, and the five error lines (too long, nothing understood, couldn't transcribe, no
+microphone support, microphone permission).
+
+**Deviation.** The two demo-mode transcript sentences (`_DEMO_TRANSCRIPCION["es"]`/`["en"]`) are new strings not
+in ruling 6's enumerated list, because ruling 1 asks for "a fixed invented sentence" without supplying its
+wording. Judged as outside ruling 6's "any other new string: STOP" clause -- the same category as the existing
+`_DEMO_RESPUESTA` fixture text the chat path already invents freely, demo-only filler never reached by a real
+person's own voice, not real product copy -- rather than a STOP. Flagged here for Carlos/the orchestrator to
+overrule if that reading is wrong.
+
+**Gate**: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 12 interleaved chunks (foreground,
+one auto-backgrounded chunk foreground-polled to completion) -- 271 modules, 6646 tests, all green. The sum of
+the 12 chunks' own "Ran N tests" counts (6646) matches an independent `unittest.TestLoader().discover()`
+collect-only count of the same tree, reconciling complete, non-overlapping coverage with zero failures.
+
+**Statement ceilings measured** (`tests._rutas.contar_sql()`, warmed with `db.ensure_ready(conn)` before the
+measured call so one-time schema-init/price-seeding cost is excluded): the route's steady-state success path --
+1 connection, 12 statements, 2 writes. The 415 and 413 refusals open no connection at all (refused before any DB
+read). The 503 `sin_proveedor` refusal -- 1 connection, 4 statements, 0 writes.
+
+**Metering gap.** `transcribir()`'s return type is a plain `str` (ruling 1), so every `uso_agente` row this route
+writes carries an all-zero `Uso()` -- no token counts for voice calls, unlike every other agent surface. Flagged
+as an open item rather than inventing extra return-value mechanics beyond the literal ruling.
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+Merged `--no-ff` into `main` at `07900ed8bc33c8a3be72f7ff23a9c31a4977c787`; merge tree
+`3a7ecdcdd83c3a9ecf20bc117ac35fa6f8a11c26` equals the branch tip's own tree, proving the merge carried the diff
+with no changes. `feat/body-agente-voz-1` deleted.
