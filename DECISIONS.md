@@ -39567,3 +39567,58 @@ Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-cardio
 Merged `--no-ff` into `main` at `9c0def8f36b55fe9d7e100448986f797b8e7d10e`; merge tree
 `73aeb4cd5442ab8d8a0339b76396920f16e9d7af` equals the branch tip's own tree, proving the merge carried the
 diff with no changes. `feat/body-cardio-tipos-1` deleted.
+
+## BODY-GIRO-SOLO-3D-2 -- the 3D spin is the only figure outside Turnos' brain view; merged (2026-11-30)
+
+Carlos, 29 Nov (relayed by the desk): "We now should delete all the 2D avatars inside the app and put only the
+3D versions". Asked again 30 Nov, relayed verbatim: "why the 2d versions still appear?". ORCH-CARLOS-DELEGATES-
+TIER-1-1 approved the build (tier 2, no schema change, nothing leaves the PC) and the merge.
+
+**Census** (the 2D figure's own features, and where the 3D figure already carries each): states/zones lit
+per screen -- `body/anatomia.py`'s region data and `comun.giro_ctx_base`, unchanged, now the only context any
+screen builds; the injury hatch -- `body/giro.js`'s own lesion layer, read by `_cuerpo_hoy_ctx`; objetivo --
+Hoy's own 3D context, untouched; tap detail -- `cuerpo-vista.js`'s 3D tap handler, kept; the zone picker /
+`body/static/anatomia/anclajes.json` anchors -- read by the 3D renderer only now; pain/soreness marking --
+same 3D layer Hoy already used. Per-screen variants: Hoy keeps its full layer set (músculos, corazón, nervios,
+cerebro, piel) on the 3D figure alone; Turnos and Tendencias now build their own 3D context through
+`comun.giro_ctx_base`, restricted to the layers their 2D figure actually showed (nervios/piel), with no
+training model, objetivo or lesion of their own. **One ruled gap**: Turnos' brain (cerebro) view has no 3D
+layer or asset -- it stays its own separate 2D card (`cerebro_vista` macro) until BODY-GIRO-SISTEMAS-1 gives
+the nervous system a 3D layer (mask value 20, waiting on mask files only Carlos copies). No other 2D feature
+was found without a 3D equivalent.
+
+**Removed**: `body/static/giro-interruptor.js` (the whole 2D/3D switch, 79 lines); the 2D markup in
+`_cuerpo_vista.html`, `shifts.html`, `today.html`; 2D-only CSS in `body/static/body.css`; the 2D parts of
+`body/static/cuerpo-vista.js`; the `VISTA_GRUPOS` `("hoy", ...)` and `("tendencias", ...)` entries that lit
+the retired 2D figure (not kept as inert data); i18n keys `cuerpo.desliza`, `cuerpo.dibujo.aria`,
+`cuerpo.dibujo.2d`, `cuerpo.dibujo.3d`, `cuerpo.dibujo.pista` (es and en). No stored 2D/3D preference existed
+to stop reading (none found as a DB column or client-side key). Orphaned 2D images under
+`body/static/anatomia/` were left in place for BODY-GIRO-SOLO-3D-1.W, which also finishes Turnos' brain view
+after BODY-GIRO-SISTEMAS-1.
+
+**Kept for Turnos' brain view**: `cuerpo-vista.js`'s 2D-rendering parts it still calls, its images, and the
+`VISTA_GRUPOS` `("turnos", ...)` brain entry and i18n keys the `cerebro_vista` macro reads.
+
+**Tests**: `tests/test_anatomia_regiones.py` -- its one case asserting Hoy's retired 2D glow lists was
+rewritten (not deleted) to assert `VISTA_GRUPOS` carries no `("hoy", ...)` entry any more; its premise (that
+Hoy's 2D glow lists exist) was the thing Carlos asked removed. `tests/test_experimentos_pantalla.py`'s
+`HoyButtonStateTest` asserted the retired 2D view-selector's own three `aria-pressed` buttons (one true, two
+false) folded into every count on that page; its premise is the same removed feature, so its docstring and
+five `aria-pressed`/`"btn on"` counts were re-measured against the live page and lowered to the experiment's
+own two buttons only (0/2 before marking, 1/1 after, 1 after the flip) -- the test's own subject (which
+button is pressed, posting changes the mark) stays asserted exactly as strongly; no other case in that module
+was touched. `tests/test_hoy.py`'s two `CuerpoGiroLesionTest` cases were rewritten for the context key
+`_cuerpo_hoy_ctx` now returns. `tests/test_giro.py`, `tests/test_cuerpo_vista.py`, `tests/test_avatar3d.py`,
+`tests/test_avatar_tema.py`, `tests/test_cuerpo_nitidez.py`, `tests/test_hoy_escritorio.py` were rewritten to
+drop cases that only asserted the removed 2D figure or switch. `tests/test_rendimiento.py`'s Hoy/Turnos/
+Tendencias statement ceilings needed no change. i18n parity (`tests/test_i18n_paridad.py`) and every existing
+3D test stayed green.
+
+No health figure, password, token or key value appears above or in any commit on this branch.
+
+**Gate**: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 29 foreground chunks (256 normal
+modules in chunks of 10, the 5 `test_garmin_*` and 8 `test_host_*`/`test_deploy_host` modules in chunks of 5),
+reconciled against an independent collect-only count of 6561 (`unittest.TestLoader().discover(...)`, counted
+without running) -- the chunks' own "Ran N tests" counts sum to exactly 6561. Every chunk OK.
+
+Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-giro-solo-3d-2` deleted.

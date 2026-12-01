@@ -769,20 +769,16 @@ def _entrenado_hoy_categorias(conn, person_id: int, today_local: date) -> list:
 
 def _cuerpo_hoy_ctx(t: T, conn, person_id: int, today_local: date) -> dict:
     """Hoy's own body view (BODY-CUERPO-VISTA-1, ruling 4; rebuilt by BODY-HOY-ESCRITORIO-1 ruling
-    3): Músculos/Espalda/Corazón y vasos, now TWO glow layers instead of one -- solid for every
-    group today's LOGGED training actually worked, dashed for whatever today's plan still owes
-    (minus whatever is already trained). Four captions: trained only, trained plus still-to-come,
-    planned only (today's existing wording, unchanged -- nothing trained yet, the whole plan is
-    still to come), and nothing at all (the existing empty caption, unchanged).
-    BODY-LESION-ZONA-1 ruling 4: a third, quiet layer for any zona an open lesion period names for
-    today -- drawn as a hatch above both, never the training glow, with its own caption below.
-    BODY-CUERPO-ESTADO-MUSCULO-1 ruling 6: the hidden 3D view's own `regiones` map now carries
-    body.musculo.compute's fuller, versioned state per region (undertrained/in range/overloaded/
-    recovering/no data) instead of just entrenado/pendiente -- the only thing this changes; every
-    2D glow/limitada/pendiente list, caption and pixel above is untouched.
-    BODY-CUERPO-GIRO-LESION-1: `zonas` (read once, right here, same as before) now also feeds the
-    3D spin's own `_giro_ctx`, so an open lesion period draws on both figures -- zero new SQL
-    statements, since `zonas` was already read for the 2D hatch above."""
+    3; the figure itself retired by BODY-GIRO-SOLO-3D-2, this function's captions never did): four
+    captions over today's trained/still-to-come groups -- trained only, trained plus still-to-come,
+    planned only (nothing trained yet, the whole plan is still to come), and nothing at all.
+    BODY-LESION-ZONA-1 ruling 4 adds a fifth, quiet caption for any zona an open lesion period
+    names for today.
+    BODY-CUERPO-ESTADO-MUSCULO-1 ruling 6: the spin's own `estados` carries body.musculo.compute's
+    fuller, versioned state per region (undertrained/in range/overloaded/recovering/no data), built
+    inside `_giro_ctx` below, independent of the caption words above.
+    BODY-CUERPO-GIRO-LESION-1: `zonas` (read once, right here) also feeds the spin's own
+    `_giro_ctx`, so an open lesion period draws on the figure too -- zero new SQL statements."""
     categorias_planeadas = _plan_categorias_hoy(conn, person_id, today_local)
     categorias_entrenadas = _entrenado_hoy_categorias(conn, person_id, today_local)
     grupos, pendientes = anatomia.grupos_entrenado_pendiente(categorias_entrenadas, categorias_planeadas)
@@ -805,11 +801,13 @@ def _cuerpo_hoy_ctx(t: T, conn, person_id: int, today_local: date) -> dict:
     if grupos_limitados:
         nombres_zonas = [t("entreno.categoria." + z) for z in anatomia.CATEGORIA_ENUM if z in zonas]
         caption_limitada = t("cuerpo.caption.en_recuperacion", zonas=_lista_natural(t, nombres_zonas))
-    estados_modelo = {clave: estado.estado for clave, estado in
-                      musculo.compute(conn, today_local.isoformat(), person_id).items()}
-    vistas = anatomia.contexto(t, "hoy", grupos, grupos_limitados, pendientes, estados_modelo=estados_modelo)
     giro_ctx = None
     if CUERPO_GIRO_VISIBLE:
+        # BODY-GIRO-SOLO-3D-2: the 2D figure (and estados_modelo's only other reader, its own
+        # anatomia.contexto() call) is gone -- the model read moves inside this flag, since the
+        # spin is its only reader now.
+        estados_modelo = {clave: estado.estado for clave, estado in
+                          musculo.compute(conn, today_local.isoformat(), person_id).items()}
         # BODY-GIRO-PERIODO-1 ruling 2: the 30/90-day windows precomputed here, once, alongside the
         # 7-day estados_modelo already built above -- never a second musculo.compute call for the
         # 7-day figure itself, and never a route/reload for the other two (ruling 2).
@@ -818,8 +816,7 @@ def _cuerpo_hoy_ctx(t: T, conn, person_id: int, today_local: date) -> dict:
         estados_90 = {c: e.estado for c, e in
                       musculo.compute_ventana(conn, today_local.isoformat(), person_id, 90).items()}
         giro_ctx = _giro_ctx(t, estados_modelo, estados_30, estados_90, categorias_planeadas, zonas)
-    return {"vistas": vistas, "caption": caption, "caption_limitada": caption_limitada,
-            "recorte": "completo", "giro": giro_ctx}
+    return {"caption": caption, "caption_limitada": caption_limitada, "giro": giro_ctx}
 
 
 def _giro_ctx(t: T, estados_modelo: dict[str, str], estados_30: dict[str, str], estados_90: dict[str, str],
@@ -827,37 +824,29 @@ def _giro_ctx(t: T, estados_modelo: dict[str, str], estados_30: dict[str, str], 
     """BODY-CUERPO-SPIN-HOY-1: Hoy's own small JSON blobs for the image spin -- built entirely from
     data `_cuerpo_hoy_ctx` already computed (`estados_modelo`, the SAME dict musculo.compute filled
     once above, never a second call; `categorias_planeadas`, the caller's own plan read; `zonas`,
-    the caller's own `db.zonas_en_recuperacion` read for the 2D hatch) and from body/giro.py's own
-    fixed data, so this costs zero extra statements (ruling 8). Hoy-only, same reason the removed
-    3D viewer's blob was: Tendencias and Turnos build their own `contexto()` call directly and
-    never carry this key.
+    the caller's own `db.zonas_en_recuperacion` read, once the 2D hatch) and from body/giro.py's own
+    fixed data, so this costs zero extra statements (ruling 8).
+    BODY-GIRO-SOLO-3D-2: `comun.giro_ctx_base` gives every screen's spin the same shape, over its
+    own `capas_ids` -- Hoy is the only caller whose person actually trains, so it is the only one
+    that overlays a real `estados`/`objetivo`/`lesion`/`ventana_30`/`ventana_90` on top of that
+    base, all six over the FULL `giro.CAPAS` (every layer, unchanged from before this slice).
     `objetivo` is the SAME separate target layer BODY-CUERPO-ESTADO-MUSCULO-1 ruling 2 already
-    gives the (now removed) 3D viewer -- today's planned categorias, mapped to region keys,
-    independent of each region's own state (ruling 6: drawn as the spin's pulsing outline).
+    gives the spin -- today's planned categorias, mapped to region keys, independent of each
+    region's own state (ruling 6: drawn as the spin's pulsing outline).
     `lesion` (BODY-CUERPO-GIRO-LESION-1 ruling 1) is the SAME mapping -- `anatomia.objetivo_regiones`,
     never a second categoria->region function -- applied to `zonas` instead of the plan, so the 3D
-    spin learns an open lesion period the 2D figure already draws as a hatch.
+    spin learns an open lesion period the retired 2D figure used to draw as a hatch.
     BODY-GIRO-PERIODO-1 ruling 2: `ventana_30`/`ventana_90` carry ONLY those two alternates
     (`estados_30`, `estados_90`, both already computed by the caller) -- the 7-day default stays
     `estados` (musculo.compute's own states, unchanged), so a 7-day page render costs no more than
-    before this slice. Two FLAT blobs, same as every other one here (never one nested object --
-    the template's own leak sweep flags a bare "}}" anywhere in rendered HTML, which a nested dict
-    of dicts would print). `periodo_caption` is the raw `{n}`-placeholder template, same reason
-    `cuerpo.giro.vista.angulo` is passed raw for the dial's own angle text (ruling 3)."""
-    rutas_capas = {c: [comun.static_url(f"giro/{giro.nombre_cuadro(c, i)}") for i in range(giro.N_VISTAS)]
-                   for c in giro.CAPAS}
-    rutas_mascaras = [comun.static_url(f"giro/{giro.nombre_mascara(i)}") for i in range(giro.N_VISTAS)]
-    return {"capas_ids": list(giro.CAPAS), "capas_label": giro.etiquetas_capas(t),
-            "estados": giro.construir_estados(estados_modelo), "colores": giro.COLORES,
-            "nombres": giro.etiquetas_regiones(t), "estados_texto": giro.etiquetas_estado(t),
-            "objetivo": anatomia.objetivo_regiones(categorias_planeadas),
-            "lesion": anatomia.objetivo_regiones(zonas),
-            "lesion_leyenda_texto": giro.etiqueta_leyenda_lesion(t),
-            "lesion_detalle_texto": giro.etiqueta_detalle_lesion(t),
-            "vistas_texto": giro.vistas_texto(t),
-            "rutas_capas": rutas_capas, "rutas_mascaras": rutas_mascaras,
-            "ventana_30": giro.construir_estados(estados_30), "ventana_90": giro.construir_estados(estados_90),
-            "periodo_aria": giro.etiqueta_periodo_aria(t), "periodo_caption": giro.etiqueta_periodo_caption(t)}
+    before this slice."""
+    base = comun.giro_ctx_base(t, list(giro.CAPAS))
+    base.update({"estados": giro.construir_estados(estados_modelo),
+                 "objetivo": anatomia.objetivo_regiones(categorias_planeadas),
+                 "lesion": anatomia.objetivo_regiones(zonas),
+                 "ventana_30": giro.construir_estados(estados_30),
+                 "ventana_90": giro.construir_estados(estados_90)})
+    return base
 
 
 def _hoy_turno_ctx(t: T, turno: dict) -> dict:

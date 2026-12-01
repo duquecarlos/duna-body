@@ -61,7 +61,13 @@ class ManifestTest(unittest.TestCase):
 
 
 class AnatomiaDataTest(unittest.TestCase):
-    """Ruling 2: anatomia.py's own data, never hand-placed per template."""
+    """Ruling 2: anatomia.py's own data, never hand-placed per template.
+    BODY-GIRO-SOLO-3D-2 deleted this class's own glow-ellipse tests for Hoy's 2D figure (pierna/
+    gluteo lighting musculos/espalda's own glow lists) -- Hoy's 2D figure is gone, so
+    `anatomia.contexto(t, "hoy", ...)` is never called by the live app any more and
+    `anatomia.VISTA_GRUPOS` no longer carries a "hoy" entry for it to light against. The SAME
+    training-category highlight, done better, lives in the spin's own muscle tinting
+    (tests/test_avatar3d.py's ObjetivoLayerTest and Cuerpo3dJsonRoundtripsTest)."""
 
     def test_every_view_image_exists(self):
         # BODY-CUERPO-NITIDEZ-1: a view whose image carries the 800/1440 pair (every one here --
@@ -113,46 +119,6 @@ class AnatomiaDataTest(unittest.TestCase):
     def test_grupos_ordenados_is_stable(self):
         got = anatomia.grupos_ordenados(frozenset({"isquios", "pecho", "gluteos"}))
         self.assertEqual(got, ["pecho", "gluteos", "isquios"])
-
-    def test_pierna_lights_front_quads_and_back_hamstrings_only(self):
-        # BODY-CUERPO-VISTA-1-M ruling 1: pierna no longer includes gluteos -- that is gluteo's own.
-        grupos = anatomia.CATEGORIA_GRUPOS["pierna"]
-        ctx = anatomia.contexto(_T(), "hoy", grupos)
-        musculos = next(v for v in ctx if v["id"] == "musculos")
-        espalda = next(v for v in ctx if v["id"] == "espalda")
-        self.assertEqual(len(musculos["glow"]), 2)  # cuadriceps: two ellipses
-        self.assertEqual(len(espalda["glow"]), 2)  # isquios only
-        corazon = next(v for v in ctx if v["id"] == "corazon")
-        self.assertEqual(corazon["glow"], [])
-
-    def test_gluteo_lights_back_glutes_only(self):
-        grupos = anatomia.CATEGORIA_GRUPOS["gluteo"]
-        ctx = anatomia.contexto(_T(), "hoy", grupos)
-        musculos = next(v for v in ctx if v["id"] == "musculos")
-        espalda = next(v for v in ctx if v["id"] == "espalda")
-        self.assertEqual(musculos["glow"], [])
-        self.assertEqual(len(espalda["glow"]), 1)  # gluteos: one ellipse
-
-    def test_pierna_and_gluteo_together_lights_front_and_back_like_the_old_combined_category(self):
-        grupos = anatomia.grupos_de_categorias(["pierna", "gluteo"])
-        ctx = anatomia.contexto(_T(), "hoy", grupos)
-        musculos = next(v for v in ctx if v["id"] == "musculos")
-        espalda = next(v for v in ctx if v["id"] == "espalda")
-        self.assertEqual(len(musculos["glow"]), 2)  # cuadriceps
-        self.assertEqual(len(espalda["glow"]), 2 + 1)  # isquios (2) + gluteos (1)
-
-    def test_unrecognised_category_lights_no_view(self):
-        ctx = anatomia.contexto(_T(), "hoy", frozenset())
-        for v in ctx:
-            self.assertEqual(v["glow"], [])
-
-    def test_grupos_limitados_fills_the_limitada_list_not_glow(self):
-        # BODY-LESION-ZONA-1 ruling 4: the hatch is its own list, never the training glow's.
-        grupos = anatomia.CATEGORIA_GRUPOS["hombro"]
-        ctx = anatomia.contexto(_T(), "hoy", frozenset(), grupos)
-        musculos = next(v for v in ctx if v["id"] == "musculos")
-        self.assertEqual(musculos["glow"], [])
-        self.assertEqual(len(musculos["limitada"]), 2)  # hombros: two ellipses (left/right)
 
     def test_texto_liviano_a_proposito_is_none_for_no_zonas(self):
         self.assertIsNone(anatomia.texto_liviano_a_proposito(_T(), set()))
@@ -238,16 +204,6 @@ class CuerpoVistaHoyTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("Hoy no hay sesión planeada.", r.text)
 
-    def test_view_buttons_are_aria_pressed_and_first_is_on(self):
-        pid = _mk_person(self.conn)
-        self._algun_dato_hoy(pid)
-        _use(pid)
-        r = client.get("/")
-        self.assertIn('aria-pressed="true"', r.text)
-        self.assertIn("Músculos", r.text)
-        self.assertIn("Espalda", r.text)
-        self.assertIn("Corazón", r.text)
-
     def test_english_shows_english_strings(self):
         pid = _mk_person(self.conn, lang="en")
         self._algun_dato_hoy(pid)
@@ -256,15 +212,9 @@ class CuerpoVistaHoyTest(unittest.TestCase):
         self.assertIn("Muscles", r.text)
         self.assertIn("No session planned today.", r.text)
 
-    def test_swipe_to_turn_label_present(self):
-        pid = _mk_person(self.conn)
-        self._algun_dato_hoy(pid)
-        _use(pid)
-        r = client.get("/")
-        self.assertIn("Desliza para girar", r.text)
-
     def test_open_lesion_with_zonas_shows_the_recovering_caption_and_hatch(self):
-        # BODY-LESION-ZONA-1 ruling 4.
+        # BODY-LESION-ZONA-1 ruling 4. BODY-GIRO-SOLO-3D-2: the 2D hatch is gone -- the lesion
+        # reaches only the spin's own `cuerpo3d-lesion` blob now.
         pid = _mk_person(self.conn)
         self._algun_dato_hoy(pid)
         hoy = self._hoy_iso(pid)
@@ -274,7 +224,9 @@ class CuerpoVistaHoyTest(unittest.TestCase):
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
         self.assertIn("En recuperación: hombro", r.text)
-        self.assertIn('cuerpo-vista-glow limitada', r.text)
+        m = re.search(r'<script type="application/json" class="cuerpo3d-lesion">(.*?)</script>', r.text)
+        self.assertIsNotNone(m)
+        self.assertIn("hombros", m.group(1))
 
     def test_no_open_lesion_shows_no_recovering_caption(self):
         pid = _mk_person(self.conn)
@@ -283,7 +235,9 @@ class CuerpoVistaHoyTest(unittest.TestCase):
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
         self.assertNotIn("En recuperación", r.text)
-        self.assertNotIn('cuerpo-vista-glow limitada', r.text)
+        m = re.search(r'<script type="application/json" class="cuerpo3d-lesion">(.*?)</script>', r.text)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1).strip(), "null")
 
     def test_closed_lesion_shows_no_recovering_caption(self):
         pid = _mk_person(self.conn)
@@ -298,12 +252,15 @@ class CuerpoVistaHoyTest(unittest.TestCase):
 
 
 class CuerpoVistaTendenciasTest(unittest.TestCase):
-    """Ruling 4: Tendencias always lights the heart, on a day with enough history for a card."""
+    """BODY-GIRO-SOLO-3D-2: Tendencias' own 3D spin, restricted to the two layers its retired 2D
+    figure showed (corazon, pulmones -- the generic whole-body view maps to piel, the spin's own
+    external layer), shown regardless of data (the spin always renders; nothing here gates it on
+    a day with enough history, unlike the old static glow it replaces)."""
 
     def setUp(self):
         self.conn = _reset_db(self)
 
-    def test_heart_always_lit_regardless_of_data(self):
+    def test_heart_and_lungs_layers_render_regardless_of_data(self):
         pid = _mk_person(self.conn)
         today = fechas.hoy_local(db.person(self.conn, pid))
         for i in range(20):
@@ -316,16 +273,19 @@ class CuerpoVistaTendenciasTest(unittest.TestCase):
         self.assertIn("Tendencias gira el cuerpo hacia el corazón y los pulmones", r.text)
         self.assertIn("Corazón", r.text)
         self.assertIn("Pulmones", r.text)
-        self.assertIn("Cuerpo entero", r.text)
+        self.assertIn("Piel", r.text)
+        self.assertNotIn("cuerpo3d-seg", r.text)
 
 
 class CuerpoVistaTurnosTest(unittest.TestCase):
-    """Ruling 4: Turnos always lights the brain, whenever the shifts screen itself is reachable."""
+    """BODY-GIRO-SOLO-3D-2: Turnos' own 3D spin, restricted to nervios/piel, PLUS its own separate
+    2D brain card -- the one 2D figure left anywhere in the app, no switch, until
+    BODY-GIRO-SISTEMAS-1 gives the brain a 3D layer."""
 
     def setUp(self):
         self.conn = _reset_db(self)
 
-    def test_brain_always_lit(self):
+    def test_brain_card_and_spin_both_render(self):
         pid = _mk_person(self.conn)
         db.set_trabaja_turnos(self.conn, True, pid)
         self.conn.commit()
@@ -335,33 +295,21 @@ class CuerpoVistaTurnosTest(unittest.TestCase):
         self.assertIn("Turnos gira el cuerpo hacia el cerebro y los nervios", r.text)
         self.assertIn("Cerebro y sueño", r.text)
         self.assertIn("Nervios", r.text)
+        self.assertNotIn("cuerpo3d-seg", r.text)
+        self.assertIn('data-recorte="cabeza"', r.text)
 
 
-class LimitadaStyleInBodyCssTest(unittest.TestCase):
-    """BODY-LESION-ZONA-1-M: the hatch's look lives in body/static/body.css, not in an inline
-    <style> block the page's style-src 'self' CSP would drop."""
-
-    def setUp(self):
-        self.css = (Path(__file__).resolve().parent.parent / "body" / "static" / "body.css").read_text(
-            encoding="utf-8")
-        self.template = (Path(__file__).resolve().parent.parent / "body" / "templates"
-                          / "_cuerpo_vista.html").read_text(encoding="utf-8")
-
-    def test_body_css_carries_the_limitada_rule(self):
-        self.assertIn(".cuerpo-vista-glow.limitada{", self.css)
-        self.assertIn("repeating-linear-gradient", self.css)
+class TemplateHoldsNoStyleElementTest(unittest.TestCase):
+    """BODY-LESION-ZONA-1-M: nothing in the page goes through an inline <style> block the page's
+    style-src 'self' CSP would drop. BODY-GIRO-SOLO-3D-2: the hatch itself (`.cuerpo-vista-glow.
+    limitada`) was the 2D figure's own look for a recovering zone -- gone with that figure, the
+    recovering caption now reaching only the spin's own `cuerpo3d-lesion` blob (see
+    test_open_lesion_with_zonas_shows_the_recovering_caption_and_hatch above)."""
 
     def test_template_holds_no_style_element(self):
-        self.assertNotIn("<style", self.template.lower())
-
-    def test_hatch_draws_above_the_training_glow(self):
-        compact = self.css.replace(" ", "").replace("\n", "")
-        self.assertIn(".cuerpo-vista-glow{", self.css)
-        glow_z = re.search(r"\.cuerpo-vista-glow\{[^}]*z-index:(\d+)", compact)
-        limitada_z = re.search(r"\.cuerpo-vista-glow\.limitada\{[^}]*z-index:(\d+)", compact)
-        self.assertIsNotNone(glow_z)
-        self.assertIsNotNone(limitada_z)
-        self.assertGreater(int(limitada_z.group(1)), int(glow_z.group(1)))
+        template = (Path(__file__).resolve().parent.parent / "body" / "templates"
+                    / "_cuerpo_vista.html").read_text(encoding="utf-8")
+        self.assertNotIn("<style", template.lower())
 
 
 if __name__ == "__main__":

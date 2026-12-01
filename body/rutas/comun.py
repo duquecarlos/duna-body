@@ -36,7 +36,7 @@ from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
-from .. import config, cuenta, db, demo, fechas, garmin_cuenta, history, tutoriales
+from .. import config, cuenta, db, demo, fechas, garmin_cuenta, giro, history, tutoriales
 from ..agente import cliente as agente_cliente
 from ..catalogo_tendencias import TREND_GROUPS, TREND_KEYS
 from ..i18n import T
@@ -67,6 +67,28 @@ STATIC_HASH = _static_hash(HERE / "static")
 
 def static_url(path: str) -> str:
     return f"/static/{path}?v={STATIC_HASH}"
+
+
+def giro_ctx_base(t: T, capas_ids: list[str]) -> dict:
+    """BODY-GIRO-SOLO-3D-2: the shape every screen's own 3D spin context carries, restricted to
+    `capas_ids` (Hoy's own full `list(giro.CAPAS)`, Tendencias' and Turnos' own narrower subset --
+    only the layers that screen's retired 2D figure actually showed). `estados`/`ventana_30/90`
+    read as "no_medido"/"sin_datos" everywhere (`giro.construir_estados({})`) and `objetivo`/
+    `lesion` as None -- true for every screen but Hoy, whose own `_giro_ctx` (body/rutas/hoy.py)
+    overlays its real training model on top of this base dict, never a second copy of its shape."""
+    rutas_capas = {c: [static_url(f"giro/{giro.nombre_cuadro(c, i)}") for i in range(giro.N_VISTAS)]
+                   for c in capas_ids}
+    rutas_mascaras = [static_url(f"giro/{giro.nombre_mascara(i)}") for i in range(giro.N_VISTAS)]
+    return {"capas_ids": capas_ids, "capas_label": giro.etiquetas_capas(t),
+            "estados": giro.construir_estados({}), "colores": giro.COLORES,
+            "nombres": giro.etiquetas_regiones(t), "estados_texto": giro.etiquetas_estado(t),
+            "objetivo": None, "lesion": None,
+            "lesion_leyenda_texto": giro.etiqueta_leyenda_lesion(t),
+            "lesion_detalle_texto": giro.etiqueta_detalle_lesion(t),
+            "vistas_texto": giro.vistas_texto(t),
+            "rutas_capas": rutas_capas, "rutas_mascaras": rutas_mascaras,
+            "ventana_30": giro.construir_estados({}), "ventana_90": giro.construir_estados({}),
+            "periodo_aria": giro.etiqueta_periodo_aria(t), "periodo_caption": giro.etiqueta_periodo_caption(t)}
 
 
 def es_demo() -> bool:

@@ -93,7 +93,6 @@ class EntrenadoPendienteGlowTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("Entrenado hoy: bíceps, dorsales, espalda alta y deltoides posteriores.", r.text)
         self.assertNotIn("Por venir", r.text)
-        self.assertNotIn("cuerpo-vista-glow pendiente", r.text)
 
     def test_plan_pierna_not_trained_shows_dashed_and_planned_only_caption(self):
         pid = _mk_person(self.conn)
@@ -102,7 +101,6 @@ class EntrenadoPendienteGlowTest(unittest.TestCase):
         _use(pid)
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertIn("cuerpo-vista-glow pendiente", r.text)
         self.assertIn("Iluminado: lo que entrena tu sesión de hoy (cuádriceps y isquiotibiales)", r.text)
         self.assertNotIn("Entrenado hoy", r.text)
 
@@ -116,7 +114,6 @@ class EntrenadoPendienteGlowTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertIn("Entrenado hoy: dorsales, espalda alta y deltoides posteriores.", r.text)
         self.assertNotIn("Por venir", r.text)
-        self.assertNotIn("cuerpo-vista-glow pendiente", r.text)
 
     def test_trained_plus_pending_caption_both_languages(self):
         pid_es = _mk_person(self.conn, lang="es")
@@ -160,7 +157,6 @@ class EntrenadoPendienteGlowTest(unittest.TestCase):
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
         self.assertIn("Hoy no hay sesión planeada.", r.text)
-        self.assertNotIn("cuerpo-vista-glow pendiente", r.text)
 
     def test_nothing_logged_or_planned_keeps_the_existing_empty_caption(self):
         pid = _mk_person(self.conn)
@@ -181,7 +177,11 @@ class EntrenadoPendienteGlowTest(unittest.TestCase):
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
         self.assertIn("En recuperación: hombro", r.text)
-        self.assertIn("cuerpo-vista-glow limitada", r.text)
+        # BODY-GIRO-SOLO-3D-2: the 2D hatch is gone -- the same open lesion period now reaches
+        # only the spin's own `cuerpo3d-lesion` blob (body/rutas/hoy.py's own `_giro_ctx`).
+        m = re.search(r'<script type="application/json" class="cuerpo3d-lesion">(.*?)</script>', r.text)
+        self.assertIsNotNone(m)
+        self.assertIn("hombros", m.group(1))
         self.assertIn("Entrenado hoy: hombros.", r.text)
 
 
@@ -204,6 +204,8 @@ class HoyTopBlockMarkupTest(unittest.TestCase):
         self.assertIn("hoy-figura", r.text)
 
     def test_figure_rendered_exactly_once(self):
+        # BODY-GIRO-SOLO-3D-2: the 2D figure (`.cuerpo-vista-track`) is gone on Hoy -- the 3D
+        # spin's own unclipped container is `.cuerpo3d-track` instead (BODY-CUERPO-GIRO-ESCENARIO-1).
         pid = _mk_person(self.conn)
         db.set_metric(self.conn, fechas.hoy_local(db.person(self.conn, pid)).isoformat(),
                       "resting_hr", 55.0, "garmin", pid)
@@ -211,7 +213,8 @@ class HoyTopBlockMarkupTest(unittest.TestCase):
         _use(pid)
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
-        self.assertEqual(r.text.count("cuerpo-vista-track"), 1)
+        self.assertEqual(r.text.count("cuerpo3d-track"), 1)
+        self.assertNotIn("cuerpo-vista-track", r.text)
 
 
 class HoyTopBlockCssTest(unittest.TestCase):
@@ -238,22 +241,24 @@ class HoyTopBlockCssTest(unittest.TestCase):
         self.assertGreater(idx, media)
 
     def test_image_is_never_cropped_on_hoy(self):
-        self.assertIn(".hoy-figura.cuerpo-vista-img{object-fit:contain}", self.compact)
+        # BODY-GIRO-SOLO-3D-2: the spin's own frames already render uncropped everywhere
+        # (`.giro-escena img{object-fit:contain}`, unscoped), so Hoy needs no `.hoy-figura` rule
+        # of its own any more -- the 2D figure that once needed one is gone.
+        self.assertIn(".giro-escenaimg,.giro-escenacanvas{", self.compact)
+        i = self.compact.index(".giro-escenaimg,.giro-escenacanvas{")
+        self.assertIn("object-fit:contain", self.compact[i:self.compact.index("}", i)])
 
     def test_desktop_height_cap_present(self):
-        self.assertIn(".hoy-figura.cuerpo-vista-track{max-height:min(78vh,720px)}", self.compact)
+        self.assertIn(".hoy-figura.giro-escena{max-height:min(78vh,720px)}", self.compact)
 
     def test_phone_cap_is_scoped_to_a_max_width_query(self):
         """BODY-HOY-ESCRITORIO-1-C: the 60svh rule must sit inside a max-width query (below 768px),
         never unscoped after the >=768px block, or it wins at every width by source order alone."""
         marker = ("@media(max-width:767.98px){"
-                  ".hoy-figura.cuerpo-vista-track{max-height:60vh;max-height:60svh}}")
+                  ".hoy-figura.giro-escena{max-height:60vh;max-height:60svh}}")
         self.assertIn(marker, self.compact)
         self.assertEqual(
-            self.compact.count(".hoy-figura.cuerpo-vista-track{max-height:60vh;max-height:60svh}"), 1)
-
-    def test_pending_glow_class_present(self):
-        self.assertIn(".cuerpo-vista-glow.pendiente{", self.css)
+            self.compact.count(".hoy-figura.giro-escena{max-height:60vh;max-height:60svh}"), 1)
 
     def test_lectura_does_not_collapse_hoy_top(self):
         """Ruling (BODY-HOY-ESCRITORIO-1-B): Lectura narrows the page to 820px, where the top row's
@@ -280,17 +285,14 @@ class ShiftsTrendsFiguraCompactaCssTest(unittest.TestCase):
         self.assertIn("--hoy-figura-compacta-max:min(46svh,420px)", self.compact)
 
     def test_desktop_cap_present_and_uses_the_named_property(self):
-        self.assertIn(
-            ".hoy-figura-compacta.cuerpo-vista-track{max-height:var(--hoy-figura-compacta-max)}",
-            self.compact)
-        # BODY-CUERPO-GIRO-ESCENARIO-1 ruling 2: the 3D cap now names the stage (.giro-escena),
-        # not the unclipped container (.cuerpo3d-track).
+        # BODY-GIRO-SOLO-3D-2: the 2D figure is gone, so this cap now names only the spin's own
+        # stage (.giro-escena), never the unclipped container (.cuerpo3d-track).
         self.assertIn(
             ".hoy-figura-compacta.giro-escena{max-height:var(--hoy-figura-compacta-max)}",
             self.compact)
 
     def test_desktop_cap_sits_inside_the_768_query(self):
-        idx = self.compact.index(".hoy-figura-compacta.cuerpo-vista-track{max-height:var(--hoy-figura-compacta-max)}")
+        idx = self.compact.index(".hoy-figura-compacta.giro-escena{max-height:var(--hoy-figura-compacta-max)}")
         media = self.compact.rindex("@media(min-width:768px){", 0, idx)
         self.assertGreater(idx, media)
 

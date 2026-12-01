@@ -23,6 +23,19 @@ def _batch_date(t: T, received: str) -> str:
     return comun._short_date(t, datetime.fromisoformat(received).date())
 
 
+# BODY-GIRO-SOLO-3D-2 ruling 2: Turnos' own 3D spin, restricted to the two layers its retired 2D
+# figure actually showed (nervios, the generic whole-body view -- never cerebro, giro.CAPAS' own
+# nervous-system layer has no brain asset; that gap is ruled closed until BODY-GIRO-SISTEMAS-1,
+# the one screen where the brain stays its own, separate 2D figure, built by the caller above from
+# anatomia.contexto() directly, same call turnos.py already made before this slice).
+_CAPAS_TURNOS = ["nervios", "piel"]
+
+
+def _cuerpo_turnos_ctx(t: T) -> dict:
+    return {"caption": t("cuerpo.caption.turnos"), "caption_limitada": None,
+            "giro": comun.giro_ctx_base(t, _CAPAS_TURNOS)}
+
+
 def _owned_batch_or_404(conn, batch_id: int, person_id: int) -> None:
     if not conn.execute("SELECT 1 FROM shift_batch WHERE id = ? AND person_id = ?",
                         (batch_id, person_id)).fetchone():
@@ -610,12 +623,13 @@ def shifts(request: Request, person_id: int = Depends(identity.current_person_id
     patron_hrv = turnos_costo.frase_patron(perfil_hrv_raw, "hrv_last_night")
     hero_no_vuelve = patron_hrv is not None and patron_hrv["kind"] == "no_vuelve"
     hero_no_vuelve_offset = _perfil_offset_palabra(t, patron_hrv["peor"]) if hero_no_vuelve else None
-    cuerpo_ctx = {"vistas": anatomia.contexto(t, "turnos", frozenset({"cerebro"})),
-                  "caption": t("cuerpo.caption.turnos"), "recorte": "cabeza"}
+    cuerpo_ctx = _cuerpo_turnos_ctx(t)
+    cerebro_ctx = next(v for v in anatomia.contexto(t, "turnos", frozenset({"cerebro"})) if v["id"] == "cerebro")
     costo_ctx = {"hero_dias": resumen["dias_recuperacion"], "motivo": resumen["motivo"],
                  "hero_no_vuelve": hero_no_vuelve, "hero_no_vuelve_offset": hero_no_vuelve_offset,
                  "filas": filas, "costo_vacio": costo_vacio, "semanas": semanas, "strip_legend": strip_legend,
-                 "ultima": ultima, "pulso": pulso, "perfil_hrv": perfil_hrv, "cuerpo": cuerpo_ctx}
+                 "ultima": ultima, "pulso": pulso, "perfil_hrv": perfil_hrv, "cuerpo": cuerpo_ctx,
+                 "cerebro": cerebro_ctx}
     tiene_patron = patron_turnos.leer(conn, person_id) is not None
     # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: the same _historial_filas call, made ONCE per
     # request regardless of which branch below renders -- the history must stay visible (with its
