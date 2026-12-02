@@ -40249,3 +40249,89 @@ BODY-TENDENCIAS-ARREGLO-1-M after the first worker's session ended mid-gate.
 Merged `--no-ff` into `main`; merge sha on the next line. Branch deleted. `git status --porcelain` empty.
 
 Merge sha: `636d3d59587c77e035d9332260b43506df0877f4`.
+
+## BODY-GIRO-VENTANAS-COLOR-1 -- the same muscle judgement at every window (2026-12-02)
+
+Carlos, 1 Dec, dictated after a full pass over Body and relayed verbatim by the desk: "right now in
+30 days, 90 days, there's no colors in the muscles, so we have to fix that." Measured by the
+orchestrator on 97f7357 with the invented demo seed: 7 days coloured all 19 regions; 30 days gave 16
+of 19 `sin_datos`; 90 days gave 15 `sin_datos` and 1 `historial_corto` -- the longer window showed
+LESS colour, which is the bug.
+
+**Cause**: `musculo.compute_ventana`'s own fallback base (for a region with no active training-block
+target) read a 12-week span strictly BEFORE the window (`VENTANA["semanas_historial"]`). The longer
+the window, the further back that span had to reach to stay outside it, and the more likely a newer
+account -- or one whose strength history simply does not go back that far -- had nothing there at
+all, reading `sin_datos`/`historial_corto` instead of a real judgement.
+
+**Fix, `musculo-ventana-v3` (`body/musculo.py`)**, under ORCH-CARLOS-DELEGATES-TIER-1-1 (a model
+correction, no schema/route/data change, no new string): the fallback base is now a CHRONIC span
+that ENDS at the anchor day and INCLUDES the window itself -- `VENTANA["span_cronico"]`: `{30: 90,
+90: 180}` -- the same acute:chronic-load shape `compute()`'s own 7-day/28-day pair already is. A
+region with no sets in the window, while the person has strength sets anywhere in that span, is now
+`subentrenado` -- the same word `compute()` already gives a region with zero sets in its own 7-day
+acute total, independent of whether a chronic base could even be computed. `sin_datos` is now only
+for a person with NO strength sets anywhere in the span; `historial_corto` is only for a region
+that HAS sets in the window but the span still has fewer than `MODELO["min_semanas_base"]` weeks
+with any data. `recuperando` is untouched (still a same-day state, never produced at 30/90).
+`dias == 7` is untouched, byte for byte. `VERSION_VENTANA` bumped to `"musculo-ventana-v3"`.
+
+**Ruling 2 (demo seed), measured, not applied**: after the ruling 1 fix, the invented demo seed
+(`demo._seed`, default `dias=120`) was re-measured across a full 28-day anchor cycle (`2026-01-05`
+through `2026-02-01`, the shift pattern's own period) -- at both 30 and 90 days, at most 1 of the 19
+regions read grey (`sin_datos` or `historial_corto`) on any day of that cycle, and on most days zero
+did. That is not "mostly grey", so the condition ruling 2 names ("if the demo person still shows
+mostly grey") is false, and `body/demo.py` is left unchanged -- said here as the ruling asked.
+
+**Ruling 3 (no new string)**: none needed. Every state the new branching reaches
+(`sobrecargado`/`subentrenado`/`en_rango`/`sin_datos`/`historial_corto`) already has its words.
+
+**Tests**: `tests/test_giro_ventanas_color.py` added (new, per the spec) with ruling 4's six cases
+-- 8 weeks of sets and nothing older colours every window; an untrained region while another is
+trained reads `subentrenado` at 30/90; no sets anywhere reads `sin_datos` everywhere; an active
+block target wins over the chronic base even when they disagree; `dias == 7` still equals
+`compute()` byte for byte; the pinned demo seed (`2026-01-08`, `dias=DIAS_DEFAULT`) reads zero grey
+regions at 30 and 90. Existing v2-pinned outcomes updated, one case at a time:
+- `tests/test_musculo.py`'s `ComputeVentanaSinMetaTest` -- both cases renamed and reworked: an older
+  history point built for v2's 12-week-before-window span now lands outside the wider 90-day chronic
+  span entirely, so both the "with history" and "without history" cases are judged from the window's
+  own data alone and read identically (`en_rango`, `base_semanal` set from the window).
+- `tests/test_despensa_pulido.py`'s `VentanaHistorialCortoTest.test_i_sets_in_window_no_prior_
+  history_is_historial_corto` -- renamed `test_i_sets_only_in_the_window_still_clears_the_chronic_
+  base`; 30 days of sets now clear `min_semanas_base` from the window alone and read `sobrecargado`,
+  never `historial_corto`.
+- `tests/test_despensa_pulido.py`'s `VentanaHistorialCortoTest.test_ii_no_sets_at_all_in_window_
+  stays_sin_datos` -- renamed `test_ii_no_sets_at_all_in_window_is_subentrenado_not_sin_datos`; now
+  `subentrenado`, per ruling 1.
+- `tests/test_despensa_pulido.py`'s `PeriodoVentanaHistorialCortoRenderTest.
+  test_30_day_map_shows_historial_corto_not_sin_datos` -- renamed `test_30_day_map_shows_
+  sobrecargado_not_historial_corto`; the rendered `cuerpo3d-ventana-30` blob now reads `sobrecargado`
+  for the same fixture. `test_iii`/`test_iv` in both files needed no change -- their own assertions
+  were already loose enough (`assertIn`/`assertIsNotNone`) or untouched by the model (the `dias ==
+  7` equality).
+`tests/test_musculo_19.py`, `tests/test_avatar3d.py`, `tests/test_giro.py`, `tests/test_rendimiento.py`
+and `tests/test_demo.py` were read and run; none pinned a v2 outcome that changed, so none needed an
+edit (`body/demo.py` likewise unchanged, per ruling 2 above).
+
+**Gate**, full, on the final tree, `.venv/Scripts/python.exe -m unittest discover tests -t .`, run
+in 13 foreground chunks by first letter (one chunk, `test_[f-h]*.py`, split further into f/g/h after
+overrunning; `test_[g]*.py` alone ran 1038s and was read to completion past the background cap):
+6,736 tests, all green, zero failures -- reconciled against an independent `TestLoader().discover()`
+collect-only count on the same tree (6,736, 0 collection errors).
+
+**Demo seed state counts** (region-state distribution over the 19 muscle regions, `demo._seed`,
+`dias=DIAS_DEFAULT`, anchor `2026-01-08`), before (97f7357) and after this slice:
+
+| window | before | after |
+| --- | --- | --- |
+| 7 days  | `{recuperando: 5, subentrenado: 11, sobrecargado: 2, en_rango: 1}` (unchanged by this slice) | same |
+| 30 days | `{sin_datos: 16, subentrenado: 3}` | `{subentrenado: 19}` |
+| 90 days | `{sin_datos: 16, en_rango: 3}` | `{subentrenado: 16, en_rango: 3}` |
+
+Approved by the orchestrator under ORCH-CARLOS-DELEGATES-TIER-1-1; the approval covers the merge
+(the spec's own approval-reason says so in words). Diff has no schema/migration change, no
+customer-facing bytes (every state word already existed; no template/i18n touched), no cross-repo
+contract change -- merge policy A's three conditions are all clear.
+
+Merged `--no-ff` into `main`; merge sha on the next line. Branch deleted. `git status --porcelain`
+empty.
