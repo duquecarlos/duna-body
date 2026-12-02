@@ -40560,3 +40560,8 @@ Approved under the spec's own approval reason (health-metrics UI colour, no pass
 schema/migration change; no new customer-facing string; no cross-repo contract change).
 
 Merged `--no-ff` into `main`. Branch deleted. `git status --porcelain` empty.
+
+Tree identity proven before this line (merge tree == branch tree, diff empty), so the gate above
+carries forward without a second full run.
+
+Merge sha: `c6c74ac46f93fdec5674c4a2469af097f9b52faf`.
