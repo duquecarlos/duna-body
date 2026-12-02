@@ -40200,3 +40200,50 @@ the ruling asked to have measured, not acted on.
 Merged `--no-ff` into `main`; merge sha on the next line. Branch deleted. `git status --porcelain` empty.
 
 Merge sha: `89eb0bd7e615f7177f30447b2f2f309ff8684002`.
+
+## BODY-TENDENCIAS-ARREGLO-1 -- fix the blank 3D figure and the duplicated period control on Trends, landed after the first worker's session ended mid-gate
+
+Carlos, 1 Dec, relayed verbatim by the desk: "Trends right now is crashed ... for some of them there's two buttons
+changing the period of time. I don't know why there's two filter buttons."
+
+**Reproduced and the cause of each:**
+- The blank 3D figure: `giro.js` hardcoded the spin's active layer to `"giro"` (the muscle layer) even on screens
+  whose own `capas_ids` never offer it (Trends: corazon/pulmones/piel; Turnos: nervios/piel). The frame list was
+  then empty, so the two `img.giro-cuadro` never got a `src` -- the blank figure -- while the figure still believed
+  a muscle layer was showing and painted it from undefined sources (one of the two console 404s: a request for the
+  literal string "undefined").
+- The two filter buttons: Trends rendered the figure's own `giro-periodo-seg` row (7/30/90) ABOVE its own
+  page-level range row (7/30/90/Historial) -- two controls for the same three days.
+
+**The fix** (commit `e4b5159fd0ea3fa8d637aef092888cc55220d7de`, reviewed and approved as written under
+`ORCH-CARLOS-DELEGATES-TIER-1-1`):
+- `body/static/giro.js` now reads the template's own first ("on") layer button instead of assuming `"giro"`.
+- `body/rutas/comun.py`'s `giro_ctx_base` takes `periodo_control`/`periodo_inicial`; Trends
+  (`body/rutas/tendencias.py`, `body/templates/_cuerpo_vista.html`) passes `periodo_control=False` and its own
+  picked window through a data attribute instead of letting the figure's own `localStorage` pick render its own
+  row. Today and Shifts keep the figure's own row unchanged.
+- `/trends?r=90`'s heavier cards carried roughly 130 near-identical hit/shading `<rect>` elements repeating the
+  same width/height; collapsed into one `<defs><rect>` per card referenced by `<use>`, in
+  `body/rutas/tendencias.py` (the module that calls `profile.py`'s `window_svg`/`month_svg`; `profile.py` itself
+  is untouched).
+- `tests/test_tendencias_arreglo.py` added: the status-200 matrix, the named edge shapes, the giro/periodo fixes
+  and a weight ceiling, all on invented fixtures.
+
+**Weight**, HTML byte size of `/trends`, invented demo seed (the `_rich()` fixture built in
+`tests/test_tendencias_arreglo.py`), `main` vs. this branch's tip, measured with `TestClient` directly (no HTTP
+server):
+
+| range | main (bytes) | branch tip (bytes) | change |
+| --- | --- | --- | --- |
+| r=30  | 81,645  | 75,679  | -7.3% |
+| r=90  | 199,261 | 183,263 | -8.0% |
+| r=all | 29,071  | 28,505  | -1.9% |
+
+**Gate**, full, on the final tree, `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 31 foreground
+chunks (10 modules per chunk, 5 for `test_garmin_*`/`test_host_*`, one chunk auto-backgrounded past the 600s cap
+and read to completion): 274 modules, 6,728 tests, all green, zero failures.
+
+Approved by the orchestrator under ORCH-CARLOS-DELEGATES-TIER-1-1 after review; approved as written; landed by
+BODY-TENDENCIAS-ARREGLO-1-M after the first worker's session ended mid-gate.
+
+Merged `--no-ff` into `main`; merge sha on the next line. Branch deleted. `git status --porcelain` empty.
