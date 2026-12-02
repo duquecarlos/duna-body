@@ -3,7 +3,9 @@ month view and "Ver todas las medidas". Pure move: path, method, templates and b
 """
 from __future__ import annotations
 
+import hashlib
 import html
+import re
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -41,9 +43,22 @@ _FUENTE_MOTIVO_KEY = {
 _CAPAS_TENDENCIAS = ["corazon", "pulmones", "piel"]
 
 
-def _cuerpo_tendencias_ctx(t: T) -> dict:
+# BODY-TENDENCIAS-ARREGLO-1 ruling 4: trends.r (7/30/90/all) mapped onto the figure's own three
+# windows -- "all" and "month" (the one-month drill-down) both read as "90", the widest the figure
+# itself ever offers; the figure's own layers here never tint anyway (_CAPAS_TENDENCIAS carries no
+# "giro"), so this is plumbing for BODY-GIRO-VENTANAS-COLOR-1 to read once it gives those windows
+# real colours, never a literal this slice renders differently today.
+_PERIODO_GIRO = {"7": "7", "30": "30", "90": "90"}
+
+
+def _periodo_giro_desde_r(r: str) -> str:
+    return _PERIODO_GIRO.get(r, "90")
+
+
+def _cuerpo_tendencias_ctx(t: T, r: str) -> dict:
     return {"caption": t("cuerpo.caption.tendencias"), "caption_limitada": None,
-            "giro": comun.giro_ctx_base(t, _CAPAS_TENDENCIAS)}
+            "giro": comun.giro_ctx_base(t, _CAPAS_TENDENCIAS, periodo_control=False,
+                                        periodo_inicial=_periodo_giro_desde_r(r))}
 
 
 def _fuente_texto(t: T, conn, person_id: int, hoy: date) -> str:
@@ -442,6 +457,40 @@ def _racha_ctx(t: T, conn, person_id: int, turnos_on: bool, hoy: date) -> dict |
     }
 
 
+# BODY-TENDENCIAS-ARREGLO-1 ruling 3: body/profile.py's window_svg/month_svg (out of this slice's
+# own touches) draw one <rect> per invisible hit target and per shaded day, every one of them the
+# SAME width/height within a card (that card's own day-step and plot height; only x and class
+# differ) -- measured at up to 130 such rects on one r=90 card, ~40% of its own 27.8 KB. Collapsing
+# that single repeated geometry into one <defs><rect> referenced by <use> -- the "shared SVG defs/
+# symbol" ruling 3 names -- is done HERE on profile.py's own returned string, never inside
+# profile.py itself (out of touches): the drawn rect is byte-for-byte the same size and position,
+# only how it is spelled shrinks. A card whose matching rects do not all share one (width, height)
+# -- none do today, but a future profile.py version might stop guaranteeing it -- is returned
+# untouched rather than risk collapsing two different sizes into one.
+_RECT_UNIFORME = re.compile(r'<rect x="([^"]+)" y="0" width="([^"]+)" height="([^"]+)" class="([^"]+)"/>')
+
+
+def _compactar_svg(svg: str) -> str:
+    rects = _RECT_UNIFORME.findall(svg)
+    if len(rects) < 2:
+        return svg
+    geometrias = {(w, h) for _, w, h, _c in rects}
+    if len(geometrias) != 1:
+        return svg
+    (ancho, alto), = geometrias
+    rid = "u" + hashlib.sha1(svg.encode()).hexdigest()[:10]
+
+    def _usar(m: re.Match) -> str:
+        return f'<use href="#{rid}" x="{m.group(1)}" class="{m.group(4)}"/>'
+
+    compacto = _RECT_UNIFORME.sub(_usar, svg)
+    apertura = re.search(r"<svg[^>]*>", compacto)
+    if not apertura:
+        return svg
+    defs = f'<defs><rect id="{rid}" width="{ancho}" height="{alto}"/></defs>'
+    return compacto[:apertura.end()] + defs + compacto[apertura.end():]
+
+
 def _trend_card(t: T, defs: dict, k: str, start, end, month, nights, marcas, viaje_dias, profiles: dict,
                  windows_by_key: dict, patrones: dict):
     """One card -- own baseline, honest gaps, night shading, the month tap -- built the same way for the
@@ -475,6 +524,7 @@ def _trend_card(t: T, defs: dict, k: str, start, end, month, nights, marcas, via
         fig, svg = w.mean, profile.window_svg(w, p.low, p.high, nights, etiqueta_dia=etiqueta_dia, aria_label=aria,
                                               valor_fmt=valor_fmt, link_label=t("trends.chart_open_day"),
                                               banda=not pocas, marcas=marcas, viajes=viaje_dias)
+        svg = _compactar_svg(svg)
     else:
         delta, cls = ("", "flat") if pocas else _compare(t, k, d, p.last30, p.all_mean, spread, "trends.vs_hist")
         etiqueta_mes = lambda m: t.month_year(date.fromisoformat(m + "-01"))
@@ -482,6 +532,7 @@ def _trend_card(t: T, defs: dict, k: str, start, end, month, nights, marcas, via
                 if len(p.months) >= 2 else None)
         fig, svg = p.last30, profile.month_svg(p, etiqueta_mes=etiqueta_mes, aria_label=aria,
                                                valor_fmt=valor_fmt, link_label=t("trends.chart_open_month"))
+        svg = _compactar_svg(svg)
     card = {"key": k, "question": t("trends.q." + k), "est": d["kind"] == "estimated",
             "last30": comun._value(t, k, fig), "unit": comun._unit(t, d) if fig is not None else "", "delta": delta,
             "cls": cls, "svg": svg, "low": comun._value(t, k, p.low), "high": comun._value(t, k, p.high),
@@ -679,7 +730,7 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
         fig_label = t("trends.avg_n", n=r)
     else:
         fig_label = t("trends.last30")
-    cuerpo_ctx = _cuerpo_tendencias_ctx(t)
+    cuerpo_ctx = _cuerpo_tendencias_ctx(t, r)
     racha = _racha_ctx(t, conn, person_id, turnos_on, today_local)
     ayuno = _ayuno_ctx(t, conn, person_id, start, end)
     # BODY-TENDENCIAS-KPI-MINI-1: the strip -- four KPI tiles (each only when its card exists on

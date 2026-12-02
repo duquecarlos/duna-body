@@ -70,13 +70,22 @@ def static_url(path: str) -> str:
     return f"/static/{path}?v={STATIC_HASH}"
 
 
-def giro_ctx_base(t: T, capas_ids: list[str]) -> dict:
+def giro_ctx_base(t: T, capas_ids: list[str], *, periodo_control: bool = True,
+                   periodo_inicial: str | None = None) -> dict:
     """BODY-GIRO-SOLO-3D-2: the shape every screen's own 3D spin context carries, restricted to
     `capas_ids` (Hoy's own full `list(giro.CAPAS)`, Tendencias' and Turnos' own narrower subset --
     only the layers that screen's retired 2D figure actually showed). `estados`/`ventana_30/90`
     read as "no_medido"/"sin_datos" everywhere (`giro.construir_estados({})`) and `objetivo`/
     `lesion` as None -- true for every screen but Hoy, whose own `_giro_ctx` (body/rutas/hoy.py)
-    overlays its real training model on top of this base dict, never a second copy of its shape."""
+    overlays its real training model on top of this base dict, never a second copy of its shape.
+
+    BODY-TENDENCIAS-ARREGLO-1 ruling 4: `periodo_control` (default True, Hoy's and Turnos' own
+    unchanged behaviour) tells `_cuerpo_vista.html` whether to render the figure's own giro-periodo-
+    seg row at all -- Tendencias passes False, since its own page-level range row is already THE
+    control (two filter rows for the same three days was the duplicate Carlos saw). `periodo_inicial`,
+    when given, is the window Tendencias' own `r` picked, read by giro.js off a data attribute
+    instead of the person's stored localStorage pick -- that pick is Hoy/Turnos' own and must never
+    leak into a page with no control of its own to set it."""
     rutas_capas = {c: [static_url(f"giro/{giro.nombre_cuadro(c, i)}") for i in range(giro.N_VISTAS)]
                    for c in capas_ids}
     rutas_mascaras = [static_url(f"giro/{giro.nombre_mascara(i)}") for i in range(giro.N_VISTAS)]
@@ -89,7 +98,8 @@ def giro_ctx_base(t: T, capas_ids: list[str]) -> dict:
             "vistas_texto": giro.vistas_texto(t),
             "rutas_capas": rutas_capas, "rutas_mascaras": rutas_mascaras,
             "ventana_30": giro.construir_estados({}), "ventana_90": giro.construir_estados({}),
-            "periodo_aria": giro.etiqueta_periodo_aria(t), "periodo_caption": giro.etiqueta_periodo_caption(t)}
+            "periodo_aria": giro.etiqueta_periodo_aria(t), "periodo_caption": giro.etiqueta_periodo_caption(t),
+            "periodo_control": periodo_control, "periodo_inicial": periodo_inicial}
 
 
 def es_demo() -> bool:

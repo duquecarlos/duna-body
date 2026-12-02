@@ -5,7 +5,7 @@
      brain view (its own `cerebro_vista` macro below, until BODY-GIRO-SISTEMAS-1) -- no switch,
      no `hidden`, loaded straight off the page (giro.js's own bottom self-init), the 2D/3D switch
      and the 2D figure it used to sit beside are gone for good. #}
-  <div class="cuerpo3d-track">
+  <div class="cuerpo3d-track"{% if cuerpo.giro.periodo_inicial %} data-periodo-inicial="{{ cuerpo.giro.periodo_inicial }}"{% endif %}>
     {# role="radiogroup"/aria-checked, not aria-pressed -- one layer is ever on;
        tests/test_experimentos_pantalla.py's own HoyButtonStateTest counts every
        aria-pressed="true"/"false" on this whole page by literal substring. #}
@@ -16,13 +16,17 @@
        the literal `class="btn on"` is absent from this whole page before any experiment is
        marked done. giro.js hides this whole row on every layer but muscles, the same gate the
        legend already hides under -- true on every screen, since only Hoy's own `giro` layer is
-       ever tinted. #}
+       ever tinted. BODY-TENDENCIAS-ARREGLO-1 ruling 4: rendered only when `periodo_control` is
+       true (Hoy, Turnos) -- Tendencias' own page-level range row is already THE control, so this
+       second one is not rendered there at all, rather than rendered and hidden by JS. #}
+    {% if cuerpo.giro.periodo_control %}
     <div class="seg giro-periodo-seg" role="radiogroup" aria-label="{{ cuerpo.giro.periodo_aria }}">
       {% for p in (7, 30, 90) %}
       <button type="button" class="giro-periodo-btn{% if loop.first %} on{% endif %}" data-periodo="{{ p }}"
               role="radio" aria-checked="{{ 'true' if loop.first else 'false' }}">{{ t('trends.r.' + p|string) }}</button>
       {% endfor %}
     </div>
+    {% endif %}
     <div class="giro-capas" role="radiogroup" aria-label="{{ t('cuerpo.giro.aria') }}">
       {% for id in cuerpo.giro.capas_ids %}
       <button type="button" class="giro-capa-btn{% if loop.first %} on{% endif %}" data-capa="{{ id }}"
