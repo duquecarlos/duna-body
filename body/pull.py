@@ -8,8 +8,9 @@
     python -m body.pull --backfill      # hosted mode only: up to 15 more days per connected person,
                                         # newest first, toward the 90-day window (BODY-PRIMER-PULL-1)
     python -m body.pull --hoy           # hosted mode only: one sweep of today alone for every
-                                        # connected person, inside their own 06:00-23:00 window
-                                        # (BODY-SYNC-VIVO-TIMER-1); local mode has no --hoy
+                                        # connected person, inside their own wake-to-23:00 window
+                                        # (BODY-SYNC-VIVO-TIMER-1, widened by BODY-PULL-TURNO-1's
+                                        # own inicio_dia); local mode has no --hoy
     python -m body.pull --recompute     # only recompute readiness for every stored day
     python -m body.pull --intradia --dias N  # intraday heart-rate/stress, last N days (local mode
                                         # only; default and max N: INTRADIA_ALCANCE_DIAS)
@@ -45,9 +46,10 @@ who has not agreed, and has no active experiment, still costs no extra Garmin ca
 """
 import argparse
 import os
+import statistics
 import sys
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time as dtime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -267,13 +269,59 @@ def _estado_http_de_fallos(nombres: dict[str, int]) -> int | None:
 # so it needs a real floor of its own).
 ESPACIO_MIN_HOY = 15
 
-# BODY-SYNC-VIVO-2 ruling 4: no on-demand pull between 23:00 and 06:00 in the person's own zone --
-# the watch's own overnight sync has very likely not landed yet and the person is very likely
-# asleep. Checked against the person's own local clock, never the server's (BODY-PULL-RELOJ-1).
-# BODY-SYNC-VIVO-TIMER-1 ruling 1 reuses the same window for the --hoy sweep's own per-person
-# daytime check -- one "is it daytime for this person" rule, never two.
+# BODY-SYNC-VIVO-2 ruling 4: no on-demand pull between 23:00 and the day's own start in the
+# person's own zone -- the watch's own overnight sync has very likely not landed yet and the
+# person is very likely asleep. Checked against the person's own local clock, never the server's
+# (BODY-PULL-RELOJ-1). BODY-SYNC-VIVO-TIMER-1 ruling 1 reuses the same window for the --hoy
+# sweep's own per-person daytime check -- one "is it daytime for this person" rule, never two.
+# QUIETA_DESDE_HORA (the 23:00 start) is unchanged by BODY-PULL-TURNO-1; QUIETA_HASTA_HORA no
+# longer names the window's own end directly -- it is now only `inicio_dia`'s own no-history
+# fallback and the clamp's own ceiling (INICIO_DIA_HORA_MAX below), read through that function.
 QUIETA_DESDE_HORA = 23
 QUIETA_HASTA_HORA = 6
+
+# BODY-PULL-TURNO-1 ruling 1a: the history window for "this person's own wake on days of the
+# SAME shift kind as today" -- 8 weeks, long enough to smooth a one-off early/late morning, short
+# enough to track a real schedule change within about two months.
+INICIO_DIA_VENTANA_TURNO_DIAS = 56
+
+# Ruling 1a: fewer than this many such days with a stored wake and the same-kind history is not
+# trusted yet -- falls through to ruling 1b instead of a median of one or two points.
+INICIO_DIA_MIN_DIAS_TURNO = 3
+
+# Ruling 1b: with no same-kind wake history yet, a shift's own start_local minus this many
+# minutes -- long enough to cover getting up, washing and the commute before an early shift.
+INICIO_DIA_ANTES_TURNO_MIN = 90
+
+# Ruling 1c: with no shift at all for the day, the person's own plain wake history window -- four
+# weeks, wide enough to catch a stable routine without leaning on a schedule months old.
+INICIO_DIA_VENTANA_DESPERTAR_DIAS = 28
+
+# Ruling 1c: fewer than this many stored wakes in that plain window and it is not trusted either
+# -- falls through to ruling 1d (QUIETA_HASTA_HORA, today's fixed 06:00).
+INICIO_DIA_MIN_DIAS_DESPERTAR = 5
+
+# Ruling 1's clamp: `inicio_dia` is never earlier than this, however early the history or a
+# shift's own start says -- a bound against one mis-logged shift or an outlier wake pulling the
+# sweep into the middle of the night.
+INICIO_DIA_HORA_MIN = dtime(3, 0)
+
+# Ruling 1's clamp and 1d's fallback: `inicio_dia` is never later than this -- today's own fixed
+# 06:00 (QUIETA_HASTA_HORA), unchanged when there is no usable history at all.
+INICIO_DIA_HORA_MAX = dtime(QUIETA_HASTA_HORA, 0)
+
+# BODY-PULL-TURNO-1 ruling 2: the --hoy sweep's own per-person cadence once its timer fires every
+# 10 minutes (deploy/host/body-pull-hoy.timer) -- the same effective rate the old 30-minute timer
+# already gave every person, kept as the sweep's OWN constant since the on-demand trigger's
+# ESPACIO_MIN_HOY (15, unchanged) is a different floor for a different caller.
+CADENCIA_HOY_MIN = 30
+
+# Ruling 2: from `inicio_dia` and for this many hours, with today's sleep_session still missing
+# or still open, the sweep ignores CADENCIA_HOY_MIN and tries again on every tick instead -- the
+# night has very likely finally landed on the watch and Hoy's own card should not wait another
+# half hour to say so. Past this window the 30-minute cadence resumes even if the night never
+# arrives (ruling 2's own "whichever comes first").
+VENTANA_NOCHE_PENDIENTE_H = 3
 
 # BODY-SYNC-VIVO-2 ruling 1: person_ids with an on-demand (pull_hoy_ahora) or connect-triggered
 # (pull_persona_ahora) pull in flight right now -- ONE shared in-process guard, enough for one web
@@ -736,9 +784,145 @@ def pull_persona_ahora(person_id: int) -> None:
         conn.close()
 
 
-def _en_horas_quietas(ahora_local: datetime) -> bool:
-    h = ahora_local.hour
-    return h >= QUIETA_DESDE_HORA or h < QUIETA_HASTA_HORA
+def _turno_del_dia(conn, person_id: int, dia: str):
+    """The one shift row that governs `dia` -- the earliest start_local on the rare day with more
+    than one row (the same convention turno_fc._shifts_sin_calcular uses), or None when `dia` has
+    no shift row at all. `IS`, never `=`, against the MIN(start_local) subquery: two NULLs are
+    NOT equal under plain SQL `=` (NULL = NULL is NULL, not true), which would otherwise drop the
+    one row on a day whose shift has no start_local recorded at all."""
+    return conn.execute(
+        "SELECT kind, start_local FROM shift s WHERE s.person_id = ? AND s.day = ? "
+        "AND s.start_local IS (SELECT MIN(start_local) FROM shift s2 "
+        "WHERE s2.person_id = s.person_id AND s2.day = s.day)",
+        (person_id, dia),
+    ).fetchone()
+
+
+def _despertares_turno(conn, person_id: int, kind: str, dia: str, ventana_dias: int) -> list[str]:
+    """sleep_session.end_local for every day of `kind` shift in the `ventana_dias` days STRICTLY
+    before `dia` (never `dia` itself, which has no wake of its own yet to read) that also has a
+    stored wake -- ruling 1a's own history. A day with more than one `kind` shift row is still
+    counted once, the same NULL-safe MIN(start_local) convention `_turno_del_dia` uses."""
+    desde = (date.fromisoformat(dia) - timedelta(days=ventana_dias)).isoformat()
+    rows = conn.execute(
+        "SELECT ss.end_local AS end_local FROM shift s "
+        "JOIN sleep_session ss ON ss.person_id = s.person_id AND ss.day = s.day "
+        "WHERE s.person_id = ? AND s.kind = ? AND s.day >= ? AND s.day < ? "
+        "AND ss.end_local IS NOT NULL "
+        "AND s.start_local IS (SELECT MIN(start_local) FROM shift s2 "
+        "WHERE s2.person_id = s.person_id AND s2.day = s.day)",
+        (person_id, kind, desde, dia),
+    ).fetchall()
+    return [r["end_local"] for r in rows]
+
+
+def _despertares_generales(conn, person_id: int, dia: str, ventana_dias: int) -> list[str]:
+    """sleep_session.end_local for every day in the `ventana_dias` days strictly before `dia`
+    with a stored wake, no shift filter at all -- ruling 1c's own plain history."""
+    desde = (date.fromisoformat(dia) - timedelta(days=ventana_dias)).isoformat()
+    rows = conn.execute(
+        "SELECT end_local FROM sleep_session WHERE person_id = ? AND day >= ? AND day < ? "
+        "AND end_local IS NOT NULL",
+        (person_id, desde, dia),
+    ).fetchall()
+    return [r["end_local"] for r in rows]
+
+
+def _minuto_del_dia(hora_iso: str) -> int:
+    dt = datetime.fromisoformat(hora_iso)
+    return dt.hour * 60 + dt.minute
+
+
+def _mediana_hora_del_dia(horas_iso: list[str]) -> dtime:
+    """The median clock time (the date is never read) of a list of ISO local timestamps --
+    rulings 1a/1c's own median. A wake time never crosses midnight in practice, so a plain median
+    of minutes-since-midnight is exact; rounded to the nearest minute for an even-length list
+    (the median of its two middle values)."""
+    m = round(statistics.median(_minuto_del_dia(h) for h in horas_iso))
+    return dtime((m // 60) % 24, m % 60)
+
+
+def inicio_dia(conn, person_id: int, dia: str) -> dtime:
+    """BODY-PULL-TURNO-1 ruling 1: the local clock time the daytime sweep (and the on-demand
+    trigger) may start trying this person on `dia` (an ISO date, this person's own local day) --
+    replacing the fixed 06:00 end of the overnight quiet window with a wake time this person's
+    own data predicts, so a morning-shift day is never made to wait for a 06:00 that is hours
+    after he is already up. Checked in this order, the first with enough history wins:
+
+      a. the median wake over the last INICIO_DIA_VENTANA_TURNO_DIAS days of the SAME shift kind
+         as `dia` (the shift row whose day is `dia`), when there are at least
+         INICIO_DIA_MIN_DIAS_TURNO such days with a stored wake;
+      b. else, when `dia` has a shift with a start_local: that start minus
+         INICIO_DIA_ANTES_TURNO_MIN minutes;
+      c. else, the person's own plain median wake over the last
+         INICIO_DIA_VENTANA_DESPERTAR_DIAS days, when at least INICIO_DIA_MIN_DIAS_DESPERTAR of
+         them have one;
+      d. else INICIO_DIA_HORA_MAX (today's fixed 06:00).
+
+    Then clamped to [INICIO_DIA_HORA_MIN, INICIO_DIA_HORA_MAX] -- this only ever starts EARLIER
+    than today's plain 06:00, never later, and never in the middle of the night. Read-only, no
+    Garmin call; `pull_hoy_ahora` and the --hoy sweep (`pull_hoy_todos`) both call this, so there
+    is one "is it daytime for this person" rule, same as before this ruling."""
+    turno = _turno_del_dia(conn, person_id, dia)
+    hora: dtime | None = None
+    if turno is not None:
+        despertares = _despertares_turno(conn, person_id, turno["kind"], dia, INICIO_DIA_VENTANA_TURNO_DIAS)
+        if len(despertares) >= INICIO_DIA_MIN_DIAS_TURNO:
+            hora = _mediana_hora_del_dia(despertares)
+        elif turno["start_local"] is not None:
+            antes = datetime.fromisoformat(turno["start_local"]) - timedelta(minutes=INICIO_DIA_ANTES_TURNO_MIN)
+            hora = dtime(antes.hour, antes.minute)
+    if hora is None:
+        generales = _despertares_generales(conn, person_id, dia, INICIO_DIA_VENTANA_DESPERTAR_DIAS)
+        if len(generales) >= INICIO_DIA_MIN_DIAS_DESPERTAR:
+            hora = _mediana_hora_del_dia(generales)
+    if hora is None:
+        hora = INICIO_DIA_HORA_MAX
+    if hora < INICIO_DIA_HORA_MIN:
+        return INICIO_DIA_HORA_MIN
+    if hora > INICIO_DIA_HORA_MAX:
+        return INICIO_DIA_HORA_MAX
+    return hora
+
+
+def _noche_llego(conn, person_id: int, dia: str) -> bool:
+    """True once today's sleep_session row exists AND carries a non-NULL end_local -- ruling 2's
+    own "the night has arrived" check, read fresh on every sweep tick (never cached: a day's row
+    can appear mid-sweep the moment the watch finally syncs)."""
+    row = conn.execute(
+        "SELECT end_local FROM sleep_session WHERE person_id = ? AND day = ?",
+        (person_id, dia),
+    ).fetchone()
+    return row is not None and row["end_local"] is not None
+
+
+def _noche_pendiente(ahora_local: datetime, inicio: dtime) -> bool:
+    """Ruling 2's own window test: `ahora_local` falls inside [inicio, inicio +
+    VENTANA_NOCHE_PENDIENTE_H) -- in minutes-of-day, never wall-clock timedelta arithmetic on a
+    bare `time` (which does not support it). `inicio` never exceeds INICIO_DIA_HORA_MAX (06:00,
+    the clamp), so `inicio` + 3h never crosses midnight either -- no wraparound to handle."""
+    inicio_min = inicio.hour * 60 + inicio.minute
+    fin_min = inicio_min + VENTANA_NOCHE_PENDIENTE_H * 60
+    ahora_min = ahora_local.hour * 60 + ahora_local.minute
+    return inicio_min <= ahora_min < fin_min
+
+
+def _sweep_urgente(conn, person_id: int, ahora_local: datetime, inicio: dtime) -> bool:
+    """Ruling 2's own "look more often" condition for the --hoy sweep: `ahora_local` is inside
+    the pre-night window (`_noche_pendiente`) AND today's night has not arrived yet
+    (`_noche_llego`). Its own function so a test can hold this one case fixed without also fixing
+    `datetime.now` (BODY-PULL-TURNO-1)."""
+    dia_local = ahora_local.date().isoformat()
+    return _noche_pendiente(ahora_local, inicio) and not _noche_llego(conn, person_id, dia_local)
+
+
+def _en_horas_quietas(ahora_local: datetime, inicio: dtime) -> bool:
+    """BODY-PULL-TURNO-1 ruling 1: the overnight quiet window now ends at `inicio` (this person's
+    own `inicio_dia` for `ahora_local`'s own day), never the fixed 06:00 alone -- the 23:00 start
+    (QUIETA_DESDE_HORA) is unchanged."""
+    if ahora_local.hour >= QUIETA_DESDE_HORA:
+        return True
+    return ahora_local.time() < inicio
 
 
 def _pull_hoy_persona(conn, person_id: int, ahora_local: datetime, ahora_utc: datetime, via: str
@@ -779,32 +963,42 @@ def _pull_hoy_persona(conn, person_id: int, ahora_local: datetime, ahora_utc: da
     return True, vacios
 
 
-def pull_hoy_todos(conn) -> tuple[int, int, int, int, int, int | None]:
-    """BODY-SYNC-VIVO-TIMER-1 ruling 1: the --hoy sweep's own per-person loop, for every connected
-    person (`garmin_cuenta.every_person_id`), sequential (PAUSE_S between people, the same
-    politeness pause `_pull_one_person`'s own day loop uses) -- never concurrent, so a slow Garmin
-    reply from one person never piles calls up for the next.
+def pull_hoy_todos(conn) -> tuple[int, int, int, int, int, int, int | None]:
+    """BODY-SYNC-VIVO-TIMER-1 ruling 1, widened by BODY-PULL-TURNO-1 rulings 1-2: the --hoy
+    sweep's own per-person loop, for every connected person (`garmin_cuenta.every_person_id`),
+    sequential (PAUSE_S between people, the same politeness pause `_pull_one_person`'s own day
+    loop uses) -- never concurrent, so a slow Garmin reply from one person never piles calls up
+    for the next. Its own timer now fires every 10 minutes (deploy/host/body-pull-hoy.timer).
 
     Each person is skipped, with no Garmin call, when either is true:
-      * it is NOT 06:00-23:00 in THEIR OWN zone right now (`_en_horas_quietas`, the exact window
+      * it is NOT between `inicio_dia` (this person's own wake-based start, BODY-PULL-TURNO-1
+        ruling 1) and 23:00 in THEIR OWN zone right now (`_en_horas_quietas`, the exact window
         BODY-SYNC-VIVO-2 ruling 4 already uses for the on-demand trigger -- one daytime rule for
         both) -- counted as `fuera_horario`.
-      * `garmin_cuenta.puede_intentar` is false -- either a recorded backoff has not expired, or
-        fewer than ESPACIO_MIN_HOY minutes have passed since the last attempt OF EITHER KIND for
-        this person (the SAME floor the on-demand trigger enforces on itself, and the SAME
-        `ultimo_intento_en` column both write to -- so a person who was just pulled on demand is
-        not immediately re-pulled by this sweep either, and vice versa; this is what keeps the
-        combined daily ceiling at ESPACIO_MIN_HOY's own bound, the README's ruling 4 math) --
-        counted as `en_espera`.
+      * a backoff `garmin_cuenta.registrar_intento` recorded has not yet expired (checked with
+        `espacio_min=0`, the same convention the daily/backfill pulls use -- this never also
+        enforces a minimum spacing of its own; that is CADENCIA_HOY_MIN's job below) -- counted
+        as `en_espera`.
+      * CADENCIA_HOY_MIN minutes have not yet passed since this person's last attempt OF EITHER
+        KIND (the SAME `ultimo_intento_en` column the on-demand trigger's own ESPACIO_MIN_HOY
+        floor writes to -- so a person just pulled on demand is not immediately re-pulled by this
+        sweep either, and vice versa) AND ruling 2's own "look more often" exception
+        (`_sweep_urgente`: inside the VENTANA_NOCHE_PENDIENTE_H window after `inicio_dia`, with
+        today's night still missing) does NOT apply -- counted as `en_espera`.
+
+    When CADENCIA_HOY_MIN has not passed but `_sweep_urgente` DOES apply, the sweep tries anyway
+    (ruling 2's own "every 10 minutes" until the night arrives or the window closes) -- counted
+    in `esperando_noche`, on top of (never instead of) `ok`/`fallidas` below, so the line also
+    says how many of this run's pulls were this early exception, never only that some were.
 
     Otherwise runs the shared `_pull_hoy_persona` fetch -- counted as `ok` or `fallidas`, its own
     empty-day count carried into `vacios` (BODY-GARMIN-DIAGNOSTICO-1 ruling 3 -- VACIO-1 left this
     sweep's own line without an empty count, unlike every other hosted job line). Returns (ok,
-    en_espera, fuera_horario, fallidas, vacios, last person actually pulled this run or None --
-    ruling 2's own `_sufijo_reloj` input, read by `_run`'s own printed line). Never prints a
-    health figure -- counts only, and never prints anything itself; the caller (`_run`) owns the
-    one printed line for this whole sweep."""
-    ok = en_espera = fuera_horario = fallidas = vacios = 0
+    en_espera, fuera_horario, fallidas, vacios, esperando_noche, last person actually pulled this
+    run or None -- ruling 2's own `_sufijo_reloj` input, read by `_run`'s own printed line). Never
+    prints a health figure -- counts only, and never prints anything itself; the caller (`_run`)
+    owns the one printed line for this whole sweep."""
+    ok = en_espera = fuera_horario = fallidas = vacios = esperando_noche = 0
     ultima_persona = None
     primero = True
     for person_id in garmin_cuenta.every_person_id(conn):
@@ -815,12 +1009,21 @@ def pull_hoy_todos(conn) -> tuple[int, int, int, int, int, int | None]:
         tz = ZoneInfo(person.get("timezone") or "America/Bogota")
         ahora_local = datetime.now(tz)
         ahora_utc = datetime.now(timezone.utc)
-        if _en_horas_quietas(ahora_local):
+        inicio = inicio_dia(conn, person_id, ahora_local.date().isoformat())
+        if _en_horas_quietas(ahora_local, inicio):
             fuera_horario += 1
             continue
-        if not garmin_cuenta.puede_intentar(conn, person_id, ahora_utc, ESPACIO_MIN_HOY):
+        if not garmin_cuenta.puede_intentar(conn, person_id, ahora_utc, ESPACIO_MIN_ENTRE_INTENTOS):
             en_espera += 1
             continue
+        ultimo_intento_en = garmin_cuenta.estado_sync(conn, person_id)["ultimo_intento_en"]
+        cadencia_cumplida = ultimo_intento_en is None or (
+            ahora_utc - datetime.fromisoformat(ultimo_intento_en) >= timedelta(minutes=CADENCIA_HOY_MIN))
+        if not cadencia_cumplida:
+            if not _sweep_urgente(conn, person_id, ahora_local, inicio):
+                en_espera += 1
+                continue
+            esperando_noche += 1
         exito, vacios_persona = _pull_hoy_persona(conn, person_id, ahora_local, ahora_utc, "hoy")
         _enviar_despensa_seguro(conn, person_id)
         vacios += vacios_persona
@@ -829,7 +1032,7 @@ def pull_hoy_todos(conn) -> tuple[int, int, int, int, int, int | None]:
             ok += 1
         else:
             fallidas += 1
-    return ok, en_espera, fuera_horario, fallidas, vacios, ultima_persona
+    return ok, en_espera, fuera_horario, fallidas, vacios, esperando_noche, ultima_persona
 
 
 def pull_hoy_ahora(person_id: int) -> str:
@@ -855,7 +1058,10 @@ def pull_hoy_ahora(person_id: int) -> str:
 
     Takes the shared per-person lock (`_PULL_EN_CURSO`) and `garmin_cuenta.puede_intentar`
     (ESPACIO_MIN_HOY minutes since the last attempt, and outside any recorded backoff) before ever
-    calling Garmin, plus ruling 4's quiet hours (`_en_horas_quietas`, in the person's own zone).
+    calling Garmin, plus ruling 4's quiet hours (`_en_horas_quietas`, in the person's own zone, its
+    own end now `inicio_dia` -- BODY-PULL-TURNO-1 ruling 1 -- never the fixed 06:00 alone). Never
+    the 10-minute "night missing" exception (`_sweep_urgente`): that is the --hoy sweep's own
+    ruling 2, not this trigger's.
     Opens and closes its own connection (a BackgroundTask, or the thread a `lectura` tool starts,
     runs after the request's own connection may already be closing). Never raises into the
     caller: a Garmin failure is recorded the same way the daily pull records one
@@ -878,7 +1084,8 @@ def pull_hoy_ahora(person_id: int) -> str:
         tz = ZoneInfo(person.get("timezone") or "America/Bogota")
         ahora_local = datetime.now(tz)
         ahora_utc = datetime.now(timezone.utc)
-        if _en_horas_quietas(ahora_local):
+        inicio = inicio_dia(conn, person_id, ahora_local.date().isoformat())
+        if _en_horas_quietas(ahora_local, inicio):
             return "espera"
         if not garmin_cuenta.puede_intentar(conn, person_id, ahora_utc, ESPACIO_MIN_HOY):
             return "espera"
@@ -1638,7 +1845,8 @@ def main(argv=None) -> int:
                     help="hosted mode only: up to 15 more days per person, toward the 90-day window")
     p.add_argument("--hoy", action="store_true",
                     help="hosted mode only: one sweep of today alone for every connected person, "
-                         "inside their own 06:00-23:00 window (BODY-SYNC-VIVO-TIMER-1)")
+                         "inside their own wake-to-23:00 window (BODY-SYNC-VIVO-TIMER-1, "
+                         "BODY-PULL-TURNO-1)")
     p.add_argument("--recompute", action="store_true",
                     help="recompute readiness only, no Garmin calls (local mode only)")
     p.add_argument("--intradia", action="store_true",
@@ -1676,9 +1884,9 @@ def _run(conn, a) -> int:
                 pull_backfill_hosted(conn)  # prints its own job line (ruling 2)
                 return 0
             if a.hoy:
-                ok, espera, fuera, fallidas, vacios, ultima_persona = pull_hoy_todos(conn)
+                ok, espera, fuera, fallidas, vacios, noche, ultima_persona = pull_hoy_todos(conn)
                 print(f"hoy: {ok} ok, {espera} en espera, {fuera} fuera de horario, {fallidas} fallidas, "
-                      f"{vacios} vacios{_sufijo_reloj(conn, ultima_persona)}",
+                      f"{noche} esperando noche, {vacios} vacios{_sufijo_reloj(conn, ultima_persona)}",
                       flush=True)
                 return 0
             pull_hosted(conn, fecha=a.date, n_days=a.days)  # prints its own job line (ruling 2)
