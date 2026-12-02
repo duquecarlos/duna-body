@@ -1,8 +1,7 @@
-"""BODY-CUERPO-VISTA-1: mock round 2's one body view per main screen -- the copied-in anatomy art
-and its manifest (ruling 1), the categoria -> glow-group map and the per-screen view/glow data
-(ruling 2), and the component each of Hoy, Tendencias and Turnos renders from it (rulings 3-4).
+"""BODY-CUERPO-VISTA-1: the categoria -> glow-group map (ruling 2) and the 3D-spin component each
+of Hoy, Tendencias and Turnos renders from it (rulings 3-4). BODY-GIRO-SISTEMAS-1 ruling 5: the
+copied-in 2D anatomy art and its manifest (ruling 1's own tests) are gone along with that figure.
 """
-import hashlib
 import json
 import re
 import tempfile
@@ -16,8 +15,6 @@ from fastapi.testclient import TestClient
 from body import anatomia, config, db, fechas, identity, web
 
 client = TestClient(web.app, follow_redirects=False)
-
-ART_DIR = Path(__file__).resolve().parent.parent / "body" / "static" / "anatomia"
 
 
 def _reset_db(tc: unittest.TestCase):
@@ -42,24 +39,6 @@ def _use(person_id: int) -> None:
     web.app.dependency_overrides[identity.current_person_id] = (lambda pid=person_id: pid)
 
 
-class ManifestTest(unittest.TestCase):
-    """Ruling 1: every manifest file is in the repo, byte for byte."""
-
-    def test_every_manifest_file_matches_its_sha256(self):
-        # BODY-CUERPO-NITIDEZ-1: 12 basenames x 2 widths (24), plus vias-aereas's own single-file
-        # row (1) -- BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 2 dropped the oscuro half (was 50).
-        manifest = json.loads((ART_DIR / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(manifest), 25)
-        for row in manifest:
-            path = ART_DIR / row["archivo"]
-            self.assertTrue(path.exists(), f"missing {row['archivo']}")
-            got = hashlib.sha256(path.read_bytes()).hexdigest()
-            self.assertEqual(got, row["sha256"], f"sha256 mismatch for {row['archivo']}")
-
-    def test_anclajes_json_is_in_the_repo(self):
-        self.assertTrue((ART_DIR / "anclajes.json").exists())
-
-
 class AnatomiaDataTest(unittest.TestCase):
     """Ruling 2: anatomia.py's own data, never hand-placed per template.
     BODY-GIRO-SOLO-3D-2 deleted this class's own glow-ellipse tests for Hoy's 2D figure (pierna/
@@ -67,23 +46,10 @@ class AnatomiaDataTest(unittest.TestCase):
     `anatomia.contexto(t, "hoy", ...)` is never called by the live app any more and
     `anatomia.VISTA_GRUPOS` no longer carries a "hoy" entry for it to light against. The SAME
     training-category highlight, done better, lives in the spin's own muscle tinting
-    (tests/test_avatar3d.py's ObjetivoLayerTest and Cuerpo3dJsonRoundtripsTest)."""
-
-    def test_every_view_image_exists(self):
-        # BODY-CUERPO-NITIDEZ-1: a view whose image carries the 800/1440 pair (every one here --
-        # none of Hoy/Tendencias/Turnos' own views renders vias-aereas) needs both widths; a view
-        # marked not-nitida would need only the single file. BODY-CUERPO-VISTA-TEMA-OSCURO-1
-        # ruling 2: one art set now (claro only), so this no longer loops over themes.
-        for pantalla, vistas in anatomia.VISTAS_POR_PANTALLA.items():
-            for v in vistas:
-                nitida = v["imagen"] not in anatomia._SIN_SRCSET
-                if nitida:
-                    for ancho in ("800", "1440"):
-                        path = ART_DIR / f"{v['imagen']}-claro-{ancho}.webp"
-                        self.assertTrue(path.exists(), f"{pantalla}/{v['id']}: missing {path.name}")
-                else:
-                    path = ART_DIR / f"{v['imagen']}-claro.webp"
-                    self.assertTrue(path.exists(), f"{pantalla}/{v['id']}: missing {path.name}")
+    (tests/test_avatar3d.py's ObjetivoLayerTest and Cuerpo3dJsonRoundtripsTest).
+    BODY-GIRO-SISTEMAS-1 ruling 5: the manifest/view-image tests above this docstring (the 2D
+    anatomy art and anatomia.contexto()/VISTAS_POR_PANTALLA/_SIN_SRCSET it read) are gone along
+    with that whole pipeline -- the 3D spin is the only body figure left anywhere in the app."""
 
     def test_categoria_enum_is_the_one_vocabulary(self):
         # BODY-CUERPO-VISTA-1-M ruling 1: both tools' schemas read this same tuple.
@@ -281,14 +247,14 @@ class CuerpoVistaTendenciasTest(unittest.TestCase):
 
 
 class CuerpoVistaTurnosTest(unittest.TestCase):
-    """BODY-GIRO-SOLO-3D-2: Turnos' own 3D spin, restricted to nervios/piel, PLUS its own separate
-    2D brain card -- the one 2D figure left anywhere in the app, no switch, until
-    BODY-GIRO-SISTEMAS-1 gives the brain a 3D layer."""
+    """BODY-GIRO-SOLO-3D-2, closed by BODY-GIRO-SISTEMAS-1 ruling 5: Turnos' own 3D spin,
+    restricted to nervios/piel -- the brain is no longer its own separate 2D card (the deleted
+    cerebro_vista macro); it is the SAME nervios layer's own mask, lit by the sistemas model."""
 
     def setUp(self):
         self.conn = _reset_db(self)
 
-    def test_brain_card_and_spin_both_render(self):
+    def test_spin_renders_with_no_separate_brain_card(self):
         pid = _mk_person(self.conn)
         db.set_trabaja_turnos(self.conn, True, pid)
         self.conn.commit()
@@ -296,10 +262,13 @@ class CuerpoVistaTurnosTest(unittest.TestCase):
         r = client.get("/shifts")
         self.assertEqual(r.status_code, 200)
         self.assertIn("Turnos gira el cuerpo hacia el cerebro y los nervios", r.text)
-        self.assertIn("Cerebro y sueño", r.text)
         self.assertIn("Nervios", r.text)
         self.assertNotIn("cuerpo3d-seg", r.text)
-        self.assertIn('data-recorte="cabeza"', r.text)
+        self.assertNotIn("cerebro_vista", r.text)
+        self.assertNotIn('data-recorte="cabeza"', r.text)
+        m = re.search(r'<script type="application/json" class="cuerpo3d-sistemas-nivel">(.*?)</script>', r.text)
+        self.assertIsNotNone(m)
+        self.assertIn("nervios", m.group(1))
 
 
 class TemplateHoldsNoStyleElementTest(unittest.TestCase):

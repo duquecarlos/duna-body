@@ -1,14 +1,15 @@
 """BODY-CUERPO-VISTA-TEMA-OSCURO-1: the guard that keeps the dark-theme avatar bug from coming
 back, on the three things that caused it -- a `screen` blend on a layer painted for a light
 ground, a stage that follows the theme into a dark background, and a second, muddier art variant
-for dark theme. Reads body.css, the figure's template and its script; no request, no database.
+for dark theme. Reads body.css and the figure's template; no request, no database.
+BODY-GIRO-SISTEMAS-1 ruling 5: the 2D figure this guard also covered is gone -- the 3D spin is
+the only body figure left anywhere in the app.
 
 This venv has no headless browser, so it cannot pixel-diff the rendered page. The visual check
 the orchestrator runs instead: open Hoy, Turnos and Tendencias at 375px width in both the light
-and the dark system theme, both the 2D figure and the 3D spin -- the trained-muscle glow should
-read as a soft green shadow sitting inside the painted figure in every one of those four
-combinations, never a flat block spilling onto the background, and the figure's own paper stage
-should look the same warm light colour in both themes.
+and the dark system theme -- the trained-muscle glow should read as a soft green shadow sitting
+inside the painted figure in both themes, never a flat block spilling onto the background, and
+the figure's own paper stage should look the same warm light colour in both themes.
 """
 import re
 import unittest
@@ -16,21 +17,12 @@ from pathlib import Path
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
-from body import anatomia
-from body.i18n import T
-
 ROOT = Path(__file__).resolve().parent.parent
 CSS_PATH = ROOT / "body" / "static" / "body.css"
-JS_PATH = ROOT / "body" / "static" / "cuerpo-vista.js"
 TEMPLATE_PATH = ROOT / "body" / "templates" / "_cuerpo_vista.html"
-ART_DIR = ROOT / "body" / "static" / "anatomia"
 
 _AVATAR_KEYWORD = re.compile(r"cuerpo-vista|cuerpo3d|giro")
 _HEX6 = re.compile(r"#[0-9A-Fa-f]{6}")
-
-
-def _T():
-    return T("es")
 
 
 def _reglas(css: str):
@@ -66,10 +58,10 @@ class NingunaCapaUsaScreenTest(unittest.TestCase):
 
 
 class UnaSolaTarimaClaraTest(unittest.TestCase):
-    """Check (b): `.cuerpo-vista-track` (Turnos' own brain view, the one 2D figure left,
-    BODY-GIRO-SOLO-3D-2) and `.giro-escena` (every screen's 3D spin) share one background
-    variable, and that variable's dark-theme value is a light colour (lighter than the light
-    theme's own --ink), so neither stage ever goes dark in dark theme."""
+    """Check (b), narrowed by BODY-GIRO-SISTEMAS-1 ruling 5 (the 2D brain view this check also
+    covered is gone, the 3D spin being the only figure left): `.giro-escena`'s own stage
+    background variable's dark-theme value is a light colour (lighter than the light theme's own
+    --ink), so the stage never goes dark in dark theme."""
 
     def setUp(self):
         self.css = CSS_PATH.read_text(encoding="utf-8")
@@ -83,13 +75,7 @@ class UnaSolaTarimaClaraTest(unittest.TestCase):
                 return m.group(1)
         self.fail(f"no rule assigns a background to {selector_target}")
 
-    def test_both_stages_share_the_same_background_variable(self):
-        claro_var = self._background_var(".cuerpo-vista-track")
-        giro_var = self._background_var(".giro-escena")
-        self.assertEqual(claro_var, giro_var,
-                          ".cuerpo-vista-track and .giro-escena must resolve to the same stage")
-
-    def test_the_shared_variables_dark_value_is_a_light_colour(self):
+    def test_the_stage_variables_dark_value_is_a_light_colour(self):
         varname = self._background_var(".giro-escena")
         m_dark = re.search(r':root\[data-theme="dark"\]\{[^}]*' + re.escape(varname) + r':\s*(#[0-9A-Fa-f]{6})',
                             self.css)
@@ -101,39 +87,17 @@ class UnaSolaTarimaClaraTest(unittest.TestCase):
 
 
 class UnSoloSetDeArteTest(unittest.TestCase):
-    """Check (c): nothing names a `-oscuro` art file any more, and none exists on disk."""
+    """Check (c): nothing names a `-oscuro` art file any more -- BODY-GIRO-SISTEMAS-1 ruling 5
+    dropped this class's own disk/script checks, along with the 2D figure and its art."""
 
     def test_template_names_no_oscuro_art(self):
         text = TEMPLATE_PATH.read_text(encoding="utf-8")
         self.assertNotIn("-oscuro", text)
 
-    def test_script_names_no_oscuro_art(self):
-        text = JS_PATH.read_text(encoding="utf-8")
-        self.assertNotIn("oscuro", text)
-
     def test_no_python_module_names_oscuro_art(self):
         for path in (ROOT / "body").rglob("*.py"):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("-oscuro", text, f"{path.relative_to(ROOT)} still names -oscuro art")
-
-    def test_no_oscuro_file_exists_on_disk(self):
-        self.assertEqual(list(ART_DIR.glob("*oscuro*")), [])
-
-
-class TodoArchivoSolicitableExisteTest(unittest.TestCase):
-    """Check (d): every art file the template can ever request (every view, every screen) exists
-    on disk, in the one claro-only shape."""
-
-    def test_every_view_every_screen_has_its_claro_file(self):
-        for pantalla in anatomia.VISTAS_POR_PANTALLA:
-            for v in anatomia.contexto(_T(), pantalla):
-                if v["nitida"]:
-                    for ancho in ("800", "1440"):
-                        path = ART_DIR / f"{v['imagen']}-claro-{ancho}.webp"
-                        self.assertTrue(path.exists(), f"{pantalla}/{v['id']}: missing {path.name}")
-                else:
-                    path = ART_DIR / f"{v['imagen']}-claro.webp"
-                    self.assertTrue(path.exists(), f"{pantalla}/{v['id']}: missing {path.name}")
 
 
 if __name__ == "__main__":

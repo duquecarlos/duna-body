@@ -101,6 +101,16 @@ def nombre_mascara(indice: int) -> str:
     return f"giro-regiones-{indice:02d}.png"
 
 
+# BODY-GIRO-SISTEMAS-1 ruling 1: the four lit systems -- each its own 16-mask set, loaded lazily
+# exactly like a layer's frames (on that layer's first choice, never before). "piel" carries no
+# mask and no model: ruling 2's own word, "never lit".
+CAPAS_SISTEMA: tuple[str, ...] = ("corazon", "pulmones", "esqueleto", "nervios")
+
+
+def nombre_mascara_sistema(capa: str, indice: int) -> str:
+    return f"{capa}-mascara-{indice:02d}.png"
+
+
 def etiquetas_regiones(t: T) -> dict[str, str]:
     """Ruling 7: reuse the existing `cuerpo.grupo.<clave>` keys for the 10 muscles the 2D caption
     already names; the other 9 get this slice's own new `cuerpo.giro.region.<clave>` keys. Every
@@ -197,3 +207,135 @@ def vistas_texto(t: T) -> list[str]:
     the same shape the mock's own `NOMBRES` array has, built from this slice's own 3 view words
     instead of the mock's 16 invented English sentences (ruling 7 approves no such text)."""
     return [etiqueta_vista(t, _vista_mas_cercana(i)) for i in range(N_VISTAS)]
+
+
+# BODY-GIRO-SISTEMAS-1: the ONE place that calls t() for a body.sistemas result -- sistemas.py
+# itself stays pure (no t(), the same contract body.musculo.py and body.esfuerzo_sesion.py keep).
+# ruling 4's own three-way phrase (below/above/equal to usual) for a baseline-compared figure --
+# rounds to a whole unit (bpm/ms/min/pts, every baseline-compared input this slice has) and reads
+# as "igual"/"same as usual" once that rounds to zero. Four literal functions, never one taking a
+# runtime-built key -- the same reason anatomia.py's old `_alt()` gave: tests/test_i18n_paridad.py
+# scans the SOURCE TEXT for a literal right after `t(`, so a key only known at a call site (never
+# assembled from a variable) is the one shape its scanner can see.
+def _comparacion_corazon_resting(t: T, diff: float) -> str:
+    entero = round(diff)
+    if entero == 0:
+        return t("sistemas.lectura.corazon.resting_igual")
+    if entero < 0:
+        return t("sistemas.lectura.corazon.resting_debajo", n=abs(entero))
+    return t("sistemas.lectura.corazon.resting_encima", n=abs(entero))
+
+
+def _comparacion_nervios_sueno(t: T, diff: float) -> str:
+    entero = round(diff)
+    if entero == 0:
+        return t("sistemas.lectura.nervios.sueno_igual")
+    if entero < 0:
+        return t("sistemas.lectura.nervios.sueno_debajo", n=abs(entero))
+    return t("sistemas.lectura.nervios.sueno_encima", n=abs(entero))
+
+
+def _comparacion_nervios_hrv(t: T, diff: float) -> str:
+    entero = round(diff)
+    if entero == 0:
+        return t("sistemas.lectura.nervios.hrv_igual")
+    if entero < 0:
+        return t("sistemas.lectura.nervios.hrv_debajo", n=abs(entero))
+    return t("sistemas.lectura.nervios.hrv_encima", n=abs(entero))
+
+
+def _comparacion_nervios_estres(t: T, diff: float) -> str:
+    entero = round(diff)
+    if entero == 0:
+        return t("sistemas.lectura.nervios.estres_igual")
+    if entero < 0:
+        return t("sistemas.lectura.nervios.estres_debajo", n=abs(entero))
+    return t("sistemas.lectura.nervios.estres_encima", n=abs(entero))
+
+
+# Same reasoning as the four comparison functions above -- a literal t() call per known capa,
+# never `t(resultado["fuente_key"])` (a runtime dict value the scanner cannot see at all). Public
+# (no leading underscore): comun.py's construir_sistemas_texto calls this directly, once per capa
+# -- the source line is window-independent, unlike nivel/lectura (ruling 4 below).
+def fuente_sistema(t: T, capa: str) -> str:
+    if capa == "corazon":
+        return t("sistemas.fuente.corazon")
+    if capa == "pulmones":
+        return t("sistemas.fuente.pulmones")
+    if capa == "esqueleto":
+        return t("sistemas.fuente.esqueleto")
+    return t("sistemas.fuente.nervios")
+
+
+def _lectura_corazon(t: T, r: dict) -> str | None:
+    partes = []
+    if r["zona"] is not None:
+        partes.append(t("sistemas.lectura.corazon.zona", min=round(r["zona"]["minutos_semana"]),
+                         ref=round(r["zona"]["referencia"])))
+    if r["resting"] is not None:
+        partes.append(_comparacion_corazon_resting(t, r["resting"]["diff"]))
+    return " · ".join(partes) if partes else None
+
+
+def _lectura_pulmones(t: T, r: dict) -> str | None:
+    partes = []
+    if r["vo2"] is not None:
+        cambio = round(r["vo2"]["cambio"], 1)
+        if cambio == 0:
+            partes.append(t("sistemas.lectura.pulmones.vo2_estable"))
+        elif cambio > 0:
+            partes.append(t("sistemas.lectura.pulmones.vo2_sube", n=abs(cambio)))
+        else:
+            partes.append(t("sistemas.lectura.pulmones.vo2_baja", n=abs(cambio)))
+    if r["zona2"] is not None:
+        partes.append(t("sistemas.lectura.pulmones.zona2", min=round(r["zona2"]["minutos_semana"]),
+                         ref=round(r["zona2"]["referencia"])))
+    return " · ".join(partes) if partes else None
+
+
+def _lectura_esqueleto(t: T, r: dict) -> str:
+    return " · ".join([
+        t("sistemas.lectura.esqueleto.fuerza", n=round(r["fuerza"]["semanal"], 1),
+          ref=round(r["fuerza"]["referencia"])),
+        t("sistemas.lectura.esqueleto.impacto", n=round(r["impacto"]["semanal"], 1),
+          ref=round(r["impacto"]["referencia"])),
+    ])
+
+
+def _lectura_nervios(t: T, r: dict) -> str | None:
+    partes = []
+    if r["sueno"] is not None:
+        partes.append(_comparacion_nervios_sueno(t, r["sueno"]["diff"]))
+    if r["hrv"] is not None:
+        partes.append(_comparacion_nervios_hrv(t, r["hrv"]["diff"]))
+    if r["estres"] is not None:
+        partes.append(_comparacion_nervios_estres(t, r["estres"]["diff"]))
+    return " · ".join(partes) if partes else None
+
+
+_LECTURA_FN = {"corazon": _lectura_corazon, "pulmones": _lectura_pulmones,
+               "esqueleto": _lectura_esqueleto, "nervios": _lectura_nervios}
+
+
+def lectura_sistema(t: T, resultado: dict) -> str | None:
+    """ruling 4: one system's own one-line reading in the person's own numbers, None when
+    `estado` is sin_datos -- giro.js treats a null `nivel` (sistemas.py's own result, passed
+    through comun.py unchanged) as the single honest-gap signal, so this never carries a separate
+    estado/lit_pct of its own (test_avatar3d.py's own flat-blob rule: every script tag comun.py
+    hands the template is capa -> scalar, never capa -> {nested dict} -- that nesting is what
+    produced a legitimate but indistinguishable-from-a-bug "}}" in rendered HTML)."""
+    if resultado["estado"] == "sin_datos":
+        return None
+    return _LECTURA_FN[resultado["clave"]](t, resultado)
+
+
+def sin_datos_texto(t: T) -> str:
+    """ruling 4: the one fixed honest-gap line every system shows the same way -- window- and
+    capa-independent, so comun.py reads it once for the whole figure, not once per system."""
+    return t("sistemas.estado.sin_datos")
+
+
+def linea_piel(t: T) -> str:
+    """ruling 2: piel is never lit -- its own honest line, distinct from a system's sin_datos
+    (this is never measured at all, not merely empty this period)."""
+    return t("sistemas.piel.linea")

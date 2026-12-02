@@ -1,0 +1,255 @@
+"""BODY-GIRO-SISTEMAS-1: body.sistemas's own pure per-window model -- the honest-gap rule (a
+system with too little input returns nivel=None, estado="sin_datos", never a guessed zero) and
+each system's own weighting, over `leer`'s one bounded read. Invented demo data only.
+"""
+import tempfile
+import unittest
+from datetime import date, timedelta
+from pathlib import Path
+
+from tests._isolate import TMP  # noqa: F401  (must come before any body import)
+
+from tests._rutas import contar_sql
+
+from body import config, db, sistemas
+
+DAY = date(2027, 6, 15)
+
+
+def _mkconn(case: unittest.TestCase):
+    orig = config.DB_PATH
+    case.addCleanup(lambda: setattr(config, "DB_PATH", orig))
+    config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / "t.db"
+    conn = db.connect()
+    case.addCleanup(conn.close)
+    db.init(conn)
+    return conn
+
+
+def _activity(conn, person_id, source_id, day, type_, start_local=None):
+    conn.execute(
+        "INSERT INTO activity (person_id, source_id, day, start_local, type, name, source) "
+        "VALUES (?, ?, ?, ?, ?, NULL, 'garmin')",
+        (person_id, source_id, day, start_local or f"{day}T07:00:00", type_))
+    conn.commit()
+
+
+def _zonas_payload(minutos: dict[int, float]) -> list[dict]:
+    return [{"zoneNumber": n, "secsInZone": m * 60.0, "zoneLowBoundary": 100.0 + 10 * n}
+            for n, m in minutos.items()]
+
+
+def _con_zonas(conn, person_id, source_id, day, minutos: dict[int, float], type_="running"):
+    _activity(conn, person_id, source_id, day, type_)
+    db.guardar_detalle_actividad(conn, person_id, "garmin", source_id, "zonas", _zonas_payload(minutos))
+    conn.commit()
+
+
+def _fill_metric(conn, person_id, key, day, dias, value):
+    """Sets `key` to `value` for every day in [day - dias + 1, day] -- a flat, no-variance series,
+    enough for a baseline (sd=0 is deliberately left to the caller to then raise with one outlier
+    where a test needs a real z-score)."""
+    d = date.fromisoformat(day)
+    for i in range(dias):
+        db.set_metric(conn, (d - timedelta(i)).isoformat(), key, value, "garmin", person_id)
+    conn.commit()
+
+
+class LeerReadsBoundedTest(unittest.TestCase):
+    """`leer` costs the same handful of statements regardless of how many windows or systems the
+    caller later asks `calcular`/`calcular_todas_ventanas` for."""
+
+    def test_no_data_anywhere_still_returns_a_datos_with_empty_fields(self):
+        conn = _mkconn(self)
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        self.assertEqual(datos.day, DAY.isoformat())
+        self.assertEqual(datos.actividades, [])
+        self.assertEqual(datos.zonas_por_actividad, {})
+        self.assertEqual(datos.vo2max_series, {})
+        self.assertEqual(datos.marcados, frozenset())
+
+    def test_leers_own_cost_is_unaffected_by_how_many_windows_follow(self):
+        # contar_sql only traces a connection opened AFTER it starts (tests/_rutas.py), so each
+        # side opens its own fresh connection to the same seeded file.
+        conn = _mkconn(self)
+        _con_zonas(conn, 1, "a1", DAY.isoformat(), {2: 30.0})
+        _fill_metric(conn, 1, "resting_hr", DAY.isoformat(), 90, 55.0)
+        conn.commit()
+        with contar_sql() as uno:
+            c = db.connect()
+            sistemas.leer(c, 1, DAY.isoformat())
+            c.close()
+        with contar_sql() as todos:
+            c = db.connect()
+            d = sistemas.leer(c, 1, DAY.isoformat())
+            sistemas.calcular_todas_ventanas(d, sistemas.CAPAS)
+            c.close()
+        self.assertEqual(uno["statements"], todos["statements"])
+        self.assertGreater(uno["statements"], 0)
+
+
+class CorazonTest(unittest.TestCase):
+    def test_no_activity_no_resting_hr_is_sin_datos(self):
+        conn = _mkconn(self)
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "corazon", 7)
+        self.assertEqual(r, {"clave": "corazon", "nivel": None, "estado": "sin_datos",
+                              "zona": None, "resting": None, "fuente_key": "sistemas.fuente.corazon"})
+
+    def test_zone_2_to_5_minutes_alone_give_a_level_with_no_baseline(self):
+        conn = _mkconn(self)
+        for i in range(3):
+            _con_zonas(conn, 1, f"a{i}", (DAY - timedelta(i)).isoformat(), {2: 50.0, 3: 20.0})
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "corazon", 7)
+        self.assertEqual(r["estado"], "con_datos")
+        self.assertIsNone(r["resting"])
+        self.assertIsNotNone(r["zona"])
+        # 3 sessions * 70 min = 210 min over 7 days, vs. the 150 min/week reference: ratio capped at 1.
+        self.assertAlmostEqual(r["nivel"], 1.0)
+
+    def test_a_resting_hr_lower_than_baseline_lifts_the_level(self):
+        conn = _mkconn(self)
+        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 60.0)
+        for i in range(7):
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 50.0, "garmin", 1)
+        conn.commit()
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "corazon", 7)
+        self.assertEqual(r["estado"], "con_datos")
+        self.assertIsNone(r["zona"])
+        self.assertIsNotNone(r["resting"])
+        self.assertGreater(r["nivel"], 0.5)
+
+    def test_a_marked_illness_day_is_excluded_from_the_resting_hr_window(self):
+        conn = _mkconn(self)
+        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 55.0)
+        for i in range(7):
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 55.0, "garmin", 1)
+        conn.commit()
+        db.crear_periodo(conn, 1, "malestar", DAY.isoformat(), DAY.isoformat())
+        conn.commit()
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        self.assertIn(DAY.isoformat(), datos.marcados)
+        r = sistemas.calcular(datos, "corazon", 7)
+        # Only 6 valid days left in a 7-day window -- under baselines.MIN_DAYS (7).
+        self.assertIsNone(r["resting"])
+
+
+class PulmonesTest(unittest.TestCase):
+    def test_no_vo2max_no_zone2_is_sin_datos(self):
+        conn = _mkconn(self)
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "pulmones", 30)
+        self.assertEqual(r["estado"], "sin_datos")
+        self.assertIsNone(r["nivel"])
+
+    def test_vo2max_rising_over_the_window_lifts_the_level_above_estable(self):
+        conn = _mkconn(self)
+        db.set_metric(conn, (DAY - timedelta(29)).isoformat(), "vo2max", 40.0, "garmin", 1)
+        db.set_metric(conn, DAY.isoformat(), "vo2max", 43.0, "garmin", 1)
+        conn.commit()
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "pulmones", 30)
+        self.assertEqual(r["estado"], "con_datos")
+        self.assertEqual(r["vo2"]["cambio"], 3.0)
+        self.assertGreater(r["nivel"], sistemas.MODELO_SISTEMAS["pulmones"]["vo2_estable"])
+
+    def test_a_single_vo2max_point_in_the_window_is_not_enough_for_a_change(self):
+        conn = _mkconn(self)
+        db.set_metric(conn, DAY.isoformat(), "vo2max", 43.0, "garmin", 1)
+        conn.commit()
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "pulmones", 30)
+        self.assertIsNone(r["vo2"])
+
+
+class EsqueletoTest(unittest.TestCase):
+    def test_zero_strength_and_zero_impact_sessions_is_sin_datos(self):
+        conn = _mkconn(self)
+        _activity(conn, 1, "a1", DAY.isoformat(), "cycling")
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "esqueleto", 7)
+        self.assertEqual(r["estado"], "sin_datos")
+        self.assertIsNone(r["nivel"])
+
+    def test_one_strength_session_alone_gives_a_level(self):
+        conn = _mkconn(self)
+        _activity(conn, 1, "a1", DAY.isoformat(), "strength_training")
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "esqueleto", 7)
+        self.assertEqual(r["estado"], "con_datos")
+        self.assertIsNotNone(r["fuerza"])
+        self.assertIsNotNone(r["impacto"])
+        self.assertEqual(r["impacto"]["semanal"], 0.0)
+
+    def test_running_counts_as_impact_hiking_too_cycling_never(self):
+        conn = _mkconn(self)
+        _activity(conn, 1, "a1", DAY.isoformat(), "running")
+        _activity(conn, 1, "a2", DAY.isoformat(), "hiking")
+        _activity(conn, 1, "a3", DAY.isoformat(), "cycling")
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "esqueleto", 7)
+        self.assertEqual(r["impacto"]["semanal"], 2.0)
+
+
+class NerviosTest(unittest.TestCase):
+    def test_no_sleep_no_hrv_no_stress_data_is_sin_datos(self):
+        conn = _mkconn(self)
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "nervios", 7)
+        self.assertEqual(r, {"clave": "nervios", "nivel": None, "estado": "sin_datos",
+                              "sueno": None, "hrv": None, "estres": None,
+                              "fuente_key": "sistemas.fuente.nervios"})
+
+    def test_only_one_of_the_three_inputs_still_gives_a_level(self):
+        conn = _mkconn(self)
+        _fill_metric(conn, 1, "hrv_last_night", (DAY - timedelta(1)).isoformat(), 30, 50.0)
+        for i in range(7):
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "hrv_last_night", 60.0, "garmin", 1)
+        conn.commit()
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "nervios", 7)
+        self.assertEqual(r["estado"], "con_datos")
+        self.assertIsNone(r["sueno"])
+        self.assertIsNone(r["estres"])
+        self.assertIsNotNone(r["hrv"])
+        # Higher HRV than baseline is better (mejor_es_bajo=False): level above centre.
+        self.assertGreater(r["nivel"], sistemas._NIVEL01_CENTRO)
+
+    def test_higher_stress_than_baseline_lowers_the_level(self):
+        conn = _mkconn(self)
+        _fill_metric(conn, 1, "stress_avg", (DAY - timedelta(1)).isoformat(), 30, 20.0)
+        for i in range(7):
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "stress_avg", 40.0, "garmin", 1)
+        conn.commit()
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "nervios", 7)
+        self.assertEqual(r["estado"], "con_datos")
+        self.assertLess(r["nivel"], sistemas._NIVEL01_CENTRO)
+
+
+class CalcularTodasVentanasTest(unittest.TestCase):
+    def test_restricted_to_the_requested_capas_only(self):
+        conn = _mkconn(self)
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        por_ventana = sistemas.calcular_todas_ventanas(datos, ["nervios"])
+        self.assertEqual(set(por_ventana), set(sistemas.VENTANAS))
+        for dias in sistemas.VENTANAS:
+            self.assertEqual(set(por_ventana[dias]), {"nervios"})
+
+    def test_unknown_capa_raises(self):
+        conn = _mkconn(self)
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        with self.assertRaises(ValueError):
+            sistemas.calcular(datos, "piel", 7)
+
+    def test_unknown_dias_raises(self):
+        conn = _mkconn(self)
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        with self.assertRaises(ValueError):
+            sistemas.calcular(datos, "corazon", 14)
+
+
+if __name__ == "__main__":
+    unittest.main()

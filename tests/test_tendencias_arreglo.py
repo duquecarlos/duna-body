@@ -294,7 +294,11 @@ class TrendsWeightCeilingTest(unittest.TestCase):
     absolute numbers are this test's OWN fixture's floor -- the before/after sizes against the
     demo seed (a different, richer dataset) are in the slice's own report, not here."""
 
-    CEILINGS = {"7": 34200, "30": 83300, "90": 201600, "all": 31400}
+    # BODY-GIRO-SISTEMAS-1: corazon/pulmones' own 32 mask URLs plus their nivel/lectura/fuente
+    # blobs are the SAME fixed cost on every range (Tendencias lights those two systems regardless
+    # of r) -- "all" was the only range close enough to its own ceiling for that fixed addition to
+    # cross it. Measured 31635, ceil(31635 * 1.1) rounded up to the nearest 100.
+    CEILINGS = {"7": 34200, "30": 83300, "90": 201600, "all": 34800}
 
     def setUp(self):
         self.conn = _conn(self)

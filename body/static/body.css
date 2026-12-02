@@ -46,6 +46,12 @@
      themes (research/avatar-3d-mock's --lienzo) -- the painted frames are shaded for a light
      ground, so the stage never follows --wash into dark theme's grey. */
   --figura-lienzo:#FBF3EA;
+  /* BODY-GIRO-SISTEMAS-1 ruling 3/3b: one accent per lit system, read by giro.js (never by this
+     stylesheet) as a plain "r,g,b" triple for its own canvas blend/halo math -- a comma list, not
+     a hex colour, since a canvas pixel can't parse one. The figure's own stage stays the same pale
+     ground in both themes (--figura-lienzo above), so these never need a dark-theme override either. */
+  --sistema-corazon:226,72,64; --sistema-pulmones:236,110,110;
+  --sistema-esqueleto:240,214,150; --sistema-nervios:240,190,80;
   color-scheme: light;
 }
 :root[data-theme="dark"]{
@@ -563,35 +569,17 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .hr-set{fill:var(--body);opacity:.32}
 .hr-rest{fill:var(--muted);opacity:.20}
 
-/* ---------- cuerpo-vista (BODY-CUERPO-VISTA-1): one body view per main screen, mock round 2.
-   `data-recorte` on the root picks the crop (Hoy shows the whole figure; Tendencias/Turnos crop to
-   a third of it, same proportions the mock itself used) -- never a cropped file, body/anatomia.py
-   ships one full image per view/theme. The cross-fade transition is covered by the existing
-   `@media (prefers-reduced-motion: reduce){*{transition:none!important}}` rule above, no separate
-   rule needed here. ---------- */
+/* ---------- cuerpo-card (BODY-CUERPO-VISTA-1): the card every screen's body figure sits in.
+   BODY-GIRO-SISTEMAS-1 ruling 5: this used to also style the 2D body view mock round 2 shipped
+   (cuerpo-vista-track/-capa/-img/-glow, the data-recorte crop) -- gone along with that figure, the
+   3D spin being the only one left anywhere in the app. ---------- */
 .cuerpo-card{padding:16px}
-/* BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1: the 2D figure sits on its own light paper in both
-   themes too, now the same --figura-lienzo variable the 3D spin's stage already used (its own
-   art is painted for a light ground, same reason the spin never followed --wash into dark
-   theme's grey). --muted/--body are pinned here to their light-theme values as well, so anything
-   drawn on this stage (the trained glow, the lesion hatch, the plan's dashed outline) keeps
-   reading right in dark theme, the way .giro-escena pins --muted for the spin's own text. */
-.cuerpo-vista-track{position:relative;border-radius:12px;overflow:hidden;aspect-ratio:1080/1935;touch-action:pan-y;background:var(--figura-lienzo);--muted:#6B6863;--body:#406F45}
 /* BODY-CUERPO-GIRO-ESCENARIO-1: `.cuerpo3d-track` is the 3D view's container, never its clip --
    the layer picker, the dial, the vista buttons, the legend and the captions sit in flow around
    the stage, so the container stays unclipped, position:relative only for its own in-flow
    children. The box that clips -- border-radius, overflow, aspect-ratio, the stage background,
    every max-height cap -- moves to `.giro-escena` below, exactly the box the spin frames fill. */
 .cuerpo3d-track{position:relative;touch-action:pan-y}
-.cuerpo-vista[data-recorte="cabeza"] .cuerpo-vista-track{aspect-ratio:343/240}
-.cuerpo-vista-capa{position:absolute;inset:0;opacity:0;transition:opacity .25s}
-.cuerpo-vista-capa.on{opacity:1}
-.cuerpo-vista-img{width:100%;height:100%;object-fit:cover;object-position:50% 0%;display:block}
-.cuerpo-vista[data-recorte="cabeza"] .cuerpo-vista-img{object-position:50% 8%}
-/* BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 3: the art is painted on a light ground, so `screen`
-   (this rule's old dark-theme override) turned the glow into a flat block spilling off the
-   figure -- multiply in every theme now, like the spin's own tint. */
-.cuerpo-vista-glow{position:absolute;transform:translate(-50%,-50%);border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,color-mix(in srgb,var(--body) 85%,transparent),transparent);mix-blend-mode:multiply;z-index:1}
 /* BODY-GIRO-SOLO-3D-2: `.cuerpo-vista-btns`'s own layout now serves only the spin's own
    frente/lado/espalda jump buttons (`.giro-vista-btn`) -- the retired 2D view selector
    (`.cuerpo-vista-btn`, `.cuerpo-vista-swipe`) and the 2D hatch modifiers (`.limitada`/
@@ -669,6 +657,14 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
     color-mix(in srgb, var(--muted) 55%, transparent) 0 2px, transparent 2px 6px);
   border-color: color-mix(in srgb, var(--muted) 70%, transparent);
 }
+
+/* BODY-GIRO-SISTEMAS-1 ruling 4: a lit system's own reading + meter + source line, in the same
+   slot the muscle legend occupies (giro.js toggles `hidden` between the two, never both shown). */
+.giro-sistema-info{margin-top:8px}
+.giro-sistema-lectura{font-size:13px;color:var(--ink2);margin:0}
+.giro-sistema-medidor{height:6px;border-radius:3px;background:var(--soft);margin-top:6px;overflow:hidden}
+.giro-sistema-medidor-barra{display:block;height:100%;border-radius:3px;background:var(--body);width:0;transition:width .2s}
+.giro-sistema-fuente{font-size:12px;color:var(--muted);margin:4px 0 0}
 
 /* ---------- Hoy's own top block (BODY-HOY-ESCRITORIO-1 rulings 1-2): phone keeps plain DOM order
    (score hero, "El día por delante", THEN the figure -- Carlos's own words: the figure filling the

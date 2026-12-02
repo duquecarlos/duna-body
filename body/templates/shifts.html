@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_cuerpo_vista.html" import cuerpo_vista, cerebro_vista with context %}
+{% from "_cuerpo_vista.html" import cuerpo_vista with context %}
 {% block title %}{{ t('nav.shifts') }} · {{ t('app.name') }}{% endblock %}
 {% block main %}
 <div class="top"><div><h1>{{ t('nav.shifts') }}</h1></div></div>
@@ -9,7 +9,6 @@
 {% endif %}
 
 {{ cuerpo_vista(t, cuerpo, 'hoy-figura hoy-figura-compacta') }}
-{{ cerebro_vista(t, cerebro) }}
 
 {% if many %}
 <div class="card">
@@ -217,5 +216,4 @@
   {% endfor %}
 </div>
 
-<script src="{{ static_url('cuerpo-vista.js') }}" defer></script>
 {% endblock %}

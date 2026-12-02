@@ -815,12 +815,15 @@ def _cuerpo_hoy_ctx(t: T, conn, person_id: int, today_local: date) -> dict:
                       musculo.compute_ventana(conn, today_local.isoformat(), person_id, 30).items()}
         estados_90 = {c: e.estado for c, e in
                       musculo.compute_ventana(conn, today_local.isoformat(), person_id, 90).items()}
-        giro_ctx = _giro_ctx(t, estados_modelo, estados_30, estados_90, categorias_planeadas, zonas)
+        # BODY-GIRO-SISTEMAS-1 ruling 2: Hoy lights all four systems, the only screen that does.
+        sistemas_texto = comun.construir_sistemas_texto(t, conn, person_id, today_local, list(giro.CAPAS))
+        giro_ctx = _giro_ctx(t, estados_modelo, estados_30, estados_90, categorias_planeadas, zonas,
+                             sistemas_texto)
     return {"caption": caption, "caption_limitada": caption_limitada, "giro": giro_ctx}
 
 
 def _giro_ctx(t: T, estados_modelo: dict[str, str], estados_30: dict[str, str], estados_90: dict[str, str],
-              categorias_planeadas: list | None, zonas) -> dict:
+              categorias_planeadas: list | None, zonas, sistemas_texto: dict[str, dict]) -> dict:
     """BODY-CUERPO-SPIN-HOY-1: Hoy's own small JSON blobs for the image spin -- built entirely from
     data `_cuerpo_hoy_ctx` already computed (`estados_modelo`, the SAME dict musculo.compute filled
     once above, never a second call; `categorias_planeadas`, the caller's own plan read; `zonas`,
@@ -840,7 +843,7 @@ def _giro_ctx(t: T, estados_modelo: dict[str, str], estados_30: dict[str, str], 
     (`estados_30`, `estados_90`, both already computed by the caller) -- the 7-day default stays
     `estados` (musculo.compute's own states, unchanged), so a 7-day page render costs no more than
     before this slice."""
-    base = comun.giro_ctx_base(t, list(giro.CAPAS))
+    base = comun.giro_ctx_base(t, list(giro.CAPAS), sistemas_texto=sistemas_texto)
     base.update({"estados": giro.construir_estados(estados_modelo),
                  "objetivo": anatomia.objetivo_regiones(categorias_planeadas),
                  "lesion": anatomia.objetivo_regiones(zonas),

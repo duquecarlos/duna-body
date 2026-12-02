@@ -15,6 +15,13 @@
   var ORDEN_ESTADOS = ["en_rango", "recuperando", "subentrenado", "sobrecargado", "historial_corto",
                        "sin_datos", "no_medido"];
   var CAPA_TINTADA = "giro";
+  /* BODY-GIRO-SISTEMAS-1 ruling 1/3b: the four lit systems -- their own mask set (grey value /10:
+     0 nothing, 1 primary, 2 secondary), tinted by the SAME code-tint blend formula on every one of
+     them, never colour-keying the real artwork. HALO_CAPAS (ruling 3b) is the two systems that also
+     get the soft radial halo at the organ centroid -- esqueleto and nervios read the mask alone. */
+  var CAPAS_SISTEMA = ["corazon", "pulmones", "esqueleto", "nervios"];
+  var HALO_CAPAS = { corazon: true, pulmones: true };
+  var PESO_MASCARA = [0, 1, 0.55];
   /* BODY-GIRO-PERIODO-1 ruling 2: the three windows the control offers -- "7" reads the 7-day
      default blob (cuerpo3d-regiones), "30"/"90" read their own alternate off cuerpo3d-ventanas. */
   var PERIODOS = ["7", "30", "90"];
@@ -55,10 +62,20 @@
       vistasTexto: leerJson(card, "cuerpo3d-vistas") || [],
       rutasCapas: leerJson(card, "cuerpo3d-rutas-capas") || {},
       rutasMascaras: leerJson(card, "cuerpo3d-rutas-mascaras") || [],
+      rutasMascarasSistema: leerJson(card, "cuerpo3d-rutas-mascaras-sistema") || {},
       anguloTexto: leerJson(card, "cuerpo3d-angulo-texto") || "{vista}",
       ventanas: { "30": leerJson(card, "cuerpo3d-ventana-30") || {}, "90": leerJson(card, "cuerpo3d-ventana-90") || {} },
       periodoCaption: leerJson(card, "cuerpo3d-periodo-caption") || "",
+      sistemaNivel: leerJson(card, "cuerpo3d-sistemas-nivel") || {},
+      sistemaLectura: leerJson(card, "cuerpo3d-sistemas-lectura") || {},
+      sistemaFuente: leerJson(card, "cuerpo3d-sistemas-fuente") || {},
+      sistemaSinDatosTexto: leerJson(card, "cuerpo3d-sistemas-sin-datos-texto") || "",
+      sistemaNivelVentanas: { "30": leerJson(card, "cuerpo3d-sistemas-nivel-30") || {}, "90": leerJson(card, "cuerpo3d-sistemas-nivel-90") || {} },
+      sistemaLecturaVentanas: { "30": leerJson(card, "cuerpo3d-sistemas-lectura-30") || {}, "90": leerJson(card, "cuerpo3d-sistemas-lectura-90") || {} },
+      pielLinea: leerJson(card, "cuerpo3d-piel-linea") || "",
     };
+    var capasSistemaSet = {};
+    CAPAS_SISTEMA.forEach(function (c) { if (datos.rutasMascarasSistema[c]) capasSistemaSet[c] = true; });
     var objetivoSet = {};
     datos.objetivo.forEach(function (r) { objetivoSet[r] = true; });
     var lesionSet = {};
@@ -71,6 +88,14 @@
     var periodoFijo = track.dataset.periodoInicial || "";
     var periodo = periodoFijo || leerPeriodo();
     function estadosActuales() { return periodo === "7" ? datos.estados : (datos.ventanas[periodo] || datos.estados); }
+    function nivelSistemaActual(capaSistema) {
+      var m = periodo === "7" ? datos.sistemaNivel : (datos.sistemaNivelVentanas[periodo] || datos.sistemaNivel);
+      return (capaSistema in m) ? m[capaSistema] : null;
+    }
+    function lecturaSistemaActual(capaSistema) {
+      var m = periodo === "7" ? datos.sistemaLectura : (datos.sistemaLecturaVentanas[periodo] || datos.sistemaLectura);
+      return (capaSistema in m) ? m[capaSistema] : null;
+    }
 
     var escena = track.querySelector(".giro-escena");
     var ca = track.querySelector(".giro-cuadro.a");
@@ -82,6 +107,10 @@
     var angulo = track.querySelector(".giro-angulo");
     var leyenda = track.querySelector(".giro-leyenda");
     var detalle = card.querySelector(".cuerpo3d-detalle");
+    var sistemaInfo = track.querySelector(".giro-sistema-info");
+    var sistemaLectura = track.querySelector(".giro-sistema-lectura");
+    var sistemaMedidor = track.querySelector(".giro-sistema-medidor-barra");
+    var sistemaFuente = track.querySelector(".giro-sistema-fuente");
     var objetivoCaption = track.querySelector(".giro-objetivo-caption");
     var periodoSeg = track.querySelector(".giro-periodo-seg");
     var periodoCaption = track.querySelector(".giro-periodo-caption");
@@ -149,12 +178,15 @@
        artwork once per frame index and cached the same way the mask is -- the state colour is
        painted AT that shading, never flat, so the muscles keep their modelling instead of looking
        like flat stickers. The frame and mask share the same pixel grid (both 816x1432), so index p
-       lines up between L.a and S.l without any scaling. */
+       lines up between L.a and S.l without any scaling.
+       BODY-GIRO-SISTEMAS-1 ruling 3b: the SAME read, generalised to any layer's own frame (never
+       only CAPA_TINTADA) -- a system layer shades off its own artwork, cached per (capa, k). */
     var sombras = {};
-    function cargarSombra(k) {
-      if (sombras[k]) return sombras[k];
-      sombras[k] = new Promise(function (ok) {
-        var src = listaDe(CAPA_TINTADA)[k];
+    function cargarSombraCapa(capaSombra, k) {
+      var clave = capaSombra + ":" + k;
+      if (sombras[clave]) return sombras[clave];
+      sombras[clave] = new Promise(function (ok) {
+        var src = listaDe(capaSombra)[k];
         if (!src) { ok(null); return; }
         var im = new Image();
         im.onload = function () {
@@ -169,20 +201,83 @@
         im.onerror = function () { ok(null); };
         im.src = src;
       });
-      return sombras[k];
+      return sombras[clave];
+    }
+    function cargarSombra(k) { return cargarSombraCapa(CAPA_TINTADA, k); }
+
+    /* BODY-GIRO-SISTEMAS-1 ruling 1: a system's own 16-mask set, loaded lazily on that layer's
+       first choice -- exactly like a layer's own frames (precargar above), never before. The mask's
+       grey value /10 is 0 (nothing), 1 (primary organ/structure) or 2 (secondary -- vessels for
+       corazon, brain for nervios, mask value 20). The centroid of every primary pixel is computed
+       once here too (cx/cy, pixel space) -- HALO_CAPAS' own radial halo needs no separate anchor
+       table, since the mask already carries where the organ sits at this very rotation frame. */
+    var mascarasSistema = {};
+    function cargarMascaraSistema(capaSistema, k) {
+      var clave = capaSistema + ":" + k;
+      if (mascarasSistema[clave]) return mascarasSistema[clave];
+      mascarasSistema[clave] = new Promise(function (ok) {
+        var lista = datos.rutasMascarasSistema[capaSistema] || [];
+        var src = lista[k];
+        if (!src) { ok(null); return; }
+        var im = new Image();
+        im.onload = function () {
+          var c = document.createElement("canvas");
+          c.width = im.naturalWidth; c.height = im.naturalHeight;
+          var x = c.getContext("2d");
+          x.drawImage(im, 0, 0);
+          var d = x.getImageData(0, 0, c.width, c.height).data, n = c.width * c.height, a = new Uint8Array(n);
+          var sx = 0, sy = 0, cuenta = 0, w = c.width, p, xi, yi, v;
+          for (p = 0; p < n; p++) {
+            v = Math.round(d[p * 4] / 10);
+            a[p] = v;
+            if (v === 1) { xi = p % w; yi = (p - xi) / w; sx += xi; sy += yi; cuenta++; }
+          }
+          ok({ a: a, w: c.width, h: c.height, cx: cuenta ? sx / cuenta : null, cy: cuenta ? sy / cuenta : null });
+        };
+        im.onerror = function () { ok(null); };
+        im.src = src;
+      });
+      return mascarasSistema[clave];
+    }
+
+    /* BODY-GIRO-SISTEMAS-1 ruling 4: the lit system's own reading/meter/source line, shown under
+       the figure in place of the muscle legend -- `piel` gets its own honest "never lit" line
+       (ruling 2) through the same block, with no meter and no source. */
+    function actualizarSistemaInfo() {
+      if (!sistemaInfo) return;
+      if (capa === "piel") {
+        sistemaInfo.hidden = !datos.pielLinea;
+        if (sistemaLectura) sistemaLectura.textContent = datos.pielLinea || "";
+        if (sistemaMedidor) sistemaMedidor.style.width = "0%";
+        if (sistemaFuente) sistemaFuente.textContent = "";
+        return;
+      }
+      if (!capasSistemaSet[capa]) { sistemaInfo.hidden = true; return; }
+      var nivel = nivelSistemaActual(capa);
+      var lectura = lecturaSistemaActual(capa);
+      sistemaInfo.hidden = false;
+      var sinDatos = nivel === null || nivel === undefined;
+      if (sistemaLectura) sistemaLectura.textContent = sinDatos ? (datos.sistemaSinDatosTexto || "") : (lectura || "");
+      if (sistemaMedidor) sistemaMedidor.style.width = (sinDatos ? 0 : Math.round(nivel * 100)) + "%";
+      if (sistemaFuente) sistemaFuente.textContent = datos.sistemaFuente[capa] || "";
     }
 
     var pedidoPintura = -1;
     function pintar(k) {
-      var tintar = capa === CAPA_TINTADA;
+      var esMuscle = capa === CAPA_TINTADA;
+      var esSistema = !!capasSistemaSet[capa];
+      var tintar = esMuscle || esSistema;
       tinte.style.opacity = tintar ? "1" : "0";
-      escena.classList.toggle("con-meta", tintar && (datos.objetivo.length > 0 || datos.lesion.length > 0));
-      if (leyenda) leyenda.hidden = !tintar;
-      if (objetivoCaption) objetivoCaption.hidden = !tintar;
-      if (detalle) detalle.hidden = !tintar;
+      escena.classList.toggle("con-meta", (esMuscle && (datos.objetivo.length > 0 || datos.lesion.length > 0)) ||
+        (esSistema && !!HALO_CAPAS[capa]));
+      if (leyenda) leyenda.hidden = !esMuscle;
+      if (objetivoCaption) objetivoCaption.hidden = !esMuscle;
+      if (detalle) detalle.hidden = !esMuscle;
       if (periodoSeg) periodoSeg.hidden = !tintar;
       if (periodoCaption) periodoCaption.hidden = !tintar;
-      if (!tintar) return;
+      actualizarSistemaInfo();
+      if (!tintar) { if (!esMuscle) ctxM.clearRect(0, 0, meta.width, meta.height); return; }
+      if (esSistema) { pintarSistema(k, capa); return; }
       pedidoPintura = k;
       Promise.all([cargarMascara(k), cargarSombra(k)]).then(function (res) {
         var L = res[0], S = res[1];
@@ -273,6 +368,72 @@
         }
         ctxT.putImageData(img, 0, 0);
         ctxM.putImageData(m, 0, 0);
+      });
+    }
+
+    /* BODY-GIRO-SISTEMAS-1 ruling 3/3b: a lit system's own mask, tinted by its own CSS colour
+       (never colour-keying the real artwork) -- `t` blends the frame's own neutral shading toward
+       that colour, weighted by the mask's own primary/secondary split (PESO_MASCARA) times the
+       system's own `nivel` (0 at no reading, so a sin_datos frame paints exactly like the quiet
+       grey an untracked muscle region already does). The soft blurred glow + organ-centroid halo
+       (HALO_CAPAS) is a second pass, on the separate meta canvas, so the hatch/outline code the
+       muscle layer uses above is never touched. */
+    function leerColorSistema(capaSistema) {
+      var valor = getComputedStyle(document.documentElement).getPropertyValue("--sistema-" + capaSistema).trim();
+      var partes = valor.split(",").map(function (s) { return parseInt(s, 10); });
+      return (partes.length === 3 && partes.every(function (n) { return !isNaN(n); })) ? partes : [140, 140, 140];
+    }
+
+    function dibujarResplandor(capaSistema, L, nivel, color) {
+      ctxM.clearRect(0, 0, meta.width, meta.height);
+      if (!HALO_CAPAS[capaSistema] || nivel === null || nivel === undefined || L.cx === null) return;
+      var radio = Math.max(L.w, L.h) * (0.07 + 0.11 * nivel);
+      ctxM.save();
+      if ("filter" in ctxM) ctxM.filter = "blur(" + Math.round(radio * 0.35) + "px)";
+      var grad = ctxM.createRadialGradient(L.cx, L.cy, 0, L.cx, L.cy, radio);
+      grad.addColorStop(0, "rgba(" + color[0] + "," + color[1] + "," + color[2] + "," + (0.5 * nivel).toFixed(2) + ")");
+      grad.addColorStop(1, "rgba(" + color[0] + "," + color[1] + "," + color[2] + ",0)");
+      ctxM.fillStyle = grad;
+      ctxM.beginPath();
+      ctxM.arc(L.cx, L.cy, radio, 0, Math.PI * 2);
+      ctxM.fill();
+      ctxM.restore();
+    }
+
+    function pintarSistema(k, capaSistema) {
+      pedidoPintura = k;
+      Promise.all([cargarMascaraSistema(capaSistema, k), cargarSombraCapa(capaSistema, k)]).then(function (res) {
+        var L = res[0], S = res[1];
+        if (!L || !S || pedidoPintura !== k) return;
+        tinte.width = meta.width = L.w;
+        tinte.height = meta.height = L.h;
+        var nivel = nivelSistemaActual(capaSistema);
+        var color = leerColorSistema(capaSistema);
+        var img = ctxT.createImageData(L.w, L.h), d = img.data;
+        var n = L.a.length, p, idx, lum, s, g, base0, base1, base2, t, col0, col1, col2;
+        for (p = 0; p < n; p++) {
+          idx = L.a[p];
+          lum = S.l[p];
+          g = 0.3 + 0.7 * lum;
+          base0 = Math.min(255, Math.round(232 * g));
+          base1 = Math.min(255, Math.round(226 * g));
+          base2 = Math.min(255, Math.round(218 * g));
+          if (!idx || nivel === null) {
+            d[p * 4] = base0; d[p * 4 + 1] = base1; d[p * 4 + 2] = base2; d[p * 4 + 3] = 255;
+            continue;
+          }
+          t = Math.min(1, PESO_MASCARA[idx] * nivel);
+          s = Math.min(1.1, 0.32 + 0.86 * lum);
+          col0 = Math.min(255, Math.round(color[0] * s));
+          col1 = Math.min(255, Math.round(color[1] * s));
+          col2 = Math.min(255, Math.round(color[2] * s));
+          d[p * 4] = Math.round(base0 + (col0 - base0) * t);
+          d[p * 4 + 1] = Math.round(base1 + (col1 - base1) * t);
+          d[p * 4 + 2] = Math.round(base2 + (col2 - base2) * t);
+          d[p * 4 + 3] = 255;
+        }
+        ctxT.putImageData(img, 0, 0);
+        dibujarResplandor(capaSistema, L, nivel, color);
       });
     }
 
@@ -385,7 +546,8 @@
         pulsarPeriodo();
         actualizarCaptionPeriodo();
         construirLeyenda();
-        if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
+        if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar(mod(Math.round(pos), N));
+        else actualizarSistemaInfo();
       });
     });
 
@@ -395,11 +557,11 @@
        every frame change, just re-triggered on resize instead of on a view change. */
     if (window.ResizeObserver) {
       new ResizeObserver(function () {
-        if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
+        if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar(mod(Math.round(pos), N));
       }).observe(escena);
     } else if (window.addEventListener) {
       window.addEventListener("resize", function () {
-        if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
+        if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar(mod(Math.round(pos), N));
       });
     }
 

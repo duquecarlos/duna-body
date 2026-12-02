@@ -1,10 +1,10 @@
 {% macro cuerpo_vista(t, cuerpo, extra_class='') %}
 <div class="card cuerpo-card{% if extra_class %} {{ extra_class }}{% endif %}">
   {% if cuerpo.giro %}
-  {# BODY-GIRO-SOLO-3D-2: the 3D spin is the only figure left on every screen but Turnos' own
-     brain view (its own `cerebro_vista` macro below, until BODY-GIRO-SISTEMAS-1) -- no switch,
-     no `hidden`, loaded straight off the page (giro.js's own bottom self-init), the 2D/3D switch
-     and the 2D figure it used to sit beside are gone for good. #}
+  {# BODY-GIRO-SOLO-3D-2, closed by BODY-GIRO-SISTEMAS-1 ruling 5: the 3D spin is the only body
+     figure anywhere in the app -- no switch, no `hidden`, loaded straight off the page (giro.js's
+     own bottom self-init), the 2D/3D switch and the 2D figure it used to sit beside are gone for
+     good. #}
   <div class="cuerpo3d-track"{% if cuerpo.giro.periodo_inicial %} data-periodo-inicial="{{ cuerpo.giro.periodo_inicial }}"{% endif %}>
     {# role="radiogroup"/aria-checked, not aria-pressed -- one layer is ever on;
        tests/test_experimentos_pantalla.py's own HoyButtonStateTest counts every
@@ -58,6 +58,14 @@
       <button type="button" class="giro-vista-btn" data-ir="8" role="radio" aria-checked="false">{{ t('cuerpo.giro.vista.espalda') }}</button>
     </div>
     <div class="giro-leyenda" aria-hidden="true"></div>
+    {# BODY-GIRO-SISTEMAS-1 ruling 4: a lit system's own reading + meter + source line, shown in
+       place of the muscle legend above -- giro.js toggles which one is visible per selected
+       layer, the same gate (ruling 1) that chooses which mask set to tint. #}
+    <div class="giro-sistema-info" aria-hidden="true">
+      <p class="giro-sistema-lectura"></p>
+      <div class="giro-sistema-medidor" role="img"><span class="giro-sistema-medidor-barra"></span></div>
+      <p class="giro-sistema-fuente"></p>
+    </div>
     {# Ruling 3 (BODY-GIRO-PERIODO-1): the muted caption under the legend -- its `{n}` placeholder
        filled in by giro.js with whichever window is showing, same gate (muscles-only) as the
        legend above it. #}
@@ -83,10 +91,24 @@
   <script type="application/json" class="cuerpo3d-vistas">{{ cuerpo.giro.vistas_texto | tojson }}</script>
   <script type="application/json" class="cuerpo3d-rutas-capas">{{ cuerpo.giro.rutas_capas | tojson }}</script>
   <script type="application/json" class="cuerpo3d-rutas-mascaras">{{ cuerpo.giro.rutas_mascaras | tojson }}</script>
+  {# BODY-GIRO-SISTEMAS-1 ruling 1/2/4: a system's own 16-mask set (empty for a capa not in
+     giro.CAPAS_SISTEMA -- muscle, piel). `nivel`/`lectura` are each capa -> scalar, never capa ->
+     {nested dict} (test_avatar3d.py's flat-blob rule), so each field is its own tag; `fuente` has
+     no window split and `sistemas-sin-datos-texto` is one fixed line for every system. #}
+  <script type="application/json" class="cuerpo3d-rutas-mascaras-sistema">{{ cuerpo.giro.rutas_mascaras_sistema | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-nivel">{{ cuerpo.giro.sistemas_nivel | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-lectura">{{ cuerpo.giro.sistemas_lectura | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-fuente">{{ cuerpo.giro.sistemas_fuente | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-sin-datos-texto">{{ (cuerpo.giro.sistemas_sin_datos_texto or none) | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-piel-linea">{{ (cuerpo.giro.piel_linea or none) | tojson }}</script>
   {# BODY-GIRO-PERIODO-1 ruling 2: the 30/90-day alternates, each its own flat blob (never nested
      inside one object -- the 7-day default stays `cuerpo3d-regiones` above, unchanged). #}
   <script type="application/json" class="cuerpo3d-ventana-30">{{ cuerpo.giro.ventana_30 | tojson }}</script>
   <script type="application/json" class="cuerpo3d-ventana-90">{{ cuerpo.giro.ventana_90 | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-nivel-30">{{ cuerpo.giro.sistemas_nivel_30 | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-nivel-90">{{ cuerpo.giro.sistemas_nivel_90 | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-lectura-30">{{ cuerpo.giro.sistemas_lectura_30 | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-lectura-90">{{ cuerpo.giro.sistemas_lectura_90 | tojson }}</script>
   <script type="application/json" class="cuerpo3d-periodo-caption">{{ cuerpo.giro.periodo_caption | tojson }}</script>
   {# Ruling 3: the raw, unformatted template -- `{vista}`/`{grados}` placeholders intact, since
      `t(...)` with no kwargs returns the literal string (body/i18n/__init__.py's own T.__call__) --
@@ -97,34 +119,5 @@
   {% endif %}
   <p class="cuerpo-caption">{{ cuerpo.caption }}</p>
   {% if cuerpo.caption_limitada %}<p class="cuerpo-caption">{{ cuerpo.caption_limitada }}</p>{% endif %}
-</div>
-{% endmacro %}
-
-{% macro cerebro_vista(t, vista) %}
-{# BODY-GIRO-SOLO-3D-2 ruling 1/2: Turnos' own brain view -- the one 2D figure left anywhere in
-   the app, Carlos's own ruling, until BODY-GIRO-SISTEMAS-1 gives the brain a 3D (nervios) layer.
-   A single static view, never a switcher: no second view to cross-fade or swipe to, so this needs
-   none of cuerpo-vista.js's old crossfade/swipe wiring -- only its own glow positioning. #}
-<div class="card cuerpo-card">
-  <div class="cuerpo-vista" data-recorte="cabeza">
-    <div class="cuerpo-vista-track">
-      <div class="cuerpo-vista-capa on">
-        {% if vista.nitida %}
-        <img class="cuerpo-vista-img" alt="{{ vista.alt }}" sizes="(min-width: 768px) 400px, 80vw"
-             src="{{ static_url('anatomia/' + vista.imagen + '-claro-800.webp') }}"
-             srcset="{{ static_url('anatomia/' + vista.imagen + '-claro-800.webp') }} 800w, {{ static_url('anatomia/' + vista.imagen + '-claro-1440.webp') }} 1440w">
-        {% else %}
-        <img class="cuerpo-vista-img" alt="{{ vista.alt }}"
-             src="{{ static_url('anatomia/' + vista.imagen + '-claro.webp') }}">
-        {% endif %}
-        {% for e in vista.glow %}
-        <span class="cuerpo-vista-glow" aria-hidden="true"
-              data-left="{{ e[0] }}" data-top="{{ e[1] }}" data-w="{{ e[2] }}" data-h="{{ e[3] }}"></span>
-        {% endfor %}
-      </div>
-    </div>
-  </div>
-  <p class="cuerpo-caption">{{ vista.label }}</p>
-  <script src="{{ static_url('cuerpo-vista.js') }}" defer></script>
 </div>
 {% endmacro %}

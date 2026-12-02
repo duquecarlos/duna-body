@@ -11,7 +11,7 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import anatomia, baselines, db, graficos_eje, identity, patron_turnos, readiness, shift_import, turno_fc, turnos_costo
+from .. import baselines, db, graficos_eje, identity, patron_turnos, readiness, shift_import, turno_fc, turnos_costo
 from ..i18n import T
 from ..lector import Lector
 from . import comun
@@ -23,17 +23,18 @@ def _batch_date(t: T, received: str) -> str:
     return comun._short_date(t, datetime.fromisoformat(received).date())
 
 
-# BODY-GIRO-SOLO-3D-2 ruling 2: Turnos' own 3D spin, restricted to the two layers its retired 2D
-# figure actually showed (nervios, the generic whole-body view -- never cerebro, giro.CAPAS' own
-# nervous-system layer has no brain asset; that gap is ruled closed until BODY-GIRO-SISTEMAS-1,
-# the one screen where the brain stays its own, separate 2D figure, built by the caller above from
-# anatomia.contexto() directly, same call turnos.py already made before this slice).
+# BODY-GIRO-SOLO-3D-2 ruling 2, closed by BODY-GIRO-SISTEMAS-1 ruling 5: Turnos' own 3D spin,
+# restricted to the two layers its retired 2D figure actually showed (nervios, the generic
+# whole-body view, and piel). The brain is no longer a separate 2D figure (the deleted
+# cerebro_vista macro) -- it is the SAME nervios layer's own mask value 20, lit by the SAME
+# sistemas model every other screen uses, through the one bounded read below.
 _CAPAS_TURNOS = ["nervios", "piel"]
 
 
-def _cuerpo_turnos_ctx(t: T) -> dict:
+def _cuerpo_turnos_ctx(t: T, conn, person_id: int, today_local) -> dict:
+    sistemas_texto = comun.construir_sistemas_texto(t, conn, person_id, today_local, ["nervios"])
     return {"caption": t("cuerpo.caption.turnos"), "caption_limitada": None,
-            "giro": comun.giro_ctx_base(t, _CAPAS_TURNOS)}
+            "giro": comun.giro_ctx_base(t, _CAPAS_TURNOS, sistemas_texto=sistemas_texto)}
 
 
 def _owned_batch_or_404(conn, batch_id: int, person_id: int) -> None:
@@ -623,13 +624,11 @@ def shifts(request: Request, person_id: int = Depends(identity.current_person_id
     patron_hrv = turnos_costo.frase_patron(perfil_hrv_raw, "hrv_last_night")
     hero_no_vuelve = patron_hrv is not None and patron_hrv["kind"] == "no_vuelve"
     hero_no_vuelve_offset = _perfil_offset_palabra(t, patron_hrv["peor"]) if hero_no_vuelve else None
-    cuerpo_ctx = _cuerpo_turnos_ctx(t)
-    cerebro_ctx = next(v for v in anatomia.contexto(t, "turnos", frozenset({"cerebro"})) if v["id"] == "cerebro")
+    cuerpo_ctx = _cuerpo_turnos_ctx(t, conn, person_id, today_local)
     costo_ctx = {"hero_dias": resumen["dias_recuperacion"], "motivo": resumen["motivo"],
                  "hero_no_vuelve": hero_no_vuelve, "hero_no_vuelve_offset": hero_no_vuelve_offset,
                  "filas": filas, "costo_vacio": costo_vacio, "semanas": semanas, "strip_legend": strip_legend,
-                 "ultima": ultima, "pulso": pulso, "perfil_hrv": perfil_hrv, "cuerpo": cuerpo_ctx,
-                 "cerebro": cerebro_ctx}
+                 "ultima": ultima, "pulso": pulso, "perfil_hrv": perfil_hrv, "cuerpo": cuerpo_ctx}
     tiene_patron = patron_turnos.leer(conn, person_id) is not None
     # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: the same _historial_filas call, made ONCE per
     # request regardless of which branch below renders -- the history must stay visible (with its

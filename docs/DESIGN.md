@@ -258,12 +258,11 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     "lower/higher than when I started" -- resting heart rate, VO2 max, HRV, sleep. A target is a goal row,
     never Carlos's own number.*
 28. **One figure, the 3D spin -- no switch** (BODY-GIRO-SOLO-3D-2, Carlos 29 Nov: "We now should delete all the 2D
-    avatars inside the app and put only the 3D versions", 30 Nov: "why the 2d versions still appear?"). *Hoy and
-    Tendencias show only the 3D spin; Turnos shows it too, restricted to the layers its own figure ever carried
-    (nervios/piel), with no 2D/3D toggle anywhere -- the spin is simply the page's figure. One exception: Turnos'
-    brain (cerebro) stays its own separate 2D card beside the spin, because the spin's own nervios layer has no
-    brain asset yet -- until BODY-GIRO-SISTEMAS-1 gives the nervous system a 3D layer, this is the only 2D figure
-    left in the app.*
+    avatars inside the app and put only the 3D versions", 30 Nov: "why the 2d versions still appear?"; the Turnos
+    brain exception this rule once carried closed by BODY-GIRO-SISTEMAS-1). *Hoy, Tendencias and Turnos show only
+    the 3D spin, each restricted to the layers its own screen lights, with no 2D/3D toggle anywhere -- the spin is
+    simply the page's figure. Turnos' brain is the spin's own nervios layer (lit by the sistemas model, rule 33
+    below), not a separate card: there is no 2D figure left anywhere in the app.*
 29. **One exercise->muscle table, read the same way for every set** (BODY-MUSCULO-19-1, Carlos 30 Nov, relayed by
     the Personal desk: "What about body and muscles painting in the avatar? ... We should use that muscle
     individualization to later offers exercises or workout focused on those, and obviously to keep track carefully
@@ -296,6 +295,14 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     photo, and it is exported and deleted with the rest of the conversation. A stored image is only ever reopened
     through `GET /asistente/adjunto/{mensaje_id}/{n}`, ownership-checked and served with `Cache-Control: private`,
     never as a `data:` URL once it is saved (a live pre-send thumbnail may still use one).*
+33. **Four systems, one honest-gap model, lit by a mask never a colour-key** (BODY-GIRO-SISTEMAS-1). *The spin's
+    non-muscle layers (corazon, pulmones, esqueleto, nervios) each light from `body/sistemas.py`'s own pure,
+    versioned model over what the watch already measures -- a code-tint blend against that layer's own mask
+    (`<capa>-mascara-NN.png`, never a colour-keyed image), plus a soft blurred glow and a radial halo at the
+    organ's centroid for corazon/pulmones. A system with too little input in a window reads `sin_datos`, the same
+    honest-gap rule as `musculo.compute` (rule 6), never a guessed level. `piel` carries no model: it is "never
+    lit", its own fixed line, distinct from a system's own honest gap. The halo/glow is a stopgap for corazon and
+    pulmones until BODY-GIRO-IMAGENES-1 gives them generated organ art of their own.*
 
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with
