@@ -122,12 +122,25 @@ def giro_ctx_base(t: T, capas_ids: list[str], *, periodo_control: bool = True,
     own closing braces produce a legitimate but indistinguishable-from-a-bug "}}" the page's
     bare-literal sweep then trips on). `rutas_mascaras_sistema` is empty for a capa not in
     giro.CAPAS_SISTEMA (muscle, piel): masks load lazily, on that layer's first choice, same as a
-    layer's frames (ruling 1)."""
+    layer's frames (ruling 1).
+
+    BODY-GIRO-IMAGENES-1 ruling 0/2: `rutas_imagenes_estado` is the render seam's own manifest
+    (giro.IMAGENES_ESTADO), restricted to `capas_ids` the same way `rutas_mascaras_sistema` is --
+    one more flat blob, keyed "capa|estado|NN" (a tuple cannot be a JSON object key)."""
     rutas_capas = {c: [static_url(f"giro/{giro.nombre_cuadro(c, i)}") for i in range(giro.N_VISTAS)]
                    for c in capas_ids}
     rutas_mascaras = [static_url(f"giro/{giro.nombre_mascara(i)}") for i in range(giro.N_VISTAS)]
     rutas_mascaras_sistema = {c: [static_url(f"giro/{giro.nombre_mascara_sistema(c, i)}") for i in range(giro.N_VISTAS)]
                               for c in capas_ids if c in giro.CAPAS_SISTEMA}
+    # BODY-GIRO-IMAGENES-1 ruling 0/2: the painted state images' own manifest, restricted to the
+    # layers this screen actually offers (the muscle layer "giro", and whichever systems are in
+    # `capas_ids`) -- one more flat blob, "capa|estado|NN" -> url, never a nested capa -> {dict}
+    # (test_avatar3d.py's flat-blob rule). giro.js loads each one lazily, on the view it is about
+    # to paint, never eagerly for every view (ruling 3 -- the art is 12.8 MB in all).
+    capas_con_imagenes = [c for c in capas_ids if c == "giro" or c in giro.CAPAS_SISTEMA]
+    rutas_imagenes_estado = {f"{capa}|{estado}|{i:02d}": static_url(f"giro/{ruta}")
+                              for (capa, estado, i), ruta in giro.IMAGENES_ESTADO.items()
+                              if capa in capas_con_imagenes}
     sistemas_texto = sistemas_texto or {"nivel": {"7": {}, "30": {}, "90": {}},
                                          "lectura": {"7": {}, "30": {}, "90": {}}, "fuente": {}}
     return {"capas_ids": capas_ids, "capas_label": giro.etiquetas_capas(t),
@@ -139,6 +152,7 @@ def giro_ctx_base(t: T, capas_ids: list[str], *, periodo_control: bool = True,
             "vistas_texto": giro.vistas_texto(t),
             "rutas_capas": rutas_capas, "rutas_mascaras": rutas_mascaras,
             "rutas_mascaras_sistema": rutas_mascaras_sistema,
+            "rutas_imagenes_estado": rutas_imagenes_estado,
             "ventana_30": giro.construir_estados({}), "ventana_90": giro.construir_estados({}),
             "periodo_aria": giro.etiqueta_periodo_aria(t), "periodo_caption": giro.etiqueta_periodo_caption(t),
             "periodo_control": periodo_control, "periodo_inicial": periodo_inicial,

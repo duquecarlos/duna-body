@@ -96,6 +96,9 @@
      {nested dict} (test_avatar3d.py's flat-blob rule), so each field is its own tag; `fuente` has
      no window split and `sistemas-sin-datos-texto` is one fixed line for every system. #}
   <script type="application/json" class="cuerpo3d-rutas-mascaras-sistema">{{ cuerpo.giro.rutas_mascaras_sistema | tojson }}</script>
+  {# BODY-GIRO-IMAGENES-1 ruling 0/2: the render seam's own manifest -- "capa|estado|NN" -> url,
+     restricted to this screen's own layers the same way rutas-mascaras-sistema is above. #}
+  <script type="application/json" class="cuerpo3d-rutas-imagenes-estado">{{ cuerpo.giro.rutas_imagenes_estado | tojson }}</script>
   <script type="application/json" class="cuerpo3d-sistemas-nivel">{{ cuerpo.giro.sistemas_nivel | tojson }}</script>
   <script type="application/json" class="cuerpo3d-sistemas-lectura">{{ cuerpo.giro.sistemas_lectura | tojson }}</script>
   <script type="application/json" class="cuerpo3d-sistemas-fuente">{{ cuerpo.giro.sistemas_fuente | tojson }}</script>

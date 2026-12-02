@@ -303,6 +303,14 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     honest-gap rule as `musculo.compute` (rule 6), never a guessed level. `piel` carries no model: it is "never
     lit", its own fixed line, distinct from a system's own honest gap. The halo/glow is a stopgap for corazon and
     pulmones until BODY-GIRO-IMAGENES-1 gives them generated organ art of their own.*
+34. **Painted state colour, with the code tint as fallback** (BODY-GIRO-IMAGENES-1, Carlos 1 Dec, relayed by the
+    desk: "the colors there will be matching exactly the muscles"). *A muscle region showing one of the four
+    tracked states draws that state's own painted frame, clipped to the region's mask (`body/giro.py`'s
+    `IMAGENES_ESTADO`) -- the code tint of rule 33 stays the fallback for sin_datos/historial_corto/no_medido and
+    for any state this manifest has no frame for. A system layer blends one vivid painting per view over its own
+    frame, weighted by its nivel and held back from any pixel already blue in that frame (the heart's own veins),
+    dropping rule 33's code tint and halo wherever a painting exists. Loaded lazily, one view and state at a time,
+    the same way every layer's own frames already are.*
 
 ## Look
 Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with

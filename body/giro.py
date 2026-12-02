@@ -111,6 +111,34 @@ def nombre_mascara_sistema(capa: str, indice: int) -> str:
     return f"{capa}-mascara-{indice:02d}.png"
 
 
+# BODY-GIRO-IMAGENES-1 ruling 0/2: the four painted muscle states -- COLORES' own tinted subset,
+# the three untinted words (sin_datos/historial_corto/no_medido) keep the plain code tint, no
+# painted frame of their own. The 128-entry manifest below is built from this tuple, CAPAS_SISTEMA
+# and N_VISTAS -- data, never 128 literal lines.
+ESTADOS_PINTADOS: tuple[str, ...] = ("en_rango", "recuperando", "subentrenado", "sobrecargado")
+
+
+def nombre_imagen_estado(capa: str, estado: str, indice: int) -> str:
+    """The painted state image's own path under body/static/giro/estado/ -- a muscle frame
+    (`musculo-<estado>-NN.webp`) for "giro" (the muscle layer's own file prefix, CAPAS[0]), a vivid
+    system painting (`sistema-<clave>-alto-NN.webp`) for one of CAPAS_SISTEMA (its only state is
+    "alto", the one this slice's manifest ever asks for)."""
+    nombre = "musculo" if capa == "giro" else f"sistema-{capa}"
+    return f"estado/{nombre}-{estado}-{indice:02d}.webp"
+
+
+# ruling 0/2: the render seam's own manifest -- (capa, estado, vista) -> the painted frame's path,
+# reaching the page as one flat blob (comun.giro_ctx_base's `rutas_imagenes_estado`), keyed
+# "capa|estado|NN" there since a tuple cannot be a JSON object key. 128 entries: the muscle layer's
+# 4 painted states x 16 views, plus each of the 4 systems' own "alto" x 16 views.
+IMAGENES_ESTADO: dict[tuple[str, str, int], str] = {
+    **{("giro", estado, i): nombre_imagen_estado("giro", estado, i)
+       for estado in ESTADOS_PINTADOS for i in range(N_VISTAS)},
+    **{(capa, "alto", i): nombre_imagen_estado(capa, "alto", i)
+       for capa in CAPAS_SISTEMA for i in range(N_VISTAS)},
+}
+
+
 def etiquetas_regiones(t: T) -> dict[str, str]:
     """Ruling 7: reuse the existing `cuerpo.grupo.<clave>` keys for the 10 muscles the 2D caption
     already names; the other 9 get this slice's own new `cuerpo.giro.region.<clave>` keys. Every
