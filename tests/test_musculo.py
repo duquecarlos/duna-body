@@ -199,8 +199,9 @@ class BaselineMarcadoTest(unittest.TestCase):
 
 
 # BODY-GIRO-PERIODO-1: compute_ventana's own anchor day and 30-day window, separate from DAY/
-# ACUTE_START/BASE_START above (compute_ventana's window and 12-week historial span different
-# dates than compute()'s fixed 7/28-day lookback).
+# ACUTE_START/BASE_START above (compute_ventana's window and its own chronic base span --
+# musculo.VENTANA['span_cronico'], musculo-ventana-v3 -- use different dates than compute()'s
+# fixed 7/28-day lookback).
 V_DAY = date(2027, 2, 14)
 V_WINDOW_START = date(2027, 1, 16)  # V_DAY - 29 days
 
@@ -295,8 +296,12 @@ class ComputeVentanaConMetaTest(unittest.TestCase):
 
 class ComputeVentanaSinMetaTest(unittest.TestCase):
     """Ruling 1's 'no target in the window' fallback -- 'biceps' (categoria 'brazo') carries no
-    horizon target at all, so it always falls back to the person's own base rate from the 12
-    weeks before the window (MODELO's min_semanas_base/ratio_sobrecarga/ratio_subentreno)."""
+    horizon target at all, so it always falls back to the person's own base rate over the chronic
+    span ending at V_DAY (musculo.VENTANA['span_cronico'][30] == 90 days, musculo-ventana-v3,
+    BODY-GIRO-VENTANAS-COLOR-1). That span INCLUDES the window itself, unlike v2's own span (which
+    sat strictly before it) -- a history point 85+ days before the window (built for v2's 12-week
+    lookback) now lands OUTSIDE the 90-day chronic span entirely, so both cases below are judged
+    from the window's own 20 sets alone and read identically."""
 
     def _ventana(self, conn):
         sid = 0
@@ -304,7 +309,7 @@ class ComputeVentanaSinMetaTest(unittest.TestCase):
             sid += 1
             _actividad(conn, 1, f"w{sid}", (V_WINDOW_START + timedelta(i)).isoformat(), "brazo", 2)
 
-    def test_with_enough_history_judges_against_the_base_rate(self):
+    def test_with_an_older_history_point_outside_the_chronic_span_reads_the_window_alone(self):
         conn = _mkconn(self)
         hist_start = V_WINDOW_START - timedelta(1 + 12 * 7 - 1)
         _actividad(conn, 1, "h1", hist_start.isoformat(), "brazo", 4)
@@ -313,18 +318,19 @@ class ComputeVentanaSinMetaTest(unittest.TestCase):
         e = musculo.compute_ventana(conn, V_DAY.isoformat(), 1, 30)["biceps"]
         self.assertIsNone(e.objetivo_series)
         self.assertEqual(e.base_tipo, "historial")
-        self.assertAlmostEqual(e.base_semanal, 8 / 12)
+        self.assertAlmostEqual(e.base_semanal, 20 / (90 / 7))
         self.assertAlmostEqual(e.series_7d, 20 * 7 / 30)
         self.assertEqual(e.estado, "en_rango")
 
-    def test_without_enough_history_is_historial_corto(self):
-        """BODY-DESPENSA-PULIDO-1 ruling 2: the window itself has sets (promedio_actual > 0) --
-        too little PRIOR history to compare is 'historial_corto', never 'sin_datos'."""
+    def test_window_only_sets_clear_the_chronic_base_alone_not_historial_corto(self):
+        """BODY-DESPENSA-PULIDO-1 ruling 2, widened by BODY-GIRO-VENTANAS-COLOR-1: the window's
+        OWN 10 days already span musculo.MODELO['min_semanas_base'] (2) ISO weeks, so the chronic
+        base is set from the window alone -- 'en_rango', never 'historial_corto' or 'sin_datos'."""
         conn = _mkconn(self)
-        self._ventana(conn)  # window has data, but the 12 weeks before it have none
+        self._ventana(conn)  # window has data; nothing else anywhere in the chronic span
         e = musculo.compute_ventana(conn, V_DAY.isoformat(), 1, 30)["biceps"]
-        self.assertIsNone(e.base_semanal)
-        self.assertEqual(e.estado, "historial_corto")
+        self.assertIsNotNone(e.base_semanal)
+        self.assertEqual(e.estado, "en_rango")
 
 
 if __name__ == "__main__":

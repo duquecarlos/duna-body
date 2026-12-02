@@ -5,6 +5,9 @@ only when a key is actually saved -- the same `despensa_llave_guardada` conditio
 Hogar" block below it already uses. Ruling 2: body.musculo.compute_ventana's own window version
 names "historial_corto" (never "sin_datos") for a region that HAS sets in the 30/90-day window but
 too few prior weeks of history to compare against -- Body has the data, it lacks the history.
+BODY-GIRO-VENTANAS-COLOR-1 (musculo-ventana-v3) widened that history to a chronic span that
+INCLUDES the window, so "historial_corto" is now the rarer case of the two -- see
+VentanaHistorialCortoTest's own updated docstring below for the new numbers.
 Invented demo data only; no network.
 """
 import json
@@ -93,27 +96,38 @@ def _actividad(conn, person_id, source_id, day, category, n):
 
 
 class VentanaHistorialCortoTest(unittest.TestCase):
-    """Ruling 2/5's four cases, hand-picked demo data, invented."""
+    """Ruling 2/5's four cases, hand-picked demo data, invented. BODY-GIRO-VENTANAS-COLOR-1
+    (musculo-ventana-v3) widened the fallback base from a 12-week span strictly before the window
+    to a chronic span that ENDS at the anchor and INCLUDES the window -- test_i and test_ii below
+    are updated for that (named in the ledger entry): with 30 days of sets inside the 90-day
+    chronic span, 'pecho' now clears min_semanas_base and is judged against that base instead of
+    reading 'historial_corto'; 'hombros', untouched all along, is 'subentrenado' now (ruling 1's
+    own "no sets in the window while the person trains something" case), never 'sin_datos'."""
 
-    def test_i_sets_in_window_no_prior_history_is_historial_corto(self):
+    def test_i_sets_only_in_the_window_still_clears_the_chronic_base(self):
+        """30 days of 'pecho' sets, all inside the window, nothing older -- the 90-day chronic base
+        (musculo.VENTANA['span_cronico'][30]) INCLUDES those same 30 days, so base_semanal is set
+        from them: 60 total sets / (90/7) = 4.667, and the window's own average (14.0) is well over
+        MODELO['ratio_sobrecarga'] (1.5) times that -- 'sobrecargado', never 'historial_corto'."""
         conn = _mkconn(self)
         for i in range(30):
             _actividad(conn, 1, f"w{i}", (WINDOW_START + timedelta(i)).isoformat(), "pecho", 2)
         e = musculo.compute_ventana(conn, ANCHOR.isoformat(), 1, 30)["pecho"]
         self.assertGreater(e.series_7d, 0)
-        self.assertIsNone(e.base_semanal)
-        self.assertEqual(e.estado, "historial_corto")
+        self.assertIsNotNone(e.base_semanal)
+        self.assertEqual(e.estado, "sobrecargado")
 
-    def test_ii_no_sets_at_all_in_window_stays_sin_datos(self):
+    def test_ii_no_sets_at_all_in_window_is_subentrenado_not_sin_datos(self):
         """Another muscle ("pecho") has window data, so the global `hay_datos` flag is true --
-        proving it is the PER-MUSCLE check, not that global flag, that decides "hombros"'s word."""
+        ruling 1's own rule: a region with NO sets in the window, while the person trains
+        something in the chronic span, is 'subentrenado', the same word compute() already gives a
+        region with zero sets in its own 7-day acute total."""
         conn = _mkconn(self)
         for i in range(30):
             _actividad(conn, 1, f"w{i}", (WINDOW_START + timedelta(i)).isoformat(), "pecho", 2)
         e = musculo.compute_ventana(conn, ANCHOR.isoformat(), 1, 30)["hombros"]
         self.assertEqual(e.series_7d, 0)
-        self.assertIsNone(e.base_semanal)
-        self.assertEqual(e.estado, "sin_datos")
+        self.assertEqual(e.estado, "subentrenado")
 
     def test_iii_enough_prior_weeks_is_unchanged_from_main(self):
         """With MODELO['min_semanas_base'] or more prior weeks of data, base_semanal is set and
@@ -137,8 +151,10 @@ class VentanaHistorialCortoTest(unittest.TestCase):
 
 
 class PeriodoVentanaHistorialCortoRenderTest(unittest.TestCase):
-    """Ruling 5's rendered-page case: the 30-day map carries 'historial_corto' for the muscle
-    with sets in the window and no prior history -- never 'sin_datos' for that muscle."""
+    """Ruling 5's rendered-page case, updated for musculo-ventana-v3 (BODY-GIRO-VENTANAS-COLOR-1):
+    30 days of 'pecho' sets, all inside the window, now clear the WIDER 90-day chronic base (it
+    includes the window itself) -- 'pecho' reads 'sobrecargado', never 'historial_corto' or
+    'sin_datos', the same number VentanaHistorialCortoTest.test_i works out by hand."""
 
     def setUp(self):
         orig = config.DB_PATH
@@ -156,7 +172,7 @@ class PeriodoVentanaHistorialCortoRenderTest(unittest.TestCase):
         self.conn.commit()
         return cur.lastrowid
 
-    def test_30_day_map_shows_historial_corto_not_sin_datos(self):
+    def test_30_day_map_shows_sobrecargado_not_historial_corto(self):
         pid = self._mk_person()
         hoy = fechas.hoy_local(db.person(self.conn, pid))
         db.set_metric(self.conn, hoy.isoformat(), "resting_hr", 55.0, "garmin", pid)
@@ -176,7 +192,7 @@ class PeriodoVentanaHistorialCortoRenderTest(unittest.TestCase):
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
         ventana_30 = _bloque_json(r.text, "cuerpo3d-ventana-30")
-        self.assertEqual(ventana_30["pecho"], "historial_corto")
+        self.assertEqual(ventana_30["pecho"], "sobrecargado")
         estados_texto = _bloque_json(r.text, "cuerpo3d-estados-texto")
         self.assertIn("historial_corto", estados_texto)
         self.assertEqual(estados_texto["historial_corto"], "Not enough history to compare yet")

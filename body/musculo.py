@@ -49,7 +49,13 @@ VERSION = "musculo-v4"
 # relayed 29 Nov -- "show the muscles in different colors depending on the week ... or the month").
 # compute_ventana's own version, separate from VERSION above since dias==7 still returns compute()'s
 # own Estado objects (version=VERSION) byte for byte -- only 30/90 ever carry this one.
-VERSION_VENTANA = "musculo-ventana-v2"
+# musculo-ventana-v3 (BODY-GIRO-VENTANAS-COLOR-1, ORCH-CARLOS-DELEGATES-TIER-1-1): v2's fallback
+# base (a 12-week span strictly BEFORE the window) starved a newer account -- the longer the window,
+# the MORE of the figure went grey, which is the bug Carlos saw ("30 days, 90 days, there's no
+# colors"). v3's fallback base is a CHRONIC span that ENDS at `day` and INCLUDES the window
+# (VENTANA['span_cronico']), the same acute:chronic-load shape compute()'s own 7-day/28-day pair
+# already is -- a region with no sets anywhere in that span is the only one still `sin_datos`.
+VERSION_VENTANA = "musculo-ventana-v3"
 
 # Every constant the model uses, together, so a later version change changes data here, not code
 # -- the same promise CATEGORIA_GRUPOS makes in anatomia.py.
@@ -68,11 +74,15 @@ MODELO: dict[str, float] = {
     "ratio_meta_pasado": 1.3,
 }
 
-# BODY-GIRO-PERIODO-1 ruling 1: compute_ventana's own one new constant -- every ratio/gate it uses
-# otherwise is MODELO's own (ratio_meta_pasado/ratio_meta_corto for a region with a window target,
-# min_semanas_base/ratio_sobrecarga/ratio_subentreno for the history fallback), never duplicated.
-VENTANA: dict[str, int] = {
-    "semanas_historial": 12,  # weeks of history read before the window when a region has no target
+# BODY-GIRO-PERIODO-1 ruling 1, widened by musculo-ventana-v3: compute_ventana's own data -- every
+# ratio/gate it uses otherwise is MODELO's own (ratio_meta_pasado/ratio_meta_corto for a region with
+# a window target, min_semanas_base/ratio_sobrecarga/ratio_subentreno for the chronic-base
+# fallback), never duplicated.
+VENTANA: dict[str, dict[int, int]] = {
+    # musculo-ventana-v3: the chronic span (in days, ending at `day`, INCLUDING the window) a
+    # region with no window target falls back to -- 3x the window for 30 days, 2x for 90, both
+    # comfortably wide enough to clear min_semanas_base for anyone training at all.
+    "span_cronico": {30: 90, 90: 180},
 }
 
 _DIAS_ACUTE = 7
@@ -326,21 +336,28 @@ def _promedio_dias(dias_counts: dict, marcados: set[str], desde: date, hasta: da
 
 
 def compute_ventana(conn, day: str, person_id: int, dias: int) -> dict[str, "Estado"]:
-    """musculo-ventana-v2 (BODY-GIRO-PERIODO-1, widened BODY-MUSCULO-19-1): the SAME nineteen
-    tracked regions compute() names,
-    judged over a caller-chosen window instead of compute()'s fixed 7-day acute lookback -- Carlos's
-    own request, relayed 29 Nov: colour the figure by the week or month he is looking at, like
+    """musculo-ventana-v3 (BODY-GIRO-VENTANAS-COLOR-1, widening BODY-GIRO-PERIODO-1/
+    BODY-MUSCULO-19-1): the SAME nineteen tracked regions compute() names, judged over a
+    caller-chosen window instead of compute()'s fixed 7-day acute lookback -- Carlos's own
+    request, relayed 29 Nov: colour the figure by the week or month he is looking at, like
     Tendencias' own range. dias == 7 returns compute()'s own states, unchanged, byte for byte --
     today's figure never moves. For dias in (30, 90): the window is the last `dias` days ending at
     `day`; each region's own average weekly load over it (_promedio_dias) is judged against the
     average weekly target the active training-block names for those same weeks (_objetivo_ventana,
     MODELO's own ratio_meta_pasado/ratio_meta_corto -- the SAME ratios compute() judges a single
     day's acute total against). A region with no window target at all falls back to the person's
-    own base rate from the VENTANA['semanas_historial'] weeks immediately before the window
-    (MODELO's own min_semanas_base/ratio_sobrecarga/ratio_subentreno, compute()'s own history
-    fallback, read over that many weeks instead of 4). `recuperando` is a same-day recency state
-    and is never judged over a multi-week window -- the precedence below never reaches it. Any
-    other `dias` is a programming error, not a user choice -- ValueError, never a silent default."""
+    own base rate over a CHRONIC span that ENDS at `day` and INCLUDES the window
+    (VENTANA['span_cronico'][dias], MODELO's own min_semanas_base/ratio_sobrecarga/
+    ratio_subentreno) -- v2's own span sat strictly BEFORE the window instead, which starved a
+    newer account the longer the window got (the bug this version fixes). A region with no sets in
+    the window, while the person has sets anywhere in that span, is `subentrenado` -- the same word
+    compute() already gives a region with no sets in its own 7-day acute total, independent of
+    whether a base could be computed at all. `sin_datos` is only for a person with no strength sets
+    anywhere in the span; `historial_corto` is only for a region that HAS sets in the window but
+    the span still has fewer than min_semanas_base weeks with any data (a region that just started
+    being trained). `recuperando` is a same-day recency state and is never judged over a multi-week
+    window -- the precedence below never reaches it. Any other `dias` is a programming error, not
+    a user choice -- ValueError, never a silent default."""
     if dias == 7:
         return compute(conn, day, person_id)
     if dias not in (30, 90):
@@ -348,12 +365,11 @@ def compute_ventana(conn, day: str, person_id: int, dias: int) -> dict[str, "Est
 
     d = date.fromisoformat(day)
     ventana_start = d - timedelta(dias - 1)
-    semanas_historial = VENTANA["semanas_historial"]
-    historial_end = ventana_start - timedelta(1)
-    historial_start = historial_end - timedelta(semanas_historial * 7 - 1)
+    span_dias = VENTANA["span_cronico"][dias]
+    span_start = d - timedelta(span_dias - 1)
 
-    dias_counts = series_por_dia(conn, person_id, historial_start, d)
-    marcados = db.dias_marcados(conn, person_id, historial_start.isoformat(), d.isoformat())
+    dias_counts = series_por_dia(conn, person_id, span_start, d)
+    marcados = db.dias_marcados(conn, person_id, span_start.isoformat(), d.isoformat())
     semanas = _semanas_ventana(ventana_start, d)
     objetivo_semanal = _objetivo_ventana(conn, person_id, day, ventana_start, semanas, dias)
     hay_datos = any(dias_counts[dia] for dia in dias_counts)
@@ -367,16 +383,16 @@ def compute_ventana(conn, day: str, person_id: int, dias: int) -> dict[str, "Est
         promedio_actual = _promedio_dias(dias_counts, marcados, ventana_start, d, dias, clave)
         base_semanal = None
         semanas_con_datos: set[tuple[int, int]] = set()
-        total_historial = 0
-        for dia in _rango(historial_start, historial_end):
+        total_span = 0
+        for dia in _rango(span_start, d):
             if dia in marcados:
                 continue
             c = dias_counts[dia].get(clave, 0)
             if c:
-                total_historial += c
+                total_span += c
                 semanas_con_datos.add(date.fromisoformat(dia).isocalendar()[:2])
         if len(semanas_con_datos) >= MODELO["min_semanas_base"]:
-            base_semanal = total_historial / semanas_historial
+            base_semanal = total_span / (span_dias / 7)
         objetivo = objetivo_semanal.get(clave)
 
         if not hay_datos:
@@ -391,13 +407,18 @@ def compute_ventana(conn, day: str, person_id: int, dias: int) -> dict[str, "Est
         elif (base_semanal is not None and base_semanal >= MODELO["base_minima_series"]
               and promedio_actual > MODELO["ratio_sobrecarga"] * base_semanal):
             estado = "sobrecargado"
-        elif base_semanal is not None and promedio_actual < MODELO["ratio_subentreno"] * base_semanal:
+        elif promedio_actual == 0 or (base_semanal is not None
+                                       and promedio_actual < MODELO["ratio_subentreno"] * base_semanal):
+            # Ruling 1: a region untouched in the window is `subentrenado` whenever the person has
+            # trained ANYTHING in the chronic span (hay_datos, checked above) -- the same shape
+            # compute()'s own `series_7d == 0` branch already gives the 7-day figure, independent
+            # of base_semanal existing at all.
             estado = "subentrenado"
         elif base_semanal is None:
             # BODY-DESPENSA-PULIDO-1 ruling 2: the region HAS sets in the window (promedio_actual >
-            # 0) -- Body simply lacks the min_semanas_base weeks of history to compare them against,
-            # which is a different fact from "nothing at all" (the `if not hay_datos` branch above).
-            estado = "historial_corto" if promedio_actual > 0 else "sin_datos"
+            # 0, guaranteed here -- the branch above already caught promedio_actual == 0) -- Body
+            # simply lacks the min_semanas_base weeks of history in the span to compare against.
+            estado = "historial_corto"
         else:
             estado = "en_rango"
 
