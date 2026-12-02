@@ -264,8 +264,10 @@ _CEILINGS = {
     # BODY-AYUNO-ENTRENO-1 ruling 3/6: the fasted-vs-fed aggregate card adds exactly 2 statements
     # on this file's own fixture (comparar_tendencias' own one activity read plus one bounded
     # ingesta read, ruling 6's fixed cost regardless of how many sessions or types the window
-    # holds) -- measured 23 (21 before this slice), still comfortably under 28, ceiling unchanged.
-    "/trends": 28,
+    # holds) -- measured 23 (21 before this slice).
+    # BODY-GIRO-SISTEMAS-1 ruling 2: sistemas.leer's own one bounded read, now called once for the
+    # corazon/pulmones layers the spin lights here -- measured 30, ceil(30 * 1.3) = 39.
+    "/trends": 39,
 }
 
 # No route may open more than this many connections (BODY-RENDIMIENTO-1's own approval reason):

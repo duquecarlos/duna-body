@@ -37,7 +37,7 @@ from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
-from .. import config, cuenta, db, demo, fechas, garmin_cuenta, giro, history, tutoriales
+from .. import config, cuenta, db, demo, fechas, garmin_cuenta, giro, history, sistemas, tutoriales
 from ..agente import cliente as agente_cliente
 from ..catalogo_tendencias import TREND_GROUPS, TREND_KEYS
 from ..i18n import T
@@ -70,8 +70,34 @@ def static_url(path: str) -> str:
     return f"/static/{path}?v={STATIC_HASH}"
 
 
+def construir_sistemas_texto(t: T, conn, person_id: int, today_local, capas_ids: list[str]) -> dict:
+    """BODY-GIRO-SISTEMAS-1 ruling 2/4: one bounded read (sistemas.leer -- a handful of statements
+    regardless of how many of the three windows or four systems a caller needs) plus pure
+    per-window math, shared by every screen that lights a system layer -- Hoy (all four),
+    Tendencias (corazon, pulmones) and Turnos (nervios). Returns {"nivel": {"7": {...}, "30":
+    {...}, "90": {...}}, "lectura": {...same shape...}, "fuente": {capa: str}} -- `fuente` has no
+    window split, a system's own source line being the same at every window. Each of `nivel`'s and
+    `lectura`'s three window dicts is capa -> scalar, never capa -> {nested dict}: giro_ctx_base
+    unpacks these into the template's own flat, per-field script tags (test_avatar3d.py's flat-
+    blob rule -- a capa -> {dict} blob's own closing braces produce a legitimate but
+    indistinguishable-from-a-bug "}}" the page's bare-literal sweep then trips on). Restricted to
+    whichever of `capas_ids` is one of giro.CAPAS_SISTEMA -- a screen that shows none (none does
+    today, but a future screen might) costs no read at all."""
+    capas_sistema = [c for c in capas_ids if c in giro.CAPAS_SISTEMA]
+    if not capas_sistema:
+        return {"nivel": {"7": {}, "30": {}, "90": {}}, "lectura": {"7": {}, "30": {}, "90": {}}, "fuente": {}}
+    datos = sistemas.leer(conn, person_id, today_local.isoformat())
+    por_ventana = sistemas.calcular_todas_ventanas(datos, capas_sistema)
+    nivel = {str(dias): {capa: resultado["nivel"] for capa, resultado in por_capa.items()}
+              for dias, por_capa in por_ventana.items()}
+    lectura = {str(dias): {capa: giro.lectura_sistema(t, resultado) for capa, resultado in por_capa.items()}
+               for dias, por_capa in por_ventana.items()}
+    fuente = {capa: giro.fuente_sistema(t, capa) for capa in capas_sistema}
+    return {"nivel": nivel, "lectura": lectura, "fuente": fuente}
+
+
 def giro_ctx_base(t: T, capas_ids: list[str], *, periodo_control: bool = True,
-                   periodo_inicial: str | None = None) -> dict:
+                   periodo_inicial: str | None = None, sistemas_texto: dict[str, dict] | None = None) -> dict:
     """BODY-GIRO-SOLO-3D-2: the shape every screen's own 3D spin context carries, restricted to
     `capas_ids` (Hoy's own full `list(giro.CAPAS)`, Tendencias' and Turnos' own narrower subset --
     only the layers that screen's retired 2D figure actually showed). `estados`/`ventana_30/90`
@@ -85,10 +111,25 @@ def giro_ctx_base(t: T, capas_ids: list[str], *, periodo_control: bool = True,
     control (two filter rows for the same three days was the duplicate Carlos saw). `periodo_inicial`,
     when given, is the window Tendencias' own `r` picked, read by giro.js off a data attribute
     instead of the person's stored localStorage pick -- that pick is Hoy/Turnos' own and must never
-    leak into a page with no control of its own to set it."""
+    leak into a page with no control of its own to set it.
+
+    BODY-GIRO-SISTEMAS-1 ruling 2/3/4: `sistemas_texto` (`construir_sistemas_texto`'s own return,
+    or None for the three screens -- today none -- that show no system layer) is unpacked here
+    into flat, per-field keys -- `sistemas_nivel[_30/_90]` (capa -> float|None) and
+    `sistemas_lectura[_30/_90]` (capa -> str|None) per window, `sistemas_fuente` (capa -> str,
+    window-independent) and the single fixed `sistemas_sin_datos_texto` once for the whole figure
+    -- never one capa -> {nested dict} blob (test_avatar3d.py's flat-blob rule: a nested blob's
+    own closing braces produce a legitimate but indistinguishable-from-a-bug "}}" the page's
+    bare-literal sweep then trips on). `rutas_mascaras_sistema` is empty for a capa not in
+    giro.CAPAS_SISTEMA (muscle, piel): masks load lazily, on that layer's first choice, same as a
+    layer's frames (ruling 1)."""
     rutas_capas = {c: [static_url(f"giro/{giro.nombre_cuadro(c, i)}") for i in range(giro.N_VISTAS)]
                    for c in capas_ids}
     rutas_mascaras = [static_url(f"giro/{giro.nombre_mascara(i)}") for i in range(giro.N_VISTAS)]
+    rutas_mascaras_sistema = {c: [static_url(f"giro/{giro.nombre_mascara_sistema(c, i)}") for i in range(giro.N_VISTAS)]
+                              for c in capas_ids if c in giro.CAPAS_SISTEMA}
+    sistemas_texto = sistemas_texto or {"nivel": {"7": {}, "30": {}, "90": {}},
+                                         "lectura": {"7": {}, "30": {}, "90": {}}, "fuente": {}}
     return {"capas_ids": capas_ids, "capas_label": giro.etiquetas_capas(t),
             "estados": giro.construir_estados({}), "colores": giro.COLORES,
             "nombres": giro.etiquetas_regiones(t), "estados_texto": giro.etiquetas_estado(t),
@@ -97,9 +138,17 @@ def giro_ctx_base(t: T, capas_ids: list[str], *, periodo_control: bool = True,
             "lesion_detalle_texto": giro.etiqueta_detalle_lesion(t),
             "vistas_texto": giro.vistas_texto(t),
             "rutas_capas": rutas_capas, "rutas_mascaras": rutas_mascaras,
+            "rutas_mascaras_sistema": rutas_mascaras_sistema,
             "ventana_30": giro.construir_estados({}), "ventana_90": giro.construir_estados({}),
             "periodo_aria": giro.etiqueta_periodo_aria(t), "periodo_caption": giro.etiqueta_periodo_caption(t),
-            "periodo_control": periodo_control, "periodo_inicial": periodo_inicial}
+            "periodo_control": periodo_control, "periodo_inicial": periodo_inicial,
+            "sistemas_nivel": sistemas_texto["nivel"]["7"], "sistemas_nivel_30": sistemas_texto["nivel"]["30"],
+            "sistemas_nivel_90": sistemas_texto["nivel"]["90"],
+            "sistemas_lectura": sistemas_texto["lectura"]["7"], "sistemas_lectura_30": sistemas_texto["lectura"]["30"],
+            "sistemas_lectura_90": sistemas_texto["lectura"]["90"],
+            "sistemas_fuente": sistemas_texto["fuente"],
+            "sistemas_sin_datos_texto": giro.sin_datos_texto(t) if any(c in giro.CAPAS_SISTEMA for c in capas_ids) else None,
+            "piel_linea": giro.linea_piel(t) if "piel" in capas_ids else None}
 
 
 def es_demo() -> bool:

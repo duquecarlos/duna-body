@@ -55,10 +55,15 @@ def _periodo_giro_desde_r(r: str) -> str:
     return _PERIODO_GIRO.get(r, "90")
 
 
-def _cuerpo_tendencias_ctx(t: T, r: str) -> dict:
+def _cuerpo_tendencias_ctx(t: T, r: str, conn, person_id: int, today_local) -> dict:
+    # BODY-GIRO-SISTEMAS-1 ruling 2: corazon and pulmones, the two systems this screen's retired
+    # 2D figure showed -- never esqueleto/nervios, piel's own rule (comun.giro_ctx_base) already
+    # restricts those two anyway through _CAPAS_TENDENCIAS.
+    sistemas_texto = comun.construir_sistemas_texto(t, conn, person_id, today_local, ["corazon", "pulmones"])
     return {"caption": t("cuerpo.caption.tendencias"), "caption_limitada": None,
             "giro": comun.giro_ctx_base(t, _CAPAS_TENDENCIAS, periodo_control=False,
-                                        periodo_inicial=_periodo_giro_desde_r(r))}
+                                        periodo_inicial=_periodo_giro_desde_r(r),
+                                        sistemas_texto=sistemas_texto)}
 
 
 def _fuente_texto(t: T, conn, person_id: int, hoy: date) -> str:
@@ -730,7 +735,7 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
         fig_label = t("trends.avg_n", n=r)
     else:
         fig_label = t("trends.last30")
-    cuerpo_ctx = _cuerpo_tendencias_ctx(t, r)
+    cuerpo_ctx = _cuerpo_tendencias_ctx(t, r, conn, person_id, today_local)
     racha = _racha_ctx(t, conn, person_id, turnos_on, today_local)
     ayuno = _ayuno_ctx(t, conn, person_id, start, end)
     # BODY-TENDENCIAS-KPI-MINI-1: the strip -- four KPI tiles (each only when its card exists on

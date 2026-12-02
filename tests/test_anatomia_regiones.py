@@ -1,7 +1,8 @@
 """BODY-AVATAR-3D-REGIONES-1: ONE canonical list of body regions (ruling 1), every other
-vocabulary mapped into it both ways (ruling 2), and anatomia.contexto()'s own seam -- a
-named-region state map, the same across every view, built from the same sets that already feed
-the per-view glow/limitada/pendiente ellipse lists (ruling 3).
+vocabulary mapped into it both ways (ruling 2).
+BODY-GIRO-SISTEMAS-1 ruling 5: REGIONES is muscle only now -- the 2 organ entries (corazon,
+cerebro) and every 2D reader that anchored them (anatomia.contexto()/regiones_estado(), BRILLOS,
+VISTA_GRUPOS) are gone, since the 3D spin is the only body figure left anywhere in the app.
 """
 import unittest
 
@@ -10,32 +11,21 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 from body import anatomia, db
 
 
-def _T():
-    from body.i18n import T
-    return T("es")
-
-
 REGIONES_CLAVES = frozenset(r["clave"] for r in anatomia.REGIONES)
 
 
 class RegionesCanonicasTest(unittest.TestCase):
-    """Ruling 1 (BODY-AVATAR-3D-REGIONES-1), widened by BODY-MUSCULO-19-1 ruling 2: REGIONES now
-    carries BRILLOS' own original 12 groups (unchanged -- a 2D anchor each) PLUS the 9 muscles the
-    3D spin always named but musculo-v1..v3 never judged -- 21 entries, still front then back."""
+    """Ruling 1 (BODY-AVATAR-3D-REGIONES-1), widened BODY-MUSCULO-19-1 ruling 2, closed by
+    BODY-GIRO-SISTEMAS-1 ruling 5: 19 muscle entries, front then back, no organ left."""
 
-    _BRILLOS_CLAVES = frozenset(anatomia.BRILLOS["frente"]) | frozenset(anatomia.BRILLOS["espalda"])
-    _NUEVAS_FRENTE = frozenset({"antebrazos", "oblicuos", "cuello", "aductores", "tibiales"})
-    _NUEVAS_ESPALDA = frozenset({"triceps", "lumbares", "trapecio", "gemelos"})
+    def test_regiones_has_nineteen_muscle_entries(self):
+        self.assertEqual(len(anatomia.REGIONES), 19)
+        for r in anatomia.REGIONES:
+            self.assertEqual(r["tipo"], "musculo", r["clave"])
 
-    def test_regiones_has_twentyone_entries(self):
-        self.assertEqual(len(anatomia.REGIONES), 21)
-        self.assertEqual(REGIONES_CLAVES, self._BRILLOS_CLAVES | self._NUEVAS_FRENTE | self._NUEVAS_ESPALDA)
-
-    def test_original_twelve_keep_brillos_relative_order(self):
-        # The 9 new regions carry no BRILLOS anchor -- filtering them out, the remaining order is
-        # still exactly BRILLOS' own frente-then-espalda order, byte for byte.
-        originales = [r["clave"] for r in anatomia.REGIONES if r["clave"] in self._BRILLOS_CLAVES]
-        self.assertEqual(originales, list(anatomia.BRILLOS["frente"]) + list(anatomia.BRILLOS["espalda"]))
+    def test_every_region_names_a_lado(self):
+        for r in anatomia.REGIONES:
+            self.assertIn(r["lado"], ("frente", "espalda"))
 
     def test_every_frente_region_precedes_every_espalda_region(self):
         lados = [r["lado"] for r in anatomia.REGIONES]
@@ -43,56 +33,9 @@ class RegionesCanonicasTest(unittest.TestCase):
         primero_espalda = min(i for i, lado in enumerate(lados) if lado == "espalda")
         self.assertLess(ultimo_frente, primero_espalda)
 
-    def test_the_nine_new_regions_are_musculo_on_their_ruled_side(self):
-        por_clave = {r["clave"]: r for r in anatomia.REGIONES}
-        for clave in self._NUEVAS_FRENTE:
-            self.assertEqual(por_clave[clave]["tipo"], "musculo", clave)
-            self.assertEqual(por_clave[clave]["lado"], "frente", clave)
-        for clave in self._NUEVAS_ESPALDA:
-            self.assertEqual(por_clave[clave]["tipo"], "musculo", clave)
-            self.assertEqual(por_clave[clave]["lado"], "espalda", clave)
-
-    def test_every_region_names_a_tipo_and_a_lado(self):
-        for r in anatomia.REGIONES:
-            self.assertIn(r["tipo"], ("musculo", "organo"))
-            self.assertIn(r["lado"], ("frente", "espalda"))
-
-    def test_corazon_and_cerebro_are_organo_frente(self):
-        por_clave = {r["clave"]: r for r in anatomia.REGIONES}
-        self.assertEqual(por_clave["corazon"]["tipo"], "organo")
-        self.assertEqual(por_clave["corazon"]["lado"], "frente")
-        self.assertEqual(por_clave["cerebro"]["tipo"], "organo")
-        self.assertEqual(por_clave["cerebro"]["lado"], "frente")
-
-    def test_every_other_region_is_musculo(self):
-        por_clave = {r["clave"]: r for r in anatomia.REGIONES}
-        for clave in REGIONES_CLAVES - {"corazon", "cerebro"}:
-            self.assertEqual(por_clave[clave]["tipo"], "musculo")
-
-    def test_brillos_frente_regions_are_lado_frente(self):
-        por_clave = {r["clave"]: r for r in anatomia.REGIONES}
-        for clave in anatomia.BRILLOS["frente"]:
-            self.assertEqual(por_clave[clave]["lado"], "frente")
-
-    def test_brillos_espalda_regions_are_lado_espalda(self):
-        por_clave = {r["clave"]: r for r in anatomia.REGIONES}
-        for clave in anatomia.BRILLOS["espalda"]:
-            self.assertEqual(por_clave[clave]["lado"], "espalda")
-
-    def test_every_original_region_has_at_least_one_ellipse_in_brillos(self):
-        # BODY-MUSCULO-19-1 ruling 2: only the original 12 carry a 2D anchor -- the 9 new muscles
-        # are 3D-spin-only (BODY-GIRO-SOLO-3D-2 already retired every 2D reader but Turnos' brain).
-        for r in anatomia.REGIONES:
-            if r["clave"] not in RegionesCanonicasTest._BRILLOS_CLAVES:
-                continue
-            disponibles = anatomia.BRILLOS[r["lado"]]
-            self.assertIn(r["clave"], disponibles)
-            self.assertGreaterEqual(len(disponibles[r["clave"]]), 1)
-
-    def test_every_new_region_has_no_ellipse_in_brillos(self):
-        for clave in RegionesCanonicasTest._NUEVAS_FRENTE | RegionesCanonicasTest._NUEVAS_ESPALDA:
-            self.assertNotIn(clave, anatomia.BRILLOS["frente"])
-            self.assertNotIn(clave, anatomia.BRILLOS["espalda"])
+    def test_no_organ_entries_remain(self):
+        self.assertNotIn("corazon", REGIONES_CLAVES)
+        self.assertNotIn("cerebro", REGIONES_CLAVES)
 
 
 class EjercicioRegionesTest(unittest.TestCase):
@@ -195,132 +138,6 @@ class DeAgujetasExhaustivoTest(unittest.TestCase):
             anatomia.DE_AGUJETAS["soreness_unknown"]
 
 
-class RegionesEstadoPrecedenceTest(unittest.TestCase):
-    """Ruling 3: regiones_estado() -- one state per region, limitada > entrenado > pendiente."""
-
-    def test_no_sets_gives_an_empty_map(self):
-        self.assertEqual(anatomia.regiones_estado(), {})
-
-    def test_entrenado_only(self):
-        got = anatomia.regiones_estado(frozenset({"pecho", "hombros"}))
-        self.assertEqual(got, {"pecho": "entrenado", "hombros": "entrenado"})
-
-    def test_pendiente_only(self):
-        got = anatomia.regiones_estado(grupos_pendientes=frozenset({"abdomen"}))
-        self.assertEqual(got, {"abdomen": "pendiente"})
-
-    def test_limitada_only(self):
-        got = anatomia.regiones_estado(grupos_limitados=frozenset({"cuadriceps"}))
-        self.assertEqual(got, {"cuadriceps": "limitada"})
-
-    def test_limitada_wins_over_entrenado(self):
-        got = anatomia.regiones_estado(grupos_lit=frozenset({"pecho"}),
-                                        grupos_limitados=frozenset({"pecho"}))
-        self.assertEqual(got, {"pecho": "limitada"})
-
-    def test_entrenado_wins_over_pendiente(self):
-        got = anatomia.regiones_estado(grupos_lit=frozenset({"gluteos"}),
-                                        grupos_pendientes=frozenset({"gluteos"}))
-        self.assertEqual(got, {"gluteos": "entrenado"})
-
-    def test_limitada_wins_over_both(self):
-        got = anatomia.regiones_estado(grupos_lit=frozenset({"isquios"}),
-                                        grupos_limitados=frozenset({"isquios"}),
-                                        grupos_pendientes=frozenset({"isquios"}))
-        self.assertEqual(got, {"isquios": "limitada"})
-
-    def test_result_follows_regiones_order(self):
-        got = anatomia.regiones_estado(frozenset({"isquios", "pecho", "corazon"}))
-        self.assertEqual(list(got), ["pecho", "corazon", "isquios"])
-
-    def test_an_unknown_region_in_the_input_sets_is_simply_not_reported(self):
-        # grupos_lit/limitados/pendientes come from CATEGORIA_GRUPOS/DE_AGUJETAS, already
-        # restricted to real regions -- an unexpected key here is never promoted to a state.
-        got = anatomia.regiones_estado(frozenset({"no_es_una_region"}))
-        self.assertEqual(got, {})
-
-
-class RegionesEstadoModeloSeamTest(unittest.TestCase):
-    """BODY-CUERPO-ESTADO-MUSCULO-1 ruling 6: the widened seam -- estados_modelo wins over
-    entrenado/pendiente, loses to limitada, never touches a region it has no entry for, and None
-    (the default) keeps regiones_estado byte-for-byte what it was before this seam existed."""
-
-    def test_no_model_given_is_byte_for_byte_the_old_behaviour(self):
-        sin = anatomia.regiones_estado(frozenset({"pecho"}), frozenset(), frozenset({"abdomen"}))
-        con_none = anatomia.regiones_estado(frozenset({"pecho"}), frozenset(), frozenset({"abdomen"}),
-                                             estados_modelo=None)
-        self.assertEqual(sin, con_none)
-
-    def test_model_state_wins_over_entrenado(self):
-        got = anatomia.regiones_estado(grupos_lit=frozenset({"pecho"}),
-                                        estados_modelo={"pecho": "subentrenado"})
-        self.assertEqual(got, {"pecho": "subentrenado"})
-
-    def test_model_state_wins_over_pendiente(self):
-        got = anatomia.regiones_estado(grupos_pendientes=frozenset({"gluteos"}),
-                                        estados_modelo={"gluteos": "en_rango"})
-        self.assertEqual(got, {"gluteos": "en_rango"})
-
-    def test_limitada_still_wins_over_the_model(self):
-        got = anatomia.regiones_estado(grupos_limitados=frozenset({"cuadriceps"}),
-                                        estados_modelo={"cuadriceps": "sobrecargado"})
-        self.assertEqual(got, {"cuadriceps": "limitada"})
-
-    def test_organs_keep_entrenado_and_pendiente_when_the_model_has_no_entry(self):
-        got = anatomia.regiones_estado(grupos_lit=frozenset({"corazon"}),
-                                        grupos_pendientes=frozenset({"cerebro"}),
-                                        estados_modelo={"pecho": "sin_datos"})
-        self.assertEqual(got["corazon"], "entrenado")
-        self.assertEqual(got["cerebro"], "pendiente")
-
-    def test_a_region_absent_from_every_set_and_the_model_is_not_reported(self):
-        got = anatomia.regiones_estado(estados_modelo={})
-        self.assertEqual(got, {})
-
-
-class ContextoRegionesSeamTest(unittest.TestCase):
-    """Ruling 3: contexto()'s own `regiones` key -- the whole screen's state, unfiltered by any
-    view's own permitidos, the same dict on every view in the list, equal to what the ellipse
-    lists imply for a demo case. Ruling 3's last sentence: the existing glow/limitada/pendiente
-    lists are untouched by this."""
-
-    def test_regiones_matches_the_demo_cases_ellipse_lists(self):
-        grupos_lit = anatomia.CATEGORIA_GRUPOS["pierna"]          # cuadriceps, isquios
-        grupos_limitados = anatomia.CATEGORIA_GRUPOS["hombro"]    # hombros
-        grupos_pendientes = anatomia.CATEGORIA_GRUPOS["gluteo"]   # gluteos
-        ctx = anatomia.contexto(_T(), "hoy", grupos_lit, grupos_limitados, grupos_pendientes)
-        esperado = {"hombros": "limitada", "cuadriceps": "entrenado", "isquios": "entrenado",
-                    "gluteos": "pendiente"}
-        for v in ctx:
-            self.assertEqual(v["regiones"], esperado, f"view {v['id']!r} disagrees")
-
-    def test_regiones_is_not_filtered_per_view_unlike_glow(self):
-        # "corazon" view (hoy) only permits its own group (ruling: VISTA_GRUPOS) -- its glow list
-        # stays empty for a leg category, but regiones still names every region that has a state.
-        grupos_lit = anatomia.CATEGORIA_GRUPOS["pierna"]
-        ctx = anatomia.contexto(_T(), "hoy", grupos_lit)
-        corazon = next(v for v in ctx if v["id"] == "corazon")
-        self.assertEqual(corazon["glow"], [])
-        self.assertEqual(corazon["regiones"], {"cuadriceps": "entrenado", "isquios": "entrenado"})
-
-    def test_no_training_or_lesion_or_plan_gives_an_empty_regiones_map(self):
-        ctx = anatomia.contexto(_T(), "turnos", frozenset({"cerebro"}))
-        for v in ctx:
-            self.assertEqual(v["regiones"], {"cerebro": "entrenado"})
-
-    def test_hoy_glow_is_always_empty_now_its_2d_figure_is_retired(self):
-        # BODY-GIRO-SOLO-3D-2: Hoy's 2D figure is gone -- VISTA_GRUPOS carries no ("hoy", ...)
-        # entry at all any more, so every hoy view's glow/limitada/pendiente list is empty
-        # regardless of what trained, is limited or is still planned. A regression that gives
-        # "hoy" an entry again (reviving a dead feature) would fail this.
-        grupos = anatomia.CATEGORIA_GRUPOS["pierna"]
-        ctx = anatomia.contexto(_T(), "hoy", grupos, grupos, grupos)
-        for v in ctx:
-            self.assertEqual(v["glow"], [], v["id"])
-            self.assertEqual(v["limitada"], [], v["id"])
-            self.assertEqual(v["pendiente"], [], v["id"])
-
-
 class ObjetivoRegionesTest(unittest.TestCase):
     """BODY-CUERPO-ESTADO-MUSCULO-1 ruling 2: the plan's own SEPARATE target layer -- every region
     a planned categoria's own CATEGORIA_GRUPOS maps to, REGIONES' own order, regardless of
@@ -339,24 +156,6 @@ class ObjetivoRegionesTest(unittest.TestCase):
         # objetivo depends only on what is PLANNED -- it carries no "already trained" input at
         # all, so a region that is both planned and trained is still a target, by construction.
         self.assertEqual(anatomia.objetivo_regiones(["hombro"]), ["hombros"])
-
-
-class ContextoVistasUnaffectedByModeloTest(unittest.TestCase):
-    """Ruling 6's last sentence: `estados_modelo` only ever changes the hidden `regiones` map --
-    the per-view glow/limitada/pendiente lists, labels, alts and every other 2D field Hoy's own
-    `_cuerpo_hoy_ctx` builds its vistas from are identical with or without it."""
-
-    def test_every_field_but_regiones_is_identical_with_and_without_a_model(self):
-        grupos_lit = anatomia.CATEGORIA_GRUPOS["pierna"]
-        grupos_pendientes = anatomia.CATEGORIA_GRUPOS["gluteo"]
-        sin_modelo = anatomia.contexto(_T(), "hoy", grupos_lit, frozenset(), grupos_pendientes)
-        con_modelo = anatomia.contexto(_T(), "hoy", grupos_lit, frozenset(), grupos_pendientes,
-                                        estados_modelo={"cuadriceps": "sobrecargado"})
-        self.assertEqual(len(sin_modelo), len(con_modelo))
-        for a, b in zip(sin_modelo, con_modelo):
-            for campo in ("id", "imagen", "glow", "limitada", "pendiente", "nitida", "label", "alt"):
-                self.assertEqual(a[campo], b[campo], campo)
-        self.assertNotEqual(sin_modelo[0]["regiones"], con_modelo[0]["regiones"])
 
 
 if __name__ == "__main__":

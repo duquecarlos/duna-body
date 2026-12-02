@@ -317,6 +317,63 @@ class EtiquetasTest(unittest.TestCase):
                 self.assertTrue(texto.strip(), capa)
 
 
+class SistemaTextoTest(unittest.TestCase):
+    """BODY-GIRO-SISTEMAS-1 ruling 4: `lectura_sistema`/`fuente_sistema`/`sin_datos_texto`/
+    `linea_piel` -- the only t()-calling layer over body/sistemas.py's own pure result, in both
+    languages. Built over real `sistemas.calcular` results, not hand-written dicts, so a shape
+    drift in sistemas.py breaks this test rather than silently mismatching it."""
+
+    def _resultado(self, capa: str, *, con_datos: bool) -> dict:
+        from body import sistemas
+        datos = sistemas.Datos(day="2027-01-01", actividades=[], zonas_por_actividad={},
+                                vo2max_series={}, marcados=frozenset(), valores_ventana={}, baseline_ref={})
+        if not con_datos:
+            return sistemas.calcular(datos, capa, 7)
+        if capa == "corazon":
+            datos.actividades = [{"source": "garmin", "source_id": "a1", "day": "2027-01-01", "type": "running"}]
+            datos.zonas_por_actividad = {("garmin", "a1"): {"minutos": {1: 0.0, 2: 50.0, 3: 0.0, 4: 0.0, 5: 0.0}}}
+        elif capa == "pulmones":
+            datos.vo2max_series = {"2026-12-31": 40.0, "2027-01-01": 43.0}
+        elif capa == "esqueleto":
+            datos.actividades = [{"source": "garmin", "source_id": "a1", "day": "2027-01-01",
+                                   "type": "strength_training"}]
+        elif capa == "nervios":
+            datos.valores_ventana = {"hrv_last_night": {d: 60.0 for d in _ultimos_dias("2027-01-01", 7)}}
+            from body.baselines import Baseline
+            datos.baseline_ref = {"hrv_last_night": Baseline("hrv_last_night", 50.0, 5.0, 45.0, 55.0, 30)}
+        return sistemas.calcular(datos, capa, 7)
+
+    def test_lectura_is_none_exactly_when_sin_datos(self):
+        from body import sistemas
+        for lang in ("es", "en"):
+            for capa in sistemas.CAPAS:
+                sin = self._resultado(capa, con_datos=False)
+                self.assertIsNone(giro.lectura_sistema(_T(lang), sin))
+                con = self._resultado(capa, con_datos=True)
+                self.assertEqual(con["estado"], "con_datos", capa)
+                texto = giro.lectura_sistema(_T(lang), con)
+                self.assertIsInstance(texto, str, capa)
+                self.assertTrue(texto.strip(), capa)
+
+    def test_fuente_has_text_in_both_languages_for_every_capa(self):
+        from body import sistemas
+        for lang in ("es", "en"):
+            for capa in sistemas.CAPAS:
+                texto = giro.fuente_sistema(_T(lang), capa)
+                self.assertTrue(texto.strip(), capa)
+
+    def test_sin_datos_texto_and_linea_piel_have_text_in_both_languages(self):
+        for lang in ("es", "en"):
+            self.assertTrue(giro.sin_datos_texto(_T(lang)).strip())
+            self.assertTrue(giro.linea_piel(_T(lang)).strip())
+
+
+def _ultimos_dias(day: str, n: int) -> list[str]:
+    from datetime import date, timedelta
+    d = date.fromisoformat(day)
+    return [(d - timedelta(i)).isoformat() for i in range(n)]
+
+
 class VistasTextoTest(unittest.TestCase):
     """Ruling 4/7: one aria-valuetext per of the 16 frames, each one of the three view words --
     never one of the mock's own 16 invented English sentences (not approved)."""
@@ -353,7 +410,8 @@ class NombresArchivoTest(unittest.TestCase):
 
 class ArteEnElRepoTest(unittest.TestCase):
     """Ruling 2: every frame and mask body/giro.py's own data can name exists under
-    body/static/giro/ -- 96 frames (6 layers x 16) + 16 masks = 112 files."""
+    body/static/giro/ -- 96 frames (6 layers x 16) + 16 muscle masks = 112 files.
+    BODY-GIRO-SISTEMAS-1 ruling 1: + 64 per-system masks (4 capas x 16) = 176 files."""
 
     def test_every_frame_and_mask_file_exists(self):
         import pathlib
@@ -366,13 +424,17 @@ class ArteEnElRepoTest(unittest.TestCase):
         for i in range(giro.N_VISTAS):
             if not (base / giro.nombre_mascara(i)).is_file():
                 faltan.append(giro.nombre_mascara(i))
+        for capa in giro.CAPAS_SISTEMA:
+            for i in range(giro.N_VISTAS):
+                if not (base / giro.nombre_mascara_sistema(capa, i)).is_file():
+                    faltan.append(giro.nombre_mascara_sistema(capa, i))
         self.assertEqual(faltan, [])
 
-    def test_exactly_112_files_no_extras(self):
+    def test_exactly_176_files_no_extras(self):
         import pathlib
         base = pathlib.Path(__file__).resolve().parent.parent / "body" / "static" / "giro"
         archivos = sorted(p.name for p in base.iterdir() if p.is_file())
-        self.assertEqual(len(archivos), 112)
+        self.assertEqual(len(archivos), 176)
 
 
 class MascarasAbdomenTest(unittest.TestCase):
@@ -524,8 +586,9 @@ class TinteYLienzoOscuroTest(unittest.TestCase):
     mock's two paper values, is used by `.giro-escena` (BODY-CUERPO-GIRO-ESCENARIO-1 ruling 1: the
     stage carries the background now, not the unclipped `.cuerpo3d-track` container).
     BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1 renamed that variable to `--figura-lienzo` once
-    `.cuerpo-vista-track` (the 2D figure) started sharing it too -- both stages now resolve to the
-    same light paper in both themes. BODY-GIRO-COLOR-1 ruling 3 then dropped the tint canvas's own
+    `.cuerpo-vista-track` (the 2D figure) started sharing it too; BODY-GIRO-SISTEMAS-1 ruling 5
+    later retired that figure (and its own `.cuerpo-vista-track` rule) entirely, so `.giro-escena`
+    is the one stage left to check. BODY-GIRO-COLOR-1 ruling 3 then dropped the tint canvas's own
     `mix-blend-mode:multiply` -- it now paints its own computed colour, not a dye laid over the
     green artwork -- so this class's own blend test now checks for its ABSENCE instead."""
 
@@ -554,14 +617,6 @@ class TinteYLienzoOscuroTest(unittest.TestCase):
         m = re.search(r'(?<![,\w-])\.giro-escena\{([^}]*)\}', self.css)
         self.assertIsNotNone(m, "no standalone .giro-escena rule found")
         self.assertIn("var(--figura-lienzo)", m.group(1))
-
-    def test_cuerpo_vista_track_uses_the_same_stage_variable(self):
-        # BODY-CUERPO-VISTA-TEMA-OSCURO-1 ruling 1: the 2D figure now sits on the same light paper
-        # as the spin, never `var(--wash)` (dark theme's grey).
-        m = re.search(r'(?<![,\w-])\.cuerpo-vista-track\{([^}]*)\}', self.css)
-        self.assertIsNotNone(m, "no standalone .cuerpo-vista-track rule found")
-        self.assertIn("var(--figura-lienzo)", m.group(1))
-        self.assertNotIn("var(--wash)", m.group(1))
 
 
 class EscenaEsLaTarimaTest(unittest.TestCase):
@@ -888,9 +943,10 @@ class LesionOutlineTest(unittest.TestCase):
         self.assertIn("var offBorde = Math.max(1, Math.round(3 * escala));", self.js)
 
     def test_outline_canvas_shown_when_only_lesion_is_present(self):
+        # BODY-GIRO-SISTEMAS-1 ruling 3b: the toggle now also covers a halo system layer
+        # (corazon/pulmones), so the muscle-only half of the condition is checked on its own.
         self.assertIn(
-            'escena.classList.toggle("con-meta", tintar && (datos.objetivo.length > 0 || datos.lesion.length > 0));',
-            self.js)
+            '(esMuscle && (datos.objetivo.length > 0 || datos.lesion.length > 0))', self.js)
 
 
 class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
@@ -910,9 +966,12 @@ class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
         self.assertNotIn('"0.72"', self.js)
 
     def test_frame_shading_is_read_and_cached_per_frame_index(self):
-        self.assertIn("function cargarSombra(k)", self.js)
-        self.assertIn("sombras[k]", self.js)
-        self.assertIn("listaDe(CAPA_TINTADA)[k]", self.js)
+        # BODY-GIRO-SISTEMAS-1 ruling 3b: generalised to any layer's own frame, cached per
+        # (capa, k) now, not only the muscle layer -- cargarSombra(k) is its own one-line alias.
+        self.assertIn("function cargarSombraCapa(capaSombra, k)", self.js)
+        self.assertIn("sombras[clave]", self.js)
+        self.assertIn("listaDe(capaSombra)[k]", self.js)
+        self.assertIn("function cargarSombra(k) { return cargarSombraCapa(CAPA_TINTADA, k); }", self.js)
 
     def test_luminance_formula_matches_the_measured_mock(self):
         self.assertIn(

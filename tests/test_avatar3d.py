@@ -1,6 +1,7 @@
 """BODY-CUERPO-SPIN-HOY-1: the image spin, Carlos's own approved design (surface, quoted verbatim
 in the ledger) -- originally behind a 2D/3D switch BODY-AVATAR-3D-VISOR-1 first built, retired by
-BODY-GIRO-SOLO-3D-2 once every screen but Turnos' own brain view moved to 3D alone.
+BODY-GIRO-SOLO-3D-2 once every screen moved to 3D, except Turnos' own brain view, which stayed a
+separate 2D card until BODY-GIRO-SISTEMAS-1 ruling 5 moved it onto the same nervios 3D layer.
 `body.rutas.hoy.CUERPO_GIRO_VISIBLE` (True by default) still hides the whole spin on Hoy if a
 later problem needs that, one flag away.
 """
@@ -89,12 +90,17 @@ class ArchivosCopiadosTest(unittest.TestCase):
 
     def test_engine_scripts_exist_and_are_served_as_javascript(self):
         # BODY-GIRO-SOLO-3D-2: giro-interruptor.js (the 2D/3D switch) is gone for good.
-        for rel in ("giro.js", "cuerpo-vista.js"):
+        # BODY-GIRO-SISTEMAS-1 ruling 5: cuerpo-vista.js (the last 2D figure's own script) is gone
+        # too -- giro.js is the only figure engine left anywhere in the app.
+        for rel in ("giro.js",):
             path = ROOT / "body" / "static" / rel
             self.assertTrue(path.is_file(), rel)
             r = client.get(f"/static/{rel}")
             self.assertEqual(r.status_code, 200, rel)
             self.assertEqual(r.headers.get("content-type", "").split(";")[0], "text/javascript", rel)
+
+    def test_the_last_2d_figure_script_is_gone(self):
+        self.assertFalse((ROOT / "body" / "static" / "cuerpo-vista.js").exists())
 
     def test_the_switch_script_is_gone(self):
         self.assertFalse((ROOT / "body" / "static" / "giro-interruptor.js").exists())
@@ -116,9 +122,10 @@ class ArchivosCopiadosTest(unittest.TestCase):
 
 
 class SpinRendersOnEveryScreenTest(unittest.TestCase):
-    """BODY-GIRO-SOLO-3D-2: the 2D/3D switch is gone -- the spin is now the only figure on Hoy and
-    Tendencias, and on Turnos for everything but the brain view (its own separate, still-2D
-    `cuerpo-vista-track`, ruled until BODY-GIRO-SISTEMAS-1)."""
+    """BODY-GIRO-SOLO-3D-2: the 2D/3D switch is gone -- the spin is now the only figure anywhere,
+    on Hoy, Tendencias and Turnos alike. BODY-GIRO-SISTEMAS-1 ruling 5 closed the one remaining
+    gap: Turnos' own brain view, which used to be a separate 2D `cuerpo-vista-track`, is now the
+    same nervios 3D layer, lit by the sistemas model."""
 
     def setUp(self):
         self.conn = _reset_db(self)
@@ -153,7 +160,9 @@ class SpinRendersOnEveryScreenTest(unittest.TestCase):
         capas = _bloque_json(r.text, "cuerpo3d-rutas-capas")
         self.assertEqual(set(capas), {"corazon", "pulmones", "piel"})
 
-    def test_shifts_carries_the_spin_block_plus_its_own_separate_brain_card(self):
+    def test_shifts_carries_the_spin_block_with_no_separate_brain_card(self):
+        # BODY-GIRO-SISTEMAS-1 ruling 5: the brain's own separate 2D card (cerebro_vista) is gone
+        # for good -- the brain is the SAME nervios 3D layer, lit by the sistemas model.
         pid = _mk_person(self.conn)
         db.set_trabaja_turnos(self.conn, True, pid)
         self.conn.commit()
@@ -164,9 +173,11 @@ class SpinRendersOnEveryScreenTest(unittest.TestCase):
         self.assertIn("cuerpo3d-track", r.text)
         capas = _bloque_json(r.text, "cuerpo3d-rutas-capas")
         self.assertEqual(set(capas), {"nervios", "piel"})
-        # The brain stays its own, separate 2D figure -- never behind a switch.
-        self.assertIn("cuerpo-vista-track", r.text)
-        self.assertIn('data-recorte="cabeza"', r.text)
+        self.assertNotIn("cuerpo-vista-track", r.text)
+        self.assertNotIn('data-recorte="cabeza"', r.text)
+        self.assertNotIn("cerebro_vista", r.text)
+        nivel = _bloque_json(r.text, "cuerpo3d-sistemas-nivel")
+        self.assertIn("nervios", nivel)
 
 
 class DataAttributesTest(unittest.TestCase):
