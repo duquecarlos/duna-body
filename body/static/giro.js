@@ -63,7 +63,13 @@
     datos.objetivo.forEach(function (r) { objetivoSet[r] = true; });
     var lesionSet = {};
     datos.lesion.forEach(function (r) { lesionSet[r] = true; });
-    var periodo = leerPeriodo();
+    /* BODY-TENDENCIAS-ARREGLO-1 ruling 4: Tendencias carries its own window in `data-periodo-
+       inicial` (its own range control is the only one, never this card's own giro-periodo-seg,
+       which the template does not render there) -- read it instead of localStorage, so a person's
+       stored pick on Hoy/Turnos never leaks into a screen whose own period control is gone. Every
+       other screen carries no such attribute and keeps leerPeriodo()'s own stored-pick behaviour. */
+    var periodoFijo = track.dataset.periodoInicial || "";
+    var periodo = periodoFijo || leerPeriodo();
     function estadosActuales() { return periodo === "7" ? datos.estados : (datos.ventanas[periodo] || datos.estados); }
 
     var escena = track.querySelector(".giro-escena");
@@ -89,7 +95,16 @@
 
     for (var j = 0; j < N; j++) esfera.appendChild(document.createElement("i"));
 
-    var capa = CAPA_TINTADA;
+    /* BODY-TENDENCIAS-ARREGLO-1 finding: CAPA_TINTADA ("giro", the muscle layer) is not always one
+       of this screen's own offered layers -- Tendencias' and Turnos' own capas_ids never include it
+       (body/rutas/comun.py's giro_ctx_base, restricted per screen). Hardcoding the active layer to
+       CAPA_TINTADA regardless left `capa` pointing at a layer with no frames in rutasCapas on those
+       two screens: listaDe("giro") read an empty array, so ca/cb never got a src (the blank figure),
+       while pintar() still believed a muscle layer was showing (tintar stayed true) and painted it
+       from undefined frame/shadow sources (one of the two console 404s). The template already marks
+       the first layer button "on" (loop.first) -- read that back instead of assuming "giro". */
+    var botonCapaInicial = track.querySelector(".giro-capa-btn.on");
+    var capa = (botonCapaInicial && botonCapaInicial.dataset.capa) || CAPA_TINTADA;
     var cargadas = {}, etiquetas = {};
     var pos = 0, animando = null;
 
