@@ -27,6 +27,20 @@
   var PERIODOS = ["7", "30", "90"];
 
   function mod(a, n) { return ((a % n) + n) % n; }
+  function pad2(n) { return (n < 10 ? "0" : "") + n; }
+  function clamp01(x) { return Math.min(1, Math.max(0, x)); }
+
+  /* BODY-GIRO-IMAGENES-1 ruling 0: the system blend's own "stay blue" weight -- measured against
+     dev-protocol research/avatar-giro/banana/corazon-venas-azules.jpg, where the heart's painted
+     blue vessels must survive the vivid-painting blend undimmed. `azul(r,g,b)` reads TODAY's own
+     frame pixel (never the vivid painting) and returns how blue it already is, 0..1; the blend
+     weight is nivel*(1-azul), so a fully blue pixel never moves toward the vivid colour. */
+  var AZUL = { margenAlto: 12, anchoAlto: 16, margenBajo: 6, anchoBajo: 12, techoVerde: 195, anchoVerde: 30 };
+  function azul(r, g, b) {
+    return clamp01((b - Math.max(r, g) + AZUL.margenAlto) / AZUL.anchoAlto) *
+      clamp01((Math.max(r, b) - g - AZUL.margenBajo) / AZUL.anchoBajo) *
+      clamp01((AZUL.techoVerde - g) / AZUL.anchoVerde);
+  }
 
   function leerPeriodo() {
     try {
@@ -63,6 +77,7 @@
       rutasCapas: leerJson(card, "cuerpo3d-rutas-capas") || {},
       rutasMascaras: leerJson(card, "cuerpo3d-rutas-mascaras") || [],
       rutasMascarasSistema: leerJson(card, "cuerpo3d-rutas-mascaras-sistema") || {},
+      rutasImagenesEstado: leerJson(card, "cuerpo3d-rutas-imagenes-estado") || {},
       anguloTexto: leerJson(card, "cuerpo3d-angulo-texto") || "{vista}",
       ventanas: { "30": leerJson(card, "cuerpo3d-ventana-30") || {}, "90": leerJson(card, "cuerpo3d-ventana-90") || {} },
       periodoCaption: leerJson(card, "cuerpo3d-periodo-caption") || "",
@@ -196,7 +211,11 @@
           x.drawImage(im, 0, 0);
           var d = x.getImageData(0, 0, c.width, c.height).data, n = c.width * c.height, a = new Float32Array(n);
           for (var i = 0; i < n; i++) a[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
-          ok({ l: a, w: c.width, h: c.height });
+          /* BODY-GIRO-IMAGENES-1 ruling 0b: `d`, the frame's own raw RGBA, travels alongside the
+             luminance array now -- every painter reads its alpha channel instead of hard-coding
+             255, and the system fallback's unlit pixels read its colour channels instead of the
+             grey `base` derived from `l` (fix 1/2, the same decode, no second image load). */
+          ok({ l: a, d: d, w: c.width, h: c.height });
         };
         im.onerror = function () { ok(null); };
         im.src = src;
@@ -240,6 +259,31 @@
       return mascarasSistema[clave];
     }
 
+    /* BODY-GIRO-IMAGENES-1 ruling 0: a painted state image's own full RGBA, loaded lazily -- only
+       for the (capa, estado, view) a painter is about to draw, cached by that same key, exactly
+       the way cargarSombraCapa above loads a layer's own frame. Resolves to `null` when no
+       manifest entry exists for that key (the painter then keeps today's code-tint path). */
+    var imagenesEstado = {};
+    function cargarImagenEstado(capa, estado, k) {
+      var clave = capa + ":" + estado + ":" + k;
+      if (imagenesEstado[clave]) return imagenesEstado[clave];
+      imagenesEstado[clave] = new Promise(function (ok) {
+        var src = datos.rutasImagenesEstado[capa + "|" + estado + "|" + pad2(k)];
+        if (!src) { ok(null); return; }
+        var im = new Image();
+        im.onload = function () {
+          var c = document.createElement("canvas");
+          c.width = im.naturalWidth; c.height = im.naturalHeight;
+          var x = c.getContext("2d");
+          x.drawImage(im, 0, 0);
+          ok(x.getImageData(0, 0, c.width, c.height));
+        };
+        im.onerror = function () { ok(null); };
+        im.src = src;
+      });
+      return imagenesEstado[clave];
+    }
+
     /* BODY-GIRO-SISTEMAS-1 ruling 4: the lit system's own reading/meter/source line, shown under
        the figure in place of the muscle legend -- `piel` gets its own honest "never lit" line
        (ruling 2) through the same block, with no meter and no source. */
@@ -279,9 +323,24 @@
       if (!tintar) { if (!esMuscle) ctxM.clearRect(0, 0, meta.width, meta.height); return; }
       if (esSistema) { pintarSistema(k, capa); return; }
       pedidoPintura = k;
-      Promise.all([cargarMascara(k), cargarSombra(k)]).then(function (res) {
+      /* BODY-GIRO-IMAGENES-1 ruling 0: only the states some region is ACTUALLY showing right now,
+         and only if this view has a painted frame for that state, ever get fetched -- never all
+         four states, never every view (ruling 3). */
+      var estadosActivos = estadosActuales();
+      var estadosNecesarios = {};
+      REGION.forEach(function (nombre) {
+        if (!nombre) return;
+        var e = estadosActivos[nombre];
+        if (e && datos.rutasImagenesEstado[CAPA_TINTADA + "|" + e + "|" + pad2(k)]) estadosNecesarios[e] = true;
+      });
+      var listaEstados = Object.keys(estadosNecesarios);
+      Promise.all([cargarMascara(k), cargarSombra(k)].concat(
+        listaEstados.map(function (e) { return cargarImagenEstado(CAPA_TINTADA, e, k); })
+      )).then(function (res) {
         var L = res[0], S = res[1];
         if (!L || !S || pedidoPintura !== k) return;
+        var imagenes = {};
+        listaEstados.forEach(function (e, idx) { imagenes[e] = res[2 + idx]; });
         tinte.width = meta.width = L.w;
         tinte.height = meta.height = L.h;
         /* BODY-CUERPO-GIRO-LESION-2 ruling 1: the stripe/dash sizes are the 2D hatch's own CSS
@@ -299,7 +358,7 @@
         var offBorde = Math.max(1, Math.round(3 * escala));
         var periodoBorde = onBorde + offBorde;
         var img = ctxT.createImageData(L.w, L.h), m = ctxM.createImageData(L.w, L.h), d = img.data, dm = m.data;
-        var estadosActivos = estadosActuales();
+        var estadosPorRegion = REGION.map(function (nombre) { return nombre ? estadosActivos[nombre] : null; });
         var colores = REGION.map(function (r) {
           if (!r) return null;
           var e = estadosActivos[r];
@@ -308,30 +367,44 @@
         var objetivo = REGION.map(function (r) { return !!r && !!objetivoSet[r]; });
         var lesion = REGION.map(function (r) { return !!r && !!lesionSet[r]; });
         var W = L.w;
-        var p, n = L.a.length, r, c, x, y, lum, s, g;
+        var p, n = L.a.length, r, c, x, y, lum, s, g, e, IM;
         for (p = 0; p < n; p++) {
           r = L.a[p];
-          if (!r) continue;
           lum = S.l[p];
-          c = colores[r];
-          /* BODY-GIRO-COLOR-1 rulings 1/2: a tracked colour is painted at the pixel's own shading
-             (c * s, s clamped to a 1.1 ceiling so a near-white highlight doesn't blow the colour
-             out); a region with no reading (sin_datos/no_medido, colores[r] null) reads as quiet
-             grey instead of the untinted green the real artwork is painted in, so it stands out as
-             "not tracked" rather than vanishing into whatever state colour is nearby. */
-          if (c) {
-            s = Math.min(1.1, 0.32 + 0.86 * lum);
-            d[p * 4] = Math.min(255, Math.round(c[0] * s));
-            d[p * 4 + 1] = Math.min(255, Math.round(c[1] * s));
-            d[p * 4 + 2] = Math.min(255, Math.round(c[2] * s));
-            d[p * 4 + 3] = 255;
+          /* BODY-GIRO-IMAGENES-1 ruling 0: a region showing a painted state draws that state's own
+             frame, clipped to the region's own mask value (checked first -- the mask's edge is
+             the edge); BODY-GIRO-COLOR-1 rulings 1/2's code tint is the fallback for every other
+             region, a tracked colour painted at the pixel's own shading (c * s, s clamped to a 1.1
+             ceiling so a near-white highlight doesn't blow the colour out); a region with no
+             reading (sin_datos/no_medido, colores[r] null) reads as quiet grey, same as a pixel in
+             NO region at all (r === 0, ruling 0b) -- never the untinted green the real artwork is
+             painted in or the frame's old paint, so an untracked region stands out rather than
+             vanishing into whatever state colour is nearby. */
+          e = r ? estadosPorRegion[r] : null;
+          IM = (e && imagenes[e]) ? imagenes[e].data : null;
+          if (IM) {
+            d[p * 4] = IM[p * 4];
+            d[p * 4 + 1] = IM[p * 4 + 1];
+            d[p * 4 + 2] = IM[p * 4 + 2];
           } else {
-            g = 0.3 + 0.7 * lum;
-            d[p * 4] = Math.min(255, Math.round(232 * g));
-            d[p * 4 + 1] = Math.min(255, Math.round(226 * g));
-            d[p * 4 + 2] = Math.min(255, Math.round(218 * g));
-            d[p * 4 + 3] = 255;
+            c = colores[r];
+            if (c) {
+              s = Math.min(1.1, 0.32 + 0.86 * lum);
+              d[p * 4] = Math.min(255, Math.round(c[0] * s));
+              d[p * 4 + 1] = Math.min(255, Math.round(c[1] * s));
+              d[p * 4 + 2] = Math.min(255, Math.round(c[2] * s));
+            } else {
+              g = 0.3 + 0.7 * lum;
+              d[p * 4] = Math.min(255, Math.round(232 * g));
+              d[p * 4 + 1] = Math.min(255, Math.round(226 * g));
+              d[p * 4 + 2] = Math.min(255, Math.round(218 * g));
+            }
           }
+          /* ruling 0b fix 1: alpha comes from the layer frame's own alpha channel, never a
+             hard-coded 255 -- outside the figure's own silhouette the frame is transparent, and
+             painting it opaque there is what left a dark rectangle behind the panel (measured on
+             pintarSistema, fixed here too for the same reason). */
+          d[p * 4 + 3] = S.d[p * 4 + 3];
           /* BODY-CUERPO-GIRO-LESION-2 ruling 1/2: a diagonal hatch sized to read at the same pitch
              as the 2D `.limitada` hatch beside it, drawn above the tint set just above (overwriting
              it on its own stripe pixels), fully opaque (ruling 2 -- the old lower alpha read as a
@@ -400,8 +473,38 @@
       ctxM.restore();
     }
 
+    /* BODY-GIRO-IMAGENES-1 ruling 0: when a vivid painting exists for this (capaSistema, view), it
+       -- never the mask/colour tint below -- is the whole layer: a per-pixel blend of today's own
+       frame and the painting, weighted by nivel and held back from any pixel that is already blue
+       in today's frame (azul() above), so the heart's own painted veins survive undimmed. Never
+       clipped to the organ mask (the painting carries its own soft glow); no code tint, no halo. */
+    function pintarVivido(k, capaSistema) {
+      Promise.all([cargarSombraCapa(capaSistema, k), cargarImagenEstado(capaSistema, "alto", k)]).then(function (res) {
+        var S = res[0], V = res[1];
+        if (!S || !V || pedidoPintura !== k) return;
+        tinte.width = meta.width = S.w;
+        tinte.height = meta.height = S.h;
+        var nivelCrudo = nivelSistemaActual(capaSistema);
+        var nivel = (nivelCrudo === null || nivelCrudo === undefined) ? 0 : nivelCrudo;
+        var img = ctxT.createImageData(S.w, S.h), d = img.data;
+        var sd = S.d, vd = V.data, n = sd.length, p, r, g, b, peso;
+        for (p = 0; p < n; p += 4) {
+          r = sd[p]; g = sd[p + 1]; b = sd[p + 2];
+          peso = nivel * (1 - azul(r, g, b));
+          d[p] = Math.round(r * (1 - peso) + vd[p] * peso);
+          d[p + 1] = Math.round(g * (1 - peso) + vd[p + 1] * peso);
+          d[p + 2] = Math.round(b * (1 - peso) + vd[p + 2] * peso);
+          d[p + 3] = sd[p + 3];
+        }
+        ctxT.putImageData(img, 0, 0);
+        ctxM.clearRect(0, 0, meta.width, meta.height);
+      });
+    }
+
     function pintarSistema(k, capaSistema) {
       pedidoPintura = k;
+      var rutaVivido = datos.rutasImagenesEstado[capaSistema + "|alto|" + pad2(k)];
+      if (rutaVivido) { pintarVivido(k, capaSistema); return; }
       Promise.all([cargarMascaraSistema(capaSistema, k), cargarSombraCapa(capaSistema, k)]).then(function (res) {
         var L = res[0], S = res[1];
         if (!L || !S || pedidoPintura !== k) return;
@@ -409,19 +512,23 @@
         tinte.height = meta.height = L.h;
         var nivel = nivelSistemaActual(capaSistema);
         var color = leerColorSistema(capaSistema);
-        var img = ctxT.createImageData(L.w, L.h), d = img.data;
+        var img = ctxT.createImageData(L.w, L.h), d = img.data, sd = S.d;
         var n = L.a.length, p, idx, lum, s, g, base0, base1, base2, t, col0, col1, col2;
         for (p = 0; p < n; p++) {
           idx = L.a[p];
+          /* ruling 0b fix 2: an unlit pixel (outside the organ, or no reading at all) shows the
+             layer frame's own real colours now, never the grey `base` derived from luminance --
+             that grey was hiding the heart's painted red/blue outside the lit organ (fix 1 reads
+             alpha the same way, from the frame, not a hard-coded 255). */
+          if (!idx || nivel === null) {
+            d[p * 4] = sd[p * 4]; d[p * 4 + 1] = sd[p * 4 + 1]; d[p * 4 + 2] = sd[p * 4 + 2]; d[p * 4 + 3] = sd[p * 4 + 3];
+            continue;
+          }
           lum = S.l[p];
           g = 0.3 + 0.7 * lum;
           base0 = Math.min(255, Math.round(232 * g));
           base1 = Math.min(255, Math.round(226 * g));
           base2 = Math.min(255, Math.round(218 * g));
-          if (!idx || nivel === null) {
-            d[p * 4] = base0; d[p * 4 + 1] = base1; d[p * 4 + 2] = base2; d[p * 4 + 3] = 255;
-            continue;
-          }
           t = Math.min(1, PESO_MASCARA[idx] * nivel);
           s = Math.min(1.1, 0.32 + 0.86 * lum);
           col0 = Math.min(255, Math.round(color[0] * s));
@@ -430,7 +537,7 @@
           d[p * 4] = Math.round(base0 + (col0 - base0) * t);
           d[p * 4 + 1] = Math.round(base1 + (col1 - base1) * t);
           d[p * 4 + 2] = Math.round(base2 + (col2 - base2) * t);
-          d[p * 4 + 3] = 255;
+          d[p * 4 + 3] = sd[p * 4 + 3];
         }
         ctxT.putImageData(img, 0, 0);
         dibujarResplandor(capaSistema, L, nivel, color);

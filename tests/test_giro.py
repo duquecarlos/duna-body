@@ -451,11 +451,15 @@ class MascarasAbdomenTest(unittest.TestCase):
         """BODY-CUERPO-GIRO-HUECOS-1 ruling 3(a): replaces the old "at least 4 separate blocks"
         pin, which contradicted this slice's own closing of the six-pack's gaps into abdomen --
         its subject (the tint follows the painted six-pack, never a box) becomes a tighter pin of
-        the measured, closed shape: one 4-connected block, ~25082 px, in a ~119x282 box."""
+        the measured, closed shape: one 4-connected block, ~25082 px, in a ~119x282 box.
+        BODY-GIRO-IMAGENES-1 ruling 4: v4 (the masks fitted to the painted muscle art) gives the
+        top abdominal squares back to the abdomen on purpose (the painted six-pack's top row,
+        approved by the desk 1 Dec) -- the area pin moves to the measured 27803 px, same 10 %
+        delta, same box."""
         w, h, filas = _leer_mascara_png(self.RUTA_GIRO / "giro-regiones-00.png")
         tamanos = [t for t in _bloques_4_conectados(filas, w, h, self.VALOR_ABDOMEN) if t >= 10]
         self.assertEqual(len(tamanos), 1, "frame 00's abdomen is not one closed region")
-        self.assertAlmostEqual(tamanos[0], 25082, delta=0.10 * 25082)
+        self.assertAlmostEqual(tamanos[0], 27803, delta=0.10 * 27803)
         minx, maxx, miny, maxy = _caja_valor(filas, w, h, self.VALOR_ABDOMEN)
         self.assertAlmostEqual(maxx - minx + 1, 119, delta=0.10 * 119)
         self.assertAlmostEqual(maxy - miny + 1, 282, delta=0.10 * 282)
@@ -978,8 +982,11 @@ class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
             "a[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;", self.js)
 
     def test_painting_waits_on_both_mask_and_shading(self):
-        self.assertIn("Promise.all([cargarMascara(k), cargarSombra(k)])", self.js)
-        inicio = self.js.index("Promise.all([cargarMascara(k), cargarSombra(k)])")
+        # BODY-GIRO-IMAGENES-1 ruling 0: the Promise.all now also concats any painted state
+        # images this view needs (listaEstados) -- the mask and shading are still its first two
+        # entries, read as L/S the same way, guarded the same way.
+        self.assertIn("Promise.all([cargarMascara(k), cargarSombra(k)].concat(", self.js)
+        inicio = self.js.index("Promise.all([cargarMascara(k), cargarSombra(k)].concat(")
         fin = self.js.index("tinte.width = meta.width", inicio)
         bloque = self.js[inicio:fin]
         self.assertIn("if (!L || !S || pedidoPintura !== k) return;", bloque)
@@ -992,7 +999,9 @@ class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
         self.assertIn("d[p * 4] = Math.min(255, Math.round(c[0] * s));", bloque)
         self.assertIn("d[p * 4 + 1] = Math.min(255, Math.round(c[1] * s));", bloque)
         self.assertIn("d[p * 4 + 2] = Math.min(255, Math.round(c[2] * s));", bloque)
-        self.assertIn("d[p * 4 + 3] = 255;", bloque)
+        # BODY-GIRO-IMAGENES-1 ruling 0b fix 1: alpha comes from the layer frame's own alpha
+        # channel now, never a hard-coded 255 -- outside the figure the frame is transparent.
+        self.assertIn("d[p * 4 + 3] = S.d[p * 4 + 3];", bloque)
 
     def test_no_reading_reads_as_the_quiet_grey_not_the_green_artwork(self):
         inicio = self.js.index("var colores = REGION.map")
