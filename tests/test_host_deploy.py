@@ -421,7 +421,8 @@ class SystemdUnitTest(unittest.TestCase):
     def test_pull_hoy_unit_and_timer(self):
         """BODY-SYNC-VIVO-TIMER-1 ruling 2: the on-demand "today" sweep's own oneshot unit -- the
         same user/env/hardening shape as body-pull.service, ExecStart changed to --hoy -- and its
-        timer, every 30 min, no catch-up (Persistent=false) and spread out (RandomizedDelaySec)."""
+        timer, widened by BODY-PULL-TURNO-1 ruling 2 to every 10 min, no catch-up
+        (Persistent=false) and spread out (RandomizedDelaySec)."""
         unit = _read(PULL_HOY_UNIT)
         self.assertIn("User=duna-body", unit)
         self.assertIn("EnvironmentFile=", unit)
@@ -435,9 +436,9 @@ class SystemdUnitTest(unittest.TestCase):
             self.assertIn(shared, unit, f"body-pull-hoy.service missing {shared}")
             self.assertIn(shared, pull_unit_text, f"body-pull.service missing {shared}")
         timer = _read(PULL_HOY_TIMER)
-        self.assertIn("OnCalendar=*-*-* *:00,30:00 UTC", timer)
+        self.assertIn("OnCalendar=*-*-* *:00/10:00 UTC", timer)
         self.assertIn("Persistent=false", timer)
-        self.assertIn("RandomizedDelaySec=120", timer)
+        self.assertIn("RandomizedDelaySec=60", timer)
 
     def test_pull_hoy_unit_installed_and_enabled(self):
         text = _read(PRODUCT)
@@ -763,7 +764,10 @@ class PullNowReadmeTest(unittest.TestCase):
         self.assertIn("updates itself", section)
 
     def test_ceiling_paragraph_gives_its_figures(self):
-        for figure in ("34", "68", "15 minute", "7 Garmin", "476"):
+        """BODY-PULL-TURNO-1 ruling 2 widened the timer to every 10 min and split the sweep's own
+        cadence in two (30 min normally, 10 min while the night is still missing) -- these figures
+        replace the plain-30-minute-timer math (34/68/476) this test checked before."""
+        for figure in ("40", "52", "15 minute", "7 Garmin", "364"):
             self.assertIn(figure, self.text, f"ceiling paragraph missing {figure!r}")
 
 

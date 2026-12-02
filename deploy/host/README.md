@@ -87,21 +87,29 @@ dates only, the job's own print lines) and exits with the service's own exit sta
 
 ### The on-demand sweep's own ceiling
 
-`body-pull-hoy.timer` (ruling 2, this slice) sweeps today alone for every connected person every
-30 minutes (`body-pull-hoy.service`, `python -m body.pull --hoy`); each person's own 06:00-23:00
-daytime window is enforced in `body/pull.py`, not by the timer, so one timer safely covers several
-zones. Inside that 17-hour window, the 30-minute timer can land for one person at most 34 times a
-day (17 x 2). The live, in-app trigger (`pull_hoy_ahora`, BODY-SYNC-VIVO-2) can also fire inside
-that same window, at most once every 15 minutes (`ESPACIO_MIN_HOY`) -- at most 68 times a day
-(17 x 4, 60/15). Both write the SAME `garmin_cuenta.ultimo_intento_en` column, and this slice gives
-the scheduled sweep that SAME 15-minute floor (never the scheduled pulls' own `espacio_min=0`), so
-the two mechanisms share one clock instead of adding up: the combined daily ceiling for one
-person, scheduled plus on-demand together, is the stricter bound that shared 15-minute floor sets
-over the 17-hour window -- **at most ~68 "today"-pulls a day**. Each "today"-pull makes 7 Garmin
+`body-pull-hoy.timer` sweeps today alone for every connected person every 10 minutes
+(`body-pull-hoy.service`, `python -m body.pull --hoy`) -- BODY-PULL-TURNO-1 widened it from every
+30 minutes so a person whose night still has not arrived can be looked at more often, without
+raising anyone's steady rate. Each person's own daytime window now starts at their own
+`inicio_dia` (`body/pull.py`, a wake time this person's own history predicts, clamped to
+03:00-06:00) through 23:00 -- 17 to 20 hours depending on the person, never the fixed 06:00-23:00
+alone -- still enforced in code, not by the timer, so one timer safely covers several zones and
+wake times. Inside that window the sweep still only pulls one person every 30 minutes
+(`CADENCIA_HOY_MIN`) UNLESS today's sleep_session has not arrived yet and the clock is within the
+first 3 hours after `inicio_dia` (`VENTANA_NOCHE_PENDIENTE_H`) -- then it pulls every 10 minutes
+instead, until the night lands or that 3-hour window closes, whichever comes first. Worst case
+(the night missing for the whole 3-hour window, every single day): the 30-minute cadence alone
+would land at most 40 times over a 20-hour window (1200 / 30); the 10-minute exception replaces
+the 6 ticks that would have landed inside that one 3-hour sub-window with up to 18, for at most
+**52 "today"-pulls a day per person** -- 12 more than the 30-minute cadence alone would ever
+allow. The live, in-app trigger (`pull_hoy_ahora`, BODY-SYNC-VIVO-2) can still also fire inside
+that window, at most once every 15 minutes (`ESPACIO_MIN_HOY`, unchanged by this slice) -- both
+write the SAME `garmin_cuenta.ultimo_intento_en` column, so an on-demand pull still resets the
+sweep's own clock for that person, same as before this slice. Each "today"-pull makes 7 Garmin
 calls (the 6 feeds `garmin_adapter.fetch_day` reads, plus one read of the watch's own last-sync
 instant), and a person inside a recorded backoff (2 hours after a 429, 15 minutes after a 5xx)
-makes none of them until it expires -- so the ceiling this gives is ~68 x 7 = 476 Garmin calls a
-day per person, a worst case the daytime window, the shared floor and any backoff together keep
+makes none of them until it expires -- so the sweep's own ceiling is ~52 x 7 = 364 Garmin calls a
+day per person, a worst case the daytime window, the two cadences and any backoff together keep
 the practical count well under.
 
 ## Off-host backup (BODY-HOST-BACKUP-1)

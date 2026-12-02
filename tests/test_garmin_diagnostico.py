@@ -195,8 +195,8 @@ class DiaVacioShapeLineTest(_HostedCase):
         with mock.patch("body.pull._en_horas_quietas", return_value=False), \
              mock.patch("body.pull.garmin_adapter.fetch_day", side_effect=_fetch_vacio), \
              contextlib.redirect_stdout(buf):
-            ok, espera, fuera, fallidas, vacios, ultima = pull.pull_hoy_todos(self.conn)
-        self.assertEqual((ok, espera, fuera, fallidas, vacios, ultima), (1, 0, 0, 0, 1, 1))
+            ok, espera, fuera, fallidas, vacios, noche, ultima = pull.pull_hoy_todos(self.conn)
+        self.assertEqual((ok, espera, fuera, fallidas, vacios, noche, ultima), (1, 0, 0, 0, 1, 0, 1))
         self.assertIn("dia vacio ", buf.getvalue())
         self.assertIn(_FORMA_TODO_AUSENTE, buf.getvalue())
 
@@ -295,7 +295,8 @@ class SweepCuentaVaciosTest(_HostedCase):
             codigo = pull.main(["--hoy"])
         self.assertEqual(codigo, 0)
         self.assertIn(
-            "hoy: 1 ok, 0 en espera, 0 fuera de horario, 0 fallidas, 1 vacios, reloj desconocido",
+            "hoy: 1 ok, 0 en espera, 0 fuera de horario, 0 fallidas, 0 esperando noche, "
+            "1 vacios, reloj desconocido",
             buf.getvalue(),
         )
 
@@ -309,8 +310,8 @@ class SweepCuentaVaciosTest(_HostedCase):
              contextlib.redirect_stdout(buf):
             pull.main(["--hoy"])
         self.assertIn(
-            "hoy: 1 ok, 0 en espera, 0 fuera de horario, 0 fallidas, 1 vacios, "
-            "reloj 2026-11-17 14:32 UTC",
+            "hoy: 1 ok, 0 en espera, 0 fuera de horario, 0 fallidas, 0 esperando noche, "
+            "1 vacios, reloj 2026-11-17 14:32 UTC",
             buf.getvalue(),
         )
 
@@ -324,8 +325,9 @@ class SweepCuentaVaciosTest(_HostedCase):
              mock.patch("body.pull.garmin_adapter.fetch_day", side_effect=fetch_con_datos), \
              contextlib.redirect_stdout(buf):
             pull.main(["--hoy"])
-        self.assertIn("hoy: 1 ok, 0 en espera, 0 fuera de horario, 0 fallidas, 0 vacios",
-                      buf.getvalue())
+        self.assertIn(
+            "hoy: 1 ok, 0 en espera, 0 fuera de horario, 0 fallidas, 0 esperando noche, 0 vacios",
+            buf.getvalue())
 
     def test_a_garmin_failure_in_the_sweep_carries_its_own_vacios_from_the_exception(self):
         """`_pull_one_person` attaches `.vacios` to whatever it raises (the same contract every
@@ -333,7 +335,7 @@ class SweepCuentaVaciosTest(_HostedCase):
         assuming 0 on any failure."""
         with mock.patch("body.pull._en_horas_quietas", return_value=False), \
              mock.patch("body.pull.garmin_adapter.fetch_day", side_effect=RuntimeError("demo failure")):
-            ok, espera, fuera, fallidas, vacios, ultima = pull.pull_hoy_todos(self.conn)
+            ok, espera, fuera, fallidas, vacios, noche, ultima = pull.pull_hoy_todos(self.conn)
         self.assertEqual((ok, fallidas, vacios), (0, 1, 0))
         self.assertEqual(ultima, 1)
 

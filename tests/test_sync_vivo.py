@@ -395,15 +395,25 @@ class TextoEstadoVivoTest(_PullHoyAhoraTestCase):
 
 
 class EnHorasQuietasTest(unittest.TestCase):
-    """Ruling 4's ceiling: no on-demand pull between 23:00 and 06:00 in the person's own zone."""
+    """Ruling 4's ceiling: no on-demand pull between 23:00 and the day's own start in the
+    person's own zone. BODY-PULL-TURNO-1 ruling 1 makes that start a second argument
+    (`inicio_dia`'s own result) instead of the fixed 06:00 -- `inicio_dia` itself, with no shift
+    or sleep history to read, is covered in tests/test_pull_turno.py."""
 
-    def test_boundaries(self):
+    def test_boundaries_with_the_no_history_fallback(self):
         tz = ZoneInfo("America/Bogota")
-        self.assertTrue(pull._en_horas_quietas(datetime(2026, 1, 1, 23, 0, tzinfo=tz)))
-        self.assertTrue(pull._en_horas_quietas(datetime(2026, 1, 1, 5, 59, tzinfo=tz)))
-        self.assertFalse(pull._en_horas_quietas(datetime(2026, 1, 1, 6, 0, tzinfo=tz)))
-        self.assertFalse(pull._en_horas_quietas(datetime(2026, 1, 1, 22, 59, tzinfo=tz)))
-        self.assertTrue(pull._en_horas_quietas(datetime(2026, 1, 1, 0, 0, tzinfo=tz)))
+        inicio = pull.INICIO_DIA_HORA_MAX  # the 06:00 this test has always exercised
+        self.assertTrue(pull._en_horas_quietas(datetime(2026, 1, 1, 23, 0, tzinfo=tz), inicio))
+        self.assertTrue(pull._en_horas_quietas(datetime(2026, 1, 1, 5, 59, tzinfo=tz), inicio))
+        self.assertFalse(pull._en_horas_quietas(datetime(2026, 1, 1, 6, 0, tzinfo=tz), inicio))
+        self.assertFalse(pull._en_horas_quietas(datetime(2026, 1, 1, 22, 59, tzinfo=tz), inicio))
+        self.assertTrue(pull._en_horas_quietas(datetime(2026, 1, 1, 0, 0, tzinfo=tz), inicio))
+
+    def test_boundaries_follow_a_different_inicio(self):
+        tz = ZoneInfo("America/Bogota")
+        inicio = pull.dtime(4, 0)
+        self.assertTrue(pull._en_horas_quietas(datetime(2026, 1, 1, 3, 59, tzinfo=tz), inicio))
+        self.assertFalse(pull._en_horas_quietas(datetime(2026, 1, 1, 4, 0, tzinfo=tz), inicio))
 
 
 class ReglaVivaHoyCardTest(unittest.TestCase):

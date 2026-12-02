@@ -1,10 +1,10 @@
 [Unit]
-Description=On-demand "today" sweep, every 30 min (daytime window enforced in code, not here)
+Description=On-demand "today" sweep, every 10 min (daytime window and cadence enforced in code, not here)
 
 [Timer]
-OnCalendar=*-*-* *:00,30:00 UTC
+OnCalendar=*-*-* *:00/10:00 UTC
 Persistent=false
-RandomizedDelaySec=120
+RandomizedDelaySec=60
 
 [Install]
 WantedBy=timers.target
