@@ -40565,3 +40565,102 @@ Tree identity proven before this line (merge tree == branch tree, diff empty), s
 carries forward without a second full run.
 
 Merge sha: `c6c74ac46f93fdec5674c4a2469af097f9b52faf`.
+
+## BODY-PULL-TURNO-1 -- a shift-aware quiet window, and a faster sweep while the night is missing (2026-12-02)
+
+Carlos, relayed by the Personal desk: "For Morning shift it should start earlier than in Afternoon
+days, or is it always the same?" -- the hosted `--hoy` sweep's quiet window ended at a fixed 06:00
+for everyone, so on a morning-shift day his night was still missing at 05:15. Rulings from
+ORCH-CARLOS-DELEGATES-TIER-1-1.
+
+**Ruling 1**: `body/pull.py`'s fixed 06:00 end of the overnight quiet window is replaced by
+`inicio_dia(conn, person_id, dia)`, in priority order -- (a) median wake over the last 56 days
+(`INICIO_DIA_VENTANA_TURNO_DIAS`) among days sharing `dia`'s own shift kind, if >= 3
+(`INICIO_DIA_MIN_DIAS_TURNO`) of them have a stored wake; (b) else, when `dia` itself has a shift
+with a `start_local`, that minus 90 minutes (`INICIO_DIA_ANTES_TURNO_MIN`); (c) else plain median
+wake over the last 28 days (`INICIO_DIA_VENTANA_DESPERTAR_DIAS`), if >= 5
+(`INICIO_DIA_MIN_DIAS_DESPERTAR`) of them have one; (d) else 06:00 -- then clamped to
+[`INICIO_DIA_HORA_MIN` 03:00, `INICIO_DIA_HORA_MAX` 06:00]. Both `pull_hoy_ahora` and
+`pull_hoy_todos` call this one function; `_en_horas_quietas` now takes the computed `inicio` as an
+argument instead of a hard-coded hour.
+
+**NULL-safety fix, not in the ruling, made while building it**: `body/turno_fc.py`'s existing
+`_shifts_sin_calcular` dedups same-day shift rows with `s.start_local = (SELECT MIN(start_local)
+FROM shift s2 ...)`, which SQL's `NULL = NULL` silently drops whenever a day's only shift row has
+no `start_local`. `inicio_dia`'s own two new queries (`_turno_del_dia`, `_despertares_turno`) use
+`IS` in place of `=` for that same comparison so a shift with no recorded start is not silently
+excluded. `turno_fc.py` itself is untouched (out of this slice's `touches:`); named below as an
+open follow-up.
+
+**Ruling 2**: `deploy/host/body-pull-hoy.timer`'s `OnCalendar` moved from `*-*-* *:00,30:00 UTC` to
+`*-*-* *:00/10:00 UTC` (`RandomizedDelaySec` 120 -> 60), so the sweep itself ticks every 10 minutes.
+Per person, `pull_hoy_todos` still pulls on the existing 30-minute cadence (`CADENCIA_HOY_MIN`)
+unless the clock is inside `inicio_dia`..`inicio_dia + 3h` (`VENTANA_NOCHE_PENDIENTE_H`) AND
+today's `sleep_session` is missing or has no `end_local` yet -- then every tick pulls, i.e. every
+10 minutes, until the night lands or the 3-hour window closes. Every existing gate (429 -> 120
+minute backoff, transient -> 15 minute backoff, the per-person lock, on-demand's own 15-minute
+floor `ESPACIO_MIN_HOY`) is checked first and wins over this new rule, unchanged.
+
+**Interpretation flagged as a deviation**: the ruling calls the new outcome "esperando_noche" and
+asks for it in the sweep's own printed line, without saying whether it is a reason to SKIP a
+person or a reason this slice reads it as literally written -- the urgent condition is a reason TO
+PULL, not to skip -- so `pull_hoy_todos` now returns an 8-tuple with a new `esperando_noche` count,
+incremented whenever the urgent exception is what triggered that person's pull, ON TOP OF (never
+instead of) `ok`/`fallidas`. The CLI line reads `"hoy: {ok} ok, {espera} en espera, {fuera} fuera
+de horario, {fallidas} fallidas, {noche} esperando noche, {vacios} vacios..."`. This line is an
+operator/ops diagnostic printed by `python -m body.pull --hoy` run by hand or read from the
+service's own journal, never served to Carlos as a product screen, so it is not treated as
+customer-facing bytes under merge policy A.
+
+**Worst case, measured against `deploy/host/README.md`'s own math**: the 30-minute cadence alone
+lands at most 40 times over the 17-20 hour daytime window a person's own `inicio_dia` now gives
+them (1200 minutes / 30, at the 20-hour end); the 10-minute exception replaces the 6 ticks the
+3-hour urgent sub-window would have given with up to 18, for at most 12 extra "today"-pulls a day
+per person (52 total), x7 Garmin calls each (6 feeds + 1 last-sync read) = ~364 Garmin calls a day
+per person worst case, a ceiling the daytime window, the 30/10-minute cadences and any backoff
+together keep the practical count well under.
+
+**Tests**: new `tests/test_pull_turno.py` (12 tests) -- `InicioDiaTest` (9: >=3 morning-shift days
+pulling at 04:20 when the 30-minute rule alone would not have; an afternoon day still clamping to
+06:00; a shift start of 05:30 with no history starting at 04:00; no shifts and no history keeping
+06:00; the three-step priority order and the 03:00/06:00 clamp on each path) and
+`CadenciaUrgenteTest` (3: the 10-minute tick while the night is missing, its reversion to 30-minute
+spacing once the night arrives, and the 10-minute rule stopping at `inicio_dia + 3h` even if the
+night never arrives). `tests/test_sync_vivo_timer.py` gained a pin for a 429 backoff blocking the
+10-minute rule and an assertion that it counts `esperando_noche`, plus its existing tuple-unpacking
+call sites and printed-line assertions widened to 8 elements. `tests/test_sync_vivo.py`'s quiet-
+hours test split into the unchanged no-history fallback and a new case with a different `inicio`.
+`tests/test_garmin_diagnostico.py` and `tests/test_host_deploy.py` updated to match (the latter's
+`SystemdUnitTest` pin moved to the new `OnCalendar`/`RandomizedDelaySec` above; its
+`PullNowReadmeTest` pin moved to the new `("40", "52", "15 minute", "7 Garmin", "364")` figures).
+
+**Gate, partial on one pre-existing slow test, scoped-verified instead**:
+`tests/test_guardia_parches.py::PatchTargetGuardTest::test_every_body_patch_targets_the_owning_module`
+could not run to completion in this harness (an AST scan over 929 `mock.patch` targets x 126
+`body/` files, measured near this slice's own edits at ~1.4s per target-resolution call, i.e.
+20+ minutes, longer than this dispatched worker's ~20-minute hard ceiling for any command, with
+explicit backgrounding denied). Scoped verification: filtering `_scan_patch_targets()`'s own
+output to the 103 targets belonging to this slice's touched test files and running the guard's own
+two checks on just those -- all 103 `defined=True`, `offenders=[]`, `BAD: []`. The other 7 of 8
+tests in that module ran to completion and passed. This is a pre-existing, architectural slowness
+in the guard itself, not something this slice's diff caused or made worse.
+
+**Gate**, full except for the one test above, `.venv/Scripts/python.exe -m unittest discover tests
+-t .`, run in 19 foreground chunks (H1-H3, L1-L11, each a single `unittest` invocation naming its
+own module list). 6,701 tests observed, all green (one pre-existing expected failure, one
+pre-existing skip, matching prior slices' own gates), plus the 103-target scoped check above in
+place of the one unrunnable test method.
+
+Approved under merge policy A (no schema/migration change; no customer-facing bytes -- the `--hoy`
+CLI line is an operator diagnostic, not a product screen; no cross-repo contract change; no
+password, token or health figure touched).
+
+Merged `--no-ff` into `main`; tree identity proven (merge tree == branch tree, diff empty) before
+the merge sha below, so the gate above carries forward without a second full run. Branch deleted.
+
+Open follow-ups: `body/turno_fc.py`'s `_shifts_sin_calcular` has the same `start_local = (SELECT
+MIN(...))` NULL-unsafe dedup this slice avoided in its own new queries -- a day whose only shift
+row has no `start_local` is silently excluded from that function's own result, unrelated to this
+slice's `touches:`.
+
+Merge sha: `eb642a063df5f8c1d0c40dd469fd0a42f874d0c4`.
