@@ -298,7 +298,11 @@ class TrendsWeightCeilingTest(unittest.TestCase):
     # blobs are the SAME fixed cost on every range (Tendencias lights those two systems regardless
     # of r) -- "all" was the only range close enough to its own ceiling for that fixed addition to
     # cross it. Measured 31635, ceil(31635 * 1.1) rounded up to the nearest 100.
-    CEILINGS = {"7": 34200, "30": 83300, "90": 201600, "all": 34800}
+    # BODY-GIRO-IMAGENES-1: the new rutas_imagenes_estado blob is the same fixed per-request cost
+    # (every capa_con_imagenes URL, every view) regardless of r -- "7" was the only range close
+    # enough to its own ceiling to cross it. Measured 36991, ceil(36991 * 1.1) rounded up to the
+    # nearest 100.
+    CEILINGS = {"7": 40700, "30": 83300, "90": 201600, "all": 34800}
 
     def setUp(self):
         self.conn = _conn(self)
