@@ -40337,3 +40337,125 @@ Merged `--no-ff` into `main`; merge sha on the next line. Branch deleted. `git s
 empty.
 
 Merge sha: `653534858bb9d6e5ecc88ff78e7ffda0ea4406d8`.
+
+## BODY-GIRO-SISTEMAS-1 -- four systems light the 3D spin; the last 2D figure retired (2026-12-02)
+
+Spec, Tier 1, `writes: yes`, approved in advance (the approval-reason named Merge Policy A's "new
+customer-facing text" condition for rulings 2 and 4 of this slice specifically, so the merge below
+needed no separate stop).
+
+**Masks (ruling 1)**: 64 new per-system masks (`corazon`/`pulmones`/`esqueleto`/`nervios` x 16
+frames) copied byte-verified from `design/giro/` into `body/static/giro/` -- 176 files total (112
+muscle frames/masks + 64 new).
+
+**Model (ruling 2), `body/sistemas.py` (new)**: a pure, versioned model (`VERSION = "sistemas-v1"`)
+over data the app already stores, nothing new pulled from Garmin. One bounded read, `leer()`
+(activity + its stored HR-zone detail, the VO2 max series, the four baseline-compared metrics'
+daily values, marked days, the person's own 30-day baseline) -- a fixed handful of statements
+regardless of how many of the three windows (7/30/90) or four systems a caller later asks
+`calcular`/`calcular_todas_ventanas` for (proven in `tests/test_sistemas.py`'s own cost test, two
+fresh connections compared under `contar_sql`). Each system: `corazon` (zone 2-5 minutes/week
+against a 150 min/week WHO-guideline floor, weighted 0.7, plus resting HR vs. baseline, weighted
+0.3), `pulmones` (VO2 max change over the window against a modelling-choice +/-3 ml/kg/min range,
+averaged with zone-2 minutes vs. a 90 min/week base-building reference), `esqueleto` (strength and
+impact sessions/week each against their own weekly reference -- `sin_datos` iff BOTH are zero in
+the window, a deliberate redefinition: a quiet week that still logged a swim is a real zero, not a
+missing read), `nervios` (sleep/HRV/stress each vs. baseline, averaged over however many of the
+three are available; breathwork is NOT an input in v1 -- named below as a follow-up). Every
+baseline-compared part needs `baselines.MIN_DAYS` (7) valid, unmarked days in the window AND an
+existing 30-day baseline, else `None`, honestly, same honest-gap rule `musculo.compute` already
+keeps (never a guessed zero).
+
+**Display (ruling 4), the one t()-calling layer, `body/giro.py`**: `lectura_sistema` (the one-line
+reading in the person's own numbers, `None` exactly when `estado == "sin_datos"`),
+`fuente_sistema` (the source line, window-independent), `sin_datos_texto` (the one fixed
+honest-gap line, same for every system), `linea_piel` (ruling 2's "never lit" line, unchanged from
+before this slice). Every dynamic-looking key is a fully literal, separately-written `t(...)` call
+at each site -- `tests/test_i18n_paridad.py`'s scanner only sees a literal string as the very first
+argument, so a `t(clave_base + "_igual")` or a ternary built into one call site is invisible to it;
+an earlier draft of `_comparacion_*`/`_fuente_texto`/`_lectura_pulmones` used exactly that shape and
+had to be rewritten into explicit if/elif branches, one literal `t()` call per branch.
+
+**Rendering (ruling 3b, an explicit stopgap), `body/static/giro.js`**: a non-muscle layer lights
+from its OWN mask (never colour-keying a painted image) with a code-tint blend
+(`PESO_MASCARA = [0, 1, 0.55]` for primary/secondary mask pixels, weighted by the system's own
+`nivel`), plus a soft blurred glow and a radial halo centred on the mask's own lit-pixel centroid
+for `corazon`/`pulmones` only (`HALO_CAPAS`). Generated organ art replacing this halo/glow is
+BODY-GIRO-IMAGENES-1, the next slice, named in the dispatch, not this one.
+
+**Flat blobs, not nested (found while building the template)**: the first shape tried for the
+template's own script tags was one `capa -> {nivel, lectura, fuente, ...}` dict per window
+(`cuerpo3d-sistemas`/`-30`/`-90`). `tests/test_avatar3d.py`'s own
+`Cuerpo3dJsonRoundtripsTest.test_no_training_no_plan_no_lesion_still_renders_every_region_never_a_
+bare_literal` failed on a real but indistinguishable-from-a-bug `"}}"` once that nested shape
+rendered -- the last system's own inner dict closing immediately followed by the outer dict's own
+close. Every other blob on that page is deliberately flat (that test's own docstring: "Six flat
+blobs, never one nested object"), so the fix was to split the shape into flat, per-field blobs
+instead of loosening the test: `sistemas_nivel`/`_30`/`_90` and `sistemas_lectura`/`_30`/`_90`
+(each `capa -> scalar`), `sistemas_fuente` (`capa -> str`, no window split -- the source line does
+not change with the window), and one fixed `sistemas_sin_datos_texto` string. `giro.texto_sistema`
+(the first draft's single per-capa function) was replaced by `giro.lectura_sistema`/
+`fuente_sistema`/`sin_datos_texto`, each returning one field.
+
+**Ruling 5 (the last 2D figure retired)**: Turnos' own `cerebro_vista` macro (the brain's separate
+2D card) is deleted; the brain is now the spin's own `nervios` layer, lit by the sistemas model,
+mask value 20. Deleted with it: `body/static/cuerpo-vista.js`, `body/static/anatomia/` (26 files:
+`anclajes.json`, `manifest.json`, 24 `.webp` images), `tests/test_cuerpo_nitidez.py`, every dead
+`anatomia.py` function the 2D figure alone had used (`VISTAS_POR_PANTALLA`, `BRILLOS`,
+`IMAGEN_POSE`, `_alt`, `regiones_estado`, `contexto`, the `_ANCLAJES` json load, the `corazon`/
+`cerebro` entries in `REGIONES` -- 19 muscle-only entries remain), every dead `cuerpo.vista.*`/
+`cuerpo.alt.*`/`cuerpo.grupo.cerebro` i18n key, and the dead `.cuerpo-vista-*` CSS rules.
+`docs/DESIGN.md` rule 28 (BODY-GIRO-SOLO-3D-2) closed its own Turnos-brain exception; rule 33
+(new) names the sistemas model.
+
+**Ruling 6 (demo seed), measured, no change needed**: the invented demo seed (`demo._seed`,
+`dias=DIAS_DEFAULT`, anchor `2026-01-08`) already produces the exact pattern asked for, with zero
+changes: at 7 days, `corazon`/`pulmones`/`esqueleto` all read `con_datos` (nivel 0.28/0.20/0.58)
+while `nervios` alone reads `sin_datos`; at 30 and 90 days all four read `con_datos` (30 days:
+0.40/0.25/0.62/0.50; 90 days: 0.25/0.04/0.46/0.52). Measured directly against `body/sistemas.py` on
+the merged tree, not assumed.
+
+**Tests**: `tests/test_sistemas.py` (new, 18 tests) -- the honest-gap rule and each system's own
+weighting over hand-built `Datos`, plus `leer`'s own bounded-cost proof. `tests/test_giro.py` grew
+`SistemaTextoTest` (built over real `sistemas.calcular` results, not hand-written dicts) and its
+`ArteEnElRepoTest`/`LesionOutlineTest`/`SombraDeLaMalCarnePropiaTest`/`TinteYLienzoOscuroTest`
+updated for the 176-file count, the new system-paint functions (moved to after the muscle `pintar`
+in source order -- `LesionOutlineTest`'s own unbounded `str.index("ctxT.putImageData")` would
+otherwise find the wrong, earlier occurrence) and the generalised `cargarSombraCapa`.
+`tests/test_avatar3d.py`, `tests/test_cuerpo_vista.py`, `tests/test_anatomia_regiones.py` (rewritten
+for the 19-entry `REGIONES`) and `tests/test_avatar_tema.py` updated for the deletions and the new
+flat blob names. Two unrelated-looking failures turned up only once the WHOLE gate ran and were
+fixed, not worked around: `tests/test_registro_tu.py`'s third-person-register scan flagged
+`sistemas.piel.linea`'s own "puede" ("Body todavia no puede medir...") -- allow-listed, same as the
+existing "subject is Body, not the reader" entries, since the wording itself was already correct
+tu-register; `tests/test_tendencias_arreglo.py`'s own byte-size ceiling for `/trends?r=all`
+(31400) was crossed by the fixed cost of the two new mask-URL/sistemas blobs Tendencias now always
+carries (measured 31635, raised to 34800, its own measured-plus-10%-rounded convention) -- the
+`7`/`30`/`90` ceilings had enough headroom to absorb the same fixed addition without moving.
+`tests/test_rendimiento.py`'s `/trends` statement ceiling raised 28 -> 39 (measured 30, the
+`sistemas.leer` read for corazon/pulmones) after `tests/test_periodo_pantallas.py`'s own ceiling
+check caught it on the demo-seeded fixture; `tests/test_rendimiento.py`'s own `RouteCostCeilingTest`
+on its OWN fixture found no other route over budget (Hoy and Turnos' own sistemas reads had
+headroom in their already-generous ceilings).
+
+**Gate**, full, on the branch's final tree, `.venv/Scripts/python.exe -m unittest discover tests -t
+.`, run in 11 foreground chunks of ~25 modules each (the single `discover` invocation and a few
+individual chunks each overran the 600s/background cap and were read to completion): 6,713 tests,
+all green, zero unexpected failures (one pre-existing expected failure, one pre-existing skip).
+
+**Follow-ups named, not done here**: BODY-GIRO-SISTEMA-NERVIOS-RESPIRACION-1 (breathwork as a
+fourth `nervios` input, once breathwork tracking exists anywhere in the app -- it exists nowhere
+yet). BODY-AGENTE-SISTEMAS-1 (the assistant has no tool reading the lit figure at all, per window --
+grepped `body/agente/herramientas.py` for `giro.`/`sistemas.`/`cuerpo3d`/`musculo.compute`, no
+match; the same gap `musculo.compute` already has). BODY-GIRO-IMAGENES-1 (generated organ art for
+corazon/pulmones, replacing ruling 3b's own halo/glow stopgap -- already named in the dispatch).
+
+Approved in advance under the spec's own approval-reason (Merge Policy A's "new customer-facing
+text" condition pre-cleared for this slice's rulings 2 and 4); no schema/migration change, no
+cross-repo contract change.
+
+Merged `--no-ff` into `main`; tree identity proven (merge tree == branch tree, diff empty) before
+the merge sha below, so the gate above carries forward without a second full run. Branch deleted.
+`git status --porcelain` empty.
+
+Merge sha: `b0706a5d9137a80af375c00937d28798121a241b`.
