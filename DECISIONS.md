@@ -40459,3 +40459,104 @@ the merge sha below, so the gate above carries forward without a second full run
 `git status --porcelain` empty.
 
 Merge sha: `b0706a5d9137a80af375c00937d28798121a241b`.
+
+## BODY-GIRO-IMAGENES-1 -- the render seam; painted art replaces the code tint (2026-12-02)
+
+Spec, Tier 2, `writes: yes`, approved in advance; merge authorized explicitly ("The orchestrator
+approves these bytes: you may merge").
+
+Carlos, relayed by the desk, on the 2D code-tint colour BODY-GIRO-SISTEMAS-1 shipped as a stopgap (ruling 3b
+there): "no way that we are trying to put the color in this way. I know that the color has to change based on
+the data that we already stored, but I don't mind if we have to generate 1,000 possible images on Nano Banana
+Pro. Go for it, because the colors there will be matching exactly the muscles" -- and his go for the full run,
+"go for whatever you have for body too." He ran Nano Banana Pro himself and copied 144 files by hand into
+`design/giro-arte/`: 128 painted `.webp` frames (4 muscle states x 16 views, 4 systems x 16 views at "alto") and
+16 v4 region masks. This slice builds the seam those files needed and was never built, and corrects two measured
+defects in the seam BODY-GIRO-SISTEMAS-1 (10a3b21) did build.
+
+**Ruling 0 (the render seam)**: one manifest, `IMAGENES_ESTADO: dict[tuple[str, str, int], str]` in `body/giro.py`,
+128 entries built from `nombre_imagen_estado(capa, estado, indice)` over `ESTADOS_PINTADOS` (`en_rango`,
+`recuperando`, `subentrenado`, `sobrecargado`) x 16 views for `giro`, and `CAPAS_SISTEMA` x 16 views at `"alto"`
+for the four systems -- data, never literal lines (ruling 2). `body/rutas/comun.py`'s `giro_ctx_base()` flattens
+it to one blob, `rutas_imagenes_estado`, keyed `"capa|estado|NN"` -> static url, restricted to the capas the
+screen actually shows (mirrors the existing `rutas_mascaras_sistema` restriction). `body/templates/_cuerpo_vista.html`
+carries it as its own `<script type="application/json">` tag, same convention as every other `cuerpo3d-*` blob.
+
+`body/static/giro.js`: the muscle `pintar(k)` now resolves, per region, whether that region's own tracked state
+has a painted frame for the current view; when it does, that region's pixels draw the painted frame's own colour
+(and the painted frame's own alpha, ruling 0b.1), clipped to the region mask exactly as the tint was; a region
+whose state has no painted frame keeps the rule-33 code tint; muscle pixels claimed by no region (background/seam
+pixels inside the silhouette) draw neutral grey, never a stale tint from a previous paint pass. The system layer's
+new `pintarVivido(k, capaSistema)` blends `salida = hoy*(1-w) + vivido*w`, `w = nivel*(1-azul)`, over the WHOLE
+frame (never clipped to an organ mask -- these paintings are the whole organ), `azul(r,g,b)` a clamped
+blue-dominance formula read off a real photograph of heart veins (`dev-protocol research/avatar-giro/banana/
+corazon-venas-azules.jpg`) so the blend backs off exactly where the painting is already vivid blue (veins), never
+elsewhere; alpha comes from the app's own today-frame (ruling 0b.1); no code tint and no halo draw when a vivid
+painting exists for that system and view. `pintarSistema` picks `pintarVivido` over the rule-33 tint path only
+when `rutasImagenesEstado` actually has `"<capa>|alto|NN"` for the current view; otherwise the existing tint
+fallback runs, now fixed per ruling 0b.2. Every image load (`cargarImagenEstado`) is a per-`capa:estado:vista` key,
+lazy, Promise-memoized -- nothing new is fetched until its own view and state are the ones on screen.
+
+**Ruling 0b (two defects measured on 10a3b21, fixed here, both pinned by tests)**: (1) every painter -- muscle
+path, system blend, code-tint fallback -- now takes its alpha from the layer frame's own alpha channel
+(`S.d[p*4+3]` / `sd[p*4+3]`), never a hard-coded 255; painted webp frames carry a real `ALPH` chunk and a
+hard-coded opaque alpha drew a solid rectangle outside the figure's own silhouette wherever a frame's edges are
+transparent. (2) the system fallback's unlit pixels now show the frame's own real RGB, not a luminance-derived
+grey -- the grey was never asked for and flattened colour information the frame already carried.
+
+**Ruling 1 (art placement)**: the 128 webp copied byte-for-byte into `body/static/giro/estado/`, with
+`estado/SHA256SUMS` (144 lines, matching `design/giro-arte/`'s own checksum file, sha256 of the checksum file
+itself measured as `8a166d5356998cb27c26bb4762a3f4a8d9cea8bd65384e606f96eac16cb0ba92` before the copy and again
+after writing `estado/SHA256SUMS`, both matching). The 16 v4 region masks copied over the existing
+`body/static/giro/giro-regiones-NN.png` in place. Nothing deleted from `design/giro-arte/`.
+
+**Ruling 3 (loading weight), measured against a real `demo._seed(dias=30)` fixture, isolated temp `BODY_HOME`**:
+Hoy's opening view (muscle layer, view 0) already eagerly fetched all 16 muscle frames + all 16 muscle masks
+before this slice -- ANTES = 1,513,115 bytes (1,477.7 KB), unchanged by this slice. DESPUES, the same eager
+fetch plus the painted frames for the states the demo seed's own figures happen to show at view 0 (two distinct
+states) = 1,743,301 bytes (1,702.4 KB), a marginal +230,186 bytes for this slice's own addition. PEOR CASO, all
+four tracked states present on screen at once, view 0 of each = 1,972,053 bytes (1,925.8 KB), +458,938 bytes.
+The pre-existing ANTES figure already exceeds the ruling's 600 KB ceiling, for reasons unrelated to this slice
+(the eager 16-frame + 16-mask muscle fetch BODY-GIRO-SOLO-3D-2 built); named in `open_followups` as asked. This
+slice's own marginal cost (the new art alone) is genuinely lazy and per-view: no code path in this diff fetches
+more than the states and view actually on screen.
+
+**Ruling 4 (abdomen pin)**: `tests/test_giro.py`'s `MascarasAbdomenTest` pin moved from 25082 px to 27803 px
+(measured directly against the v4 mask, same box, same 10% delta) -- the v4 art gives the top abdominal squares
+back to the abdomen on purpose. Every other mask test in the suite passed unchanged against the v4 masks; two
+unrelated test literals needed updating only because the JS source they scan moved (`Promise.all([...].concat(`
+replacing the old two-argument literal; the alpha literal `d[p*4+3] = S.d[p*4+3]` replacing the old `=255`),
+not because any mask shape changed.
+
+**One more fixed-cost ripple, found only once the WHOLE gate ran, fixed not worked around** (same pattern as
+BODY-GIRO-SISTEMAS-1's own two): `tests/test_tendencias_arreglo.py`'s `TrendsWeightCeilingTest` -- the new
+`rutas_imagenes_estado` blob is a fixed per-request cost on every range Tendencias serves, same as that slice's
+own mask/sistemas blobs. Only the `r=7` ceiling was close enough to cross: measured 36991 (old ceiling 34200),
+raised to 40700 (measured x 1.1, rounded up to the nearest 100, this file's own convention); `30`/`90`/`all` had
+headroom and did not move.
+
+**Tests**: `tests/test_giro_imagenes.py` (new, 29 tests, 8 classes) -- `ManifestShapeTest` (128 entries, named-tuple
+construction, both axes), `WebpHeaderTest` (stdlib VP8X header parse, correct width/height for a sample of
+frames), `ChecksumTest` (the SHA256SUMS content and its own digest), `RutasImagenesEstadoBlobTest` (the flat
+`"capa|estado|NN"` blob, restricted to the screen's own capas), `ManifestEmptiedFallbackTest` (with
+`IMAGENES_ESTADO` patched empty, the code tint/halo path still renders), `GiroJsAzulConstantsTest` (the `azul()`
+formula's constants against the sourced photograph measurement), `AlphaFromFrameTest` and
+`MuscleImageCompositingTest` (ruling 0b's two fixes, pinned in the JS source).
+
+**`docs/DESIGN.md`** rule 34 (new) names the painted-state seam and the vivid system blend, citing Carlos's
+1 Dec words.
+
+**Ruling 7**: no new user-facing string. Every new name is an internal manifest key, a static path, or a JSON
+blob key; nothing rendered through i18n changed.
+
+**Gate**, full, `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 15 foreground chunks (14 of
+~20 modules, plus `tests/test_guardia_parches.py` alone -- its own `PatchTargetGuardTest` method measured at
+~480-890s across runs, legitimately slow: an AST scan resolving every `patch()`/`patch.object()` target across
+all 276 test files via `importlib.import_module`, not a hang and not introduced by this slice). 6,742 tests,
+all green (one pre-existing expected failure, one pre-existing skip, same as the prior slice's own gate), sum
+reconciled against an independent collect-only `TestLoader().discover()` count (6,742 == 6,742).
+
+Approved under the spec's own approval reason (health-metrics UI colour, no password/health-figure touched; no
+schema/migration change; no new customer-facing string; no cross-repo contract change).
+
+Merged `--no-ff` into `main`. Branch deleted. `git status --porcelain` empty.
