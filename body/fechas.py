@@ -20,6 +20,24 @@ def hoy_local(person: dict) -> date:
     return datetime.now(tz).date()
 
 
+def instante_local(ts: str | None) -> datetime | None:
+    """BODY-AYUNO-HORA-LOCAL-1: the one place that reads a local timestamp as an INSTANT, never as
+    a spelling. `datetime.fromisoformat` already accepts both `YYYY-MM-DD HH:MM[:SS]` (Garmin's own
+    `startTimeLocal`, garmin_adapter.py) and `YYYY-MM-DDTHH:MM[:SS]` (`ingesta.ts_local`,
+    body/agente/herramientas.py's `_hora_a_ts_local`), with or without a UTC offset -- the offset is
+    dropped, never converted (these are the person's own wall-clock figures, the same reading
+    ayuno_entreno.py's and ventana_comida.py's own former `_sin_offset` already gave). None, never
+    raised, for anything else -- for example the old nested `<day>T<day>T...` spelling
+    (body/agente/herramientas.py ~3387)."""
+    if not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts)
+    except ValueError:
+        return None
+    return dt.replace(tzinfo=None) if dt.tzinfo is not None else dt
+
+
 def fecha_real_valida(day: date, hoy: date) -> bool:
     return day <= hoy + timedelta(days=TOLERANCIA_DIAS)
 
