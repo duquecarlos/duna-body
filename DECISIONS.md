@@ -41152,3 +41152,5 @@ ORCH-CARLOS-DELEGATES-TIER-1-1's own approval-reason explicitly covers: "an addi
 assistant's read... a block on the existing strength session card, es/en strings... you may merge").
 
 Open follow-ups: none new from this continuation.
+
+Merge sha: `75fa6beeaf9db5fc730f76ef7f16360fb91774fd`.
