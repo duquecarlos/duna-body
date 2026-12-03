@@ -40841,3 +40841,134 @@ Merge sha: `6ea8661598d286fd18f7c8825d0b8bff333064e6`.
 `test_mcp_remoto` chunk, whose own printed total was lost to output truncation when first run
 alongside `test_mcp_visible`; re-run alone it reads 210 tests, all green. The correct total across
 every chunk is **6,753** tests observed, same 4 pre-existing failures, nothing else changed.
+
+## BODY-AYUNO-HORA-LOCAL-1 -- compare meal/session instants, never their spellings (2026-12-03)
+
+The desk, 2 Dec, relaying Carlos ("why fasted if I ate in the morning?"): `leer_entreno`'s `ayuno`
+for an afternoon strength session said `en_ayunas`, about 22h since the last meal, although the
+same day had four timed meals before the session; the hours pointed at the previous evening's meal.
+Rulings from ORCH-CARLOS-DELEGATES-TIER-1-1.
+
+**Root cause.** A session's own `start_local` is Garmin's own `startTimeLocal`
+(`garmin_adapter.py` ~603), written `YYYY-MM-DD HH:MM:SS` with a SPACE. `ingesta.ts_local`
+(`body/agente/herramientas.py`'s `_hora_a_ts_local`) is written `<day>T<hh:mm:ss>`. In ASCII 'T'
+(0x54) sorts after ' ' (0x20), so `body/ayuno_entreno.py`'s `horas_desde_comida` (SQL
+`ts_local <= ?`) and `_horas_desde_lista` (`bisect` over raw strings, feeding `comparar` and
+`comparar_tendencias`) compared the two as STRINGS: every same-day meal compared as "after" the
+session and only earlier days' meals were ever seen. Every fasted-vs-fed bucket drawn since
+BODY-AYUNO-ENTRENO-1 was biased toward "fasted".
+
+**Census (ruling 1)**, every site in `body/` comparing or ordering a meal timestamp against a
+session start, a `now`, or another timestamp as a string:
+- `ayuno_entreno.horas_desde_comida` (SQL `ts_local <= ?`, `MAX(ts_local)`) -- FIXED: a bounded
+  read (`day BETWEEN` the start's own day minus `_MARGEN_DIAS` `AND` that day, the same bound
+  `comparar` already used), normalized with `fechas.instante_local`, latest-at-or-before resolved
+  in Python.
+- `ayuno_entreno._horas_desde_lista` (`bisect` over raw `ts_local` strings) -- FIXED: bisects
+  normalized `datetime`s now; `comparar`/`comparar_tendencias` normalize their one loaded meal list
+  once (`sorted(... fechas.instante_local ...)`), the one-read-for-the-whole-pool guarantee
+  unchanged.
+- `ventana_comida.ayuno_ahora` (SQL `MAX(ts_local) ... ts_local <= ?` against `now_local.isoformat()`)
+  -- NOT AFFECTED by the T-vs-space defect itself (both operands are `ingesta`'s own spelling,
+  `now_local` is naive so its `isoformat()` matches); switched to `fechas.instante_local` anyway
+  (ruling 3: "same normalization") so the SQL `MAX`'s own candidate, if it is ever the old nested
+  `<day>T<day>T...` spelling (`herramientas.py` ~3387) a handful of applied meals carry, returns
+  None rather than raising `ValueError` and crashing the page. (Known, honest limitation: if that
+  malformed row is BOTH the lexicographic `MAX` and `<=` the query bound, the read returns None
+  even when an earlier, valid meal exists -- the SQL `MAX` never reaches it. Not perfect; no longer
+  a crash.)
+- `ventana_comida.comida_a_sueno` (`sleep_session.start_local` vs `ingesta.ts_local`, the
+  "session-gap function" ruling 1 named) -- NOT AFFECTED: it already parsed both sides with the
+  module's own `_sin_offset` before subtracting, never a string comparison. Switched to
+  `fechas.instante_local` anyway for the same crash-safety and the "one normalizer" rule (ruling 2).
+- `ventana_comida.ventana`/`ayuno_previo` (sort/compare `ingesta.ts_local` only against itself) --
+  NOT AFFECTED: every value compared is the SAME spelling family (one producer,
+  `_hora_a_ts_local`), never mixed with a session's or sleep session's own spelling. Left on the
+  module's own `_sin_offset`, unchanged.
+- `noche_rasgos.py`'s `MAX(ts_local)` (bounded by `day BETWEEN`, within `ingesta` only),
+  `comidas.momento_de`'s `datetime.fromisoformat` read, every `ORDER BY start_local`/`ts_local` in
+  `db.py`/`entreno_sesion.py`/`intradia_horario.py`/`privacidad.py`/`reentrada.py`/
+  `recuperacion.py`/`turnos_costo.py` and `rutas/hoy.py` -- NOT AFFECTED, each orders or reads one
+  column against itself (same spelling family) or is a plain parse, never a cross-spelling
+  comparison. None of these files are in this slice's `touches`, so none were changed.
+
+**Ruling 2, one normalizer.** `body/fechas.py`'s new `instante_local(ts)`: `datetime.fromisoformat`
+already accepts both `YYYY-MM-DD HH:MM[:SS]` and `YYYY-MM-DDTHH:MM[:SS]`, with or without a UTC
+offset (dropped, never converted -- the person's own wall-clock figure, the same reading the two
+modules' own former `_sin_offset` gave); returns None, never raises, on anything else (the nested
+spelling above). `ayuno_entreno.py` and `ventana_comida.py`'s two affected functions use it; the
+two unaffected `ventana_comida.py` functions keep the module's own `_sin_offset` (same spelling
+both sides, nothing to normalize across).
+
+**Ruling 4**: `MODELO["version"]` bumps `ayuno-entreno-v1` -> `ayuno-entreno-v2` -- every bucket v1
+ever drew could change. No test pinned the literal v1 string (every reader uses
+`ayuno_entreno.MODELO["version"]` dynamically), so none needed updating for the bump.
+
+**Ruling 5, tests** (`tests/test_ayuno_entreno.py`, `tests/test_ventana_comida.py`,
+`tests/test_agente_entreno.py`, invented data only): a space-spelled session start seeing a
+same-day T-spelled meal it was blind to before; the exact desk scenario (afternoon session,
+space-spelled; a previous-evening meal, a T-spelled morning meal, a `-05:00`-offset-spelled midday
+meal; the answer is the hours since the midday meal, `alimentado`) through both
+`horas_desde_comida` and `leer_entreno`'s own `ayuno` key; a meal after the start still ignored,
+cross-spelling; a meal exactly at the start still counts; a T-spelled start against a space-spelled
+meal works too (the normalizer is symmetric); an unparseable `ts_local` skipped, never raised, in
+both `horas_desde_comida` and `ayuno_ahora`; `comparar` bucketing a pool built from space-spelled
+activity starts (`_seed_pool`'s own fixture had only ever used T-spelled ones); `comparar_tendencias`
+with an offset-spelled meal. No rendimiento ceiling moved (every query here has exactly the same
+shape and count of SQL statements as before; `tests/test_rendimiento.py` ran green unchanged).
+
+**Gate**, `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 33 foreground chunks
+covering every one of the 278 test modules in `tests/` exactly once (collect-only independently
+counted 6,781 tests; reconciled). 6,780 executed, 6,773 passed, 7 pre-existing failures, 1 not run:
+
+- `tests/test_guardia_parches.py::PatchTargetGuardTest::test_every_body_patch_targets_the_owning_module`
+  again could not run to completion in this harness (the same ~20-25 minute own-measured runtime
+  BODY-PULL-TURNO-2 and BODY-PALETA-COMPARTIDA-1 hit before it). Scoped verification: this slice's
+  diff adds zero new `mock.patch`/`mock.patch.object` calls anywhere in `tests/`, and neither
+  `ayuno_entreno.py` nor `ventana_comida.py` nor `fechas.py` is itself patched anywhere in the
+  repository -- the guard's two checks have nothing of this slice's own to flag. The module's other
+  3 tests (plus `RouteModuleAttrReadGuardTest`) ran to completion and passed.
+- `tests/test_mcp_visible.py::HoyLineaTest` (3 tests, `test_english_wording`,
+  `test_one_pending_proposal_singular_wording_and_link`,
+  `test_two_pending_proposals_plural_wording_and_newest_link`) and
+  `tests/test_vence.py::CadaHechoUnaVezTest::test_each_fact_shown_exactly_once` -- the SAME 4
+  pre-existing failures BODY-PULL-TURNO-2 already recorded as an open follow-up against the base
+  commit it measured (`67e01cb5`); still red here, confirmed still unrelated: neither file nor
+  `body/vence.py` nor the mcp-proposal wording path touches `ayuno_entreno.py`, `ventana_comida.py`
+  or `fechas.py` (checked by grep; zero overlap).
+- `tests/test_agente_propuestas.py::PlanMoverPropuestaTest` (3 tests,
+  `test_mover_sesion_writes_nothing_until_applied_then_moves_in_place`,
+  `test_mover_sesion_drift_when_a_collision_appears_before_apply`,
+  `test_mover_sesion_deshacer_restores_the_original_day`) -- NEW since BODY-PULL-TURNO-2's own gate
+  (that run's chunking did not happen to re-trip it, or the real calendar date had not yet crossed
+  the fixture's own hardcoded day): all three call `mover_sesion` with the literal day
+  `"2026-12-02"`, which `_mover_sesion`'s own `_dia_no_futuro` now refuses as past, because the real
+  wall-clock date this gate ran on is 2026-12-03. Confirmed unrelated: `git diff --stat HEAD --
+  tests/test_agente_propuestas.py body/agente/herramientas.py body/vence.py` against this slice's
+  own base commit is empty -- neither file carries one byte of this slice's diff, and
+  `_mover_sesion`'s own day-in-the-past check has nothing to do with meal or session timestamps.
+  Both are "time bomb" test fixtures: a hardcoded day relative to whenever they were written,
+  tripped purely by the real calendar catching up to the anchor. Out of this slice's `touches:`.
+
+Approved under merge policy A (no schema/migration change; no customer-facing bytes --
+`MODELO["version"]` is read by the assistant's own JSON tool output and internal SQL keys, never
+rendered to Carlos in a template; no cross-repo contract change; no password, token or health
+figure touched).
+
+Merged `--no-ff` into `main`; tree identity proven (merge tree `aa42a104` == branch tree `aa42a104`,
+diff empty) before the merge sha below, so the gate above carries forward without a second full
+run. Branch deleted.
+
+Open follow-ups:
+- `tests/test_mcp_visible.py::HoyLineaTest` (3 tests) and `tests/test_vence.py::
+  CadaHechoUnaVezTest::test_each_fact_shown_exactly_once` remain red on `main`, as BODY-PULL-TURNO-2
+  first recorded -- the "Por vencer" strip still never shows the mcp-proposal wording
+  (BODY-HOY-LO-QUE-VENCE-1.W ruling 4) these four tests expect. Still out of every ayuno/ventana/
+  fechas slice's `touches:`.
+- `tests/test_agente_propuestas.py::PlanMoverPropuestaTest` (3 tests) hardcode day `"2026-12-02"`,
+  now in the past of the real calendar (today 2026-12-03) -- `_mover_sesion`'s own `_dia_no_futuro`
+  correctly refuses it. The fixture needs a day computed relative to its own run (or an injected
+  clock, the pattern `tests/test_sync_vivo_timer.py` and `HoyAplicadoLineaTest`'s own `_ANCHOR`
+  already use), not a literal future-at-the-time string. Out of this slice's `touches:`.
+
+Merge sha: `9babdde6ad1b8aa31412e81bac083e049a103259`.
