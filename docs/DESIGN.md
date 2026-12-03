@@ -311,6 +311,13 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     frame, weighted by its nivel and held back from any pixel already blue in that frame (the heart's own veins),
     dropping rule 33's code tint and halo wherever a painting exists. Loaded lazily, one view and state at a time,
     the same way every layer's own frames already are.*
+35. **A strength session compares by body zone, never by sport type** (BODY-FUERZA-DESCANSOS-1, the desk 2 Dec,
+    relaying Carlos: "he asked for the rest intervals and a comparison with his other leg days"). *Its rest
+    block (median rest, work:rest, recovery drop, volume) is judged against the person's own earlier strength
+    sessions that trained the SAME dominant body zone (`anatomia`'s muscle-group keys) -- a leg day is never
+    compared with a chest day just because both are "strength_training". The existing heart-rate effort card
+    (BODY-PARTIDO-1 rule 6) stays exactly as it is for every non-strength session; this is an additional card,
+    never a replacement.*
 
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,

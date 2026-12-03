@@ -89,6 +89,11 @@ client = TestClient(web.app, follow_redirects=False)
 # 1's new mirror direction), so the route's own real path is the merged (watch) identity, which
 # DOES carry a `type` and `start_local` and so DOES reach ayuno_entreno's two reads the comment
 # below used to say this fixture never hit. Measured 23 statements, ceil(23 * 1.3) = 30.
+# ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-FUERZA-DESCANSOS-1): raised again -- the route now also
+# calls fuerza_descansos.resumen() for this strength session, whose own zone comparison walks
+# entreno_sesion.sesiones_anteriores()'s pool (demo.py's own new _seed_entreno_piernas_historial
+# rows, ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 5) -- one exercise_sets + curva read per matching
+# earlier session, capped at HISTORIAL_N. Measured 43 statements, ceil(43 * 1.3) = 56.
 # BODY-PLAN-HOY-1: /'s own ceiling, raised for the "Tu plan esta semana" card (body/rutas/hoy.py's
 # _plan_semana_ctx) -- one bounded horizonte.horizontes() listing plus up to PLANES_HOY_MAX
 # horizonte.resumen() calls, ruling 3's own bound. A person with no plan pays exactly one extra
@@ -238,7 +243,7 @@ _CEILINGS = {
     # "no start_local" return, comparar's own early "no type" return) -- measured 16 statements
     # with and without this slice's own code, ceiling unchanged. BODY-ENTRENO-VINCULO-2: raised to
     # 30 -- see the comment above this table for why.
-    "/day/{day}/entreno/{source_id}": 30,
+    "/day/{day}/entreno/{source_id}": 56,
     "/experiments/{experiment_id}": 27,
     "/garmin": 9,
     "/garmin/estado-vivo": 6,  # BODY-SYNC-VIVO-2: measured 4 (local mode's early 404, same path as

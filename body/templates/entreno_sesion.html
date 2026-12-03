@@ -85,6 +85,19 @@
 {% endfor %}
 {% endif %}
 
+{% if descansos %}
+<h2>{{ descansos.titulo }}</h2>
+<div class="card">
+  <ul class="list">
+  {% for f in descansos.figuras %}
+    <li><span class="k">{{ f.label }}</span><br>{{ f.texto }}{% if f.habitual %}<br><span class="note">{{ f.habitual }}</span>{% endif %}</li>
+  {% endfor %}
+  </ul>
+  {% if descansos.sin_descansos %}<p class="note m-0">{{ descansos.sin_descansos }}</p>{% endif %}
+  {% if descansos.sin_historial %}<p class="note m-0">{{ descansos.sin_historial }}</p>{% endif %}
+</div>
+{% endif %}
+
 <h2>{{ checkin.titulo }}</h2>
 <div class="card" id="checkin">
 {% if checkin.editar %}

@@ -624,7 +624,7 @@ class LeerEntrenoUltimaVezTest(unittest.TestCase):
         sesion = out["sesiones"][0]
         self.assertEqual(set(sesion),
                          {"dia", "titulo", "fuente", "hora_inicio", "tipo", "duracion_min", "series",
-                          "ultima_vez", "dolor", "esfuerzo", "checkin", "ayuno"})
+                          "ultima_vez", "dolor", "esfuerzo", "checkin", "ayuno", "descansos", "resumen_fuerza"})
         self.assertEqual(sesion["dia"], "2026-11-10")
         self.assertEqual(sesion["series"][0]["ejercicio"], "press banca")
         self.assertEqual(sesion["series"][0]["repeticiones"], 10)
@@ -636,6 +636,38 @@ class LeerEntrenoUltimaVezTest(unittest.TestCase):
         self.conn.commit()
         out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-12"}, "completo")
         self.assertIsNone(out["sesiones"][0]["ultima_vez"]["curl de bíceps"])
+
+
+class LeerEntrenoDescansosTest(unittest.TestCase):
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-FUERZA-DESCANSOS-1) ruling 2: leer_entreno's own
+    `descansos`/`resumen_fuerza` keys -- a strength session's real rests and summary, honestly
+    empty ([]/None) for any other type."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+
+    def test_a_strength_session_carries_real_rests_and_a_summary(self):
+        _insert_activity(self.conn, 1, "a1", "2026-11-10")
+        db.save_exercise_sets(self.conn, 1, "garmin", "a1", [
+            _watch_set(exercise="sentadilla"),
+            garmin_adapter.ExerciseSet(set_type="rest", duration_s=90.0, start_local="2026-11-10T07:00:30"),
+            _watch_set(exercise="sentadilla"),
+        ])
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-10"}, "completo")
+        sesion = out["sesiones"][0]
+        self.assertEqual(len(sesion["descansos"]), 1)
+        self.assertEqual(sesion["descansos"][0]["duracion_s"], 90.0)
+        self.assertIsNotNone(sesion["resumen_fuerza"])
+        self.assertEqual(sesion["resumen_fuerza"]["n_descansos"], 1)
+
+    def test_a_non_strength_session_reads_honestly_empty(self):
+        _insert_activity(self.conn, 1, "r1", "2026-11-10", type_="running")
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-10"}, "completo")
+        sesion = out["sesiones"][0]
+        self.assertEqual(sesion["descansos"], [])
+        self.assertIsNone(sesion["resumen_fuerza"])
 
 
 class LeerEntrenoAyunoTest(unittest.TestCase):

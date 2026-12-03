@@ -12,8 +12,8 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import anatomia, ayuno_entreno, checkin_sesion, cuenta, db, entreno_sesion, esfuerzo_sesion, history, \
-    identity, recuperacion
+from .. import anatomia, ayuno_entreno, checkin_sesion, cuenta, db, entreno_sesion, esfuerzo_sesion, \
+    fuerza_descansos, history, identity, recuperacion
 from ..i18n import T
 from . import comun
 
@@ -407,6 +407,85 @@ def _esfuerzo_ctx(t: T, tarjeta: dict, tipo_comp: str | None) -> dict:
     }
 
 
+# BODY-FUERZA-DESCANSOS-1 ruling 3: one word key per figure per three-way code -- the SAME
+# fuerza_descansos.MODELO codes ("mas"/"igual"/"menos") esfuerzo_sesion's own _ESFUERZO_PALABRA
+# already keys this way, since the right word differs by figure (more REST, but a FASTER drop).
+_DESCANSOS_PALABRA = {
+    "descanso_mediana_s": {"mas": "entreno_sesion.descansos.mediana_mas",
+                            "igual": "entreno_sesion.descansos.mediana_igual",
+                            "menos": "entreno_sesion.descansos.mediana_menos"},
+    "ratio_trabajo_descanso": {"mas": "entreno_sesion.descansos.ratio_mas",
+                                "igual": "entreno_sesion.descansos.ratio_igual",
+                                "menos": "entreno_sesion.descansos.ratio_menos"},
+    "caida_mediana_ppm": {"mas": "entreno_sesion.descansos.caida_mas",
+                          "igual": "entreno_sesion.descansos.caida_igual",
+                          "menos": "entreno_sesion.descansos.caida_menos"},
+    "volumen_kg": {"mas": "entreno_sesion.descansos.volumen_mas",
+                   "igual": "entreno_sesion.descansos.volumen_igual",
+                   "menos": "entreno_sesion.descansos.volumen_menos"},
+}
+
+# Figure keys, in display order (ruling 3: median rest, work:rest, median recovery drop, volume).
+_DESCANSOS_FIGURAS = ("descanso_mediana_s", "ratio_trabajo_descanso", "caida_mediana_ppm", "volumen_kg")
+# Each figure's own label key -- a plain dict, never a key built by string concatenation at the
+# call site (tests/test_i18n_paridad.py's own scan only recognises a dynamic prefix it was told
+# about, and a new one it was never told about fails that test).
+_DESCANSOS_LABEL_KEY = {
+    "descanso_mediana_s": "entreno_sesion.descansos.mediana",
+    "ratio_trabajo_descanso": "entreno_sesion.descansos.ratio",
+    "caida_mediana_ppm": "entreno_sesion.descansos.caida",
+    "volumen_kg": "entreno_sesion.descansos.volumen",
+}
+
+
+def _descansos_figura_txt(t: T, figura: str, valor) -> str:
+    bpm = t("unit.bpm")
+    if figura == "descanso_mediana_s":
+        return t.minutes(valor / 60)
+    if figura == "ratio_trabajo_descanso":
+        return f"{t.num(round(valor, 1), 1)} : 1"
+    if figura == "caida_mediana_ppm":
+        return f"{t.num(round(valor))} {bpm}"
+    return f"{t.num(round(valor))} kg"  # volumen_kg
+
+
+def _descansos_ctx(t: T, resumen_fuerza: dict | None) -> dict | None:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-FUERZA-DESCANSOS-1) ruling 3: the strength session's
+    own rest block, under the existing set/rest view -- median rest, work:rest, median recovery
+    drop and volume, each present only when `fuerza_descansos.resumen` carries it, with its own
+    comparison word against "tus otros días de {zona}" when the pool had enough earlier sessions
+    sharing that zone (ruling 1's HISTORIAL_MIN). `zona`'s display name is the app's existing
+    `cuerpo.grupo.*` catalogue (anatomia's own muscle-group keys) -- no new zone name invented
+    here. None outright when this is not a strength session (`resumen_fuerza` is None)."""
+    if resumen_fuerza is None:
+        return None
+    comp = resumen_fuerza["comparacion"]
+    zona = comp.get("zona_comparada")
+    zona_txt = t("cuerpo.grupo." + zona) if zona else None
+
+    figuras = []
+    for figura in _DESCANSOS_FIGURAS:
+        valor = resumen_fuerza[figura]
+        if valor is None:
+            continue
+        habitual_txt = None
+        codigo = comp[figura]["codigo"]
+        if codigo is not None and zona_txt:
+            habitual_txt = t(_DESCANSOS_PALABRA[figura][codigo], zona=zona_txt)
+        figuras.append({"label": t(_DESCANSOS_LABEL_KEY[figura]), "texto": _descansos_figura_txt(t, figura, valor),
+                        "habitual": habitual_txt})
+
+    sin_descansos_txt = t("entreno_sesion.descansos.sin_descansos") if resumen_fuerza["n_descansos"] == 0 else None
+    sin_historial_txt = None
+    if zona_txt and all(comp[f]["codigo"] is None for f in _DESCANSOS_FIGURAS):
+        sin_historial_txt = t("entreno_sesion.descansos.sin_historial", zona=zona_txt)
+
+    return {
+        "titulo": t("entreno_sesion.descansos.titulo"), "figuras": figuras,
+        "sin_descansos": sin_descansos_txt, "sin_historial": sin_historial_txt,
+    }
+
+
 # BODY-PLAN-FASES-5 ruling 3: the 0-10 scale's own options, read once off db.py's own named
 # constant -- never a second hand-typed "10" in this module.
 _ESCALA_OPCIONES = list(range(db.DOLOR_ESCALA_MIN, db.DOLOR_ESCALA_MAX + 1))
@@ -593,6 +672,9 @@ def entreno_sesion_view(day: str, source_id: str, request: Request,
         "activity_source_id = ? AND modelo_version = ?",
         (person_id, a["source"], a["source_id"], recuperacion.MODELO["version"])).fetchone()
 
+    resumen_fuerza = fuerza_descansos.resumen(conn, person_id, a) if es_fuerza else None
+    descansos = _descansos_ctx(t, resumen_fuerza)
+
     dolor = _dolor_ctx(t, conn, person_id, d.isoformat(), a, sets) if es_fuerza else None
     dolor_msg = t("entreno_sesion.dolor_guardado") if request.query_params.get("dolor_guardado") == "1" else None
     checkin = _checkin_ctx(t, conn, person_id, a, request.query_params.get("checkin_editar") == "1", sets=sets)
@@ -616,7 +698,7 @@ def entreno_sesion_view(day: str, source_id: str, request: Request,
         pulso_svg=_curva_svg(t, sets, curva_ctx) if curva_ctx is not None else None,
         pulso_pendiente=t("entreno_sesion.curva_pendiente"),
         recovery=_recovery_line(t, recuperacion_row), esfuerzo=esfuerzo,
-        dolor=dolor, dolor_msg=dolor_msg, escala=_ESCALA_OPCIONES, checkin=checkin,
+        dolor=dolor, dolor_msg=dolor_msg, escala=_ESCALA_OPCIONES, checkin=checkin, descansos=descansos,
         ayuno_nota=ayuno_nota, ayuno_comparacion_titulo=ayuno_comparacion_titulo,
         ayuno_figuras=ayuno_figuras, ayuno_faltan=ayuno_faltan,
     )

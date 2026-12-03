@@ -191,6 +191,47 @@ _LESION_DOLOR_MOVIMIENTO = {"es": "al bajar la barra", "en": "lowering the bar"}
 # MIN_DAYS even allowing for the ~8% chance any one of them rolled stress_avg absent.
 _LESION_MAX_DIAS_ATRAS = 15
 
+# BODY-FUERZA-DESCANSOS-1 ruling 5: a handful of invented LEG-dominant strength sessions, well
+# before every day `_seed_days` itself seeds (anchor minus a year-plus), so this never becomes
+# `_seed_entreno_vinculado`'s "earliest" pick or `_seed_periodo`'s "most recent before today" pick
+# (both already ran and committed by the time `_seed_entreno_piernas_historial` below runs, at the
+# very end of `_seed`) and sits outside every musculo/tendencias lookback window any other fixture
+# reads. Every set is Garmin's own SQUAT category (anatomia.EJERCICIO_REGIONES) -- its own dominant
+# zone group is unambiguously "cuadriceps" (anatomia.grupos_ordenados' own front-first order), with
+# no other categoria in these sessions to tie against. One more than fuerza_descansos.HISTORIAL_MIN
+# so the newest of the four still has a full earlier pool once it is excluded from its own.
+_PIERNAS_HISTORIAL_N = 4
+_PIERNAS_EJERCICIO = {"es": "sentadilla", "en": "squat"}
+_PIERNAS_DIAS_ATRAS = 400
+_PIERNAS_SEPARACION_DIAS = 9
+
+
+def _seed_entreno_piernas_historial(conn, db, anchor: date, person_id: int, idioma: str) -> None:
+    ejercicio = _PIERNAS_EJERCICIO[idioma]
+    for i in range(_PIERNAS_HISTORIAL_N):
+        dia = anchor - timedelta(_PIERNAS_DIAS_ATRAS + i * _PIERNAS_SEPARACION_DIAS)
+        source_id = f"demo-piernas-{i}"
+        t = datetime.combine(dia, datetime.min.time()) + timedelta(hours=7)
+        conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, duration_s, "
+            "distance_m, avg_hr, max_hr, calories, source) "
+            "VALUES (?, ?, ?, ?, 'strength_training', NULL, ?, NULL, ?, ?, ?, 'garmin')",
+            (person_id, source_id, dia.isoformat(), t.isoformat(), 900.0, 118, 142, 260 + i * 5),
+        )
+        filas = []
+        for j in range(3):
+            filas.append(_SetData(set_type="active", category="SQUAT", exercise=ejercicio,
+                                   reps=8.0 + j, weight_value=50.0 + j * 10.0, weight_unit="kg",
+                                   duration_s=35.0, start_local=t.isoformat()))
+            t += timedelta(seconds=35)
+            if j < 2:
+                descanso_s = 80.0 + j * 10.0
+                filas.append(_SetData(set_type="rest", duration_s=descanso_s, start_local=t.isoformat()))
+                t += timedelta(seconds=descanso_s)
+        db.save_exercise_sets(conn, person_id, "garmin", source_id, filas)
+    conn.commit()
+
+
 # BODY-ENTRENO-VINCULO-1 ruling 8: the manual session's own title on the one demo day seeded
 # already linked to its watch session, so Día shows ruling 3's "joined" line without the person
 # needing to do anything.
@@ -2003,6 +2044,10 @@ def _seed(conn, *, dias: int, idioma: str, today: date | None = None) -> dict[st
         conn, db, goals, enlaces, compartir, comida_compartida, rng, all_days, anchor, first_monday,
         anchor_monday, person_id, idioma)
     metric_rows += ana_metric_rows
+
+    # BODY-FUERZA-DESCANSOS-1 ruling 5: last, deliberately -- see this function's own docstring for
+    # why its timing matters.
+    _seed_entreno_piernas_historial(conn, db, anchor, person_id, idioma)
 
     return {
         "personas": 2, "dias_sembrados": dias, "valores_diarios": metric_rows, "actividades": activity_rows,
