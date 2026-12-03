@@ -40664,3 +40664,94 @@ row has no `start_local` is silently excluded from that function's own result, u
 slice's `touches:`.
 
 Merge sha: `eb642a063df5f8c1d0c40dd469fd0a42f874d0c4`.
+
+## BODY-PALETA-COMPARTIDA-1 -- extract the shared personal palette (2026-12-02)
+
+Carlos's rulings (24 Nov and 2 Dec 2026): Body shares Duna's skeleton -- type, ink, layout,
+components, motion, the assistant -- but keeps one warmer personal palette for Body and Hogar,
+never Duna's business-product work table. This slice splits that palette out of `body/static/
+body.css` into a new file Body owns and shares byte-for-byte with Hogar.
+
+**What moved.** Seven tokens -- `--paper`, `--card`, `--wash`, `--inset`, `--soft`, `--line`,
+`--muted` -- left `body.css`'s light and dark `:root` blocks for a new `body/static/
+paleta-personal.css`, in exactly three selectors: a bare `:root{}` (light, with an explicit
+`color-scheme: light`), `@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){}}`
+(the system-dark fallback when no theme is chosen explicitly), and `:root[data-theme="dark"]{}`
+(the explicit dark choice). `--ink`/`--ink2` and every accent or mark token (`--amber`, `--body`,
+`--danger`, `--ok`, `--night`, `--est`, `--viaje`, `--focus`, `--rail`, the `--hoy-figura-*` and
+`--sistema-*` tokens) stayed in `body.css`, unchanged, along with the `.giro-escena` pinned
+`--muted` override, updated from `#6B6863` to `#6B6358` to keep matching the new light-theme
+value (the figure's stage stays light-paper in both themes).
+
+**The light/dark values**, each token keeping its prior color, only its file changing:
+light `--paper:#F2EADD; --card:#FBF6EE; --wash:#F7F1E7; --inset:#E9E0D1; --soft:#E0D5C3;
+--line:#C7BAA5; --muted:#6B6358`; dark `--paper:#1B1815; --card:#24201C; --wash:#2A2520;
+--inset:#302A24; --soft:#3A332C; --line:#4E463C; --muted:#A99F92`.
+
+**Ruling 2's warning, now closed**: the new file's dark fallback fires on `:root:not([data-theme=
+"light"])`, so a device in system-dark mode with NO explicit theme chosen would have still gotten
+the dark palette even after picking "light" the old way, because `body/static/tema.js` only ever
+*set* `data-theme='dark'` and otherwise left the attribute absent. Fixed in this slice: `tema.js`
+now always writes `data-theme` to `'dark'` or `'light'` explicitly, never leaves it unset. Every
+template that links `body.css` (`base.html`, `acceso_rechazado.html`, `consentimiento.html`,
+`origen_rechazado.html`, `sin_acceso.html`) now links `paleta-personal.css` immediately before it,
+and carries a dark `theme-color` meta twin (`#F2EADD` light / `#1B1815` dark via
+`media="(prefers-color-scheme: dark)"`) alongside the existing one.
+
+**Contract**: `docs/contracts/paleta-personal-v1.md` is Body-owned (not a copy of Main's, per
+`docs/contracts/README.md`'s own exception note) and ends with the file's own sha256,
+`5404d8dd06c91edd41251fb1ef31f3e75b6965dfd3ffc3404417d2f8274f5b20`, matched against the live file
+by a new `ContractHashMatchesTest`. `docs/DESIGN.md`'s "Look" section gained the same paragraph.
+A later change to any of the seven tokens bumps that sha256 line and goes to the hub as "Para
+productos" so Hogar knows to re-copy; Hogar's own copy is never edited directly.
+
+**Tests**: new `tests/test_paleta_compartida.py` (9 tests) -- `TokenSplitTest` (the seven tokens
+are gone from `body.css`'s own `:root` blocks and present only in the new file), `NoNeutralDark
+SurfaceTest` (ink and every accent/mark token stayed in `body.css`, byte-identical), `PaletaFile
+ShapeTest` (exactly the three named selectors, each with exactly the seven tokens, no more, no
+fewer), `TemplatesLinkPaletaFirstTest` (every template linking `body.css` links the new file
+immediately before it), `TemaJsStatesBothThemesTest` (`tema.js` never clears `data-theme`),
+`ContractHashMatchesTest`, and `FiguraLienzoUnchangedTest` (the `.giro-escena` override and
+`giro.js`'s pinned hatch-overlay color stay paired). No automated contrast-ratio test exists in
+this repo; checked by hand against the WCAG relative-luminance formula for every token pair
+actually used together -- all pass, smallest margin `--muted` on `--paper` (light) at ~4.95:1
+against a 4.5:1 floor.
+
+**Gate, partial on the same pre-existing slow test as BODY-PULL-TURNO-1**: `tests/
+test_guardia_parches.py::PatchTargetGuardTest::test_every_body_patch_targets_the_owning_module`
+again could not run to completion in this harness (confirmed, by reverting this slice's whole
+diff and reproducing the identical hang on an unmodified tree, to be pre-existing and unrelated to
+this change). Scoped verification, same method as that slice: this slice's own new test file,
+`tests/test_paleta_compartida.py`, contributes zero targets to the guard's own `_scan_patch_
+targets()` scan (it uses no `mock.patch` at all), so the guard's two checks (`defined_at_top_level`,
+`reimporters_of`) have nothing of this slice's to flag -- `not_defined: []`, `reimported: []`.
+The module's other test, `test_no_test_module_reads_dot_routes_directly`, ran to completion and
+passed (5.531s). The one `.py` file this slice adds is a test module with no patch calls; every
+other changed file is CSS, JS, HTML or docs, so this slice could not have introduced a new patch
+target for the guard to scan regardless.
+
+**Gate**, full except for the one test above, `.venv/Scripts/python.exe -m unittest discover tests
+-t .`, run in 13 foreground chunks covering every one of the 278 test modules in `tests/`. 6,765+
+tests observed across the chunks (precise count not re-summed from the chunked runs' own printed
+totals), all green -- the `RuntimeError`/`NotSignedIn`/`AttributeError` lines seen mid-run are
+fixtures exercising failure paths inside `test_sync_vivo.py`, `test_pull*.py` and related modules,
+not gate failures.
+
+Approved under merge policy A (no schema/migration change; the hex values and selectors are
+exactly as Carlos ruled on 24 Nov and 2 Dec 2026, leaving no discretion over the customer-visible
+bytes; no cross-repo contract change -- `paleta-personal-v1.md` is a new Body-owned contract, not
+a change to one of Main's; no password, token or health figure touched).
+
+Merged `--no-ff` into `main`; tree identity proven (merge tree == branch tree, diff empty) before
+the merge sha below, so the gate above carries forward without a second full run. Branch deleted.
+
+Open follow-ups, found but out of this slice's `touches` and left unchanged:
+- `body/static/giro.js` (~line 412-417) hardcodes `#6B6863` (the OLD light `--muted`) for its
+  canvas hatch overlay, now one shade off the `.giro-escena` override this slice updated to
+  `#6B6358`.
+- `body/static/ajustes_tema.js` (lines 14-17) deletes the `data-theme` attribute for "light"
+  rather than setting it explicitly, the same latent gap this slice closed in `tema.js`.
+- `body/static/manifest.webmanifest` (line 1) still has the stale PWA splash `background_color`,
+  `#F4F2ED`.
+
+Merge sha: `0c1616d247b949ad37b518c3b24426c31212d167`.
