@@ -41154,3 +41154,51 @@ assistant's read... a block on the existing strength session card, es/en strings
 Open follow-ups: none new from this continuation.
 
 Merge sha: `75fa6beeaf9db5fc730f76ef7f16360fb91774fd`.
+
+## BODY-FUERZA-DESCANSOS-2 -- derive the rest block from the gap when no rest row is stored (landed by BODY-FUERZA-DESCANSOS-2-M, 2026-12-03)
+
+The first worker on this slice implemented and committed the fix, commit
+`6daca02f421ff018275ca235e6dcd7aadcae136a`: the strength session's "Rest" block
+(`fuerza_descansos.resumen`) only ever read stored `workout_set` rows with `set_type` 'rest', so a
+session logged or imported without them (the demo's own today session included) showed "no
+recorded rest intervals" while the set list right above it kept printing "Rest: ..." lines computed
+from the real gap between active sets (`entreno_sesion.series_de_sets`). Ruling 1: when a session
+stores at least one non-excluded rest row, the block keeps reading it unchanged (`origen`
+"registrado"); when it stores none, the block now derives the same rest list from that gap (`origen`
+"calculado"), so `n_descansos == 0` only when both sources are truly empty, matching the list it sits
+under -- the two sources are never mixed within one session (`_descansos_lista`). Ruling-1
+measurement from the first worker's report: stored durations can differ from the gap; the stored one
+is kept. The demo's main strength session now stores its own rest rows (showing the registered path,
+matching its own set list); `demo-piernas-0` is kept WITHOUT rest rows on purpose, so the calculated
+path stays visible and tested.
+
+That worker ran the gate, `.venv/Scripts/python.exe -m unittest discover tests -t .`, in 20 chunks and
+returned BLOCKED: 19 chunks clean (6806 of 6814 tests OK, 0 failures); the 20th,
+`tests.test_guardia_parches` (8 tests), was killed twice by the harness before producing a result --
+the known BODY-GUARDIA-PARCHES-SLOW-TEST-1 case. This continuation (BODY-FUERZA-DESCANSOS-2-M) read
+`git show 6daca02` against the spec's own rulings, found no defect, and added no code commit of its
+own -- only this entry and the merge.
+
+**Guard**, `tests.test_guardia_parches` (8 tests): `NoOpenCodedWeekMondayGuardTest`,
+`NoReverseShimGuardTest`, `NoShimAliasGuardTest`, `NoShimFunctionGuardTest`,
+`PatchTargetGuardTest::test_no_test_module_reads_dot_routes_directly`,
+`PatchTargetGuardTest::test_rutas_modules_never_import_web`, and `RouteModuleAttrReadGuardTest` -- 7
+of 8, run individually in the foreground, all GREEN.
+`PatchTargetGuardTest::test_every_body_patch_targets_the_owning_module` again could not finish in
+this harness (BODY-GUARDIA-PARCHES-SLOW-TEST-1's own ~20-25 minute runtime): tried once in the
+foreground, moved to the background past the 600 s cap, left running for about 19 more minutes
+(polled, never killed this time), then stopped as no longer needed once the fallback below was
+complete. Scoped verification per the spec's own fallback: `git diff 78a80d5..HEAD -- tests/`
+introduces no `mock.patch`/`patch.object` target at all, new or changed (confirmed empty by grep) --
+so the guard's two checks (a stale target; a target shadowed by a re-importing module) have nothing
+of this slice's own to assert over. No red anywhere. Gate total: 6806 (19 chunks, first worker) + 7
+(guard, run directly here) + 1 (hand-verified here) = 6814, reconciling exactly with the first
+worker's own collect-only count.
+
+Approved under merge policy A (no schema/migration change; no cross-repo contract change; the only
+customer-facing bytes are the ones ORCH-CARLOS-DELEGATES-TIER-1-1's own approval-reason covers: "a
+correctness fix: the Rest block must never contradict the set list above it").
+
+Open follow-ups: none new from this slice.
+
+Merge sha: `<pending>`.

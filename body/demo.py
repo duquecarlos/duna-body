@@ -226,7 +226,15 @@ def _seed_entreno_piernas_historial(conn, db, anchor: date, person_id: int, idio
             t += timedelta(seconds=35)
             if j < 2:
                 descanso_s = 80.0 + j * 10.0
-                filas.append(_SetData(set_type="rest", duration_s=descanso_s, start_local=t.isoformat()))
+                # BODY-FUERZA-DESCANSOS-2 ruling 4: the newest of the four (i == 0, never a pool
+                # candidate for any OTHER demo session -- the comment above already keeps it out
+                # of its own pool) stores NO 'rest' row at all. `t` still advances by the same
+                # descanso_s, so entreno_sesion.series_de_sets finds the identical gap a stored row
+                # would have carried (this slice's own measurement: the two are the same number, by
+                # construction) -- the one demo strength session deliberately left on the
+                # calculated path, so it stays visible and tested.
+                if i != 0:
+                    filas.append(_SetData(set_type="rest", duration_s=descanso_s, start_local=t.isoformat()))
                 t += timedelta(seconds=descanso_s)
         db.save_exercise_sets(conn, person_id, "garmin", source_id, filas)
     conn.commit()
@@ -422,26 +430,40 @@ def _seed_entreno_vista_sesion_detalle(conn, db, dia_fuerza: str, person_id: int
     returns first, with no ORDER BY -- rowid order, so insertion order). Running this phase after
     that correction keeps this session's own correction from ever being the one that query
     happens to read back first. Called BEFORE `_seed_recuperacion`, so its generic model never
-    overwrites the per-minute series this writes."""
+    overwrites the per-minute series this writes.
+
+    BODY-FUERZA-DESCANSOS-2 ruling 4: a stored 'rest' row after every active set whose own gap
+    `_sets_sesion_fuerza` already timed (`rest_after_s`, None only after the session's last set) --
+    the watch's own alternating active/rest slots, same shape `_seed_entreno_piernas_historial`
+    already writes -- so the demo's main strength session shows the REGISTERED path, matching its
+    own set list exactly. `ordenes_activos` carries each original active set's own resulting
+    `set_order` (1-based, shifted by every rest row ahead of it in the combined list) for the
+    correction/exclusion calls below, which key by `set_order`, not by this active-only index."""
     sid_fuerza = f"demo-{dia_fuerza}-1"
     sets = _sets_sesion_fuerza(date.fromisoformat(dia_fuerza), idioma)
     curva = _curva_sesion_fuerza(sets)
 
-    db.save_exercise_sets(conn, person_id, "garmin", sid_fuerza, [
-        _SetData(category=s["category"], exercise=s["exercise"], reps=s["reps"],
-                 weight_value=s["weight_kg"], weight_unit="kg", duration_s=s["duration_s"],
-                 start_local=s["start_local"])
-        for s in sets
-    ])
+    filas: list[_SetData] = []
+    ordenes_activos: list[int] = []
+    for s in sets:
+        filas.append(_SetData(category=s["category"], exercise=s["exercise"], reps=s["reps"],
+                               weight_value=s["weight_kg"], weight_unit="kg", duration_s=s["duration_s"],
+                               start_local=s["start_local"]))
+        ordenes_activos.append(len(filas))
+        if s["rest_after_s"] is not None:
+            fin = datetime.fromisoformat(s["start_local"]) + timedelta(seconds=s["duration_s"])
+            filas.append(_SetData(set_type="rest", duration_s=s["rest_after_s"], start_local=fin.isoformat()))
+
+    db.save_exercise_sets(conn, person_id, "garmin", sid_fuerza, filas)
     corregido = sets[_SESION_FUERZA_SET_CORREGIDO]
     # BODY-MUSCULO-19-1 ruling 5: the correction carries a CATEGORIA_ENUM word ("pecho"), never the
     # watch's own raw Garmin code -- a person's correction always speaks the manual vocabulary
     # (body/agente/herramientas.py's own `_categoria_entreno`), the same as the lesion correction
     # `_seed_periodo` writes below.
-    db.correct_exercise_set(conn, person_id, "garmin", sid_fuerza, _SESION_FUERZA_SET_CORREGIDO + 1,
+    db.correct_exercise_set(conn, person_id, "garmin", sid_fuerza, ordenes_activos[_SESION_FUERZA_SET_CORREGIDO],
                              exercise=corregido["exercise"], category="pecho",
                              reps=corregido["reps"] - 2, weight_kg=corregido["weight_kg"])
-    db.set_series_excluida(conn, person_id, "garmin", sid_fuerza, _SESION_FUERZA_SET_EXCLUIDO + 1, True)
+    db.set_series_excluida(conn, person_id, "garmin", sid_fuerza, ordenes_activos[_SESION_FUERZA_SET_EXCLUIDO], True)
 
     db.guardar_intradia(conn, person_id, dia_fuerza, "intradia_fc",
                          {"heartRateValues": [[_muestra_ms(t), v] for t, v in curva]})

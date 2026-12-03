@@ -18,7 +18,7 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from tests._db import open_conn
 
-from body import captura_sueno, db, demo, turnos_costo
+from body import captura_sueno, db, demo, entreno_sesion, fuerza_descansos, turnos_costo
 from body.db import METRIC_DEFS
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -742,6 +742,41 @@ class CheckinSesionDemoTest(unittest.TestCase):
                 self.assertEqual(db.respuestas_de_sesion(conn, person_id, "garmin", h["source_id"]), {})
 
         self.assertEqual(db.respuestas_de_sesion(conn, person_id, "garmin", f"demo-{dia_fuerza}-1"), {})
+
+
+class FuerzaDescansosDemoTest(unittest.TestCase):
+    """BODY-FUERZA-DESCANSOS-2 ruling 4: the demo's main strength session (today) now stores its
+    own rest rows, consistent with its own gaps, so it shows the REGISTERED path matching its set
+    list -- the surface bug this slice fixes. `demo-piernas-0` (the newest of the four historial
+    sessions -- `_seed_entreno_piernas_historial`'s own comment: never a pool candidate for any
+    OTHER demo session) is the one demo session deliberately left WITHOUT stored rest rows, so
+    the CALCULATED path stays visible and tested."""
+
+    ANCHOR = date(2026, 11, 20)
+
+    def test_todays_strength_session_shows_the_registered_path(self):
+        conn = _seed_at(self, self.ANCHOR, demo.DIAS_DEFAULT)
+        dia = self.ANCHOR.isoformat()
+        a = entreno_sesion.actividad(conn, 1, dia, f"demo-{dia}-1")
+        self.assertEqual(a["type"], "strength_training")
+        resumen = fuerza_descansos.resumen(conn, 1, a)
+        self.assertGreater(resumen["n_descansos"], 0)
+        self.assertEqual(resumen["origen"], "registrado")
+        descansos = fuerza_descansos.descansos(conn, 1, a)
+        self.assertEqual(len(descansos), resumen["n_descansos"])
+        for d in descansos:
+            self.assertEqual(d["origen"], "registrado")
+
+    def test_demo_piernas_0_shows_the_calculated_path(self):
+        conn = _seed_at(self, self.ANCHOR, demo.DIAS_DEFAULT)
+        dia = (self.ANCHOR - timedelta(demo._PIERNAS_DIAS_ATRAS)).isoformat()
+        a = entreno_sesion.actividad(conn, 1, dia, "demo-piernas-0")
+        self.assertIsNotNone(a)
+        resumen = fuerza_descansos.resumen(conn, 1, a)
+        self.assertEqual(resumen["n_descansos"], 2)
+        self.assertEqual(resumen["origen"], "calculado")
+        for d in fuerza_descansos.descansos(conn, 1, a):
+            self.assertEqual(d["origen"], "calculado")
 
 
 if __name__ == "__main__":

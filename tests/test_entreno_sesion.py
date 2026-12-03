@@ -31,7 +31,7 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 import markupsafe
 from fastapi.testclient import TestClient
 
-from body import config, db, demo, entreno_sesion, esfuerzo_sesion, garmin_adapter, identity, web
+from body import config, db, demo, entreno_sesion, esfuerzo_sesion, fuerza_descansos, garmin_adapter, identity, web
 from body.i18n import T
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -436,6 +436,44 @@ class DescansosCardTest(unittest.TestCase):
         r = client.get(f"/day/{self.DAY}/entreno/r1")
         t_es = T("es")
         self.assertNotIn(t_es("entreno_sesion.descansos.titulo"), r.text)
+
+    def test_every_rest_in_the_set_list_is_counted_in_the_block_with_a_stored_rest_row(self):
+        # BODY-FUERZA-DESCANSOS-2 ruling 1: a session WITH a stored, non-excluded rest row --
+        # "Descanso: " (never a substring of any other i18n key, tests/test_fuerza_descansos.py's
+        # own module docstring) counts the set list's own rest lines, one per set.
+        self._sets_pierna("s1")
+        r = client.get(f"/day/{self.DAY}/entreno/s1")
+        a = entreno_sesion.actividad(self.conn, 1, self.DAY, "s1")
+        bloque = fuerza_descansos.descansos(self.conn, 1, a)
+        self.assertEqual(bloque[0]["origen"], "registrado")
+        self.assertEqual(r.text.count("Descanso: "), len(bloque))
+        self.assertEqual(r.text.count("Descanso: "), fuerza_descansos.resumen(self.conn, 1, a)["n_descansos"])
+        self.assertNotIn(T("es")("entreno_sesion.descansos.sin_descansos"), r.text)
+
+    def test_every_rest_in_the_set_list_is_counted_in_the_block_with_no_stored_rows(self):
+        # The SAME two-active-sets, 90s-apart shape as `_sets_pierna` above, but with NO stored
+        # 'rest' row at all -- the surface bug this slice fixes: the list still prints one
+        # "Descanso: ..." line (series_de_sets' own gap, untouched), and the block must count it
+        # too, never show "no recorded rest intervals" while the list disagrees.
+        _activity(self.conn, 1, "s2", self.DAY, f"{self.DAY}T20:00:00", "strength_training", None, 150.0)
+        db.save_exercise_sets(self.conn, 1, "garmin", "s2", [
+            garmin_adapter.ExerciseSet(set_type="active", category="pierna", exercise="sentadilla",
+                                        reps=8.0, weight_value=50.0, weight_unit="kg", duration_s=60.0,
+                                        start_local=f"{self.DAY}T20:00:00"),
+            garmin_adapter.ExerciseSet(set_type="active", category="pierna", exercise="sentadilla",
+                                        reps=8.0, weight_value=50.0, weight_unit="kg", duration_s=60.0,
+                                        start_local=f"{self.DAY}T20:02:30"),
+        ])
+        r = client.get(f"/day/{self.DAY}/entreno/s2")
+        a = entreno_sesion.actividad(self.conn, 1, self.DAY, "s2")
+        bloque = fuerza_descansos.descansos(self.conn, 1, a)
+        self.assertEqual(bloque, [
+            {"orden": 1, "tras_ejercicio": "sentadilla", "duracion_s": 90.0, "caida_ppm": None,
+             "origen": "calculado"},
+        ])
+        self.assertEqual(r.text.count("Descanso: "), 1)
+        self.assertEqual(r.text.count("Descanso: "), fuerza_descansos.resumen(self.conn, 1, a)["n_descansos"])
+        self.assertNotIn(T("es")("entreno_sesion.descansos.sin_descansos"), r.text)
 
 
 class LegendCssTest(unittest.TestCase):

@@ -658,8 +658,34 @@ class LeerEntrenoDescansosTest(unittest.TestCase):
         sesion = out["sesiones"][0]
         self.assertEqual(len(sesion["descansos"]), 1)
         self.assertEqual(sesion["descansos"][0]["duracion_s"], 90.0)
+        # BODY-FUERZA-DESCANSOS-2 ruling 3: a stored rest row reads back as "registrado".
+        self.assertEqual(sesion["descansos"][0]["origen"], "registrado")
         self.assertIsNotNone(sesion["resumen_fuerza"])
         self.assertEqual(sesion["resumen_fuerza"]["n_descansos"], 1)
+        self.assertEqual(sesion["resumen_fuerza"]["origen"], "registrado")
+
+    def test_a_calculated_rest_from_the_gap_when_none_is_stored(self):
+        # BODY-FUERZA-DESCANSOS-2 ruling 3: no stored 'rest' row at all -- the assistant's own
+        # read carries the SAME gap-derived rest the session page shows, with its own origen,
+        # instead of an honestly-empty list that would contradict the page.
+        _insert_activity(self.conn, 1, "a2", "2026-11-11")
+        db.save_exercise_sets(self.conn, 1, "garmin", "a2", [
+            garmin_adapter.ExerciseSet(set_type="active", category="pecho", exercise="sentadilla",
+                                        reps=8.0, weight_value=50.0, weight_unit="kg", duration_s=30.0,
+                                        start_local="2026-11-11T07:00:00"),
+            garmin_adapter.ExerciseSet(set_type="active", category="pecho", exercise="sentadilla",
+                                        reps=8.0, weight_value=50.0, weight_unit="kg", duration_s=30.0,
+                                        start_local="2026-11-11T07:02:00"),
+        ])
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-11"}, "completo")
+        sesion = out["sesiones"][0]
+        self.assertEqual(sesion["descansos"], [
+            {"orden": 1, "tras_ejercicio": "sentadilla", "duracion_s": 90.0, "caida_ppm": None,
+             "origen": "calculado"},
+        ])
+        self.assertEqual(sesion["resumen_fuerza"]["n_descansos"], 1)
+        self.assertEqual(sesion["resumen_fuerza"]["origen"], "calculado")
 
     def test_a_non_strength_session_reads_honestly_empty(self):
         _insert_activity(self.conn, 1, "r1", "2026-11-10", type_="running")
