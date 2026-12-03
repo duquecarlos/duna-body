@@ -40972,3 +40972,8 @@ Open follow-ups:
   already use), not a literal future-at-the-time string. Out of this slice's `touches:`.
 
 Merge sha: `9babdde6ad1b8aa31412e81bac083e049a103259`.
+
+**IDs for the two open follow-ups above**, coined for the orchestrator's tracking:
+**BODY-VENCE-MCP-PENDIENTE-WORDING-1** (the `test_mcp_visible.py::HoyLineaTest`/`test_vence.py`
+mcp-proposal-wording one) and **BODY-MOVER-SESION-FIXTURE-DRIFT-1** (the
+`test_agente_propuestas.py::PlanMoverPropuestaTest` hardcoded-day one).
