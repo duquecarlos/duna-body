@@ -41064,3 +41064,91 @@ Open follow-ups:
   as **BODY-MOVER-SESION-FIXTURE-DRIFT-1** (BODY-AYUNO-HORA-LOCAL-1) -- unchanged by this slice.
 
 Merge sha: `0d7fd76249da091a26743690ab6ed9987474b291`.
+
+## BODY-FUERZA-DESCANSOS-1 -- rest intervals and same-zone comparison for strength sessions (finished by BODY-FUERZA-DESCANSOS-1-C, 2026-12-03)
+
+The desk, 2 Dec, relaying Carlos about his strength session that afternoon: "He asked for the rest
+intervals and a comparison with his other leg days." The first worker on this slice built the
+feature and lost its network connection after 5446 s (api_error connection_failed, ENOTFOUND --
+the hub was unreachable from the dispatcher at the same moment) and returned no report, leaving the
+branch clean at its own tip with two commits and nothing gated or merged. This continuation
+(BODY-FUERZA-DESCANSOS-1-C) audited both commits against every ruling, found all of them DONE, ran
+the gate, and finished the slice -- it wrote no new code of its own beyond this entry.
+
+**Ruling-by-ruling audit** (ORCH-CARLOS-DELEGATES-TIER-1-1):
+
+- Ruling 0 (esfuerzo untouched): DONE -- `fuerza_descansos.py` never calls `esfuerzo_sesion` for a
+  strength session; `BODY-PARTIDO-1` ruling 6 is byte-for-byte unchanged.
+- Ruling 1 (`body/fuerza_descansos.py`): DONE -- new, pure-reads module (`body/fuerza_descansos.py`),
+  no web imports, no `t()`. `MODELO = {"version": "descansos-v1", "banda_descanso_s": 15,
+  "banda_ratio": 0.1, "banda_caida_ppm": 3, "banda_volumen_pct": 10}`. `descansos()` and `resumen()`
+  both present with the exact shapes the ruling specifies; the zone comparison pools the newest
+  `HISTORIAL_N` earlier strength sessions (read from `entreno_sesion.HISTORIAL_N`/`HISTORIAL_MIN`,
+  never redefined) whose dominant zone group intersects this session's own, never a different sport
+  type, never a population norm (`fuerza_descansos.py:146-180`).
+- Ruling 2 (assistant's read): DONE -- `leer_entreno` (`body/agente/herramientas.py:2418-2424`)
+  carries `descansos`/`resumen_fuerza`, honestly `[]`/`None` for non-strength; the tool description
+  updated.
+- Ruling 3 (session card): DONE -- `body/rutas/entreno_sesion.py` + `entreno_sesion.html` add a
+  "Descansos"/"Rest" block under the existing, byte-for-byte unchanged set/rest view, reusing
+  existing `.card`/`.list`/`.k`/`.note`/`.m-0` classes and the existing `cuerpo.grupo.*` zone names
+  -- no new CSS, `body/static/body.css` untouched (confirmed: every class the template references
+  already exists).
+- Ruling 4 (strings): DONE -- `entreno_sesion.descansos.*` added to both `body/i18n/es.json` and
+  `en.json`, parity confirmed by `tests/test_i18n_paridad.py` green with no changes to that test
+  file (the new keys use a plain label/word dict, never a new dynamic-prefix pattern the paridad
+  scan would need to be told about).
+- Ruling 5 (demo): DONE -- `body/demo.py`'s `_seed_entreno_piernas_historial` seeds 4 isolated
+  SQUAT-only leg-day sessions (`HISTORIAL_MIN` (3) + 1), 400+ days before the anchor, after every
+  other one-time "earliest"/"most recent" pick already ran, so the demo's newest leg day shows a
+  real zone comparison.
+- Ruling 6 (tests): DONE -- `tests/test_fuerza_descansos.py` (new, 18 tests) covers rest
+  ordering/duration/drop, an excluded/corrected rest is not a rest, a rest with no duration is kept
+  as `None`, the zone pool excluding a chest day and including leg days, the `HISTORIAL_MIN`
+  boundary, and every band edge. `tests/test_agente_entreno.py` and `tests/test_entreno_sesion.py`
+  carry the new keys/card assertions in es and en and the "not enough history" state.
+  `tests/test_rendimiento.py`: `/day/{day}/entreno/{source_id}`'s ceiling raised 30 -> 56 (measured
+  43, `ceil(43 * 1.3) = 56`) for the new zone-comparison pool read. `tests/test_entreno_sets.py` and
+  `tests/test_series_orden.py` needed no change -- `entreno_sesion.series()`'s own signature and
+  behaviour are unchanged (only split into a pure `series_de_sets()` helper the new module shares);
+  neither file references `series`/`series_de_sets` by name. `tests/test_static_version.py` needed
+  no change -- it reads `comun.STATIC_HASH` dynamically, never a pinned hash, and `body.css` itself
+  is untouched. `tests/test_guardia_parches.py` needed no change -- no test anywhere patches
+  `fuerza_descansos`, and `body/rutas/entreno_sesion.py` still never imports `body.web`.
+- Ruling 7 (`docs/DESIGN.md`): DONE -- rule 35 added: strength sessions compare by body zone against
+  the person's own earlier sessions; the heart-rate effort card stays for non-strength sessions.
+- Ruling 9 (re-anchor `PlanMoverPropuestaTest`, BODY-TESTS-RELOJ-1 ruling 1): DONE, commit
+  `e3e39d4b492d99c7d6f0da6d72ed6315fb0596e9` -- every date in the class re-anchored to
+  `fechas.hoy_local(...)` plus fixed offsets (seed = anchor+1, target = anchor+2, the collision row
+  on the target), never a literal pair. `tests.test_mcp_visible.HoyLineaTest` and
+  `tests.test_vence.CadaHechoUnaVezTest` (BODY-VENCE-MCP-ROJO-1) were reproduced at this slice's base
+  (`3852438668bf9e6596fbee08cbedfaee30027fe5`, which already carries the ROJO fix merge) and are
+  GREEN, as the spec expected.
+
+No ruling was found MISSING; this continuation added no code commits, only this ledger entry.
+
+**Gate**, `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 30 foreground calls (29
+module-group chunks of ~10 dotted modules each, ~4-5 for `test_garmin_*`/`test_host_*`, covering
+every module in `tests/` except `test_guardia_parches.py` exactly once -- collect-only independently
+counted 6,806 tests, reconciled against 6,798 executed across those 29 chunks + 8 in
+`test_guardia_parches.py` = 6,806). All 6,798 in the 29 chunks passed (1 pre-existing
+`expectedFailure`, unrelated, in `test_agente_conformidad`; a handful of pre-existing skips/log
+noise from error-path tests, none new). `test_guardia_parches.py` (8 tests): 4 ran to completion and
+passed (`NoOpenCodedWeekMondayGuardTest`, `NoReverseShimGuardTest`, `NoShimAliasGuardTest`,
+`NoShimFunctionGuardTest`); `PatchTargetGuardTest::test_every_body_patch_targets_the_owning_module`
+again could not finish in this harness (BODY-GUARDIA-PARCHES-SLOW-TEST-1's own ~20-25 minute
+runtime) -- backgrounded past the 600 s foreground cap and killed at the harness's 10-minute
+background limit, still mid-run; the other 3 (`PatchTargetGuardTest`'s remaining two methods and
+`RouteModuleAttrReadGuardTest`) never started. Scoped verification per the spec's own fallback
+(ruling 8): this slice's diff introduces no new/changed patch target at all -- a repo-wide grep
+found no `patch(...)`/`patch.object(...)` call anywhere touching `fuerza_descansos`,
+`entreno_sesion.series`, or `entreno_sesion.series_de_sets`, and `body/rutas/entreno_sesion.py`
+still never imports `body.web` (confirmed directly, both checks the slow test would otherwise run).
+No red anywhere.
+
+Approved under merge policy A (no schema/migration change; no cross-repo contract change; the only
+customer-facing bytes are the new, additive "Descansos"/"Rest" card and its es/en strings, which
+ORCH-CARLOS-DELEGATES-TIER-1-1's own approval-reason explicitly covers: "an additive key in the
+assistant's read... a block on the existing strength session card, es/en strings... you may merge").
+
+Open follow-ups: none new from this continuation.
