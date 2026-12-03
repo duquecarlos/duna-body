@@ -409,12 +409,12 @@
              as the 2D `.limitada` hatch beside it, drawn above the tint set just above (overwriting
              it on its own stripe pixels), fully opaque (ruling 2 -- the old lower alpha read as a
              faint darkening once multiplied through the tint canvas's own 0.72 opacity) -- the
-             stage's pinned --muted light value (#6B6863), never a CSS variable (a canvas pixel
+             stage's pinned --muted light value (#6B6358), never a CSS variable (a canvas pixel
              can't read one). */
           if (lesion[r]) {
             x = p % W; y = (p - x) / W;
             if ((x + y) % periodoRaya < anchoRaya) {
-              d[p * 4] = 107; d[p * 4 + 1] = 104; d[p * 4 + 2] = 99; d[p * 4 + 3] = 255;
+              d[p * 4] = 107; d[p * 4 + 1] = 99; d[p * 4 + 2] = 88; d[p * 4 + 3] = 255;
             }
           }
         }
@@ -432,7 +432,7 @@
             if (lesion[r2]) {
               if (lesion[L.a[j2 - R]] && lesion[L.a[j2 + R]] && lesion[L.a[j2 - R * W]] && lesion[L.a[j2 + R * W]]) continue;
               if ((x + y) % periodoBorde >= onBorde) continue;
-              dm[j2 * 4] = 107; dm[j2 * 4 + 1] = 104; dm[j2 * 4 + 2] = 99; dm[j2 * 4 + 3] = 255;
+              dm[j2 * 4] = 107; dm[j2 * 4 + 1] = 99; dm[j2 * 4 + 2] = 88; dm[j2 * 4 + 3] = 255;
             } else if (objetivo[r2]) {
               if (objetivo[L.a[j2 - R]] && objetivo[L.a[j2 + R]] && objetivo[L.a[j2 - R * W]] && objetivo[L.a[j2 + R * W]]) continue;
               dm[j2 * 4] = 34; dm[j2 * 4 + 1] = 40; dm[j2 * 4 + 2] = 52; dm[j2 * 4 + 3] = 235;

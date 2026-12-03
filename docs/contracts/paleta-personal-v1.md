@@ -54,4 +54,4 @@ A token value change is made in `body/static/paleta-personal.css` first, bumps t
 match, and is posted to the hub as "Para productos" so Hogar knows to re-copy. Until Hogar copies the new file,
 its own `tests/test_paleta_compartida.py` hash check goes red -- that red is the signal, not a bug in Hogar.
 
-sha256: 5404d8dd06c91edd41251fb1ef31f3e75b6965dfd3ffc3404417d2f8274f5b20
+sha256: ce98ac0569302b533dbdfe2899590b5538b21177c902ce6ad04d3d601e4b4ccf

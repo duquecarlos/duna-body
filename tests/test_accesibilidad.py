@@ -34,6 +34,7 @@ every other non-vacuous rule now. See this slice's ledger entry for the measured
 call."""
 from __future__ import annotations
 
+import re
 import tempfile
 import unittest
 from collections import Counter
@@ -463,6 +464,67 @@ class DolorCardAriaTest(unittest.TestCase):
                 self.assertTrue(any(ejercicio in a for a in arias),
                                  f"lang={lang}: {ejercicio!r} not named in any aria-label: {arias}")
             web.app.dependency_overrides.pop(identity.current_person_id, None)
+
+
+def _hex_to_rgb(hexcolor: str):
+    h = hexcolor.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _relative_luminance(rgb) -> float:
+    def lin(c: int) -> float:
+        c = c / 255.0
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(c) for c in rgb)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _contrast_ratio(rgb_a, rgb_b) -> float:
+    la, lb = _relative_luminance(rgb_a), _relative_luminance(rgb_b)
+    lighter, darker = max(la, lb), min(la, lb)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+class InfoDarkChipContrastTest(unittest.TestCase):
+    """BODY-PALETA-RESTOS-1 ruling 4: `.chip.new` ("nueva" on Hoy's check-in card) draws its text
+    in `var(--info)` on a 16%-of-`--info`-mixed-into-transparent background -- before this slice
+    `--info` had no dark-theme value, so a dark card painted a light-theme blue on itself. Reads
+    the real dark `--info` and dark `--card` values from body.css and computes the standard WCAG
+    relative-luminance contrast ratio between the chip's text colour and its own flattened
+    background, rather than pinning a ratio nobody measured."""
+
+    ROOT = Path(__file__).resolve().parent.parent
+    BODY_CSS_PATH = ROOT / "body" / "static" / "body.css"
+    PALETA_CSS_PATH = ROOT / "body" / "static" / "paleta-personal.css"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.body_css = cls.BODY_CSS_PATH.read_text(encoding="utf-8")
+        cls.paleta_css = cls.PALETA_CSS_PATH.read_text(encoding="utf-8")
+
+    def _dark_token(self, css: str, name: str) -> str:
+        m = re.search(r':root\[data-theme="dark"\]\{([^}]*)\}', css)
+        self.assertIsNotNone(m, 'no :root[data-theme="dark"]{...} block found')
+        m2 = re.search(name + r":(#[0-9A-Fa-f]{6})", m.group(1))
+        self.assertIsNotNone(m2, f"{name} has no dark-theme value")
+        return m2.group(1)
+
+    def test_info_has_a_dark_value_distinct_from_light(self):
+        light = re.search(r"--info:(#[0-9A-Fa-f]{6})", self.body_css).group(1)
+        self.assertEqual(light, "#3E5A73", "the light --info value changed unexpectedly")
+        dark = self._dark_token(self.body_css, "--info")
+        self.assertNotEqual(dark, light)
+
+    def test_chip_new_text_reaches_4_5_to_1_against_its_own_dark_background(self):
+        info_dark = _hex_to_rgb(self._dark_token(self.body_css, "--info"))
+        # --card is a shared palette token (BODY-PALETA-COMPARTIDA-1) -- it lives in
+        # paleta-personal.css, not body.css.
+        card_dark = _hex_to_rgb(self._dark_token(self.paleta_css, "--card"))
+        mix = tuple(round(0.16 * i + 0.84 * c) for i, c in zip(info_dark, card_dark))
+        ratio = _contrast_ratio(info_dark, mix)
+        self.assertGreaterEqual(ratio, 4.5,
+                                 f".chip.new text ({info_dark}) against its own mixed background "
+                                 f"({mix}) on dark --card ({card_dark}) only reaches {ratio:.2f}:1")
 
 
 if __name__ == "__main__":

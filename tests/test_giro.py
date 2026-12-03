@@ -30,6 +30,17 @@ def _T(lang="es"):
     return T(lang)
 
 
+def _giro_escena_muted_rgb():
+    """BODY-PALETA-RESTOS-1: the stage's own `--muted` override, read from body.css's
+    `.giro-escena{...}` block -- the canvas literals in giro.js are checked against this, never
+    against a second hard-coded hex here."""
+    css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
+    m = re.search(r"\.giro-escena\{[^}]*--muted:#([0-9A-Fa-f]{6})", css)
+    assert m is not None, "no --muted override found in body.css's .giro-escena{...} block"
+    hexval = m.group(1)
+    return tuple(int(hexval[i:i + 2], 16) for i in (0, 2, 4))
+
+
 def _leer_mascara_png(ruta):
     """Stdlib PNG reader for the spin's region masks -- 8-bit greyscale, no interlace, no new
     dependency (BODY-CUERPO-GIRO-MASCARAS-1 ruling 1/3). Returns (width, height, filas), filas
@@ -830,9 +841,11 @@ class LesionHatchStaticTest(unittest.TestCase):
         self.assertIn("datos.lesion.forEach", self.js)
 
     def test_hatch_pixels_use_the_pinned_muted_light_value(self):
-        # #6B6863 == rgb(107, 104, 99), the same token the 2D hatch uses -- a canvas pixel can't
-        # read a CSS variable, so this is the literal, never var(--muted).
-        self.assertIn("d[p * 4] = 107; d[p * 4 + 1] = 104; d[p * 4 + 2] = 99;", self.js)
+        # BODY-PALETA-RESTOS-1: read the stage's own --muted override from body.css's
+        # `.giro-escena{...}` block rather than a second hard-coded literal here, so the test and
+        # giro.js's literal (a canvas pixel can't read a CSS variable) cannot drift apart again.
+        r, g, b = _giro_escena_muted_rgb()
+        self.assertIn(f"d[p * 4] = {r}; d[p * 4 + 1] = {g}; d[p * 4 + 2] = {b};", self.js)
 
     def test_hatch_check_is_inside_the_tint_fill_loop_not_the_objetivo_outline_loop(self):
         inicio = self.js.index("var colores = REGION.map")
@@ -912,15 +925,16 @@ class LesionHatchFullAlphaTest(unittest.TestCase):
         inicio = self.js.index("var colores = REGION.map")
         fin = self.js.index("var H = L.h, R = 4, j2")
         bloque = self.js[inicio:fin]
-        self.assertIn("d[p * 4] = 107; d[p * 4 + 1] = 104; d[p * 4 + 2] = 99; d[p * 4 + 3] = 255;", bloque)
+        r, g, b = _giro_escena_muted_rgb()
+        self.assertIn(f"d[p * 4] = {r}; d[p * 4 + 1] = {g}; d[p * 4 + 2] = {b}; d[p * 4 + 3] = 255;", bloque)
         self.assertNotIn("140", bloque)
 
 
 class LesionOutlineTest(unittest.TestCase):
     """Ruling 3: the injured region's edge is also traced on the outline canvas (.giro-meta),
-    dashed, in the same #6B6863 -- and that canvas is shown whenever either the plan's objetivo or
-    an injury has pixels, not only on an objetivo. Where a region is both, the injury outline wins
-    (checked first, so the objetivo branch never draws there)."""
+    dashed, in the same stage --muted value as the hatch -- and that canvas is shown whenever
+    either the plan's objetivo or an injury has pixels, not only on an objetivo. Where a region is
+    both, the injury outline wins (checked first, so the objetivo branch never draws there)."""
 
     def setUp(self):
         self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
@@ -933,7 +947,8 @@ class LesionOutlineTest(unittest.TestCase):
     def test_outline_loop_also_tests_lesion(self):
         bloque = self._bloque_borde()
         self.assertIn("lesion[r2]", bloque)
-        self.assertIn("dm[j2 * 4] = 107; dm[j2 * 4 + 1] = 104; dm[j2 * 4 + 2] = 99; dm[j2 * 4 + 3] = 255;", bloque)
+        r, g, b = _giro_escena_muted_rgb()
+        self.assertIn(f"dm[j2 * 4] = {r}; dm[j2 * 4 + 1] = {g}; dm[j2 * 4 + 2] = {b}; dm[j2 * 4 + 3] = 255;", bloque)
 
     def test_injury_outline_is_checked_before_objetivo_on_the_same_region(self):
         bloque = self._bloque_borde()

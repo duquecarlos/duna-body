@@ -41202,3 +41202,126 @@ correctness fix: the Rest block must never contradict the set list above it").
 Open follow-ups: none new from this slice.
 
 Merge sha: `a34b7e51efb52f39af256b208a2c65945d8e2b28`.
+
+## BODY-PALETA-RESTOS-1 -- the four stale spots BODY-PALETA-COMPARTIDA-1 left behind (2026-12-03)
+
+BODY-PALETA-COMPARTIDA-1 (67e01cb) moved Body to the warm personal palette but left four spots
+behind -- three named in its own `open_followups`, one the orchestrator measured live at 375 px
+dark theme. All four fixed, no schema/route/string/layout change.
+
+**1. Giro hatch (ruling 1).** `body/static/giro.js`'s lesion hatch (~line 417) and its dashed
+outline continuation (~line 435) painted the OLD light `--muted` as a canvas literal --
+`rgb(107,104,99)` / `#6B6863` -- while the `.giro-escena` stage override in `body/static/body.css`
+(line 616) had moved to `#6B6358` under BODY-PALETA-COMPARTIDA-1. Before: `107; ...104; ...99`
+(both sites). After: `107; ...99; ...88` (`#6B6358`), matching the stage override. Comments at
+giro.js's own ~line 412 updated to the new hex. `tests/test_giro.py`: three assertions moved --
+`LesionHatchStaticTest.test_hatch_pixels_use_the_pinned_muted_light_value`,
+`LesionHatchFullAlphaTest.test_stripe_alpha_is_255_not_140`, and
+`LesionOutlineTest.test_outline_loop_also_tests_lesion` -- from a second hard-coded literal to a
+new `_giro_escena_muted_rgb()` helper that parses body.css's own `.giro-escena{...}` block, so the
+CSS override and the canvas literal can never drift apart silently again.
+
+**2. Ajustes theme toggle (ruling 2).** `body/static/ajustes_tema.js`'s theme row cleared
+`data-theme` for the explicit "light" choice (`if(dark)...='dark';else delete ...dataset.theme`),
+the same gap BODY-PALETA-COMPARTIDA-1 closed in `tema.js` -- on a system-dark phone, choosing
+Light in Ajustes left the page dark (paleta-personal.css's own `@media` dark fallback keys off the
+attribute's absence) until the next reload. Before: light never assigned, only deleted. After:
+`if(cur==='light')...='light'; else if(cur==='dark')...='dark'; else delete ...` -- light and dark
+both set explicitly now, exactly as tema.js does; the third ("auto"/system) choice keeps clearing
+the attribute on purpose, so a live system-preference change still tracks through the CSS media
+query rather than freezing to whatever "auto" resolved to at the moment it was chosen. New test:
+`tests/test_paleta_restos.py::AjustesTemaExplicitLightTest` (3 tests), a static check that the
+light branch never deletes the attribute.
+
+**3. Manifest (ruling 3).** `body/static/manifest.webmanifest` still carried
+`background_color:#F4F2ED, theme_color:#121212` from before the palette. After:
+`background_color:#F2EADD` (paleta-personal.css's light `--paper`), `theme_color:#F2EADD`
+(base.html's light `<meta name="theme-color">`, no `media` attribute -- the dark one carries
+`media="(prefers-color-scheme: dark)"` and so is excluded by construction). New test:
+`tests/test_paleta_restos.py::ManifestColoursTest` (2 tests), reading both sources rather than
+pinning a second literal.
+
+**4. `--info` had no dark value (ruling 4).** `.chip.new` ("nueva" on Hoy's check-in card) draws
+`color:var(--info)` on `background:color-mix(in srgb,var(--info) 16%,transparent)`; `--info`
+(`#3E5A73`) had no dark-theme override in body.css's `:root[data-theme="dark"]` block, so a
+light-theme blue sat on the dark card. Fix: `--info:#9DB7CF` added to that block -- the same
+lighter step `--focus` already carries for the identical source hue (`--focus` is also `#3E5A73`
+light), so no new hue entered the palette. Measured (WCAG relative-luminance formula, computed in
+`.venv/Scripts/python.exe -c ...`, not eyeballed): `.chip.new` text (`#9DB7CF`) against its own
+16%-mixed background flattened onto dark `--card` (`#24201C` -> mixed `rgb(55,56,57)`) reaches
+**5.656:1** (>= 4.5:1). Census of every other `--info` use in body.css: `.c-info` (~line 550, the
+fixed data-series swatch class, `background`/`fill` for sleep-stage charts) -- not a text-contrast
+case, but checked for visibility anyway: `#9DB7CF` against plain dark `--card` reaches 7.785:1, so
+the swatch stays clearly distinguishable. No other file references `--info`. body.css's own dark
+block carries no second (`@media`) copy to update -- unlike paleta-personal.css's shared tokens,
+every other body.css-only dark token (`--ink`, `--ok`, `--danger`, `--est`, `--viaje`, `--focus`,
+...) lives in this one `:root[data-theme="dark"]` block alone; the spec's "both...places" phrasing
+does not match this file (noted as a deviation below). `tests/test_paleta_compartida.py`'s
+`DARK_BODY_ONLY` table gained `--info:#9DB7CF` so `TokenSplitTest` keeps asserting the dark
+`:root[data-theme="dark"]` block's exact contents. New test:
+`tests/test_accesibilidad.py::InfoDarkChipContrastTest` (2 tests) -- computes the ratio from the
+real dark `--info`/`--card` values rather than pinning one nobody measured.
+
+**4b. Floating assistant button could cover scrolled text (ruling 4b).** `main`'s phone-width
+bottom padding was a flat `96px` + the docked-assistant reserve; `.asis-btn` (52px tall, its own
+16px gap above `.tabs`, itself 64px tall) could sit over the last lines of a scrolled card. Before:
+`padding:16px 16px calc(96px + var(--asis-pad,0px))`. After:
+`padding:16px 16px calc(52px + 16px + 64px + env(safe-area-inset-bottom) + var(--asis-pad,0px))` --
+every term read from the real `.asis-btn`/`.tabs` declarations, not a second literal. New test:
+`tests/test_paleta_restos.py::AsisBtnClearanceTest` (1 test) -- parses `.asis-btn`'s height, the
+phone-width `bottom:calc(...)` override's own two numbers, and `.tabs`'s height, cross-checks them
+against each other, and asserts `main`'s padding expression is built from exactly those numbers
+plus `env(safe-area-inset-bottom)` and the existing `var(--asis-pad,0px)` reserve. `.asis-btn`
+itself is unchanged (BODY-ASISTENTE-ASPECTO-LOTES-1 owns its look).
+
+**Ruling 0 (Hogar's vendored file).** `body/static/paleta-personal.css`'s header comment (~line
+8) reworded from "Carlos, 2 Dec 2026: share the Duna skeleton..." to "(2 Dec 2026: share the Duna
+skeleton...)" -- no other personal name was in the file. No token, selector or declaration byte
+changed: verified by stripping comments from both this file and `git show
+67e01cb:body/static/paleta-personal.css` and comparing byte-for-byte (equal). sha256 updated
+everywhere the repo pins it: before `5404d8dd06c91edd41251fb1ef31f3e75b6965dfd3ffc3404417d2f8274f5b20`,
+after `ce98ac0569302b533dbdfe2899590b5538b21177c902ce6ad04d3d601e4b4ccf` -- in
+`docs/contracts/paleta-personal-v1.md`'s own `sha256:` line and the matching row in
+`docs/contracts/README.md`. `tests/test_paleta_compartida.py::ContractHashMatchesTest` reads the
+contract's line and recomputes the real file's hash at test time (no literal to update there).
+Posting the new sha256 to the hub as "Para productos" so Hogar re-copies is the orchestrator's own
+follow-up, not this worker's (no hub access from inside a slice).
+
+**Deviation.** Ruling 4 describes updating "both the prefers-color-scheme block and
+`:root[data-theme="dark"]`, the same two places every other dark token lives in body.css" --
+measured: body.css has exactly one dark block (`:root[data-theme="dark"]`); the
+`@media (prefers-color-scheme: dark)` pattern exists only in paleta-personal.css, for the seven
+shared surface tokens. `--info` was added to the one block body.css actually has, matching every
+other body.css-only dark token's real convention.
+
+**Gate**, `.venv/Scripts/python.exe -m unittest discover tests -t .`, run as 32 foreground
+`python -m unittest <dotted modules>` calls covering every module in `tests/` once (10 run
+individually first -- `test_giro` 85, `test_paleta_compartida` 9, `test_paleta_restos` 6,
+`test_accesibilidad` 5, `test_ancho_completo`+`test_css_cascada` 39, `test_seguridad`+
+`test_static_version` 39, `test_rendimiento_red` 9, `test_rendimiento` 32; then 3 `test_garmin_*`/
+`test_host_*` chunks of ~5 -- 70+176+199; then 26 chunks of ~10 covering the rest -- 283+204+159+
+395+238+203+202+303+157+156+206+342+221+254+272+286+216+309+337+235+144+177+279+297+178+92),
+plus `tests.test_guardia_parches` run as its 7 quick tests directly (`NoShimAliasGuardTest`,
+`NoReverseShimGuardTest`, `NoShimFunctionGuardTest`, `RouteModuleAttrReadGuardTest`,
+`NoOpenCodedWeekMondayGuardTest`, and `PatchTargetGuardTest`'s two quick methods). All green, zero
+failures. `PatchTargetGuardTest::test_every_body_patch_targets_the_owning_module`
+(BODY-GUARDIA-PARCHES-SLOW-TEST-1's own ~20-25 minute runtime) was not run; verified directly
+instead per the spec's own fallback: this slice's diff adds no `mock.patch`/`patch.object` call at
+all (every new/changed file here is CSS/JS/docs/tests that only read files statically) and touches
+no `body/rutas/` module, so neither of the guard's two checks (a stale patch target; `body.web`
+imported under `body/rutas/`) has anything new to assert over. Total: 6,821 tests run + 1
+hand-verified = 6,822, reconciling exactly against BODY-FUERZA-DESCANSOS-2's own last-measured
+floor of 6,814 plus this slice's 8 new tests (6 in the new `test_paleta_restos.py` + 2 in
+`test_accesibilidad.py`'s new `InfoDarkChipContrastTest`).
+
+Approved under merge policy A. The diff's bytes are exactly the ones ORCH-CARLOS-DELEGATES-TIER-1-1's
+own approval-reason names ("Stale colour literals and one theme-toggle line brought in line with
+the palette Carlos chose on 2 Dec... The orchestrator approves these bytes: you may merge") --
+customer-facing (a colour literal, a manifest colour, a padding expression, a toggle's behaviour),
+but explicitly pre-approved for merge in the spec body itself; no schema/migration change; no
+cross-repo DTO/wire-shape change (paleta-personal.css's own token values, selectors and
+declarations are byte-identical to 67e01cb -- only its sha256 changed, because its comment did,
+and that sha256-bump-on-comment-only-change path is exactly what ruling 0 both anticipates and
+approves).
+
+Open follow-ups: none new from this slice.
