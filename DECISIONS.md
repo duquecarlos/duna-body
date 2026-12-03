@@ -40755,3 +40755,83 @@ Open follow-ups, found but out of this slice's `touches` and left unchanged:
   `#F4F2ED`.
 
 Merge sha: `0c1616d247b949ad37b518c3b24426c31212d167`.
+
+## BODY-PULL-TURNO-2 -- a shift day never starts later than its own shift allows (2026-12-02)
+
+Carlos, relayed verbatim by the Personal desk, 2 Dec night: "I hope that body time for
+synchronizing the data is already fixed from before 6, indeed before 5 for morning shift, Monday
+to Friday." Measured against BODY-PULL-TURNO-1's own `inicio_dia` (`a194d2b`, live): rule (a), the
+median wake over the last 56 days of the SAME shift kind, WON over rule (b), shift start minus 90
+minutes, whenever 3+ such days had a stored wake -- so a 06:00-shift day with a history of slightly
+later wakes could start as late as 06:00 itself, past the 05:00 the desk asked for. Rulings from
+ORCH-CARLOS-DELEGATES-TIER-1-1.
+
+**Ruling 1**: when `dia` has a shift with a `start_local`, `body/pull.py`'s `inicio_dia` no longer
+treats rule (b) (shift start minus `INICIO_DIA_ANTES_TURNO_MIN`, 90 minutes) as only rule (a)'s
+fallback -- it is now a CEILING, and the result is the EARLIER of rule (a) (the same-kind median
+wake, when it qualifies) and rule (b). A shift with no `start_local` keeps the old behaviour: rule
+(b) never applies, and rule (a) alone (when it qualifies) is the whole answer. A day with no shift
+keeps rules (c)/(d) unchanged.
+
+**Ruling 2**: a new `INICIO_DIA_ANTELACION_MIN` (15 minutes) moves rule (a)'s and rule (c)'s own
+median wake 15 minutes EARLIER, through a new `_adelantar` helper, before the ceiling comparison
+(ruling 1) and the clamp -- so the sweep's first try sits just before the person usually wakes, not
+exactly at it; the night-pending window (BODY-PULL-TURNO-1 ruling 2) covers the rest if the watch
+has not synced yet.
+
+**Ruling 3, unchanged**: the clamp (`INICIO_DIA_HORA_MIN` 03:00, `INICIO_DIA_HORA_MAX` 06:00) and
+the quiet window's 23:00 start are untouched. `inicio_dia`'s docstring now states the new order
+(a/b compared, then c, then d, then the clamp) exactly.
+
+**Tests** (`tests/test_pull_turno.py`, invented data only, `tests/_isolate.py` first): four new
+shift-ceiling cases -- a 06:00 shift day with a 04:40 same-kind median -> 04:25 (the 15-minute-
+earlier median, never later than the 04:30 ceiling); a 05:20 median on the same shift -> 04:30 (the
+ceiling wins); a 14:00 shift with a 06:30 median -> clamped to 06:00 (the 12:30 ceiling never
+bites); a 22:00 shift with a 07:30 median -> 06:00 (the 20:30 ceiling never bites either; the wake
+rule and the clamp decide) -- plus a second no-shift plain-median case (05:10 -> 04:55). Two
+PULL-TURNO-1 assertions pinned the OLD order and were updated: `test_three_or_more_same_kind_
+days_use_their_own_median_wake` (a same-kind median with no shift `start_local`, so no ceiling
+applies -- 04:10 -> 03:55, the 15-minute lead alone) and `test_no_shift_today_falls_to_the_plain_
+wake_history` (05:00 -> 04:45, the same lead on rule (c)). `tests/test_sync_vivo_timer.py` needed
+no change: every call there mocks `inicio_dia` directly or drives it only through `_en_horas_
+quietas`/`_sweep_urgente`, never through a real wake history, so none of its assertions pin the
+rule order this slice changed.
+
+**Gate, partial on one pre-existing slow test, scoped-verified instead** (same test, same method,
+as BODY-PULL-TURNO-1 and BODY-PALETA-COMPARTIDA-1 before it): `tests/test_guardia_parches.py::
+PatchTargetGuardTest::test_every_body_patch_targets_the_owning_module` again could not run to
+completion in this harness (ran past both the 600s foreground cap and the harness's own 600s
+backgrounded-task limit, from a ~20-25 minute own-measured runtime). Scoped verification: this
+slice's diff adds zero new `mock.patch` targets anywhere in `tests/` (`body/pull.py` gained two new
+top-level names, `INICIO_DIA_ANTELACION_MIN` and `_adelantar`, neither patched nor re-imported by
+name anywhere in the repository), so the guard's two checks (`defined_at_top_level`, `reimporters_
+of`) have nothing of this slice's own to flag. The module's other 7 tests ran to completion and
+passed (26.8s).
+
+**Gate**, full except for the one test above, `.venv/Scripts/python.exe -m unittest discover tests
+-t .`, run in 33 foreground chunks covering every one of the 277 test modules in `tests/` exactly
+once. 6,664 tests observed, 4 failures -- all pre-existing and unrelated to this slice's `touches:`,
+confirmed by checking out the base commit (`67e01cb5`) in detached HEAD and reproducing each there
+in isolation: `tests/test_mcp_visible.py::HoyLineaTest::test_english_wording`, `::test_one_pending_
+proposal_singular_wording_and_link`, `::test_two_pending_proposals_plural_wording_and_newest_link`,
+and `tests/test_vence.py::CadaHechoUnaVezTest::test_each_fact_shown_exactly_once` -- all four expect
+"Tu asistente tiene una propuesta esperando"/"Your assistant has a proposal waiting" to appear in
+Hoy's "Por vencer" strip for an mcp-origin proposal and do not find it; none of the four touch
+`body/pull.py`, shifts or `inicio_dia`. Named below as an open follow-up, out of this slice's
+`touches:`.
+
+Approved under merge policy A (no schema/migration change; no customer-facing bytes -- `inicio_dia`
+is an internal scheduling function, never rendered to Carlos; no cross-repo contract change; no
+password, token or health figure touched).
+
+Merged `--no-ff` into `main`; tree identity proven (merge tree == branch tree, diff empty) before
+the merge sha below, so the gate above carries forward without a second full run. Branch deleted.
+
+Open follow-ups:
+- `tests/test_mcp_visible.py::HoyLineaTest` (3 tests) and `tests/test_vence.py::
+  CadaHechoUnaVezTest::test_each_fact_shown_exactly_once` are red on `main` as of this slice's base
+  commit (`67e01cb5`), unrelated to shifts/`inicio_dia`/`body/pull.py` -- the "Por vencer" strip
+  never shows the mcp-proposal wording (BODY-HOY-LO-QUE-VENCE-1.W ruling 4) that these four tests
+  expect. Out of this slice's `touches:`.
+
+Merge sha: `6ea8661598d286fd18f7c8825d0b8bff333064e6`.
