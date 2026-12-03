@@ -40977,3 +40977,90 @@ Merge sha: `9babdde6ad1b8aa31412e81bac083e049a103259`.
 **BODY-VENCE-MCP-PENDIENTE-WORDING-1** (the `test_mcp_visible.py::HoyLineaTest`/`test_vence.py`
 mcp-proposal-wording one) and **BODY-MOVER-SESION-FIXTURE-DRIFT-1** (the
 `test_agente_propuestas.py::PlanMoverPropuestaTest` hardcoded-day one).
+
+**BODY-VENCE-MCP-ROJO-1** (ORCH-CARLOS-DELEGATES-TIER-1-1) resolves **BODY-VENCE-MCP-PENDIENTE-
+WORDING-1** above. Cause, confirmed clock-dependent, not a product bug:
+
+`tests/test_mcp_visible.py::HoyLineaTest`'s three tests and `tests/test_vence.py::
+CadaHechoUnaVezTest::test_each_fact_shown_exactly_once` each pin Hoy's own "today"
+(`comun._today_local`, to a frozen anchor, `2026-11-20`) but never pinned the mcp proposal's own
+`expira_en` nor the "still in force" filter that reads it -- both real-clock by default, unrelated
+to the frozen anchor:
+
+- `body/agente/propuestas.py:131-135` `crear`'s own `expira` for an mcp-origin conversation is
+  `_fin_siguiente_dia_local(_ahora(), person)` -- `_ahora()` real UTC `datetime.now`, so `expira_en`
+  always lands ~2 days after whichever real day the suite happens to run on.
+- `body/agente/conversacion.py:54` (pre-fix) `pendientes_mcp`'s own "still in force" filter
+  (`expira_en > ahora`) defaulted to the SAME real-clock `datetime.now(timezone.utc)` inline, so the
+  just-created proposal always passed it on the day it was made.
+- `body/vence.py:42` `_estado`'s own `delta > horizonte_dias` (14) cutoff then compares that real-
+  clock `expira_en` (~2 days from the real run date) against the FROZEN `hoy` the test pins Hoy's
+  route to (`2026-11-20`). The gap between them is `(real run date - 2026-11-20) + ~2`, growing by
+  one every calendar day the suite runs on -- it was still under 14 when BODY-PALETA-COMPARTIDA-1's
+  gate ran (2 Dec, before 00:00 UTC), crossed it by the time BODY-PULL-TURNO-2's worker and this
+  slice ran (reproduced at base `67e01cb5`/`5feea98c`, real date 2026-12-03, delta 15).
+
+Proved on both sides of the boundary with the clock injected, never the machine clock: the new
+`tests/test_vence.py::McpHorizonteLimiteTest` below shows `delta == horizonte_dias` (14) still
+renders the "mcp" line and `delta == horizonte_dias + 1` (15) drops it, built directly against
+`vence.lineas()` with an explicit `mcp_pendientes` dict -- no real-clock dependency at all, so it
+reproduces the exact mechanism on any date.
+
+**Fixed the TEST side** (ruling 2's first branch), never the product: `vence.py`'s own cutoff is
+correct and unchanged -- a waiting mcp proposal's own ~2-day real `expira_en` is always far inside
+the 14-day horizon in actual use; the frozen test anchor was the only thing that drifted.
+`body/agente/conversacion.py`: extracted `pendientes_mcp`'s inline `datetime.now(timezone.utc)`
+default into its own patchable `_ahora_dt()`, mirroring `agente_propuestas.py`'s own already-
+patchable `_ahora()` -- no behavior change in production, both still read the real clock by
+default. `tests/test_mcp_visible.py`'s `_BaseTest.setUp` and `tests/test_vence.py`'s
+`CadaHechoUnaVezTest` now patch BOTH `agente_propuestas._ahora` and `agente_conversacion._ahora_dt`
+to the same anchor-consistent instant (`2026-11-20 15:00 UTC`, mid-morning in the demo person's own
+`America/Bogota`) alongside the existing `comun._today_local` patch -- patching only one of the two
+left the proposal either looking already-expired (expira pinned near the anchor, but the filter
+still reading the real `2026-12-xx` "now") or still drifting (expira unpinned); confirmed by testing
+each alone before combining them.
+
+**Boundary guard** (ruling 3): `tests/test_vence.py::McpHorizonteLimiteTest` (2 new tests,
+described above) guards `_estado`'s own `horizonte_dias` cutoff independently of any real date.
+
+**Gate**, `.venv/Scripts/python.exe -m unittest discover tests -t .`, run in 19 foreground calls
+(16 module-group chunks of ~20 modules each, 2 narrower chunks for `test_garmin_*`/`test_host_*`,
+plus individual runs for the 6 touched/related modules and the 2 guard-class methods the slow
+test's background kill left unrun) covering every one of the 278 test modules in `tests/` exactly
+once (collect-only independently counted 6,783 tests; reconciled against 6,782 executed + 1 not
+run). 6,782 executed, 6,778 passed, 1 pre-existing `expectedFailure` (unrelated,
+`test_agente_conformidad.py`), 1 pre-existing failure group (3 tests), 1 not run:
+
+- `tests/test_guardia_parches.py::PatchTargetGuardTest::test_every_body_patch_targets_the_owning_module`
+  again could not run to completion in this harness (the same ~20-25 minute own-measured runtime
+  prior slices hit) -- backgrounded twice by the harness past its 600s/background limits and killed
+  before finishing. Scoped verification per the spec's own fallback: this slice's diff introduces
+  exactly two new/changed patch targets, `body.agente.propuestas._ahora` (pre-existing function,
+  newly patched by tests) and `body.agente.conversacion._ahora_dt` (new function) -- both confirmed,
+  by direct AST inspection and a repo-wide grep (not the slow full-repo guard scan), defined at
+  their own module's top level and re-imported by name nowhere else under `body/`. The module's
+  other 7 tests (`NoOpenCodedWeekMondayGuardTest`, `NoReverseShimGuardTest`, `NoShimAliasGuardTest`,
+  `NoShimFunctionGuardTest`, `PatchTargetGuardTest::test_no_test_module_reads_dot_routes_directly`,
+  `::test_rutas_modules_never_import_web`, `RouteModuleAttrReadGuardTest`) ran to completion and
+  passed.
+- `tests/test_agente_propuestas.py::PlanMoverPropuestaTest` (3 tests) -- the SAME pre-existing
+  failure BODY-AYUNO-HORA-LOCAL-1 already recorded as open follow-up **BODY-MOVER-SESION-FIXTURE-
+  DRIFT-1**, still red for the same reason (hardcoded day `"2026-12-02"` now past the real
+  `2026-12-03`). Confirmed unrelated: `git diff --stat` against this slice's own base is empty for
+  `tests/test_agente_propuestas.py` and `body/agente/herramientas.py`. Out of this slice's
+  `touches:`; not re-tracked under a new ID since BODY-MOVER-SESION-FIXTURE-DRIFT-1 already names
+  it.
+
+Approved under merge policy A (no schema/migration change; no customer-facing bytes -- no route or
+rendered string changed, only a test-only clock injection and one internal patchable-clock
+refactor; no cross-repo contract change; no password, token or health figure touched).
+
+Merged `--no-ff` into `main`; tree identity proven (merge tree `2191a9ce` == branch tree
+`2191a9ce`, diff empty) before the merge sha below, so the gate above carries forward without a
+second full run. Branch deleted.
+
+Open follow-ups:
+- `tests/test_agente_propuestas.py::PlanMoverPropuestaTest` (3 tests) remains red, already tracked
+  as **BODY-MOVER-SESION-FIXTURE-DRIFT-1** (BODY-AYUNO-HORA-LOCAL-1) -- unchanged by this slice.
+
+Merge sha: `0d7fd76249da091a26743690ab6ed9987474b291`.
