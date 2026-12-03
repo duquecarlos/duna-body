@@ -301,6 +301,13 @@ INICIO_DIA_VENTANA_DESPERTAR_DIAS = 28
 # -- falls through to ruling 1d (QUIETA_HASTA_HORA, today's fixed 06:00).
 INICIO_DIA_MIN_DIAS_DESPERTAR = 5
 
+# BODY-PULL-TURNO-2 ruling 2: rulings 1a's and 1c's own median wake are each moved this many
+# minutes EARLIER before the shift-ceiling comparison (ruling 1 below) and the clamp -- so the
+# sweep's first try sits just before the person usually wakes, not exactly at it, and the
+# night-pending window (BODY-PULL-TURNO-1 ruling 2, every tick until the night lands) covers the
+# rest if the watch has not synced yet.
+INICIO_DIA_ANTELACION_MIN = 15
+
 # Ruling 1's clamp: `inicio_dia` is never earlier than this, however early the history or a
 # shift's own start says -- a bound against one mis-logged shift or an outlier wake pulling the
 # sweep into the middle of the night.
@@ -842,21 +849,34 @@ def _mediana_hora_del_dia(horas_iso: list[str]) -> dtime:
     return dtime((m // 60) % 24, m % 60)
 
 
+def _adelantar(hora: dtime) -> dtime:
+    """BODY-PULL-TURNO-2 ruling 2: `hora` moved INICIO_DIA_ANTELACION_MIN minutes earlier --
+    minutes-of-day arithmetic, never calendar arithmetic, since every wake `inicio_dia` ever
+    passes here sits well clear of midnight."""
+    m = (hora.hour * 60 + hora.minute - INICIO_DIA_ANTELACION_MIN) % (24 * 60)
+    return dtime(m // 60, m % 60)
+
+
 def inicio_dia(conn, person_id: int, dia: str) -> dtime:
-    """BODY-PULL-TURNO-1 ruling 1: the local clock time the daytime sweep (and the on-demand
-    trigger) may start trying this person on `dia` (an ISO date, this person's own local day) --
-    replacing the fixed 06:00 end of the overnight quiet window with a wake time this person's
-    own data predicts, so a morning-shift day is never made to wait for a 06:00 that is hours
-    after he is already up. Checked in this order, the first with enough history wins:
+    """BODY-PULL-TURNO-1 ruling 1, amended by BODY-PULL-TURNO-2 rulings 1-2: the local clock time
+    the daytime sweep (and the on-demand trigger) may start trying this person on `dia` (an ISO
+    date, this person's own local day) -- replacing the fixed 06:00 end of the overnight quiet
+    window with a wake time this person's own data predicts, so a morning-shift day is never made
+    to wait for a 06:00 that is hours after he is already up. Checked in this order:
 
       a. the median wake over the last INICIO_DIA_VENTANA_TURNO_DIAS days of the SAME shift kind
          as `dia` (the shift row whose day is `dia`), when there are at least
-         INICIO_DIA_MIN_DIAS_TURNO such days with a stored wake;
-      b. else, when `dia` has a shift with a start_local: that start minus
-         INICIO_DIA_ANTES_TURNO_MIN minutes;
-      c. else, the person's own plain median wake over the last
-         INICIO_DIA_VENTANA_DESPERTAR_DIAS days, when at least INICIO_DIA_MIN_DIAS_DESPERTAR of
-         them have one;
+         INICIO_DIA_MIN_DIAS_TURNO such days with a stored wake, moved INICIO_DIA_ANTELACION_MIN
+         minutes earlier (ruling 2);
+      b. when `dia` has a shift with a start_local: that start minus INICIO_DIA_ANTES_TURNO_MIN
+         minutes. BODY-PULL-TURNO-2 ruling 1: a shift's start_local makes this a CEILING, not only
+         a's fallback -- the result is the EARLIER of a (when it qualifies) and b, so a shift day
+         never starts later than its own shift allows. A shift with no start_local keeps the old
+         behaviour: b never applies, and a (when it qualifies) is the whole answer;
+      c. else -- no shift at all, or a shift with no start_local and a not qualifying -- the
+         person's own plain median wake over the last INICIO_DIA_VENTANA_DESPERTAR_DIAS days, when
+         at least INICIO_DIA_MIN_DIAS_DESPERTAR of them have one, also moved
+         INICIO_DIA_ANTELACION_MIN minutes earlier (ruling 2);
       d. else INICIO_DIA_HORA_MAX (today's fixed 06:00).
 
     Then clamped to [INICIO_DIA_HORA_MIN, INICIO_DIA_HORA_MAX] -- this only ever starts EARLIER
@@ -868,14 +888,15 @@ def inicio_dia(conn, person_id: int, dia: str) -> dtime:
     if turno is not None:
         despertares = _despertares_turno(conn, person_id, turno["kind"], dia, INICIO_DIA_VENTANA_TURNO_DIAS)
         if len(despertares) >= INICIO_DIA_MIN_DIAS_TURNO:
-            hora = _mediana_hora_del_dia(despertares)
-        elif turno["start_local"] is not None:
+            hora = _adelantar(_mediana_hora_del_dia(despertares))
+        if turno["start_local"] is not None:
             antes = datetime.fromisoformat(turno["start_local"]) - timedelta(minutes=INICIO_DIA_ANTES_TURNO_MIN)
-            hora = dtime(antes.hour, antes.minute)
+            techo = dtime(antes.hour, antes.minute)
+            hora = techo if hora is None else min(hora, techo)
     if hora is None:
         generales = _despertares_generales(conn, person_id, dia, INICIO_DIA_VENTANA_DESPERTAR_DIAS)
         if len(generales) >= INICIO_DIA_MIN_DIAS_DESPERTAR:
-            hora = _mediana_hora_del_dia(generales)
+            hora = _adelantar(_mediana_hora_del_dia(generales))
     if hora is None:
         hora = INICIO_DIA_HORA_MAX
     if hora < INICIO_DIA_HORA_MIN:
