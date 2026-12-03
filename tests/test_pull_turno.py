@@ -79,13 +79,15 @@ class InicioDiaTest(unittest.TestCase):
 
     def test_three_or_more_same_kind_days_use_their_own_median_wake(self):
         """Ruling 4's own case: a person waking at 04:10 on 3+ morning-shift days -- the next
-        morning-shift day starts at that same 04:10, not the fixed 06:00."""
+        morning-shift day starts 15 minutes ahead of that same 04:10 (BODY-PULL-TURNO-2 ruling 2),
+        not the fixed 06:00. Today's own shift has no start_local, so there is no shift ceiling
+        (BODY-PULL-TURNO-2 ruling 1) to compare against."""
         for day in ("2026-11-11", "2026-11-18", "2026-11-25"):
             _shift(self.conn, 1, day, "morning")
             _sleep(self.conn, 1, day, f"{day}T04:10:00")
         _shift(self.conn, 1, "2026-12-02", "morning")
         self.conn.commit()
-        self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(4, 10))
+        self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(3, 55))
 
     def test_fewer_than_three_same_kind_days_falls_through_to_the_shift_start(self):
         for day in ("2026-11-18", "2026-11-25"):
@@ -112,16 +114,67 @@ class InicioDiaTest(unittest.TestCase):
         self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(3, 0))
 
     def test_no_shift_today_falls_to_the_plain_wake_history(self):
+        """BODY-PULL-TURNO-2 ruling 2: the plain median wake (rule c) is also moved 15 minutes
+        earlier -- 05:00 becomes 04:45."""
         for i in range(5):
             day = (datetime(2026, 11, 20) + timedelta(i)).date().isoformat()
             _sleep(self.conn, 1, day, f"{day}T05:00:00")
         self.conn.commit()
-        self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(5, 0))
+        self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(4, 45))
+
+    def test_no_shift_plain_median_0510_leads_by_15_minutes(self):
+        for i in range(5):
+            day = (datetime(2026, 11, 20) + timedelta(i)).date().isoformat()
+            _sleep(self.conn, 1, day, f"{day}T05:10:00")
+        self.conn.commit()
+        self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(4, 55))
 
     def test_fewer_than_five_plain_wakes_and_no_shift_is_the_fixed_0600(self):
         for i in range(4):
             day = (datetime(2026, 11, 20) + timedelta(i)).date().isoformat()
             _sleep(self.conn, 1, day, f"{day}T05:00:00")
+        self.conn.commit()
+        self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(6, 0))
+
+    def test_shift_ceiling_yields_to_an_earlier_median_wake(self):
+        """BODY-PULL-TURNO-2 ruling 1: a 06:00 shift day whose same-kind median wake is 04:40 --
+        the median (moved 15 min earlier to 04:25, ruling 2) is earlier than the shift ceiling
+        (06:00 - 90min = 04:30), so the median wins and the result is never later than 04:30."""
+        for day in ("2026-11-11", "2026-11-18", "2026-11-25"):
+            _shift(self.conn, 1, day, "morning")
+            _sleep(self.conn, 1, day, f"{day}T04:40:00")
+        _shift(self.conn, 1, "2026-12-02", "morning", "2026-12-02T06:00:00")
+        self.conn.commit()
+        self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(4, 25))
+
+    def test_shift_ceiling_wins_over_a_later_median_wake(self):
+        """Same 06:00 shift, but a same-kind median wake of 05:20 (moved to 05:05) is LATER than
+        the shift ceiling (04:30) -- the ceiling wins."""
+        for day in ("2026-11-11", "2026-11-18", "2026-11-25"):
+            _shift(self.conn, 1, day, "morning")
+            _sleep(self.conn, 1, day, f"{day}T05:20:00")
+        _shift(self.conn, 1, "2026-12-02", "morning", "2026-12-02T06:00:00")
+        self.conn.commit()
+        self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(4, 30))
+
+    def test_a_late_shift_with_an_early_median_wake_still_clamps_to_0600(self):
+        """A 14:00 shift day whose same-kind median wake is 06:30 (moved to 06:15) -- the shift
+        ceiling (14:00 - 90min = 12:30) never bites, and the clamp caps the result at 06:00."""
+        for day in ("2026-11-11", "2026-11-18", "2026-11-25"):
+            _shift(self.conn, 1, day, "afternoon")
+            _sleep(self.conn, 1, day, f"{day}T06:30:00")
+        _shift(self.conn, 1, "2026-12-02", "afternoon", "2026-12-02T14:00:00")
+        self.conn.commit()
+        self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(6, 0))
+
+    def test_a_night_shift_with_a_late_median_wake_clamps_to_0600(self):
+        """A 22:00 shift day whose same-kind median wake is 07:30 (moved to 07:15) -- the shift
+        ceiling (22:00 - 90min = 20:30) never bites either; the wake rule and then the clamp
+        decide, landing at 06:00."""
+        for day in ("2026-11-11", "2026-11-18", "2026-11-25"):
+            _shift(self.conn, 1, day, "night")
+            _sleep(self.conn, 1, day, f"{day}T07:30:00")
+        _shift(self.conn, 1, "2026-12-02", "night", "2026-12-02T22:00:00")
         self.conn.commit()
         self.assertEqual(pull.inicio_dia(self.conn, 1, "2026-12-02"), pull.dtime(6, 0))
 
