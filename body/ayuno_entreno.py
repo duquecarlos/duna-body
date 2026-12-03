@@ -12,6 +12,10 @@ pool's own earliest day (minus `_MARGEN_DIAS`, so a meal logged the evening befo
 still read), and every session's own hours are then resolved in Python against that one list
 (`_horas_desde_lista`).
 
+BODY-AYUNO-HORA-LOCAL-1: every comparison here is against `fechas.instante_local`'s own parsed
+INSTANT, never a raw `ts_local`/`start_local` string -- see MODELO's own comment for why a plain
+string comparison was wrong from the start.
+
 Neither `body/entreno_sesion.py` nor `body/esfuerzo_sesion.py` is in this slice's `touches`, so the
 few lines of theirs this module's own `comparar` needs (the batched activity_detail read
 `esfuerzo_sesion.historial` already does, `entreno_sesion.sesiones_anteriores`'s own pool) are read
@@ -25,9 +29,13 @@ import json
 import statistics
 from datetime import date, datetime, timedelta
 
-from . import db, entreno_sesion, esfuerzo_sesion, garmin_adapter
+from . import db, entreno_sesion, esfuerzo_sesion, fechas, garmin_adapter
 
-MODELO = {"version": "ayuno-entreno-v1", "umbral_horas": 8, "ventana_busqueda_horas": 36}
+# v2 (BODY-AYUNO-HORA-LOCAL-1): v1 compared `ingesta.ts_local` ("<day>T<hh:mm:ss>") against a
+# session's own `start_local` ("<day> <hh:mm:ss>", Garmin's own spelling) AS STRINGS -- in ASCII 'T'
+# (0x54) sorts after ' ' (0x20), so every same-day meal compared as "after" the session and only
+# earlier days' meals were ever seen. Every bucket this model ever drew is affected.
+MODELO = {"version": "ayuno-entreno-v2", "umbral_horas": 8, "ventana_busqueda_horas": 36}
 
 # 36h back from a session that started at or just after local midnight reaches 1.5 calendar days
 # earlier -- 2 full days of margin on the meal read's own lower bound covers that regardless of
@@ -43,43 +51,45 @@ HISTORIAL_MIN = entreno_sesion.HISTORIAL_MIN
 _BUCKETS = ("en_ayunas", "alimentado")
 
 
-def _sin_offset(ts: str) -> datetime:
-    """The same naive reading ventana_comida.py's own `_sin_offset` gives `ingesta.ts_local` --
-    duplicated rather than imported (ventana_comida.py is not in this slice's `touches`)."""
-    dt = datetime.fromisoformat(ts)
-    return dt.replace(tzinfo=None) if dt.tzinfo is not None else dt
-
-
-def _horas_o_none(inicio_local: str, ultima_comida: str | None) -> float | None:
-    if ultima_comida is None:
+def _horas_o_none(inicio_dt: datetime, ultima_dt: datetime | None) -> float | None:
+    if ultima_dt is None:
         return None
-    horas = (_sin_offset(inicio_local) - _sin_offset(ultima_comida)).total_seconds() / 3600
+    horas = (inicio_dt - ultima_dt).total_seconds() / 3600
     return None if horas > MODELO["ventana_busqueda_horas"] else horas
 
 
 def horas_desde_comida(conn, person_id: int, inicio_local: str) -> float | None:
     """Hours from the person's own last `ingesta.ts_local` at or before `inicio_local` (a session's
-    own start, naive local time) to that start. None when no timed meal is recorded before it at
-    all, or when the nearest one sits beyond `MODELO['ventana_busqueda_horas']` -- beyond that
-    window Body does not know, which is never read as "fasted that long"."""
-    row = conn.execute(
-        "SELECT MAX(ts_local) AS ultima FROM ingesta WHERE person_id = ? AND ts_local IS NOT NULL "
-        "AND ts_local <= ?",
-        (person_id, inicio_local),
-    ).fetchone()
-    return _horas_o_none(inicio_local, row["ultima"] if row else None)
-
-
-def _horas_desde_lista(timestamps_asc: list[str], inicio_local: str) -> float | None:
-    """The same rule `horas_desde_comida` applies through SQL, against an already-loaded, ascending
-    list of this person's own meal timestamps -- `comparar`'s own one-read-for-the-whole-pool
-    guarantee. ISO "YYYY-MM-DDTHH:MM:SS" strings sort the same as the instants they name, so a plain
-    bisect finds the latest one at or before `inicio_local` with no parsing until the one hit is
-    resolved to hours."""
-    if not inicio_local:
+    own start, local time, in EITHER `ingesta`'s own "<day>T<hh:mm:ss>" spelling or a session's own
+    "<day> <hh:mm:ss>" one) to that start. None when `inicio_local` itself cannot be read, when no
+    timed meal is recorded before it at all, or when the nearest one sits beyond
+    `MODELO['ventana_busqueda_horas']` -- beyond that window Body does not know, which is never read
+    as "fasted that long". Compares INSTANTS (`fechas.instante_local`), never spellings -- v1's own
+    bug (see MODELO's own comment). Bounded to [`inicio_local`'s own day minus `_MARGEN_DIAS` ..
+    that same day], the same bound `comparar` already uses for its own meal read."""
+    inicio_dt = fechas.instante_local(inicio_local)
+    if inicio_dt is None:
         return None
-    idx = bisect.bisect_right(timestamps_asc, inicio_local) - 1
-    return _horas_o_none(inicio_local, timestamps_asc[idx] if idx >= 0 else None)
+    desde = (inicio_dt.date() - timedelta(_MARGEN_DIAS)).isoformat()
+    hasta = inicio_dt.date().isoformat()
+    filas = conn.execute(
+        "SELECT ts_local FROM ingesta WHERE person_id = ? AND ts_local IS NOT NULL AND day BETWEEN "
+        "? AND ?",
+        (person_id, desde, hasta),
+    ).fetchall()
+    candidatos = [dt for dt in (fechas.instante_local(f["ts_local"]) for f in filas)
+                  if dt is not None and dt <= inicio_dt]
+    return _horas_o_none(inicio_dt, max(candidatos) if candidatos else None)
+
+
+def _horas_desde_lista(instantes_asc: list[datetime], inicio_dt: datetime | None) -> float | None:
+    """The same rule `horas_desde_comida` applies, against an already-normalized, ascending list of
+    this person's own meal INSTANTS -- `comparar`'s own one-read-for-the-whole-pool guarantee.
+    `inicio_dt` is None when the session's own `start_local` could not be read."""
+    if inicio_dt is None:
+        return None
+    idx = bisect.bisect_right(instantes_asc, inicio_dt) - 1
+    return _horas_o_none(inicio_dt, instantes_asc[idx] if idx >= 0 else None)
 
 
 def _nombre_bucket(horas: float | None) -> str | None:
@@ -180,11 +190,13 @@ def comparar(conn, person_id: int, sesion: dict) -> dict | None:
         "AND ? ORDER BY ts_local",
         (person_id, desde, hasta),
     ).fetchall()
-    timestamps = sorted(r["ts_local"] for r in filas_comida)
+    instantes = sorted(dt for dt in (fechas.instante_local(r["ts_local"]) for r in filas_comida)
+                        if dt is not None)
 
     buckets: dict[str, list] = {n: [] for n in _BUCKETS}
     for f in pool:
-        nombre = _nombre_bucket(_horas_desde_lista(timestamps, f["start_local"]))
+        inicio_dt = fechas.instante_local(f["start_local"])
+        nombre = _nombre_bucket(_horas_desde_lista(instantes, inicio_dt))
         if nombre:
             buckets[nombre].append(f)
 
@@ -236,12 +248,13 @@ def comparar_tendencias(conn, person_id: int, desde: str | None, hasta: str | No
         "AND ? ORDER BY ts_local",
         (person_id, desde_comida, max(dias)),
     ).fetchall()
-    timestamps = sorted(r["ts_local"] for r in filas_comida)
+    instantes = sorted(dt for dt in (fechas.instante_local(r["ts_local"]) for r in filas_comida)
+                        if dt is not None)
 
     horas_todas: list[float] = []
     grupos: dict = {}
     for f in filas:
-        horas = _horas_desde_lista(timestamps, f["start_local"])
+        horas = _horas_desde_lista(instantes, fechas.instante_local(f["start_local"]))
         if horas is not None:
             horas_todas.append(horas)
         clave = (f["type"], entreno_sesion._normaliza_nombre(f["name"])) \

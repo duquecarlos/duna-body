@@ -14,6 +14,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+from . import fechas
+
 
 @dataclass
 class Ventana:
@@ -39,7 +41,11 @@ def _sin_offset(ts: str) -> datetime:
     `_sin_offset` gives `sleep_session`/`moment` timestamps. `ingesta.ts_local` is written the
     same way (body/agente/herramientas.py's `_hora_a_ts_local`: "{day}T{hora}:00", no UTC offset),
     so comparing two of them as naive datetimes is the honest reading, never a timezone
-    conversion."""
+    conversion. Used only where every value compared is this SAME `ingesta.ts_local` spelling
+    (`ventana`, `ayuno_previo`) -- `comida_a_sueno` and `ayuno_ahora` compare it against a
+    DIFFERENT spelling (`sleep_session.start_local`, or `now_local`'s own isoformat) and use
+    `fechas.instante_local` instead (BODY-AYUNO-HORA-LOCAL-1 ruling 2: one normalizer, never
+    raised on a value that cannot be read)."""
     dt = datetime.fromisoformat(ts)
     return dt.replace(tzinfo=None) if dt.tzinfo is not None else dt
 
@@ -100,7 +106,9 @@ def comida_a_sueno(conn, person_id: int, day: str) -> Ayuno | None:
     """The gap from `day`'s last timed meal to the START of that night's sleep -- the "3-4 hours
     after eating" check Carlos is watching this week, a read, never a verdict. `sleep_session`
     files a night under its WAKE day (body/db.py's save_day, see body/despertar.py's own comment),
-    so that night's row sits at day+1 -- only when both exist."""
+    so that night's row sits at day+1 -- only when both exist. Compares `fechas.instante_local`
+    INSTANTS (`sleep_session.start_local` and `ingesta.ts_local` are two different spellings),
+    never raised when either cannot be read."""
     v = ventana(conn, person_id, day)
     if v is None or v.ultima is None:
         return None
@@ -111,20 +119,27 @@ def comida_a_sueno(conn, person_id: int, day: str) -> Ayuno | None:
     ).fetchone()
     if row is None or row["start_local"] is None:
         return None
-    horas = (_sin_offset(row["start_local"]) - _sin_offset(v.ultima)).total_seconds() / 3600
+    sueno_dt = fechas.instante_local(row["start_local"])
+    comida_dt = fechas.instante_local(v.ultima)
+    if sueno_dt is None or comida_dt is None:
+        return None
+    horas = (sueno_dt - comida_dt).total_seconds() / 3600
     return Ayuno(horas=horas, desde=v.ultima, hasta=row["start_local"])
 
 
 def ayuno_ahora(conn, person_id: int, now_local: datetime) -> float | None:
     """Hours since the person's own last timed meal, as of `now_local` (naive, their own zone) --
     whichever day it fell on, for Hoy's "fasting now". None when no timed meal at or before
-    `now_local` exists."""
+    `now_local` exists, or when the candidate `ts_local` the SQL `MAX` picked cannot actually be
+    read (BODY-AYUNO-HORA-LOCAL-1 ruling 2: skipped, never raised, on the old nested
+    "<day>T<day>T..." spelling a handful of applied meals carry)."""
     ahora_iso = now_local.isoformat()
     row = conn.execute(
         "SELECT MAX(ts_local) AS ultima FROM ingesta "
         "WHERE person_id = ? AND ts_local IS NOT NULL AND ts_local <= ?",
         (person_id, ahora_iso),
     ).fetchone()
-    if row is None or row["ultima"] is None:
+    ultima_dt = fechas.instante_local(row["ultima"]) if row else None
+    if ultima_dt is None:
         return None
-    return (now_local - _sin_offset(row["ultima"])).total_seconds() / 3600
+    return (now_local - ultima_dt).total_seconds() / 3600

@@ -106,6 +106,61 @@ class HorasDesdeComidaTest(unittest.TestCase):
         conn.commit()
         self.assertIsNone(ayuno_entreno.horas_desde_comida(conn, PERSON_A, "2026-03-10T07:00:00"))
 
+    def test_space_spelled_session_start_sees_a_same_day_meal(self):
+        """BODY-AYUNO-HORA-LOCAL-1: a session's own `start_local` is Garmin's own spelling,
+        "<day> <hh:mm:ss>" with a SPACE -- v1 compared it as a string against `ingesta.ts_local`'s
+        own "<day>T<hh:mm:ss>" spelling, and in ASCII 'T' sorts after ' ', so this same-day midday
+        meal always compared as "after" the session start and was invisible to v1."""
+        conn = _mkconn(self)
+        _meal(conn, PERSON_A, "2026-03-09", "2026-03-09T20:00:00")  # the evening before
+        _meal(conn, PERSON_A, "2026-03-10", "2026-03-10T12:00:00")  # the same day, before the session
+        conn.commit()
+        horas = ayuno_entreno.horas_desde_comida(conn, PERSON_A, "2026-03-10 17:00:00")
+        self.assertAlmostEqual(horas, 5.0)
+
+    def test_offset_spelled_meal_still_compares_correctly(self):
+        conn = _mkconn(self)
+        _meal(conn, PERSON_A, "2026-03-10", "2026-03-10T12:00:00-05:00")
+        conn.commit()
+        horas = ayuno_entreno.horas_desde_comida(conn, PERSON_A, "2026-03-10 17:00:00")
+        self.assertAlmostEqual(horas, 5.0)
+
+    def test_unparseable_ts_local_is_skipped_not_raised(self):
+        conn = _mkconn(self)
+        _meal(conn, PERSON_A, "2026-03-10", "2026-03-10T2026-03-10T12:00:00-05:00:00")
+        _meal(conn, PERSON_A, "2026-03-09", "2026-03-09T20:00:00")
+        conn.commit()
+        horas = ayuno_entreno.horas_desde_comida(conn, PERSON_A, "2026-03-10 17:00:00")
+        self.assertAlmostEqual(horas, 21.0)
+
+    def test_meal_after_a_space_spelled_session_start_is_still_ignored(self):
+        conn = _mkconn(self)
+        _meal(conn, PERSON_A, "2026-03-10", "2026-03-10T18:00:00")  # after the session start below
+        conn.commit()
+        self.assertIsNone(ayuno_entreno.horas_desde_comida(conn, PERSON_A, "2026-03-10 07:00:00"))
+
+    def test_t_spelled_start_with_space_spelled_meal_works_too(self):
+        conn = _mkconn(self)
+        _meal(conn, PERSON_A, "2026-03-09", "2026-03-09 20:00:00")
+        conn.commit()
+        horas = ayuno_entreno.horas_desde_comida(conn, PERSON_A, "2026-03-10T05:00:00")
+        self.assertAlmostEqual(horas, 9.0)
+
+    def test_afternoon_session_sees_the_midday_meal_not_the_previous_evening(self):
+        """The desk's own relay (2026-12-02): a session with four timed meals that same day read
+        as `en_ayunas`, about 22h since the PREVIOUS evening's meal -- the exact shape of the bug.
+        A session started in the afternoon, space-spelled; the same day carries a morning meal, a
+        midday meal with a UTC offset, and the evening before carries its own meal. The answer is
+        the hours since the midday meal, and it buckets `alimentado`."""
+        conn = _mkconn(self)
+        _meal(conn, PERSON_A, "2026-03-09", "2026-03-09T21:00:00")      # the evening before
+        _meal(conn, PERSON_A, "2026-03-10", "2026-03-10T07:00:00")      # that morning
+        _meal(conn, PERSON_A, "2026-03-10", "2026-03-10T12:00:00-05:00")  # midday, with an offset
+        conn.commit()
+        horas = ayuno_entreno.horas_desde_comida(conn, PERSON_A, "2026-03-10 16:00:00")
+        self.assertAlmostEqual(horas, 4.0)
+        self.assertLess(horas, ayuno_entreno.MODELO["umbral_horas"])
+
 
 # ---- comparar() -----------------------------------------------------------------------------------
 
@@ -206,6 +261,21 @@ class CompararTest(unittest.TestCase):
         a = _actividad(conn, PERSON_A, "2026-02-01", "hoy")
         self.assertIsNone(ayuno_entreno.comparar(conn, PERSON_A, a))
 
+    def test_pool_with_space_spelled_activity_starts_buckets_correctly(self):
+        """A session's own `start_local` is Garmin's own space-spelled timestamp in the real
+        database (garmin_adapter.py's `startTimeLocal`) -- `_seed_pool`'s own T-spelled fixture
+        never exercised that spelling at all."""
+        conn = _mkconn(self)
+        _activity(conn, PERSON_A, "ayunas-0", "2026-01-02", "2026-01-02 07:00:00")
+        _meal(conn, PERSON_A, "2026-01-01", "2026-01-01T22:00:00")
+        _activity(conn, PERSON_A, "alimentado-0", "2026-01-03", "2026-01-03 07:00:00")
+        _meal(conn, PERSON_A, "2026-01-03", "2026-01-03T05:00:00")
+        _activity(conn, PERSON_A, "hoy", "2026-02-01", "2026-02-01 07:00:00")
+        conn.commit()
+        a = _actividad(conn, PERSON_A, "2026-02-01", "hoy")
+        comp = ayuno_entreno.comparar(conn, PERSON_A, a)
+        self.assertEqual(comp["n"], {"en_ayunas": 1, "alimentado": 1})
+
     def test_one_meal_read_for_the_whole_pool(self):
         """ORCH-CARLOS-DELEGATES-TIER-1-1's own trap: the meal data behind an 8-session pool must
         still cost exactly one `ingesta` read, never one per historical session."""
@@ -268,6 +338,17 @@ class CompararTendenciasTest(unittest.TestCase):
         self.assertEqual(len(comp["tipos"]), 1)
         self.assertEqual(comp["tipos"][0]["n"], {"en_ayunas": 3, "alimentado": 3})
         self.assertEqual(comp["tipos"][0]["nombre"], "Baloncesto")
+
+    def test_offset_spelled_meal_still_buckets_correctly(self):
+        conn = _mkconn(self)
+        for i, day in enumerate(["2026-01-02", "2026-01-03", "2026-01-04"]):
+            dia_anterior = (date.fromisoformat(day) - timedelta(1)).isoformat()
+            _activity(conn, PERSON_A, f"ayunas-{i}", day, f"{day}T07:00:00")
+            _meal(conn, PERSON_A, dia_anterior, f"{dia_anterior}T22:00:00-05:00")
+        conn.commit()
+        comp = ayuno_entreno.comparar_tendencias(conn, PERSON_A, None, None)
+        self.assertIsNotNone(comp["ventana_horas"])
+        self.assertAlmostEqual(comp["ventana_horas"], 9.0)
 
     def test_fixed_cost_regardless_of_how_many_sessions_the_window_holds(self):
         conn = _mkconn(self)

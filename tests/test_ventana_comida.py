@@ -233,6 +233,24 @@ class AyunoAhoraTest(unittest.TestCase):
         conn = _mkconn(self)
         self.assertIsNone(ventana_comida.ayuno_ahora(conn, PERSON_A, datetime(2026, 3, 10, 10, 0, 0)))
 
+    def test_offset_spelled_meal_still_counts(self):
+        from datetime import datetime
+        conn = _mkconn(self)
+        _meal(conn, PERSON_A, "2026-03-10", "2026-03-10T08:00:00-05:00")
+        conn.commit()
+        horas = ventana_comida.ayuno_ahora(conn, PERSON_A, datetime(2026, 3, 10, 10, 0, 0))
+        self.assertAlmostEqual(horas, 2.0)
+
+    def test_unparseable_ts_local_is_skipped_not_raised(self):
+        """BODY-AYUNO-HORA-LOCAL-1 ruling 2: when the SQL `MAX` itself picks an unparseable row
+        (the old nested `<day>T<day>T...` spelling, a handful of applied meals carry), the read
+        returns None rather than raising -- it never crashes the page."""
+        from datetime import datetime
+        conn = _mkconn(self)
+        _meal(conn, PERSON_A, "2026-03-10", "2026-03-10T2026-03-10T09:00:00-05:00:00")
+        conn.commit()
+        self.assertIsNone(ventana_comida.ayuno_ahora(conn, PERSON_A, datetime(2026, 3, 10, 23, 30, 0)))
+
 
 # ---- never logged -------------------------------------------------------------------------------
 

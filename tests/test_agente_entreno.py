@@ -670,6 +670,27 @@ class LeerEntrenoAyunoTest(unittest.TestCase):
         self.assertAlmostEqual(ayuno["horas"], 8.0)
         self.assertEqual(ayuno["etiqueta"], "en_ayunas")
 
+    def test_afternoon_session_with_same_day_meals_reads_alimentado(self):
+        """BODY-AYUNO-HORA-LOCAL-1: a session's own `start_local` is Garmin's own space-spelled
+        timestamp ("2026-11-10 16:00:00"), never `_insert_activity`'s own "T"-spelled test fixture
+        -- the exact bug the desk's relay (2026-12-02) reported. Two timed meals that same day
+        (morning, midday with a UTC offset) plus one the evening before must still read
+        `alimentado`, off the midday meal, never `en_ayunas` off the evening-before one."""
+        self.conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, source) "
+            "VALUES (1, 'a9', '2026-11-10', '2026-11-10 16:00:00', 'strength_training', NULL, 'garmin')",
+        )
+        db.registrar_ingesta(self.conn, 1, "2026-11-09", "protein_g", 20.0, False, ts_local="2026-11-09T21:00:00")
+        db.registrar_ingesta(self.conn, 1, "2026-11-10", "protein_g", 20.0, False, ts_local="2026-11-10T07:00:00")
+        db.registrar_ingesta(self.conn, 1, "2026-11-10", "carbs_g", 30.0, False,
+                              ts_local="2026-11-10T12:00:00-05:00")
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-10"}, "completo")
+        sesion = next(s for s in out["sesiones"] if s["hora_inicio"] == "2026-11-10 16:00:00")
+        ayuno = sesion["ayuno"]
+        self.assertAlmostEqual(ayuno["horas"], 4.0)
+        self.assertEqual(ayuno["etiqueta"], "alimentado")
+
 
 class LeerHoySenalesTest(unittest.TestCase):
     """ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-PLAN-FASES-6) ruling 4: leer_hoy carries today's own
