@@ -6,7 +6,7 @@ import json
 import re
 import tempfile
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,7 +14,7 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from fastapi.testclient import TestClient
 
-from body import config, db, garmin_adapter, goals, identity, shift_import, web
+from body import config, db, fechas, garmin_adapter, goals, identity, shift_import, web
 from body.agente import bucle as agente_bucle
 from body.agente import cliente as agente_cliente
 from body.agente import conversacion as agente_conversacion
@@ -255,21 +255,30 @@ class AplicarEscribeTest(unittest.TestCase):
 class PlanMoverPropuestaTest(unittest.TestCase):
     """BODY-PLAN-MOVER-1 ruling 5: mover_sesion/cancelar_sesion/cambiar_sesion store nothing until
     applied, write through the real db.py writers on apply, refuse another person's plan row, and
-    undo restores the exact prior row."""
+    undo restores the exact prior row.
+
+    BODY-TESTS-RELOJ-1 ruling 1 (BODY-FUERZA-DESCANSOS-1 ruling 9): every date here is anchored to
+    `fechas.hoy_local` -- the same "today" `_mover_sesion`'s own `dia_d < hoy` check reads -- plus
+    fixed offsets, never a literal calendar date: `mover_sesion` neither takes nor needs an
+    injected clock (it compares the proposed day against the person's real local today), so the
+    test must move WITH that clock instead of pinning a day that eventually falls behind it."""
 
     def setUp(self):
         self.conn, self.orig = _reset_db()
         self.addCleanup(self.conn.close)
         self.addCleanup(lambda: setattr(config, "DB_PATH", self.orig))
+        anchor = fechas.hoy_local(db.person(self.conn, 1))
+        self.seed_day = (anchor + timedelta(days=1)).isoformat()
+        self.target_day = (anchor + timedelta(days=2)).isoformat()
 
     def test_mover_sesion_writes_nothing_until_applied_then_moves_in_place(self):
-        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        plan_id = _seed_plan_sesion(self.conn, 1, self.seed_day, "07:00", "Gimnasio")
         cid = _cid(self.conn)
         out = herramientas.ejecutar(self.conn, 1, "mover_sesion",
-                                    {"plan_id": plan_id, "day": "2026-12-02", "time": "08:00"}, "ninguno", cid)
+                                    {"plan_id": plan_id, "day": self.target_day, "time": "08:00"}, "ninguno", cid)
         self.assertEqual(out["estado"], "propuesta")
         fila = self.conn.execute("SELECT day, time FROM plan WHERE id = ?", (plan_id,)).fetchone()
-        self.assertEqual((fila["day"], fila["time"]), ("2026-12-01", "07:00"))
+        self.assertEqual((fila["day"], fila["time"]), (self.seed_day, "07:00"))
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM plan").fetchone()[0], 1)
 
         resultado = propuestas.aplicar(self.conn, 1, out["propuesta_id"])
@@ -277,46 +286,46 @@ class PlanMoverPropuestaTest(unittest.TestCase):
         fila = self.conn.execute(
             "SELECT day, time, movido_desde_day, movido_desde_time, movido_origen FROM plan WHERE id = ?",
             (plan_id,)).fetchone()
-        self.assertEqual(fila["day"], "2026-12-02")
+        self.assertEqual(fila["day"], self.target_day)
         self.assertEqual(fila["time"], "08:00")
-        self.assertEqual(fila["movido_desde_day"], "2026-12-01")
+        self.assertEqual(fila["movido_desde_day"], self.seed_day)
         self.assertEqual(fila["movido_desde_time"], "07:00")
         self.assertEqual(fila["movido_origen"], "persona")
 
     def test_mover_sesion_refuses_another_persons_plan_row(self):
-        plan_id = _seed_plan_sesion(self.conn, 2, "2026-12-01", "07:00", "Gimnasio")
+        plan_id = _seed_plan_sesion(self.conn, 2, self.seed_day, "07:00", "Gimnasio")
         cid = _cid(self.conn)
         with self.assertRaises(herramientas.ToolError):
-            herramientas.ejecutar(self.conn, 1, "mover_sesion", {"plan_id": plan_id, "day": "2026-12-02"},
+            herramientas.ejecutar(self.conn, 1, "mover_sesion", {"plan_id": plan_id, "day": self.target_day},
                                   "ninguno", cid)
 
     def test_mover_sesion_drift_when_a_collision_appears_before_apply(self):
-        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        plan_id = _seed_plan_sesion(self.conn, 1, self.seed_day, "07:00", "Gimnasio")
         cid = _cid(self.conn)
-        out = herramientas.ejecutar(self.conn, 1, "mover_sesion", {"plan_id": plan_id, "day": "2026-12-02"},
+        out = herramientas.ejecutar(self.conn, 1, "mover_sesion", {"plan_id": plan_id, "day": self.target_day},
                                     "ninguno", cid)
-        _seed_plan_sesion(self.conn, 1, "2026-12-02", "06:00", "Otra")  # collides after the proposal
+        _seed_plan_sesion(self.conn, 1, self.target_day, "06:00", "Otra")  # collides after the proposal
         resultado = propuestas.aplicar(self.conn, 1, out["propuesta_id"])
         self.assertEqual(resultado["estado"], "propuesta_desactualizada")
         fila = self.conn.execute("SELECT day FROM plan WHERE id = ?", (plan_id,)).fetchone()
-        self.assertEqual(fila["day"], "2026-12-01")
+        self.assertEqual(fila["day"], self.seed_day)
 
     def test_mover_sesion_deshacer_restores_the_original_day(self):
-        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        plan_id = _seed_plan_sesion(self.conn, 1, self.seed_day, "07:00", "Gimnasio")
         cid = _cid(self.conn)
-        out = herramientas.ejecutar(self.conn, 1, "mover_sesion", {"plan_id": plan_id, "day": "2026-12-02"},
+        out = herramientas.ejecutar(self.conn, 1, "mover_sesion", {"plan_id": plan_id, "day": self.target_day},
                                     "ninguno", cid)
         propuestas.aplicar(self.conn, 1, out["propuesta_id"])
         resultado = propuestas.deshacer(self.conn, 1, out["propuesta_id"])
         self.assertEqual(resultado["estado"], "deshecha")
         fila = self.conn.execute(
             "SELECT day, time, movido_desde_day FROM plan WHERE id = ?", (plan_id,)).fetchone()
-        self.assertEqual(fila["day"], "2026-12-01")
+        self.assertEqual(fila["day"], self.seed_day)
         self.assertEqual(fila["time"], "07:00")
         self.assertIsNone(fila["movido_desde_day"])
 
     def test_cancelar_sesion_writes_nothing_until_applied_then_sets_skipped(self):
-        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        plan_id = _seed_plan_sesion(self.conn, 1, self.seed_day, "07:00", "Gimnasio")
         cid = _cid(self.conn)
         out = herramientas.ejecutar(self.conn, 1, "cancelar_sesion", {"plan_id": plan_id, "motivo": "lesion"},
                                     "ninguno", cid)
@@ -333,14 +342,14 @@ class PlanMoverPropuestaTest(unittest.TestCase):
         self.assertEqual(fila["cancelado_origen"], "persona")
 
     def test_cancelar_sesion_unknown_motivo_refused_at_the_door(self):
-        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        plan_id = _seed_plan_sesion(self.conn, 1, self.seed_day, "07:00", "Gimnasio")
         cid = _cid(self.conn)
         with self.assertRaises(herramientas.ToolError):
             herramientas.ejecutar(self.conn, 1, "cancelar_sesion", {"plan_id": plan_id, "motivo": "no_existe"},
                                   "ninguno", cid)
 
     def test_cancelar_sesion_deshacer_restores_proposed(self):
-        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        plan_id = _seed_plan_sesion(self.conn, 1, self.seed_day, "07:00", "Gimnasio")
         cid = _cid(self.conn)
         out = herramientas.ejecutar(self.conn, 1, "cancelar_sesion", {"plan_id": plan_id, "motivo": "lesion"},
                                     "ninguno", cid)
@@ -353,7 +362,7 @@ class PlanMoverPropuestaTest(unittest.TestCase):
         self.assertIsNone(fila["cancelado_motivo"])
 
     def test_cambiar_sesion_writes_nothing_until_applied_then_retitles(self):
-        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        plan_id = _seed_plan_sesion(self.conn, 1, self.seed_day, "07:00", "Gimnasio")
         cid = _cid(self.conn)
         out = herramientas.ejecutar(self.conn, 1, "cambiar_sesion", {"plan_id": plan_id, "titulo": "Yoga"},
                                     "ninguno", cid)
@@ -367,7 +376,7 @@ class PlanMoverPropuestaTest(unittest.TestCase):
             self.conn.execute("SELECT title FROM plan WHERE id = ?", (plan_id,)).fetchone()[0], "Yoga")
 
     def test_cambiar_sesion_deshacer_restores_the_original_title(self):
-        plan_id = _seed_plan_sesion(self.conn, 1, "2026-12-01", "07:00", "Gimnasio")
+        plan_id = _seed_plan_sesion(self.conn, 1, self.seed_day, "07:00", "Gimnasio")
         cid = _cid(self.conn)
         out = herramientas.ejecutar(self.conn, 1, "cambiar_sesion", {"plan_id": plan_id, "titulo": "Yoga"},
                                     "ninguno", cid)
@@ -378,7 +387,7 @@ class PlanMoverPropuestaTest(unittest.TestCase):
             self.conn.execute("SELECT title FROM plan WHERE id = ?", (plan_id,)).fetchone()[0], "Gimnasio")
 
     def test_cambiar_sesion_refuses_another_persons_plan_row(self):
-        plan_id = _seed_plan_sesion(self.conn, 2, "2026-12-01", "07:00", "Gimnasio")
+        plan_id = _seed_plan_sesion(self.conn, 2, self.seed_day, "07:00", "Gimnasio")
         cid = _cid(self.conn)
         with self.assertRaises(herramientas.ToolError):
             herramientas.ejecutar(self.conn, 1, "cambiar_sesion", {"plan_id": plan_id, "titulo": "Yoga"},
