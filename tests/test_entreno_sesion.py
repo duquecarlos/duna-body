@@ -374,6 +374,70 @@ class CurvaTest(unittest.TestCase):
         self.assertNotIn('class="chart-svg"', r.text)
 
 
+class DescansosCardTest(unittest.TestCase):
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-FUERZA-DESCANSOS-1) ruling 3: the session page's own
+    rest card, under the existing set/rest view -- the sets view itself is untouched (covered by
+    StrengthSetsTest above)."""
+
+    DAY = "2026-11-15"
+
+    def setUp(self):
+        self.conn = _reset_db(self, "descansos.db")
+        _as(self, 1)
+
+    def _sets_pierna(self, source_id: str, rest_s: float = 90.0) -> None:
+        _activity(self.conn, 1, source_id, self.DAY, f"{self.DAY}T18:00:00", "strength_training", None, 300.0)
+        db.save_exercise_sets(self.conn, 1, "garmin", source_id, [
+            garmin_adapter.ExerciseSet(set_type="active", category="pierna", exercise="sentadilla",
+                                        reps=8.0, weight_value=50.0, weight_unit="kg", duration_s=60.0,
+                                        start_local=f"{self.DAY}T18:00:00"),
+            garmin_adapter.ExerciseSet(set_type="rest", duration_s=rest_s, start_local=f"{self.DAY}T18:01:00"),
+            garmin_adapter.ExerciseSet(set_type="active", category="pierna", exercise="sentadilla",
+                                        reps=8.0, weight_value=50.0, weight_unit="kg", duration_s=60.0,
+                                        start_local=f"{self.DAY}T18:02:30"),
+        ])
+
+    def test_the_rest_card_shows_its_own_figures_in_spanish_and_english(self):
+        self._sets_pierna("s1")
+        r = client.get(f"/day/{self.DAY}/entreno/s1")
+        t_es = T("es")
+        self.assertIn(t_es("entreno_sesion.descansos.titulo"), r.text)
+        self.assertIn(t_es("entreno_sesion.descansos.mediana"), r.text)
+        self.assertIn(t_es("entreno_sesion.descansos.ratio"), r.text)
+        self.assertIn(t_es("entreno_sesion.descansos.volumen"), r.text)
+
+        db.set_language(self.conn, "en", 1)
+        t_en = T("en")
+        r_en = client.get(f"/day/{self.DAY}/entreno/s1")
+        self.assertIn(t_en("entreno_sesion.descansos.titulo"), r_en.text)
+        self.assertIn(t_en("entreno_sesion.descansos.mediana"), r_en.text)
+
+    def test_the_not_enough_history_line_shows_with_no_earlier_matching_session(self):
+        self._sets_pierna("s1")
+        r = client.get(f"/day/{self.DAY}/entreno/s1")
+        t_es = T("es")
+        zona_txt = t_es("cuerpo.grupo.cuadriceps")
+        self.assertIn(t_es("entreno_sesion.descansos.sin_historial").split("{zona}")[0], r.text)
+        self.assertIn(zona_txt, r.text)
+
+    def test_a_session_with_no_rest_rows_shows_the_no_rests_line(self):
+        _activity(self.conn, 1, "s2", self.DAY, f"{self.DAY}T19:00:00", "strength_training", None, 60.0)
+        db.save_exercise_sets(self.conn, 1, "garmin", "s2", [
+            garmin_adapter.ExerciseSet(set_type="active", category="pierna", exercise="sentadilla",
+                                        reps=8.0, weight_value=50.0, weight_unit="kg", duration_s=60.0,
+                                        start_local=f"{self.DAY}T19:00:00"),
+        ])
+        r = client.get(f"/day/{self.DAY}/entreno/s2")
+        t_es = T("es")
+        self.assertIn(t_es("entreno_sesion.descansos.sin_descansos"), r.text)
+
+    def test_a_non_strength_activity_shows_no_descansos_card(self):
+        _activity(self.conn, 1, "r1", self.DAY, f"{self.DAY}T06:00:00", "running", None, 1200.0)
+        r = client.get(f"/day/{self.DAY}/entreno/r1")
+        t_es = T("es")
+        self.assertNotIn(t_es("entreno_sesion.descansos.titulo"), r.text)
+
+
 class LegendCssTest(unittest.TestCase):
     """BODY-ENTRENO-VISTA-SESION-1-C ruling 1, 2: the legend chips get a background of their own
     (the base `.legend i` rule at body.css:196 sets none), and the set/rest bands are raised

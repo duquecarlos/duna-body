@@ -76,7 +76,8 @@ from zoneinfo import ZoneInfo
 from .. import anatomia, ayuno_entreno, baselines, captura_sueno, catalogo_tendencias, comidas, compartir, \
     contexto_dia, cuenta, db, despertar_real, desplazamiento_import, enlaces, entreno_historial, errores, \
     esfuerzo_sesion, \
-    experimentos, fechas, garmin_adapter, garmin_cuenta, goals, history, horizonte, household, llegada_sueno, \
+    experimentos, fechas, fuerza_descansos, garmin_adapter, garmin_cuenta, goals, history, horizonte, household, \
+    llegada_sueno, \
     noche_rasgos, \
     nutriente_objetivo, practicas, profile, pull, readiness, reentrada, registro_cobertura, shift_import, \
     sueno_fc, turnos_costo, tutoriales, viajes
@@ -2417,6 +2418,10 @@ def _leer_entreno(conn: sqlite3.Connection, person_id: int, day: str | None = No
             "series": series, "ultima_vez": ultima_vez, "dolor": dolor, "checkin": checkin,
             "esfuerzo": _entreno_esfuerzo(conn, person_id, a),
             "ayuno": _entreno_ayuno(conn, person_id, a),
+            # BODY-FUERZA-DESCANSOS-1 ruling 2: additive, honestly empty ([]/None) for a
+            # non-strength session -- read, never recomputed here.
+            "descansos": fuerza_descansos.descansos(conn, person_id, a),
+            "resumen_fuerza": fuerza_descansos.resumen(conn, person_id, a),
         })
     planes = conn.execute(
         "SELECT * FROM plan WHERE person_id = ? AND day BETWEEN ? AND ? AND ejercicios_json IS NOT NULL "
@@ -4927,7 +4932,13 @@ HERRAMIENTAS = [
                      "anteriores la respaldan, por cifra) está por debajo de 'minimo_para_comparar'; "
                      "'detalle_guardado' dice si esta sesión tiene el detalle de pulso guardado. Las "
                      "sesiones de fuerza llevan además sus series, y el plan de entrenamiento de ese día si "
-                     "existe. Cada "
+                     "existe. Las sesiones de fuerza también llevan 'descansos' (cada pausa real entre series, "
+                     "en orden, con su duración y cuánto bajó el pulso en ella) y 'resumen_fuerza' (descanso "
+                     "mediano, relación trabajo:descanso, caída mediana del pulso, volumen en kg, y "
+                     "'comparacion': cómo se compara cada una contra las sesiones ANTERIORES de esta misma "
+                     "persona que entrenaron la misma zona del cuerpo -- nunca contra una sesión de otro tipo "
+                     "ni contra una norma poblacional); ambas llegan vacías ([]/null) en una sesión que no es "
+                     "de fuerza. Cada "
                      "sesión lleva también su check-in post-sesión ('checkin'): las respuestas que la persona "
                      "dio, por clave ('sensacion', 'calentamiento', 'comida' y, según el deporte, 'formato', "
                      "'terreno' o 'enfoque'), vacío cuando no respondió.",

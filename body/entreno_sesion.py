@@ -121,13 +121,12 @@ def comparaciones(conn, person_id: int, a: dict) -> dict:
     return {"n": n, "valores": valores}
 
 
-def series(conn, person_id: int, sets_source: str, sets_source_id: str) -> list[dict]:
-    """Ruling 3: this activity's own sets in order -- active slots only (a watch 'rest' slot is
-    never a list item of its own; the gap between active slots is computed instead), each with
-    `rest_after_s`: the next slot's own start minus this slot's own end, None on a negative or
-    missing value, or on the last slot (no next one to rest before)."""
-    activos = [s for s in db.exercise_sets(conn, person_id, sets_source, sets_source_id)
-               if s["set_type"] == "active"]
+def series_de_sets(sets: list[dict]) -> list[dict]:
+    """Ruling 3's own pure half of `series` below -- the active-only, rest_after_s-paired shape,
+    over an ALREADY-FETCHED `db.exercise_sets` list. ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: split
+    out so body/fuerza_descansos.py can share one `exercise_sets` read with this same pairing,
+    rather than paying a second workout_set query for a session it already fetched."""
+    activos = [s for s in sets if s["set_type"] == "active"]
     out = []
     for i, s in enumerate(activos):
         rest_after_s = None
@@ -140,6 +139,14 @@ def series(conn, person_id: int, sets_source: str, sets_source_id: str) -> list[
                     rest_after_s = None
         out.append({**s, "rest_after_s": rest_after_s})
     return out
+
+
+def series(conn, person_id: int, sets_source: str, sets_source_id: str) -> list[dict]:
+    """Ruling 3: this activity's own sets in order -- active slots only (a watch 'rest' slot is
+    never a list item of its own; the gap between active slots is computed instead), each with
+    `rest_after_s`: the next slot's own start minus this slot's own end, None on a negative or
+    missing value, or on the last slot (no next one to rest before)."""
+    return series_de_sets(db.exercise_sets(conn, person_id, sets_source, sets_source_id))
 
 
 def ejercicios_con_zona_abierta(sets: list[dict], zonas_dia: frozenset[str]) -> list[dict]:
