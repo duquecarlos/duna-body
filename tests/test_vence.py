@@ -6,7 +6,7 @@ figures, no network.
 """
 import tempfile
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -155,6 +155,29 @@ class HorizonteCapTest(unittest.TestCase):
         self.assertNotIn("ZZ horizonte 3 -- beyond the cap", titulos)
 
 
+class McpHorizonteLimiteTest(unittest.TestCase):
+    """BODY-VENCE-MCP-ROJO-1 (ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 3): the exact boundary that
+    turned four tests red as real time marched past a frozen test anchor -- `_estado`'s own
+    `delta > horizonte_dias` cutoff against an mcp proposal's `expira`. `mcp_pendientes` is built
+    directly here, with a clock-free ISO date string, never through `agente_propuestas.crear`'s
+    own real-clock `expira_en` -- the one thing that drifted before."""
+
+    def _mcp(self, dia: date) -> dict:
+        return {"n": 1, "conversacion_id": 7, "expira": f"{dia.isoformat()}T00:00:00+00:00"}
+
+    def test_expira_exactly_at_the_horizon_still_shows(self):
+        conn = _mkconn(self, "mcp_horizonte_dentro.db")
+        dia = HOY + timedelta(days=vence.VENCE_MODELO["horizonte_dias"])
+        out = _lineas(conn, mcp_pendientes=self._mcp(dia))
+        self.assertEqual([l["tipo"] for l in out], ["mcp"])
+
+    def test_expira_one_day_past_the_horizon_is_dropped(self):
+        conn = _mkconn(self, "mcp_horizonte_fuera.db")
+        dia = HOY + timedelta(days=vence.VENCE_MODELO["horizonte_dias"] + 1)
+        out = _lineas(conn, mcp_pendientes=self._mcp(dia))
+        self.assertEqual(out, [])
+
+
 class CadaHechoUnaVezTest(unittest.TestCase):
     """Ruling 4/7: a fixture carrying a proposal waiting, a missing weekly measure, a third
     horizon's checkpoint, a metric-goal deadline and a night-shift week renders Hoy with each
@@ -196,10 +219,20 @@ class CadaHechoUnaVezTest(unittest.TestCase):
         # never sin_uso), nothing logged this week.
         db.set_metric(conn, "2026-01-05", "body_weight_kg", 70.0, "self", 1)
 
-        # A proposal still waiting, through the local MCP server.
-        cid = agente_conversacion.crear(conn, 1, origen="mcp")
-        agente_propuestas.crear(conn, 1, cid, "marcar_periodo",
-                                 {"kind": "viaje", "start_day": "2020-01-01", "end_day": None, "note": None})
+        # A proposal still waiting, through the local MCP server. Its own `expira_en`
+        # (agente/propuestas.py's `crear`) and the "still in force" filter `pendientes_mcp` reads
+        # at render time are both real-clock by default, unrelated to the `comun._today_local`
+        # anchor the `with` block below pins HOY to -- pinned here to that same anchor
+        # (BODY-VENCE-MCP-ROJO-1), or the gap between a frozen HOY and a real-clock expira grows
+        # past vence.py's own horizonte_dias cutoff on whichever real date the suite happens to
+        # run.
+        ahora_ancla = datetime(2026, 11, 20, 15, 0, tzinfo=timezone.utc)
+        with mock.patch.object(agente_propuestas, "_ahora", return_value=ahora_ancla), \
+                mock.patch.object(agente_conversacion, "_ahora_dt", return_value=ahora_ancla):
+            cid = agente_conversacion.crear(conn, 1, origen="mcp")
+            agente_propuestas.crear(conn, 1, cid, "marcar_periodo",
+                                     {"kind": "viaje", "start_day": "2020-01-01", "end_day": None,
+                                      "note": None})
 
         # A night-shift week starting within 7 days -- left OUT of this strip on purpose (ruling
         # 2); its own existing card must still show, exactly once, never duplicated by the strip.
@@ -210,7 +243,8 @@ class CadaHechoUnaVezTest(unittest.TestCase):
                      ((inicio + timedelta(1)).isoformat(),))
         conn.commit()
 
-        with mock.patch.object(comun, "_today_local", return_value=HOY):
+        with mock.patch.object(comun, "_today_local", return_value=HOY), \
+                mock.patch.object(agente_conversacion, "_ahora_dt", return_value=ahora_ancla):
             page = TestClient(web.app, follow_redirects=False).get("/").text
 
         self.assertEqual(page.count("ZZ checkpoint tercero"), 1)

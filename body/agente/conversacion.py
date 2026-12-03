@@ -18,6 +18,13 @@ def _ahora() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _ahora_dt() -> datetime:
+    """Real UTC now, as a datetime -- its own patchable name (BODY-VENCE-MCP-ROJO-1) so a test can
+    pin `pendientes_mcp`'s own default clock without touching the ISO-string `_ahora()` above,
+    which `crear`'s `creada_en` still uses unpinned."""
+    return datetime.now(timezone.utc)
+
+
 def crear(conn: sqlite3.Connection, person_id: int, titulo: str | None = None,
           origen: str | None = None) -> int:
     with conn:
@@ -51,7 +58,7 @@ def pendientes_mcp(conn: sqlite3.Connection, person_id: int,
     those still in force, is Hoy's own "coming due" strip's `dia` for this fact -- the same
     statement, one more column, never a second read. `ahora`: real UTC now by default, an
     injectable clock for tests. (0, None, None) when there is none still in force."""
-    ahora_iso = (ahora or datetime.now(timezone.utc)).isoformat(timespec="seconds")
+    ahora_iso = (ahora or _ahora_dt()).isoformat(timespec="seconds")
     row = conn.execute(
         "SELECT COUNT(*) AS n, MAX(p.conversacion_id) AS id, MIN(p.expira_en) AS expira FROM propuesta_agente p "
         "JOIN conversacion_agente c ON c.id = p.conversacion_id "

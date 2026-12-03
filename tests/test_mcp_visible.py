@@ -27,6 +27,15 @@ from tests.test_rendimiento import _CEILINGS
 # day it runs on.
 _ANCHOR = date(2026, 11, 20)
 
+# BODY-VENCE-MCP-ROJO-1: an mcp-origin proposal's own `expira_en` (agente/propuestas.py's
+# `crear`) and `pendientes_mcp`'s own "still in force" filter are BOTH real-clock by default,
+# unrelated to the `comun._today_local` anchor above -- a frozen anchor compared against a
+# real-clock expiry drifts wider every day the suite runs on, until vence.py's own horizonte_dias
+# cutoff drops the line (body/vence.py's `_estado`). Pinned to the same anchor day, mid-morning
+# Bogota (the demo person's own timezone), so expira lands a couple of days after it -- the same
+# relationship real usage always has, on every date the suite happens to run.
+_AHORA_ANCHOR = datetime(2026, 11, 20, 15, 0, tzinfo=timezone.utc)
+
 
 def _reset_db():
     orig = config.DB_PATH
@@ -75,6 +84,12 @@ class _BaseTest(unittest.TestCase):
         patcher = mock.patch.object(comun, "_today_local", return_value=_ANCHOR)
         patcher.start()
         self.addCleanup(patcher.stop)
+        parche_expira = mock.patch.object(agente_propuestas, "_ahora", return_value=_AHORA_ANCHOR)
+        parche_expira.start()
+        self.addCleanup(parche_expira.stop)
+        parche_filtro = mock.patch.object(agente_conversacion, "_ahora_dt", return_value=_AHORA_ANCHOR)
+        parche_filtro.start()
+        self.addCleanup(parche_filtro.stop)
         self.client = TestClient(web.app, follow_redirects=False)
 
 
