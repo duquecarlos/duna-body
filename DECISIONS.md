@@ -41325,3 +41325,5 @@ and that sha256-bump-on-comment-only-change path is exactly what ruling 0 both a
 approves).
 
 Open follow-ups: none new from this slice.
+
+Merge sha: `77e6589b91ea90250e0b39d9927f0ff15e2b5dcc`.
