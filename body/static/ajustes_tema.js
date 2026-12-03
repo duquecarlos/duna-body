@@ -12,8 +12,9 @@ function seg(key,selector,fallback,apply){
   paint();
 }
 seg('body.theme','#theme .btn','auto',function(cur){
-  var dark=cur==='dark'||(cur==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches);
-  if(dark)document.documentElement.dataset.theme='dark';else delete document.documentElement.dataset.theme;
+  if(cur==='light')document.documentElement.dataset.theme='light';
+  else if(cur==='dark')document.documentElement.dataset.theme='dark';
+  else delete document.documentElement.dataset.theme;
 });
 seg('body.ancho','#ancho .btn','completo',function(cur){
   if(cur==='lectura')document.documentElement.dataset.ancho='lectura';else delete document.documentElement.dataset.ancho;

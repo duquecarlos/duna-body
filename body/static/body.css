@@ -61,6 +61,11 @@
   --night-tint:#26313C; --day-tint:#3A2E17; --ok:#7DB282; --body:#7DB282; --danger:#E07A5F; --est:#D9B26A;
   --viaje:#B79CE8;
   --figura-lienzo:#ECE4D9;
+  /* BODY-PALETA-RESTOS-1 ruling 4: --info had no dark value, so `.chip.new` ("nueva" on Hoy's
+     check-in card) read a light-theme blue on the dark card. A lighter step of the same hue as
+     the light value (#3E5A73) -- the same step --focus below already uses for that same hue --
+     reaches 5.66:1 against the chip's own 16%-mixed background on dark --card (measured). */
+  --info:#9DB7CF;
   --focus:#9DB7CF; color-scheme: dark;
 }
 *{box-sizing:border-box}
@@ -72,7 +77,12 @@ a{color:inherit;text-decoration:none}
 
 /* ---------- shell: bottom tabs on phone, left rail from 1024 ---------- */
 .shell{min-height:100vh}
-main{max-width:760px;margin:0 auto;padding:16px 16px calc(96px + var(--asis-pad,0px));margin-right:var(--asis-mr,0px)}
+/* BODY-PALETA-RESTOS-1 ruling 4b: the phone bottom padding used to be a flat 96px -- the floating
+   assistant button (.asis-btn, 52px tall, its own 16px gap above .tabs below) sits above the
+   64px tab bar, so 52+16+64 is its own top edge's clearance from the viewport bottom; adding
+   env(safe-area-inset-bottom) (.tabs's own bottom padding) lets the last card scroll fully clear
+   of the button rather than stopping short under it. */
+main{max-width:760px;margin:0 auto;padding:16px 16px calc(52px + 16px + 64px + env(safe-area-inset-bottom) + var(--asis-pad,0px));margin-right:var(--asis-mr,0px)}
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-top:1px solid var(--soft);height:64px;padding-bottom:env(safe-area-inset-bottom)}
 .tabs a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;color:var(--muted);min-height:44px}
 .tabs a.on{color:var(--ink);font-weight:600}

@@ -1,2 +1,2 @@
-{"name":"Body","short_name":"Body","start_url":"/","display":"standalone","background_color":"#F4F2ED","theme_color":"#121212",
+{"name":"Body","short_name":"Body","start_url":"/","display":"standalone","background_color":"#F2EADD","theme_color":"#F2EADD",
  "icons":[{"src":"/static/icon.svg","sizes":"any","type":"image/svg+xml","purpose":"any maskable"}]}

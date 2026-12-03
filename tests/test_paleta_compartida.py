@@ -50,7 +50,8 @@ DARK_BODY_ONLY = {
     "--ink": "#F2F1EC", "--ink2": "#C9C6BF", "--amber-deep": "#E0A33A", "--amber-tint": "#3A2E17",
     "--night-tint": "#26313C", "--day-tint": "#3A2E17", "--ok": "#7DB282", "--body": "#7DB282",
     "--danger": "#E07A5F", "--est": "#D9B26A", "--viaje": "#B79CE8", "--figura-lienzo": "#ECE4D9",
-    "--focus": "#9DB7CF",
+    # BODY-PALETA-RESTOS-1 ruling 4: --info gained a dark value (.chip.new read dark-on-dark).
+    "--info": "#9DB7CF", "--focus": "#9DB7CF",
 }
 
 _SURFACE_TOKENS = ("--paper", "--card", "--wash", "--inset", "--soft", "--line")
