@@ -40835,3 +40835,9 @@ Open follow-ups:
   expect. Out of this slice's `touches:`.
 
 Merge sha: `6ea8661598d286fd18f7c8825d0b8bff333064e6`.
+
+**Correction to the gate count above**: this entry's own "6,664" undercounted the `tests.test_mcp`/
+`test_mcp_aplicar`/`test_mcp_cliente_remoto`/`test_mcp_copia_pc`/`test_mcp_http`/`test_mcp_pendientes`/
+`test_mcp_remoto` chunk, whose own printed total was lost to output truncation when first run
+alongside `test_mcp_visible`; re-run alone it reads 210 tests, all green. The correct total across
+every chunk is **6,753** tests observed, same 4 pre-existing failures, nothing else changed.
