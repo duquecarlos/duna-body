@@ -26,8 +26,10 @@
 [hidden]{display:none !important}
 
 :root{
-  --paper:#F4F2ED; --card:#FCFBF8; --wash:#F8F7F3; --inset:#ECEAE4; --line:#C9C6BF; --soft:#E2DFD8;
-  --ink:#121212; --ink2:#4A4844; --muted:#6B6863;
+  /* --paper/--card/--wash/--inset/--soft/--line/--muted moved to paleta-personal.css
+     (BODY-PALETA-COMPARTIDA-1, linked before this file on every page) -- Body's own ink stays
+     here, skeleton rather than palette. */
+  --ink:#121212; --ink2:#4A4844;
   --amber:#F59E0B; --amber-deep:#7A4E00; --amber-tint:#FBE9C6;
   --danger:#B3472A; --info:#3E5A73; --ok:#406F45;
   --body:#406F45; --night:#3E5A73; --night-tint:#DCE3EA; --day-tint:#FBE9C6;
@@ -55,8 +57,7 @@
   color-scheme: light;
 }
 :root[data-theme="dark"]{
-  --paper:#161616; --card:#1E1E1E; --wash:#262626; --inset:#2A2A2A; --line:#3E3E3E; --soft:#2E2E2E;
-  --ink:#F2F1EC; --ink2:#C9C6BF; --muted:#A09D95; --amber-deep:#E0A33A; --amber-tint:#3A2E17;
+  --ink:#F2F1EC; --ink2:#C9C6BF; --amber-deep:#E0A33A; --amber-tint:#3A2E17;
   --night-tint:#26313C; --day-tint:#3A2E17; --ok:#7DB282; --body:#7DB282; --danger:#E07A5F; --est:#D9B26A;
   --viaje:#B79CE8;
   --figura-lienzo:#ECE4D9;
@@ -561,9 +562,9 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 /* BODY-ENTRENO-VISTA-SESION-1: the HR curve's own set/rest shading -- a fixed opacity on the same
    two palette colours above, never a var(...) string in markup.
    BODY-ENTRENO-VISTA-SESION-1-C ruling 2: raised from .14/.12 -- too close to the plot background
-   to read in either theme (--card #FCFBF8 light / #1E1E1E dark). At .32/.20 a set band and a rest
+   to read in either theme (--card #FBF6EE light / #24201C dark). At .32/.20 a set band and a rest
    band are each visible against --card and against EACH OTHER in both themes (--body #406F45
-   light / #7DB282 dark against --muted #6B6863 light / #A09D95 dark -- two different hues, not
+   light / #7DB282 dark against --muted #6B6358 light / #A99F92 dark -- two different hues, not
    just two shades of the same one), the set band stays the stronger of the two, and the curve's
    own stroke-body line (full opacity) stays the most prominent mark on the chart. */
 .hr-set{fill:var(--body);opacity:.32}
@@ -612,7 +613,7 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    drawn on it keeps the light theme's own --muted rather than following dark theme's
    lighter one. BODY-CUERPO-GIRO-PISTA-1: the hint moved out of the stage below, so it no
    longer needs this pin and follows the ambient theme's --muted instead. */
-.giro-escena{all:unset;display:block;position:relative;width:100%;height:100%;overflow:hidden;border-radius:12px;aspect-ratio:816/1432;touch-action:pan-y;cursor:grab;background:var(--figura-lienzo);--muted:#6B6863}
+.giro-escena{all:unset;display:block;position:relative;width:100%;height:100%;overflow:hidden;border-radius:12px;aspect-ratio:816/1432;touch-action:pan-y;cursor:grab;background:var(--figura-lienzo);--muted:#6B6358}
 .giro-escena.arrastrando{cursor:grabbing}
 .giro-escena img,.giro-escena canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .giro-escena img.b{opacity:0}

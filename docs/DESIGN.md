@@ -313,10 +313,20 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     the same way every layer's own frames already are.*
 
 ## Look
-Duna family tokens (`docs/research/03`): paper #F4F2ED, card #FCFBF8, ink #121212, hairlines, Hanken Grotesk with
-tabular numerals, no shadows, light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:
+Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
+light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:
 - product mark **#406F45** (calm green, Duna "ok") as the 8 px square / 3 px bar;
 - shift bands: Noche **#3E5A73** (info blue-grey), Día amber tint **#FBE9C6** with amber bar, Descanso neutral inset.
+
+**The personal palette (BODY-PALETA-COMPARTIDA-1, Carlos 24 Nov and 2 Dec 2026).** Body's surface and muted-text
+tokens (paper #F2EADD/#1B1815, card #FBF6EE/#24201C, wash #F7F1E7/#2A2520, inset #E9E0D1/#302A24, soft
+#E0D5C3/#3A332C, line #C7BAA5/#4E463C, muted #6B6358/#A99F92, light/dark) live in one file,
+`body/static/paleta-personal.css`, shared byte-for-byte with Hogar under `docs/contracts/paleta-personal-v1.md` --
+Body owns the file and the contract; Hogar vendors an identical copy. Ink is skeleton, not palette, and stays in
+`body.css` with every accent and mark (--amber, --body, --danger, ...), each product's own. Duna's business
+products (Lotes, Pedidos, ...) keep their own work-product table (diseno-unificado-v1's #F7F6F2/#171614) and never
+import this file: the personal apps -- Body and Hogar -- share Duna's skeleton (type, components, motion,
+assistant) with this warmer palette instead, never the business table.
 
 ## Round process (how Carlos designs)
 Mock with realistic demo data → his notes → Se mantiene / Cambia / Nuevo list → build → he tests on his phone →

@@ -1,0 +1,29 @@
+/* Body's own warm personal palette (BODY-PALETA-COMPARTIDA-1), shared byte-for-byte with Hogar.
+   Body owns this file; Hogar vendors an identical copy at hogar/static/paleta-personal.css,
+   checked against this file's own sha256 by Hogar's tests/test_paleta_compartida.py. The
+   contract is docs/contracts/paleta-personal-v1.md (Body-owned, not a copy of Main's).
+   NEVER edit a vendored copy -- change the token here, bump the contract's sha256 line, and
+   post the change to the hub as "Para productos" so Hogar knows to re-copy.
+
+   Only the seven shared surface/muted tokens live here (Carlos, 2 Dec 2026: share the Duna
+   skeleton, keep a warmer personal palette, never Duna's business-product table). Duna's own
+   ink (--ink/--ink2) is skeleton, not palette, and stays in body.css. Every accent and mark
+   token (--amber, --body, --danger, --ok, --night, --est, --viaje, --focus, --rail, ...) is each
+   product's own and also stays out of this file. */
+:root{
+  --paper:#F2EADD; --card:#FBF6EE; --wash:#F7F1E7; --inset:#E9E0D1; --soft:#E0D5C3; --line:#C7BAA5;
+  --muted:#6B6358;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --paper:#1B1815; --card:#24201C; --wash:#2A2520; --inset:#302A24; --soft:#3A332C; --line:#4E463C;
+    --muted:#A99F92;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"]{
+  --paper:#1B1815; --card:#24201C; --wash:#2A2520; --inset:#302A24; --soft:#3A332C; --line:#4E463C;
+  --muted:#A99F92;
+  color-scheme: dark;
+}

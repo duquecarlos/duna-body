@@ -1,9 +1,12 @@
 # Duna contracts, read-only copies
 
-These eleven files are read-only copies of contracts Main (the main orchestrator) owns at
+Eleven of these twelve files are read-only copies of contracts Main (the main orchestrator) owns at
 `C:\Duna\dev-protocol\contracts\` (two of them, `hogar-v1.md` and `vida-v1.md`, say so themselves at FORK-1). **Main owns
 the source. A change is made there and copied here (`BODY-CONTRATOS-1`'s copy step: `shutil.copyfile` per file, verified
 byte for byte by sha256). Never edit a file in this directory directly** -- edit the source and re-copy.
+
+The twelfth, `paleta-personal-v1.md`, is the exception: it is **Body-owned**, not a copy of Main's -- Body is the
+source, and Hogar vendors a byte-identical copy of the CSS file it describes. See its own first lines.
 
 Workers rooted in this repository read the relevant contract here before building to it, instead of relying on a spec's
 restatement of it.
@@ -19,5 +22,6 @@ restatement of it.
 | `host-deploy-v1.md` | How Body's own `deploy/` scripts reach `duna-prod-1` over SSH: root-owned scripts, `sudo` without a password only for them. | `19ecacf85d340414c301c204b76441b82cbcf76a9431cc845da31c910b989813` |
 | `host-deploy-v1-amendment-sensitive-data.md` | Body is the amendment's first case: health data kept in a SQLite file on the host (not Neon), never in a log/URL/hub item/worker report, with consent, export and delete at sign-in. | `902de086f0930a4beec5ec67260f085c855291dd02d18be0a567710ab40139e8` |
 | `modelos-ia-v1.md` | Duna's one set of AI models every assistant uses: Body's code defaults for all three providers (`claude-sonnet-5-5`, `gpt-6.1-sol`, `gemini-3.8-flash`), its dated prices in `precio_modelo`, and the host env example naming the standard. | `77422651a7d0e1704ea6d854740273ee0fbc603bc8375b36831637088ece0862` |
+| `paleta-personal-v1.md` | **Body-owned.** The warm personal-palette surface tokens Body and Hogar share, `body/static/paleta-personal.css` -- Hogar vendors a byte-identical copy. | `5404d8dd06c91edd41251fb1ef31f3e75b6965dfd3ffc3404417d2f8274f5b20` |
 | `tutoriales-v1.md` | The task census `tutoriales/catalogo.json` (chapters and tasks from Body's real routes and assistant tools) and the seeded demo tenant `python -m body.demo` that a recording can drive, per section 8 steps 1-2. | `11d44b94eaae10147aabe654aaa4611f4ee38b4bbd57c2d9ad6b093d52a63865` |
 | `vida-v1.md` | The shared life-coach shapes (Event, Metric, Goal, `goal_check`) that Body's own `body/db.py` and weekly check adopted, with `body.*` namespaced metric keys and Garmin as a `source`. | `ff3354e1e10c4987570825fb41e60ac3f22fe76771998f884086e7b4a60dac7b` |
