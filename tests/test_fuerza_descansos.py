@@ -3,6 +3,14 @@
 the person's own earlier strength sessions sharing the SAME dominant body zone
 (anatomia.grupos_de_categorias), never a different sport type and never a population norm.
 Invented fixtures only, never a real figure.
+
+BODY-FUERZA-DESCANSOS-2 ruling 1: a session with at least one stored, non-excluded 'rest' row
+keeps reading it (unchanged from -1, `origen` "registrado" added to each entry); a session with
+NONE derives its rest list from `entreno_sesion.series_de_sets`'s own `rest_after_s` gap, the SAME
+number the set list's own "Rest: ..." line prints (`origen` "calculado") -- so the two can never
+disagree, including the degenerate case where that gap is exactly 0.0 seconds (a corrected rest
+slot sitting back-to-back with the active set after it): `series_de_sets` reports that gap too
+(only a NEGATIVE one is dropped to None), so the block reports it too, honestly.
 """
 from __future__ import annotations
 
@@ -106,13 +114,20 @@ class DescansosOrdenTest(unittest.TestCase):
         a = entreno_sesion.actividad(self.conn, 1, self.DAY, "s1")
         out = fuerza_descansos.descansos(self.conn, 1, a)
         self.assertEqual(out, [
-            {"orden": 2, "tras_ejercicio": "sentadilla", "duracion_s": 120.0, "caida_ppm": 25.0},
-            {"orden": 4, "tras_ejercicio": "sentadilla", "duracion_s": 90.0, "caida_ppm": 25.0},
+            {"orden": 2, "tras_ejercicio": "sentadilla", "duracion_s": 120.0, "caida_ppm": 25.0,
+             "origen": "registrado"},
+            {"orden": 4, "tras_ejercicio": "sentadilla", "duracion_s": 90.0, "caida_ppm": 25.0,
+             "origen": "registrado"},
         ])
 
 
 class DescansosExcluidoCorregidoTest(unittest.TestCase):
-    """Ruling 1: a rest slot the person excluded, or corrected into a set, is not a rest."""
+    """Ruling 1 of -1: a rest slot the person excluded, or corrected into a set, is dropped from
+    the REGISTERED list -- -1's own rule, unchanged. BODY-FUERZA-DESCANSOS-2 ruling 1: this
+    fixture's only stored 'rest' row is the one excluded/corrected here, so the session now stores
+    ZERO non-excluded rest rows -- it falls back to the calculated gap, the SAME one the set
+    list's own "Rest: ..." line already prints (`series_de_sets`' own `rest_after_s`), rather than
+    disappearing from the block while the list still shows it."""
 
     DAY = "2026-11-13"
     SOURCE_ID = "s1"
@@ -127,26 +142,114 @@ class DescansosExcluidoCorregidoTest(unittest.TestCase):
         ]
         db.save_exercise_sets(self.conn, 1, "garmin", self.SOURCE_ID, sets)
 
-    def test_an_excluded_rest_is_dropped(self):
+    def test_an_excluded_stored_rest_falls_back_to_the_calculated_gap(self):
         db.set_series_excluida(self.conn, 1, "garmin", self.SOURCE_ID, 2, True)
         self.conn.commit()
         a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
-        self.assertEqual(fuerza_descansos.descansos(self.conn, 1, a), [])
+        # The two active sets' own timestamps still carry a 90s gap between them (the SAME number
+        # the excluded row itself had, by this fixture's own construction) -- read back now as
+        # "calculado", never silently dropped.
+        self.assertEqual(fuerza_descansos.descansos(self.conn, 1, a), [
+            {"orden": 1, "tras_ejercicio": "sentadilla", "duracion_s": 90.0, "caida_ppm": None,
+             "origen": "calculado"},
+        ])
 
-    def test_a_corrected_rest_becomes_a_set_not_a_rest(self):
+    def test_a_corrected_rest_becomes_a_set_leaving_two_zero_length_gaps(self):
         # db.exercise_sets always reads a corrected slot's own set_type as 'active'
-        # (BODY-SERIES-ORDEN-1 ruling 1), whatever the watch's own alternating slot said.
+        # (BODY-SERIES-ORDEN-1 ruling 1), whatever the watch's own alternating slot said -- so
+        # this session, too, now stores zero non-excluded rest rows. The corrected slot keeps the
+        # former rest row's own timing (18:01:00, 90s), landing it back-to-back with the active
+        # set on each side -- series_de_sets' own gap for each is 0.0s (not None: only a NEGATIVE
+        # gap is dropped), so the calculated path reports both, exactly as the set list would.
         db.correct_exercise_set(self.conn, 1, "garmin", self.SOURCE_ID, 2, exercise="plancha",
                                   category="core", reps=1.0, weight_kg=0.0)
         self.conn.commit()
         a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
-        self.assertEqual(fuerza_descansos.descansos(self.conn, 1, a), [])
+        self.assertEqual(fuerza_descansos.descansos(self.conn, 1, a), [
+            {"orden": 1, "tras_ejercicio": "sentadilla", "duracion_s": 0.0, "caida_ppm": None,
+             "origen": "calculado"},
+            {"orden": 2, "tras_ejercicio": "plancha", "duracion_s": 0.0, "caida_ppm": None,
+             "origen": "calculado"},
+        ])
 
-    def test_the_other_untouched_rest_still_counts(self):
+    def test_the_excluded_rest_s_gap_still_counts_in_resumen(self):
         db.set_series_excluida(self.conn, 1, "garmin", self.SOURCE_ID, 2, True)
         self.conn.commit()
         a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
-        self.assertEqual(fuerza_descansos.resumen(self.conn, 1, a)["n_descansos"], 0)
+        resumen = fuerza_descansos.resumen(self.conn, 1, a)
+        self.assertEqual(resumen["n_descansos"], 1)
+        self.assertEqual(resumen["origen"], "calculado")
+
+
+class DescansosCalculadosTest(unittest.TestCase):
+    """BODY-FUERZA-DESCANSOS-2 ruling 1: the calculated fallback, read only when a session stores
+    no non-excluded rest row at ALL -- the SAME gap `entreno_sesion.series_de_sets` already
+    computes for the set list's own "Rest: ..." line, never a second formula."""
+
+    DAY = "2026-11-16"
+    SOURCE_ID = "s1"
+
+    def setUp(self):
+        self.conn = _reset_db(self, "calculado.db")
+
+    def _actividad(self, source_id: str, duration_s: float) -> None:
+        _activity(self.conn, 1, source_id, self.DAY, f"{self.DAY}T18:00:30", duration_s)
+
+    def test_calculated_only_no_stored_rows_at_all(self):
+        self._actividad(self.SOURCE_ID, 210.0)
+        sets = [
+            _active("pierna", "sentadilla", 8.0, 50.0, f"{self.DAY}T18:00:30"),  # ends 18:01:30
+            _active("pierna", "sentadilla", 8.0, 55.0, f"{self.DAY}T18:03:00"),  # gap 90s
+        ]
+        db.save_exercise_sets(self.conn, 1, "garmin", self.SOURCE_ID, sets)
+        self.conn.commit()
+        a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
+        self.assertEqual(fuerza_descansos.descansos(self.conn, 1, a), [
+            {"orden": 1, "tras_ejercicio": "sentadilla", "duracion_s": 90.0, "caida_ppm": None,
+             "origen": "calculado"},
+        ])
+        resumen = fuerza_descansos.resumen(self.conn, 1, a)
+        self.assertEqual(resumen["n_descansos"], 1)
+        self.assertEqual(resumen["origen"], "calculado")
+        self.assertEqual(resumen["descanso_mediana_s"], 90.0)
+
+    def test_mixed_with_an_excluded_active_set_the_gap_still_counts(self):
+        self._actividad(self.SOURCE_ID, 330.0)
+        sets = [
+            _active("pierna", "sentadilla", 8.0, 50.0, f"{self.DAY}T18:00:30"),  # set 1, ends 18:01:30
+            _active("pierna", "sentadilla", 8.0, 55.0, f"{self.DAY}T18:03:00"),  # set 2 (excluded), ends 18:04:00
+            _active("pierna", "sentadilla", 8.0, 60.0, f"{self.DAY}T18:06:00"),  # set 3
+        ]
+        db.save_exercise_sets(self.conn, 1, "garmin", self.SOURCE_ID, sets)
+        db.set_series_excluida(self.conn, 1, "garmin", self.SOURCE_ID, 2, True)
+        self.conn.commit()
+        a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
+        # BODY-FUERZA-DESCANSOS-2 ruling 1: "An excluded set keeps -1's rule (series_de_sets' own
+        # inclusion)" -- an excluded ACTIVE set's own gaps still count, exactly as the set list's
+        # own "Rest: ..." line still shows them (body/rutas/entreno_sesion.py's `_series_ctx`
+        # never filters by `excluded_by_person`).
+        self.assertEqual(fuerza_descansos.descansos(self.conn, 1, a), [
+            {"orden": 1, "tras_ejercicio": "sentadilla", "duracion_s": 90.0, "caida_ppm": None,
+             "origen": "calculado"},
+            {"orden": 2, "tras_ejercicio": "sentadilla", "duracion_s": 120.0, "caida_ppm": None,
+             "origen": "calculado"},
+        ])
+        # The excluded set's own reps/weight never count toward volume -- -1's existing rule,
+        # untouched (`activos_reales` filters it; `_descansos_calculados_de` does not, same as
+        # the registered path never filtered a corrected/excluded active set out of its own key).
+        resumen = fuerza_descansos.resumen(self.conn, 1, a)
+        self.assertEqual(resumen["volumen_kg"], 8.0 * 50.0 + 8.0 * 60.0)
+
+    def test_no_rests_at_all_is_an_honest_gap_not_a_contradiction(self):
+        self._actividad(self.SOURCE_ID, 60.0)
+        sets = [_active("pierna", "sentadilla", 8.0, 50.0, f"{self.DAY}T18:00:30")]
+        db.save_exercise_sets(self.conn, 1, "garmin", self.SOURCE_ID, sets)
+        self.conn.commit()
+        a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
+        self.assertEqual(fuerza_descansos.descansos(self.conn, 1, a), [])
+        resumen = fuerza_descansos.resumen(self.conn, 1, a)
+        self.assertEqual(resumen["n_descansos"], 0)
+        self.assertIsNone(resumen["origen"])
 
 
 class DescansoSinDuracionTest(unittest.TestCase):
