@@ -497,8 +497,8 @@ def _descansos_ctx(t: T, resumen_fuerza: dict | None) -> dict | None:
 
 # BODY-ENTRENO-COMPARAR-1 (ORCH-CARLOS-DELEGATES-TIER-1-1): the four pools entreno_comparar.comparar
 # always returns, in display order -- the SAME order the «Frente a tus sesiones» block's own rows
-# follow, whatever `patron` named.
-_COMPARAR_POOL_ORDEN = entreno_comparar.POOLES
+# follow, whatever `patron` named (`entreno_comparar.POOLES`, read through its own module rather
+# than aliased here -- BODY-WEB-ESTRUCTURA-3's own shim-alias guard).
 _COMPARAR_POOL_LABEL_KEY = {
     "similares": "entreno_sesion.comparar.pool.similares", "semana": "entreno_sesion.comparar.pool.semana",
     "mes": "entreno_sesion.comparar.pool.mes", "turno": "entreno_sesion.comparar.pool.turno",
@@ -598,7 +598,7 @@ def _comparar_entreno_ctx(t: T, comp: dict) -> dict | None:
                    valor=_comparar_valor_txt(t, rasgo, entrada["valor"]),
                    pool=t(_COMPARAR_POOL_LABEL_KEY[patron["pool"]]))
     turno_focal = comp["sesion"]["turno"]
-    filas = [_comparar_fila_ctx(t, pool, entrada[pool], turno_focal) for pool in _COMPARAR_POOL_ORDEN]
+    filas = [_comparar_fila_ctx(t, pool, entrada[pool], turno_focal) for pool in entreno_comparar.POOLES]
     return {"titulo": t("entreno_sesion.comparar.titulo"), "patron": patron_txt, "filas": filas, "sin_patron": None}
 
 
