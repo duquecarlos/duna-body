@@ -41971,3 +41971,122 @@ Merged `--no-ff` into `main`; branch `feat/body-series-reemparejar-1` deleted; `
 checked out.
 
 Merge sha: `2e697170b61aff5e0cb0509f86e477ede1b77ad8`.
+
+## BODY-GATE-RAPIDO-1 -- a parallel runner for the gate, same suite, most of the wall-clock back (2026-12-04)
+
+Carlos's six named asks were each waiting 1.5-2 days behind a ~95-minute serial gate that can never run as one
+foreground call (ORCH-CARLOS-DELEGATES-TIER-1-1). This slice adds `scripts/gate_paralelo.py`, standard library only:
+it runs `tests/test_*.py` MODULES (never splitting one) across `--procesos N` (default 6, never above
+`os.cpu_count() - 2`) concurrent `sys.executable -m unittest tests.<modulo>` subprocesses, so every subprocess still
+imports `tests/_isolate.py` first and gets its own throwaway `BODY_HOME`. `--grupo k/G` runs group k of G, the module
+set split deterministically (longest-first onto the least-loaded group, by `tests/_tiempos_gate.json`'s seconds, a
+missing module weighing the median) so the whole gate is G foreground calls, groups 1..G; `--plan` prints that
+grouping and its estimated wall-clock without running anything; `--modulos a,b,c` re-runs a named subset, never the
+gate itself. After running, it reconciles, per module, the count `unittest.loadTestsFromName` expects against what
+each subprocess actually ran, naming any module that never reported, ran fewer tests than expected, or came back red
+-- exit 0 only when every module in the set is green and every count matches.
+
+**G = 9.** Picked from the real per-module seconds this slice measured (below): with N = 6, every group except the
+one holding `test_demo` lands between ~150s and ~290s, comfortably under the ~420s target; `test_demo` is discussed
+as a named deviation next.
+
+**Deviation from the ~420s target.** `test_demo.py`, run alone, costs ~700-720s by itself -- it seeds `body.demo`'s
+full 90-day dataset nine separate times across its own test classes, and a module may never be split (ruling 1). No
+grouping can bring that one module's own group under 420s, or even under the 600s foreground cap: whichever group
+holds it must be run as a foreground start that the harness backgrounds past 600s, then waited on. This is recorded
+in the gate paragraph (`CLAUDE.md`, `README.md`) rather than hidden by, say, forcing `test_demo` into its own
+group regardless of G -- `build_groups` already isolates it there on its own by weight, since nothing else fits
+beside a ~700s module without pushing that group over target too.
+
+**SOLO list: empty.** Audited by grepping the whole `tests/` tree for anything two concurrent processes could
+collide on: an actually-bound TCP port (`socket.socket`/`.bind`/`HTTPServer`/`uvicorn` -- none found; every
+`127.0.0.1:87xx` hit is a string in an env var read by a `TestClient`, never a real bind), a fixed path outside the
+per-process home (`tests/test_backup.py`, `test_conexiones_cerradas.py` etc. all `tempfile.mkdtemp(dir=TMP)` or plain
+`mkdtemp()`, which lands inside `tests/_isolate.py`'s own per-process `tempfile.tempdir`), the system temp root
+directly (`tests/test_isolate_limpieza.py`'s sweep test points `tempfile.tempdir` at its OWN scratch dir in a child
+subprocess, never the shared real temp root), a process-wide lock file (`body/pull.py`'s `pull.lock` lives under
+`config.BODY_HOME`, already per-process), and the real user folder (`test_demo.py`/`test_env_local_1.py` pass a fake
+`HOME`/`USERPROFILE` to a child subprocess, never touching the real one). Nothing shared was found, so SOLO starts
+empty -- confirmed, not just asserted, by two full green runs below.
+
+**Bug found and fixed while measuring:** the runner's own process, invoked as `scripts/gate_paralelo.py` (not via
+`-m`), never put the repository root on `sys.path`, so `unittest.loadTestsFromName("tests.<modulo>")` inside the
+runner's OWN process silently hit the import-failure stand-in for every module and reported `esperado=36` (one per
+module) instead of the real total on the first measurement batch. Fixed by inserting `os.getcwd()` onto `sys.path`
+at the top of `main()`. Caught before it ever reached a reported gate result, because the first measurement batch's
+`esperado` (36) didn't match its own `corridas` (793) and the runner correctly called that a descuadre.
+
+**Two full green runs** (ruling 4's proof), both via this runner, both reconciled exactly against the same discover
+count:
+- Run 1: 8 `--modulos` calls (alphabetical batches, 36 modules each, `--procesos 6`), covering all 281 modules that
+  existed before this slice added its own test file, every module exactly once. Sum of each call's own
+  `corridas` == 6856 == `unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` measured
+  separately. Every batch green. Wall-clock sum across the 8 foreground calls: 2247.8s (~37.5 min). This run also
+  produced the first real per-module timings, seeded into `tests/_tiempos_gate.json` for planning (round 1).
+- Run 2 (the one `tests/_tiempos_gate.json` is seeded from, ruling 5): the actual gate shape, `--grupo 1/9` through
+  `--grupo 9/9`, `--procesos 6`. Every group's own `esperado`/`corridas` matched and every module green; the 9
+  groups' `corridas` sum to 6866 == the discover count AFTER this slice's own `tests/test_gate_paralelo.py` (10
+  tests) joined the suite (6856 + 10). Per-group wall-clock: group 1 (holds `test_demo`) 721.8s; group 2 (holds
+  `test_garmin_host`, ~235s alone) 237.5s; group 3 168.9s; group 4 155.0s; group 5 168.8s; group 6 174.7s; group 7
+  450.4s (several modules -- `test_vivo`, `test_host_autoactualizar`, `test_estados_vacios_hosted` -- ran far slower
+  under this run's load than round 1's measurement had weighted them, still green, still inside the 600s foreground
+  cap); group 8 182.5s; group 9 182.2s. Sum: 2441.9s (~40.7 min) across 9 foreground calls, against a ~95-minute
+  serial baseline (the chunked gate measured 3-4 Dec 2026, cited in this slice's own dispatch).
+- `tests/test_gate_paralelo.py` on its own, after both runs: 10 tests, OK, 4.15s (synthetic tests tree in a temp
+  folder only, invented pass/fail/import-error/crash modules -- never the real suite). Covers: exit 0 reconciled on
+  green, exit nonzero naming a failing test, naming an import-error module, naming a module that reports fewer tests
+  than discovered as a descuadre; `build_groups`/`lpt_pack` determinism (same input, same groups) and longest-first
+  balancing as pure-function tests; `--plan` runs and writes nothing under the tree; a normal run writes nothing
+  under the tree it ran (bytecode caches excluded); a SOLO module (monkeypatched in) starts only after its group's
+  pool has fully finished.
+
+`tests/_tiempos_gate.json` holds Run 2's measured seconds per module (rounded), including `test_demo` (722),
+`test_garmin_host` (237), `test_host_autoactualizar` (291) and `test_vivo` (279) as the box's current real outliers
+beyond `test_demo` itself -- future `--grupo`/`--plan` calls will balance around these updated weights.
+
+`CLAUDE.md`'s "The gate" section and `README.md`'s test line now say the gate is still the whole suite reconciled
+against the plain `discover` command, and that the way to RUN it is `scripts/gate_paralelo.py --grupo k/9` for
+k = 1..9 -- nothing else in `CLAUDE.md` changed, in particular not the Tier-1-slices sentence.
+
+Gate: this slice's own tests (`tests.test_gate_paralelo`), 10 tests, OK, 4.15s, plus the two full-suite runs above.
+This is Tier 2, test tooling only -- no product byte, no customer-facing string, no schema; reversible by deleting
+`scripts/gate_paralelo.py`.
+
+**Lane 2 (BODY-GATE-RAPIDO-1):** runs in a git worktree and does not merge. Committed on branch
+`feat/body-gate-rapido-1`; an `-M` slice merges it into `main`.
+
+### BODY-GATE-RAPIDO-1-M -- landed (2026-12-04)
+
+Merged `feat/body-gate-rapido-1` (`b3a554949c6b13d02e02ef66cf51f8f9d9ec3221`, lane-2's single commit, unchanged
+since BODY-GATE-RAPIDO-1's own COMPLETE report) into `feat/body-gate-rapido-1-m`, a branch the dispatcher had already
+cut from `main`'s tip `956ff143ee197b5685432879d5c3bb2ea1bb6dd2` (itself six commits ahead of the lane-2 branch's own
+base `641d05d`, all from BODY-SERIES-REEMPAREJAR-1-C2's landing). `DECISIONS.md` was the only file touched on both
+sides; the conflict was resolved by keeping both appended blocks verbatim, main's own BODY-SERIES-REEMPAREJAR-1-C2
+paragraph first and then lane-2's BODY-GATE-RAPIDO-1 paragraph, nothing dropped or reworded -- `git diff 641d05d --
+DECISIONS.md` on the resolved file shows only added lines. No other file conflicted.
+
+**The gate, run whole on the merged tree** (not reused from lane-2's own two runs, which were measured on a tree
+without main's six new commits and their own new tests): `.venv/Scripts/python.exe -c "import unittest;print(unittest
+.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"` == **6904**. Ran
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each its own foreground call:
+
+| grupo | esperado=corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 349 | 799.74s |
+| 2/9 | 704 | 135.52s |
+| 3/9 | 763 | 156.41s |
+| 4/9 (holds `test_garmin_host`) | 905 | 253.84s |
+| 5/9 | 698 | 149.77s |
+| 6/9 | 849 | 175.59s |
+| 7/9 | 1049 | 179.74s |
+| 8/9 | 718 | 160.06s |
+| 9/9 | 869 | 152.60s |
+
+Sum of the nine groups' `corridas`: 349+704+763+905+698+849+1049+718+869 = **6904**, reconciled exactly against the
+discover count above. Every group: `esperado=corridas`, every module green, no descuadre. Sum of the nine groups'
+own wall-clock: 2163.27s (~36.1 min) across 9 foreground calls -- group 1 (holding `test_demo`) ran past the 600s
+foreground cap as expected and was waited on, not killed. Gate command and count recorded here exactly as run.
+
+Merged `--no-ff` into `main`; branches `feat/body-gate-rapido-1` and `feat/body-gate-rapido-1-m` deleted; `main`
+left checked out. No product byte, no customer-facing string, no schema changed by this merge beyond what
+BODY-GATE-RAPIDO-1 already carried; test tooling only.

@@ -58,11 +58,24 @@ of its own. Tests patch the module that owns a name -- `tests/test_guardia_parch
 
 ## The gate
 
-Exactly this command, from the repository root, its result read from the process:
+The gate is still the whole suite, reconciled against the same count this discover gives:
 
     .venv/Scripts/python.exe -m unittest discover tests -t .
 
 pytest is not installed in `.venv` today, so `unittest` is the runner.
+
+The way to RUN it (BODY-GATE-RAPIDO-1) is `scripts/gate_paralelo.py`, which runs that same
+module set across concurrent `python -m unittest` subprocesses (never splitting a module) and
+reconciles its own total against the discover count above. From the repository root, each group
+k of G = 9 is its own foreground call:
+
+    .venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9
+
+for k = 1..9 (default 6 processes; `--procesos N` to change it, never above `cpu_count() - 2`).
+Group 1 holds `test_demo`, whose own ~700s to seed 90 days of data nine separate times is a
+single-module floor no grouping can shrink -- expect that one call alone to run past the 600s
+foreground cap. `--modulos a,b,c` re-runs a named subset (never the gate itself); `--plan` prints
+the grouping and estimated wall-clock for a given N and G without running anything.
 
 ## The trunk is `main`
 
