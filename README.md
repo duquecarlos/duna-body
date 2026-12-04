@@ -143,4 +143,4 @@ hasn't been wired up yet" apart from "the token is wrong".
 - `body/garmin_adapter.py`: the only file that knows the unofficial `python-garminconnect` library.
 - `body/db.py`: SQLite schema. Metrics, sleep sessions, activities, **shifts**, goals, plan items and weekly checks are all data.
 - `body/login.py`, `body/pull.py`, `body/web.py`: sign in, pull, page.
-- Tests: `.venv\Scripts\python -m unittest discover tests -t .` (every test imports `tests/_isolate.py` first, so tests never touch real data) (needs `requirements-dev.txt`).
+- Tests: `.venv\Scripts\python -m unittest discover tests -t .` is the gate's definition (every test imports `tests/_isolate.py` first, so tests never touch real data) (needs `requirements-dev.txt`). Run it with `scripts/gate_paralelo.py --grupo k/9` for k = 1..9 -- the same whole suite, reconciled, split across concurrent subprocesses instead of one long call.
