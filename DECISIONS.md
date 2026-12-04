@@ -41832,5 +41832,7 @@ sweep (an AST scan for `herramientas.ejecutar`/route calls with literal-date fix
 clock-reading function with no override) would cover the remaining ≈120 modules this slice did not
 read, queued next rather than attempted by hand here.
 
-The whole gate ran green on this branch's own tip before merge. Merging `--no-ff` into `main` next;
-the merge sha follows in a new line once that lands.
+The whole gate ran green on this branch's own tip before merge. Merged `--no-ff` into `main`;
+branch `feat/body-tests-reloj-1` deleted; `main` left checked out.
+
+Merge sha: `d37b45b0ff5d10653e4ef34f81e91df118109921`.
