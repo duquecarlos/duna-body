@@ -41727,3 +41727,44 @@ Open follow-up coined here: **BODY-LLEGADA-SUENO-SESSION-MIX-1** -- fix
 `.test_returns_only_the_session_persons_rows_never_mixing` (`tests/test_llegada_sueno.py:369,380`),
 where the tool now returns 0 rows for a session it should return 1 for, outside this slice's
 `touches` and not investigated further here beyond the isolation check above.
+
+### BODY-GUARDIA-PARCHES-RAPIDA-1-M -- landed (2026-12-04)
+
+Merges `feat/body-guardia-parches-rapida-1` (tip `3055bb0da408bdd5f22695056128bf7f33da29e0`) into
+`main` (base `d060a0397f12c781f83c09cc00c36d9626207cb8`) under orchestrator approval
+`ORCH-CARLOS-DELEGATES-TIER-1-1`. The -C worker above (launch 20261204T014821) had already audited
+`40055d2` against rulings 1-3 and 5 (all DONE, no code missing), re-measured
+`PatchTargetGuardTest` at 15.957s and the whole `tests.test_guardia_parches` module at 70.583s
+against the bars this slice's predecessor set (60s / 180s, both met), and run the WHOLE gate as 42
+foreground chunks summing to 6856 tests, reconciled exactly against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == 6856. That
+gate found exactly 2 reds, both in `tests/test_llegada_sueno.py::LeerLlegadaSuenoToolTest`:
+`test_never_outputs_a_sleep_figure` (`:380`, `IndexError` reading `salida["noches"][0]`) and
+`test_returns_only_the_session_persons_rows_never_mixing` (`:369`, `AssertionError: 0 != 1`).
+Neither of this slice's touched files (`tests/test_guardia_parches.py`, `DECISIONS.md`) can reach
+that module, so the -C worker correctly stopped BLOCKED per its spec, which allowed no red.
+
+This slice re-ran `tests.test_guardia_parches` (gate: `.venv/Scripts/python.exe -m unittest
+tests.test_guardia_parches`, 10 tests, 73.263s, OK) and `tests.test_llegada_sueno` (gate:
+`.venv/Scripts/python.exe -m unittest tests.test_llegada_sueno`, 28 tests, 16.949s, exactly the
+same 2 known reds and no others) on the unchanged tip, per the merge-only dispatch's instruction
+not to re-run the whole gate: the -C report's 42-chunk whole-gate result (6854 passed, 2 failed,
+reconciled to 6856) is accepted as the floor for this tree, verified here only by these two
+targeted module runs rather than repeated in full.
+
+The orchestrator independently reproduced both reds on an exact copy of `main`
+`d060a0397f12c781f83c09cc00c36d9626207cb8` (`git archive`, same venv) before dispatching this
+slice: a date time-bomb -- literal 2026-11-20/21 seeds read through a default window ending at the
+real today. They pre-exist this branch entirely and are owned by **BODY-TESTS-RELOJ-1** (ruling 1b,
+added 4 Dec 2026), queued next. The -C worker's own coined follow-up,
+**BODY-LLEGADA-SUENO-SESSION-MIX-1**, is folded into BODY-TESTS-RELOJ-1 rather than tracked as a
+separate slice -- same two tests, same root cause.
+
+**The slow-test hand-verification exception is retired from this merge on.** As the -C ledger entry
+already recorded, `PatchTargetGuardTest` now finishes in seconds and the whole
+`tests.test_guardia_parches` module in just over a minute, so every slice touching `body/` runs the
+real guard inside one ordinary foreground gate call; no slice spec needs to carve out
+`BODY-GUARDIA-PARCHES-SLOW-TEST-1`'s fallback again.
+
+Merged `--no-ff` into `main`; branch `feat/body-guardia-parches-rapida-1` deleted; `main` left
+checked out.
