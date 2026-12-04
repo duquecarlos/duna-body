@@ -41645,3 +41645,54 @@ specific test it names now finishes in seconds as part of its class.
 Open follow-ups: none coined -- the next move (accept 73.7s as the module's bar, split the
 equivalence test out of `tests/test_guardia_parches.py`, or relax ruling 4's 60s figure) is the
 orchestrator's to rule on, not a task to queue.
+
+## BODY-GUARDIA-PARCHES-RAPIDA-1 -- finish landing the cached-import-index fix (finished by BODY-GUARDIA-PARCHES-RAPIDA-1-C, 2026-12-04)
+
+The worker above (launch 20261204T005523) built the fix on `feat/body-guardia-parches-rapida-1`
+(commit `40055d2ddbc2a750eb2ca0be7240d0f9a6c84fcc`) and stopped BLOCKED on ruling 4's 60-second bar
+for the whole module, which ruling 3's uncached 30-sample equivalence oracle cannot meet by design
+-- the two rulings were in tension, which is the orchestrator's error (ORCH-CARLOS-DELEGATES-
+TIER-1-1), not a defect in the fix. This slice resolves the tension with a replacement ruling and
+lands the work; it added no code.
+
+**Before (extrapolated from a 50-target sample over the then ~935 patch targets x 128 body
+files):** `PatchTargetGuardTest` ~27 minutes (1637s). This figure is a ledger_claim carried over
+from the worker above's own entry, not re-measured here.
+
+**After, re-measured on the final tree (`40055d2`, unchanged by this slice):**
+`unittest tests.test_guardia_parches.PatchTargetGuardTest`: 15.957s (worker above measured
+13.546s on the same commit; the ~2.4s difference is machine variance between runs, not a code
+change). `unittest tests.test_guardia_parches` whole module, all 10 tests, the equivalence oracle
+included: 70.583s (worker above measured 73.730s). Both runs green, foreground, `timeout: 600000`.
+
+**The ruling that replaces ruling 4 (ORCH-CARLOS-DELEGATES-TIER-1-1):** the bar exists so this
+guard fits inside one foreground gate call and never again stalls a slice, not to force the
+mandatory-slow oracle under an arbitrary number. So: `PatchTargetGuardTest` at most 60s (measured
+15.957s, met); the whole `tests.test_guardia_parches` module, oracle included, at most 180s
+(measured 70.583s, met). Ruling 3 stands unchanged -- the equivalence test stays, uncached, 30
+samples, `_reimporters_of_lento` kept as its own private oracle.
+
+**Audit of `40055d2` against rulings 1-3 and 5:** ruling 1 (measure first) -- DONE, by the worker
+above, numbers restated above. Ruling 2 (parse each body file once) -- DONE:
+`_parsed_body_tree` (`tests/test_guardia_parches.py:164-178`, `functools.lru_cache`, one
+`ast.parse` per body file for the run), `_defined_at_top_level` (`:180-208`, cached per `(module,
+name, strict)`), `_build_reimport_index_from`/`_build_reimport_index` (`:253-280`, one pass over
+every body file building the full `(owner, name) -> [importers]` map), `_reimporters_of`
+(`:283-289`, now a dict lookup). Ruling 3 (never weaken; equivalence oracle) -- DONE:
+`_reimporters_of_lento` (`:227-250`, the original uncached per-target scan, kept only as the
+oracle) and `ReimportIndexEquivalenceTest` (`:674-700`, the 30-sample real-tree check plus the
+synthetic relative-import case). Ruling 5 (ledger) -- the before/after numbers were already
+recorded by the worker above; this entry finishes it by restating the bar under the new ruling
+and retiring the exception below. Nothing was MISSING in `tests/test_guardia_parches.py`; this
+slice's own `touches` needed no code change, only this entry.
+
+**BODY-GUARDIA-PARCHES-SLOW-TEST-1's hand-verification exception in slice specs is RETIRED.** That
+exception existed because `PatchTargetGuardTest`'s slow test could stall or get killed inside a
+worker's harness, forcing a scoped, hand-verified fallback (as BODY-FUERZA-DESCANSOS-1 and
+BODY-FUERZA-DESCANSOS-2 both had to use). With the class now finishing in seconds and the whole
+module in just over a minute, every slice touching `body/` can run the real guard inside one
+ordinary foreground gate call; no slice spec needs to carve out that fallback again.
+
+Gate: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run once on the final tree,
+every module, `tests.test_guardia_parches` run WHOLE including the equivalence oracle. Merged
+`--no-ff` into `main`; branch `feat/body-guardia-parches-rapida-1` deleted.
