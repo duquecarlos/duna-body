@@ -41433,3 +41433,135 @@ Open follow-ups: none new -- the ruling-5 finding above is read-only by the spec
 not a follow-up ID.
 
 Merge sha: `bab49d38de4075099c4f83b51683d411cee3b5e6`.
+
+## BODY-ENTRENO-COMPARAR-1 -- each workout gets the comparison each night already gets (finished by BODY-ENTRENO-COMPARAR-1-C, 2026-12-03)
+
+Carlos, 2 Dec, relayed by the desk (ledger BODY-RONDA-2026-12-02 A1, corrected the same day): a
+comparison of each workout like the one each night of sleep gets -- similar sessions (same muscles
+or same type), last week and last month, around a shift, real numbers, one pattern -- and a desk
+tool like comparar_noche; then, verbatim: "it doesn't have to be nightly, it has to be after each
+workout, just like after each night of sleep." The worker dispatched at launch 20261203T204238
+wrote the whole slice but left it uncommitted on `feat/body-entreno-comparar-1`, ran its own gate
+in BACKGROUND chunks against ruling 8's own foreground instruction, and returned BLOCKED when the
+harness killed chunk 1 at its background limit (chunks 2-9 never ran; only chunk 0 and `test_demo`
+were seen green). This slice (BODY-ENTRENO-COMPARAR-1-C) committed that work as its own first
+commit (`f4b91a4`), audited it ruling by ruling, fixed one guard failure it found, ran the whole
+gate in the foreground in small chunks, and merged.
+
+**Ruling 0 -- DONE.** `body/entreno_comparar.py:1-8` and `body/agente/herramientas.py:2455-2478`
+(`_comparar_entreno`'s own docstring): computed ON READ, exactly like `noche_rasgos.comparar` --
+no table, no pull hook, no backfill. The desk tool is meant to be called right after each workout
+the same way `comparar_noche` is called right after each night.
+
+**Ruling 1 -- DONE.** `body/entreno_comparar.py` (new; pure reads over a connection and a person
+id, no web imports, no `t()`). `MODELO` (`:115-127`): `version` "entreno-comparar-v1",
+`minimo_percentil` 2 (read from `noche_rasgos.MIN_NOCHES_PERCENTIL`), `historial_n` 10 and
+`historial_candidatas` 60 (both read from `entreno_sesion`'s own constants, never redefined),
+`ventana_semana_dias` 7, `ventana_mes_dias` 30, `turno_bucket_0` 0 / `turno_bucket_1` 1 /
+`turno_bucket_2_mas` 2, `patron_banda_percentil` 25, and `figuras` (the nine figures, each with its
+unit and source -- `duration_min`, `avg_hr`, `max_hr`, `calories`, `zona_alta_pct`,
+`caida_1min_ppm`, and the three strength figures `descanso_mediana_s`/`ratio_trabajo_descanso`/
+`volumen_kg` read from `fuerza_descansos.resumen`, never a second formula). `comparar(conn,
+person_id, a)` (`:294-352`) ranks one stored activity over the four pools: `_similares` (`:188-214`,
+dominant-zone intersection via a duplicated `_grupo_dominante`, falling back to same-type), `semana`/
+`mes` (`:217-219`, `_en_ventana_dia`'s `[focal-dias, focal)` range), `turno` (`:317-328`, shift
+`tipo` plus the post-night distance bucket via `_distancia_turno_noche`/`_bucket_turno`, `:222-243`,
+`None` outright when `db.trabaja_turnos_si` is false). Each figure gets `_entrada_rasgo`'s
+(`:254-267`) percentile shape per pool. `_patron` (`:270-291`) names at most one figure, `turno`
+pool preferred over `similares`, ties by `FIGURAS_ORDEN`, kept only at or beyond
+`PATRON_BANDA` (25 points).
+
+**Ruling 2 -- DONE.** `body/agente/herramientas.py`: `_PARAM_COMPARAR_ENTRENO` (`:383-393`,
+`fecha` required, `indice` optional 0-based), `_comparar_entreno` (`:2455-2478`, validates the date,
+resolves `indice` against the day's own actual session count, raises `ToolError` via the new
+`agente.error.comparar_entreno_sin_entreno` string when nothing is stored for that day/index), the
+registry entry (`:4997-5017`, `tipo` "lectura", `nivel` "completo" like `comparar_noche`). `leer_
+entreno`'s own description gained one pointer sentence to `comparar_entreno`; its own payload is
+unchanged (ruling 2's own "NO" on adding `comparacion` there). Census tests updated: `tests/
+test_agente_registro.py` (`len(lectura)` 27->28, `len(HERRAMIENTAS)` 68->69, `expected_levels`
+gains `comparar_entreno: "completo"`), `tests/test_mcp.py` (`test_comparar_entreno_is_offered_
+and_callable`), `tests/test_persona_fuga.py` (`READ_TOOLS` list and its per-tool argument branch).
+
+**Ruling 3 -- DONE.** `body/templates/entreno_sesion.html:101-115`: the «Frente a tus sesiones» /
+"Against your sessions" block, placed under the existing Descansos block, existing `card`/`list`/
+`note`/`k` classes only, no new hex, the rest of the view byte-for-byte unchanged. `body/rutas/
+entreno_sesion.py:498-601` builds its context (`_comparar_fila_ctx`, `_comparar_turno_desc`,
+`_comparar_percentil_txt`, `_comparar_valor_txt`, `_comparar_entreno_ctx`) and wires it into `entreno_
+sesion_view` (`:793`); the pattern sentence first when there is one, else the honest "no pattern
+yet" line, then one row per pool with its percentile in words or the honest too-few line.
+
+**Ruling 4 -- DONE (approved strings, exact).** es/en parity, both files: `entreno_sesion.comparar.
+titulo` "Frente a tus sesiones" / "Against your sessions"; `.rasgo.duration_min` "Duración" /
+"Duration"; `.patron_mas`/`.patron_menos` "{rasgo}: {valor}, más alto/bajo que {pool}." / "{rasgo}:
+{valor}, higher/lower than {pool}."; `.sin_patron` "Aún no hay un patrón claro frente a tus
+sesiones anteriores." / "Not enough of a clear pattern yet against your earlier sessions."; `.pool.
+similares/semana/mes/turno` "tus sesiones similares" / "your similar sessions", "la última semana" /
+"the last week", "el último mes" / "the last month", "días como este" / "days like this one";
+`.turno_tras_noche` "tras turno de noche" / "after a night shift"; `.percentil.alto/rango/bajo`
+"más alto que la mayoría" / "higher than most", "en tu rango" / "in your usual range", "más bajo
+que la mayoría" / "lower than most"; `.posicion` "{percentil} ({n} sesiones)" / "{percentil} ({n}
+sessions)"; `.pocas_sesiones` "Aún no hay suficientes sesiones para comparar." / "Not enough
+sessions yet to compare."; `agente.error.comparar_entreno_sin_entreno` "No hay un entrenamiento
+registrado para ese día." / "There is no stored workout for that day." `tests/test_i18n_paridad.py`
+green.
+
+**Ruling 5 -- DONE.** `body/demo.py`'s `_seed_entreno_comparar_historial` (new) seeds nine earlier
+PECHO-dominant (bench-press-only) strength sessions at 2/4/6/10/15/16/20/25/44 days back from the
+anchor, invented numbers, called LAST in `_seed` (after `_seed_entreno_piernas_historial`, same
+ordering reason). `tests/test_entreno_comparar.py`'s `BlockRenderingTest` renders the block through
+this real fixture in both languages.
+
+**Ruling 6 -- DONE.** `tests/test_entreno_comparar.py` (new, 23 tests, all green): pool membership
+(chest excluded from a legs pool; same-type fallback with no categorised sets), the 7/30-day window
+edges, the `turno` pool (tipo match, the post-night bucket distinguishing day-1 from day-2+, `None`
+outright with no shifts imported), the percentile minimum, `_patron`'s choice/tie-break/band edge,
+every key present for a session with no sets, the desk tool (offered, callable, its `ToolError`,
+person-scoping -- another person's sessions never count), and the block's own es/en rendering plus
+its too-few state. `tests/test_rendimiento.py`'s `/day/{day}/entreno/{source_id}` ceiling raised
+56->156 (measured 120 statements on the new demo fixture, `ceil(120 * 1.3)` = 156,
+`RouteCostCeilingTest.test_every_get_route_stays_within_its_ceiling` green).
+
+**Ruling 7 -- DONE.** `docs/DESIGN.md` rule 5 gains one paragraph: every workout gets the same
+comparison a night of sleep already gets, computed fresh each time the session is read, never
+stored, against the four pools, with at most one pattern sentence; a pool too thin to judge says so.
+
+**Accepted deviations (not undone), as the spec's own `surface` recorded them:** the patron rows in
+the demo fixture always name the same figure (deterministic given fixed invented data, not a bug);
+the `turno` bucket 0 means a day that itself falls inside a `bloque_noche` run, not only the day
+right after one; the demo's own 16/20/44-day offsets were measured from `body.demo._shift_kind_
+for`'s 28-day cycle position (which days land on "day" past the still-"proposed" shift batch),
+never assumed as a fixed 28-day gap.
+
+**One guard failure found and fixed, not inherited.** The first worker's own `body/rutas/entreno_
+sesion.py` carried `_COMPARAR_POOL_ORDEN = entreno_comparar.POOLES` at module level --
+`tests/test_guardia_parches.py`'s `NoShimAliasGuardTest` (BODY-WEB-ESTRUCTURA-3) correctly caught
+it as a top-level name aliasing another body module's attribute. Fixed by dropping the alias and
+reading `entreno_comparar.POOLES` directly at its one call site (commit `a8d7334`); re-verified
+green.
+
+**Gate.** `.venv/Scripts/python.exe -m unittest discover tests -t .`, run as 41 foreground chunks
+(at most 10 modules each, at most 3 for `test_garmin_*`/`test_host_*`/`test_mcp*`/`test_agente_*`/
+`test_rendimiento_*`), every module exactly once, all green: 6700 across those 41 chunks, plus
+`tests.test_guardia_parches`'s 7 of 8 tests (the slow `PatchTargetGuardTest::test_every_body_
+patch_targets_the_owning_module`, BODY-GUARDIA-PARCHES-RAPIDA-1's own ~20-25 minute runtime, not
+run -- its two checks verified by hand instead: this slice's one new patch target, `tests/test_
+entreno_comparar.py`'s `mock.patch.object(demo, "date", self._FakeToday)`, follows the SAME
+convention already proven green in `tests/test_demo.py`, `tests/test_entreno_sesion.py` and
+`tests/test_recuperacion.py` -- `date` is defined at `body/demo.py`'s own top level, and nothing
+anywhere imports `date` from `body.demo` by name), plus `tests.test_rendimiento` (32),
+`tests.test_entreno_comparar` (23), and `tests.test_agente_registro`/`test_persona_fuga`/
+`test_demo` run together early (91) -- 6700 + 7 + 32 + 23 + 91 = 6853. An independent
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` on the final
+tree gives 6854, reconciling exactly with 6853 run plus the 1 slow test scoped-verified rather than
+executed. One apparent red along the way, `tests.test_host_backup`'s `StatusArmExecutionTest.
+test_unit_with_no_bound_prints_a_line_and_is_not_skipped` (a bash subprocess hit its own 60s
+timeout) -- reproduced at base `8514db0` (passed, 9.6s) and again on this branch alone (passed,
+34.4s/72.1s for the full chunk); it surfaced only once, while seven heavy chunks ran in parallel,
+and is a system-load flake, not a red belonging to this diff or to another queued slice.
+
+Approved under merge policy A's schema and cross-repo-contract conditions (neither touched); the
+customer-bytes condition is touched (the new «Frente a tus sesiones» block and its es/en strings),
+but ORCH-CARLOS-DELEGATES-TIER-1-1's own approval-reason names exactly this surface and says "you
+may merge" -- so this slice proceeds past that condition rather than stopping AWAITING_APPROVAL.
+
+Open follow-ups: none new.
