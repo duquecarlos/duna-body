@@ -41431,3 +41431,5 @@ AWAITING_APPROVAL for it.
 
 Open follow-ups: none new -- the ruling-5 finding above is read-only by the spec's own instruction,
 not a follow-up ID.
+
+Merge sha: `bab49d38de4075099c4f83b51683d411cee3b5e6`.
