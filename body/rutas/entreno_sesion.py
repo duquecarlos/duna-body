@@ -12,8 +12,8 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import anatomia, ayuno_entreno, checkin_sesion, cuenta, db, entreno_sesion, esfuerzo_sesion, \
-    fuerza_descansos, history, identity, recuperacion
+from .. import anatomia, ayuno_entreno, checkin_sesion, cuenta, db, entreno_comparar, entreno_sesion, \
+    esfuerzo_sesion, fuerza_descansos, history, identity, recuperacion
 from ..i18n import T
 from . import comun
 
@@ -495,6 +495,113 @@ def _descansos_ctx(t: T, resumen_fuerza: dict | None) -> dict | None:
     }
 
 
+# BODY-ENTRENO-COMPARAR-1 (ORCH-CARLOS-DELEGATES-TIER-1-1): the four pools entreno_comparar.comparar
+# always returns, in display order -- the SAME order the «Frente a tus sesiones» block's own rows
+# follow, whatever `patron` named (`entreno_comparar.POOLES`, read through its own module rather
+# than aliased here -- BODY-WEB-ESTRUCTURA-3's own shim-alias guard).
+_COMPARAR_POOL_LABEL_KEY = {
+    "similares": "entreno_sesion.comparar.pool.similares", "semana": "entreno_sesion.comparar.pool.semana",
+    "mes": "entreno_sesion.comparar.pool.mes", "turno": "entreno_sesion.comparar.pool.turno",
+}
+# Every label here is an EXISTING key reused from the figure's own other card on this same page
+# (ruling 3's own "no new hex, existing classes" spirit extended to strings: a figure already named
+# once on this page is never named twice) -- only 'duration_min' has no earlier card on this screen
+# to borrow from.
+_COMPARAR_RASGO_LABEL_KEY = {
+    "duration_min": "entreno_sesion.comparar.rasgo.duration_min", "avg_hr": "entreno_sesion.avg_hr",
+    "max_hr": "entreno_sesion.max_hr", "calories": "entreno_sesion.calorias",
+    "zona_alta_pct": "entreno_sesion.ayuno.figura.zona_alta", "caida_1min_ppm": "entreno_sesion.ayuno.figura.caida",
+    "descanso_mediana_s": "entreno_sesion.descansos.mediana", "ratio_trabajo_descanso": "entreno_sesion.descansos.ratio",
+    "volumen_kg": "entreno_sesion.descansos.volumen",
+}
+
+
+def _comparar_valor_txt(t: T, rasgo: str, valor: float) -> str:
+    bpm = t("unit.bpm")
+    if rasgo in ("avg_hr", "max_hr", "caida_1min_ppm"):
+        return f"{t.num(round(valor))} {bpm}"
+    if rasgo == "calories":
+        return f"{t.num(round(valor))} kcal"
+    if rasgo == "zona_alta_pct":
+        return f"{t.num(round(valor))}%"
+    if rasgo == "duration_min":
+        return t.minutes(valor)
+    if rasgo == "descanso_mediana_s":
+        return t.minutes(valor / 60)
+    if rasgo == "ratio_trabajo_descanso":
+        return f"{t.num(round(valor, 1), 1)} : 1"
+    return f"{t.num(round(valor))} kg"  # volumen_kg
+
+
+def _comparar_percentil_txt(t: T, percentil: float) -> str:
+    """Ruling 3: the percentile as words, not a number -- the same p25/p75 band
+    entreno_comparar.PATRON_BANDA already names for `patron` itself, reused here so one threshold
+    governs both "this is the pattern" and "this is high/low"."""
+    if percentil >= 100 - entreno_comparar.PATRON_BANDA:
+        return t("entreno_sesion.comparar.percentil.alto")
+    if percentil <= entreno_comparar.PATRON_BANDA:
+        return t("entreno_sesion.comparar.percentil.bajo")
+    return t("entreno_sesion.comparar.percentil.rango")
+
+
+def _comparar_turno_desc(t: T, turno: dict | None) -> str | None:
+    """Ruling 3: the turno row's own parenthetical -- "tras turno de noche" for a day inside or
+    just after a night block, else the shift kind's own EXISTING title (shift.kind.title.*,
+    lower-cased in Spanish mid-sentence the same way `_tipo_comparacion` above already lower-cases
+    a type label), None for a day with no shift context at all."""
+    if not turno:
+        return None
+    if "bloque_noche" in turno or "dias_desde_ultimo_turno_noche" in turno:
+        return t("entreno_sesion.comparar.turno_tras_noche")
+    tipo = turno.get("tipo")
+    if not tipo:
+        return None
+    base = t("shift.kind.title." + tipo)
+    return base.lower() if t.lang == "es" else base
+
+
+def _comparar_fila_ctx(t: T, pool_nombre: str, bloque: dict | None, turno_focal: dict | None) -> dict:
+    label = t(_COMPARAR_POOL_LABEL_KEY[pool_nombre])
+    if pool_nombre == "turno":
+        desc = _comparar_turno_desc(t, turno_focal)
+        if desc:
+            label = f"{label} ({desc})"
+    if bloque is None or "percentil" not in bloque:
+        return {"pool": label, "texto": t("entreno_sesion.comparar.pocas_sesiones")}
+    texto = t("entreno_sesion.comparar.posicion", percentil=_comparar_percentil_txt(t, bloque["percentil"]),
+              n=t.num(bloque["n"]))
+    return {"pool": label, "texto": texto}
+
+
+def _comparar_entreno_ctx(t: T, comp: dict) -> dict | None:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-ENTRENO-COMPARAR-1) ruling 3: the «Frente a tus
+    sesiones» block -- None outright when this session carries not one comparable figure
+    (`comp['rasgos']` empty, ruling 1's own honest-empty top level). The pattern sentence names ONE
+    figure (`comp['patron']`); the four rows below it (similares/semana/mes/turno, in that fixed
+    order) are THAT SAME figure's own four pools, so the sentence and the rows never disagree about
+    which number the person is looking at. With no clear pattern, one honest line stands in for the
+    rows -- a session that carries figures but ranks unremarkably everywhere still gets a plain,
+    truthful "no pattern yet" rather than an arbitrarily chosen figure's rows."""
+    rasgos = comp["rasgos"]
+    if not rasgos:
+        return None
+    patron = comp["patron"]
+    if patron is None:
+        return {"titulo": t("entreno_sesion.comparar.titulo"), "patron": None, "filas": [],
+                "sin_patron": t("entreno_sesion.comparar.sin_patron")}
+
+    rasgo = patron["rasgo"]
+    entrada = rasgos[rasgo]
+    patron_clave = "entreno_sesion.comparar.patron_mas" if patron["direccion"] == "mas" \
+        else "entreno_sesion.comparar.patron_menos"
+    patron_txt = t(patron_clave, rasgo=t(_COMPARAR_RASGO_LABEL_KEY[rasgo]),
+                   valor=_comparar_valor_txt(t, rasgo, entrada["valor"]),
+                   pool=t(_COMPARAR_POOL_LABEL_KEY[patron["pool"]]))
+    turno_focal = comp["sesion"]["turno"]
+    filas = [_comparar_fila_ctx(t, pool, entrada[pool], turno_focal) for pool in entreno_comparar.POOLES]
+    return {"titulo": t("entreno_sesion.comparar.titulo"), "patron": patron_txt, "filas": filas, "sin_patron": None}
+
+
 # BODY-PLAN-FASES-5 ruling 3: the 0-10 scale's own options, read once off db.py's own named
 # constant -- never a second hand-typed "10" in this module.
 _ESCALA_OPCIONES = list(range(db.DOLOR_ESCALA_MIN, db.DOLOR_ESCALA_MAX + 1))
@@ -683,6 +790,7 @@ def entreno_sesion_view(day: str, source_id: str, request: Request,
 
     resumen_fuerza = fuerza_descansos.resumen(conn, person_id, a) if es_fuerza else None
     descansos = _descansos_ctx(t, resumen_fuerza)
+    comparar_entreno = _comparar_entreno_ctx(t, entreno_comparar.comparar(conn, person_id, a))
 
     dolor = _dolor_ctx(t, conn, person_id, d.isoformat(), a, sets) if es_fuerza else None
     dolor_msg = t("entreno_sesion.dolor_guardado") if request.query_params.get("dolor_guardado") == "1" else None
@@ -708,6 +816,7 @@ def entreno_sesion_view(day: str, source_id: str, request: Request,
         pulso_pendiente=t("entreno_sesion.curva_pendiente"),
         recovery=_recovery_line(t, recuperacion_row), esfuerzo=esfuerzo,
         dolor=dolor, dolor_msg=dolor_msg, escala=_ESCALA_OPCIONES, checkin=checkin, descansos=descansos,
+        comparar_entreno=comparar_entreno,
         ayuno_nota=ayuno_nota, ayuno_comparacion_titulo=ayuno_comparacion_titulo,
         ayuno_figuras=ayuno_figuras, ayuno_faltan=ayuno_faltan,
     )

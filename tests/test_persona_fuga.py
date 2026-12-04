@@ -525,7 +525,7 @@ PLAIN_GET_ROUTES = [
 READ_TOOLS = ["leer_hoy", "leer_dia", "leer_como_calculo", "leer_tendencias", "leer_historia",
               "leer_metas", "leer_meta", "leer_practicas", "leer_turnos", "leer_costo_turnos",
               "leer_ajustes", "leer_tutoriales", "leer_intradia", "leer_noche", "comparar_noche",
-              "buscar_noches"]
+              "buscar_noches", "comparar_entreno"]
 
 
 class _BaseFugaTest(unittest.TestCase):
@@ -721,7 +721,7 @@ class _BaseFugaTest(unittest.TestCase):
                 params = {"goal_id": ids["gid"]}
             elif nombre == "leer_intradia":
                 params = {"fecha": DAYS[-1], "desde": "00:00", "hasta": "04:00"}
-            elif nombre == "leer_noche" or nombre == "comparar_noche":
+            elif nombre == "leer_noche" or nombre == "comparar_noche" or nombre == "comparar_entreno":
                 params = {"fecha": DAYS[-1]}
             elif nombre == "buscar_noches":
                 # BODY-MINUTO-ANALISIS-3: an explicit range over this fixture's own seeded days --

@@ -621,6 +621,31 @@ class ToolsCallTest(_McpTestCase):
         self.assertIn("rasgos", salida)
         self.assertEqual(salida["rasgos"]["hrv_last_night"]["valor"], 55)
 
+    def test_comparar_entreno_is_offered_and_callable(self):
+        """BODY-ENTRENO-COMPARAR-1: body.mcp lists comparar_entreno like any other catalogue tool
+        -- registered like comparar_noche (ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 0), so the
+        generic tools/list and tools/call paths need no new code for it either."""
+        _, listado = self._ejecutar([{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}])
+        nombres = {t["name"] for t in listado[0]["result"]["tools"]}
+        self.assertIn("comparar_entreno", nombres)
+
+        self.conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, duration_s, "
+            "distance_m, avg_hr, max_hr, calories, source) VALUES "
+            "(?, 'a1', '2026-10-01', '2026-10-01T18:00:00', 'running', NULL, 1800, 5000, 130, 150, 300, 'garmin')",
+            (self.person_id,),
+        )
+        self.conn.commit()
+        _, respuestas = self._ejecutar([
+            {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+             "params": {"name": "comparar_entreno", "arguments": {"fecha": "2026-10-01"}}},
+        ])
+        r = respuestas[0]["result"]
+        self.assertNotIn("isError", r)
+        salida = json.loads(r["content"][-1]["text"])
+        self.assertIn("rasgos", salida)
+        self.assertEqual(salida["rasgos"]["avg_hr"]["valor"], 130)
+
     def test_buscar_noches_is_offered_and_callable(self):
         """BODY-MINUTO-ANALISIS-3: body.mcp lists buscar_noches like any other catalogue tool --
         registered like comparar_noche (ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2), so the generic

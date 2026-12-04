@@ -24,7 +24,12 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
 4. **Measured ≠ estimated** (Lotes/Finanzas confianza). *Watch figures solid ink. Derived ones ("días para
    recuperarte", "costo de la semana") soft, rounded, with «≈» and "cómo lo calculo".*
 5. **Your baseline, not a population norm.** *Every comparison is "vs. tu promedio de 30 días" or "vs. tus semanas
-   de día". No judgement colours from generic tables.*
+   de día". No judgement colours from generic tables.* Every workout gets the same comparison a night of sleep
+   already gets (BODY-ENTRENO-COMPARAR-1): computed fresh each time the session is read, never stored, against four
+   of the person's own pools -- similar sessions (same muscles, else same type), the last week, the last month, and
+   sessions around the same kind of shift -- each read as a percentile position, with at most one pattern sentence
+   naming the figure furthest from the person's own median. A pool too thin to judge says so (rule 6's "no
+   comparison yet"), never a number dressed up as one.
 6. **Honest gaps** (legibilidad, owner brief). *No watch that night → «—» + "sin datos del reloj". Never 0, never a
    chart of zeros. Empty states say what will appear and when.* Stale data says its own age once, above the figures
    it qualifies, not silently (BODY-HOY-STALE-DATA-1: threshold 2 days, since 0-1 is the normal morning before that

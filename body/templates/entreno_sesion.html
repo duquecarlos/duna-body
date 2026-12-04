@@ -98,6 +98,21 @@
 </div>
 {% endif %}
 
+{% if comparar_entreno %}
+<h2>{{ comparar_entreno.titulo }}</h2>
+<div class="card">
+  {% if comparar_entreno.patron %}<p class="note mt-0">{{ comparar_entreno.patron }}</p>{% endif %}
+  {% if comparar_entreno.sin_patron %}<p class="note m-0">{{ comparar_entreno.sin_patron }}</p>{% endif %}
+  {% if comparar_entreno.filas %}
+  <ul class="list">
+  {% for f in comparar_entreno.filas %}
+    <li><span class="k">{{ f.pool }}</span><br>{{ f.texto }}</li>
+  {% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{% endif %}
+
 <h2>{{ checkin.titulo }}</h2>
 <div class="card" id="checkin">
 {% if checkin.editar %}

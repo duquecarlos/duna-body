@@ -94,6 +94,15 @@ client = TestClient(web.app, follow_redirects=False)
 # entreno_sesion.sesiones_anteriores()'s pool (demo.py's own new _seed_entreno_piernas_historial
 # rows, ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 5) -- one exercise_sets + curva read per matching
 # earlier session, capped at HISTORIAL_N. Measured 43 statements, ceil(43 * 1.3) = 56.
+# BODY-ENTRENO-COMPARAR-1: raised again -- the route now also calls entreno_comparar.comparar()
+# for this session, whose own `similares` pool pays one exercise_sets read per RAW candidate
+# entreno_sesion.sesiones_anteriores() scans (to check the zone intersection, even for one the
+# zone check then excludes), and, for each of the up to HISTORIAL_N candidates that qualify, one
+# fuerza_descansos.resumen() read -- itself paying that SAME nested cost again for ITS OWN zone
+# pool (ruling 1's own "read from fuerza_descansos.resumen, never a second formula"), an accepted
+# O(HISTORIAL_N) x O(HISTORIAL_N) cost the slice's own dispatch named up front. Measured 120
+# statements (demo._seed(dias=30)'s own new _seed_entreno_comparar_historial rows, ruling 5, now
+# also populate the raw candidate scan), ceil(120 * 1.3) = 156.
 # BODY-PLAN-HOY-1: /'s own ceiling, raised for the "Tu plan esta semana" card (body/rutas/hoy.py's
 # _plan_semana_ctx) -- one bounded horizonte.horizontes() listing plus up to PLANES_HOY_MAX
 # horizonte.resumen() calls, ruling 3's own bound. A person with no plan pays exactly one extra
@@ -243,7 +252,7 @@ _CEILINGS = {
     # "no start_local" return, comparar's own early "no type" return) -- measured 16 statements
     # with and without this slice's own code, ceiling unchanged. BODY-ENTRENO-VINCULO-2: raised to
     # 30 -- see the comment above this table for why.
-    "/day/{day}/entreno/{source_id}": 56,
+    "/day/{day}/entreno/{source_id}": 156,
     "/experiments/{experiment_id}": 27,
     "/garmin": 9,
     "/garmin/estado-vivo": 6,  # BODY-SYNC-VIVO-2: measured 4 (local mode's early 404, same path as
