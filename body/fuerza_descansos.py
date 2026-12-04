@@ -158,6 +158,20 @@ def _figuras_de_sets(sets: list[dict], curva_ctx: dict | None) -> dict:
     }
 
 
+def _motivo_sin_descansos(activos_reales: list[dict], n_descansos: int) -> str | None:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: why a session shows no rests at all, rather than
+    the one "no recorded rest intervals" line standing in for two different causes -- "sin_tiempos"
+    when NOT ONE active (non-excluded) set carries the watch's own `start_local` (spoken sets
+    stored with no timing at all, the real 2 Dec surface this ruling answers), "sin_pausas" when at
+    least one does but neither a stored rest row nor a positive gap exists, None once any rest is
+    actually found (`n_descansos > 0`). Partial timing (some sets timed, some not) still reads
+    "sin_pausas" here -- the same honest "measures what it can" rule ruling 1 states, never a third
+    code for a case that is really just "sin_pausas" with incomplete coverage."""
+    if n_descansos > 0:
+        return None
+    return "sin_tiempos" if not any(s["start_local"] for s in activos_reales) else "sin_pausas"
+
+
 def _grupo_dominante(activos_reales: list[dict]) -> str | None:
     """Ruling 1: the zone group with the most active sets of this session (ties broken by
     anatomia.grupos_ordenados' own front-then-back order) -- None when no active set carries a
@@ -257,7 +271,10 @@ def resumen(conn, person_id: int, a: dict) -> dict | None:
     ruling 1, the same one `descansos()`'s own entries carry), `descanso_mediana_s`, `trabajo_s`,
     `descanso_total_s`, `ratio_trabajo_descanso`, `caida_mediana_ppm`, `volumen_kg`, `zonas` and
     `comparacion` (the same-zone pool against the person's own earlier sessions, `_comparacion`).
-    None outright for a non-strength session."""
+    ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1 adds `series_con_hora` (how many active, non-excluded
+    sets carry the watch's own `start_local`) and `motivo_sin_descansos` (`_motivo_sin_descansos`
+    above) -- both additive, counts/flags only, no time value. None outright for a non-strength
+    session."""
     if a.get("type") != TIPO_FUERZA:
         return None
     sets = db.exercise_sets(conn, person_id, a["sets_source"], a["sets_source_id"])
@@ -278,4 +295,6 @@ def resumen(conn, person_id: int, a: dict) -> dict | None:
         "volumen_kg": propias["volumen_kg"],
         "zonas": propias["zonas"],
         "comparacion": comparacion,
+        "series_con_hora": sum(1 for s in propias["_activos_reales"] if s["start_local"]),
+        "motivo_sin_descansos": _motivo_sin_descansos(propias["_activos_reales"], propias["n_descansos"]),
     }

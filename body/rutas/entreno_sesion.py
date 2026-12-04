@@ -475,7 +475,16 @@ def _descansos_ctx(t: T, resumen_fuerza: dict | None) -> dict | None:
         figuras.append({"label": t(_DESCANSOS_LABEL_KEY[figura]), "texto": _descansos_figura_txt(t, figura, valor),
                         "habitual": habitual_txt})
 
-    sin_descansos_txt = t("entreno_sesion.descansos.sin_descansos") if resumen_fuerza["n_descansos"] == 0 else None
+    # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: WHY there are no rests, not only that there are
+    # none -- "sin_tiempos" (new key) when the watch stored no timing at all for these sets,
+    # "sin_pausas" (the existing key, reworded) when they are timed but no pause was found.
+    motivo = resumen_fuerza["motivo_sin_descansos"]
+    if motivo == "sin_tiempos":
+        sin_descansos_txt = t("entreno_sesion.descansos.sin_tiempos")
+    elif motivo == "sin_pausas":
+        sin_descansos_txt = t("entreno_sesion.descansos.sin_descansos")
+    else:
+        sin_descansos_txt = None
     sin_historial_txt = None
     if zona_txt and all(comp[f]["codigo"] is None for f in _DESCANSOS_FIGURAS):
         sin_historial_txt = t("entreno_sesion.descansos.sin_historial", zona=zona_txt)

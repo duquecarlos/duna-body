@@ -695,6 +695,45 @@ class LeerEntrenoDescansosTest(unittest.TestCase):
         self.assertEqual(sesion["descansos"], [])
         self.assertIsNone(sesion["resumen_fuerza"])
 
+    def test_con_hora_true_when_the_watch_stored_a_start_time(self):
+        # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: `_watch_set` always carries its own
+        # `start_local` -- the ordinary case, `con_hora` true.
+        _insert_activity(self.conn, 1, "a3", "2026-11-12")
+        db.save_exercise_sets(self.conn, 1, "garmin", "a3", [_watch_set(exercise="sentadilla")])
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-12"}, "completo")
+        sesion = out["sesiones"][0]
+        self.assertTrue(sesion["series"][0]["con_hora"])
+        self.assertEqual(sesion["resumen_fuerza"]["series_con_hora"], 1)
+
+    def test_con_hora_false_and_sin_tiempos_when_the_watch_never_timed_the_set(self):
+        # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: the real 2 Dec surface -- a spoken set stored
+        # with no watch timing at all (BODY-FUERZA-DESCANSOS-3's own correction fixture).
+        _insert_activity(self.conn, 1, "a4", "2026-11-13")
+        db.save_exercise_sets(self.conn, 1, "garmin", "a4", [
+            garmin_adapter.ExerciseSet(set_type="active", category="pecho", exercise="press",
+                                        reps=8.0, weight_value=50.0, weight_unit="kg",
+                                        duration_s=None, start_local=None),
+        ])
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-13"}, "completo")
+        sesion = out["sesiones"][0]
+        self.assertFalse(sesion["series"][0]["con_hora"])
+        self.assertEqual(sesion["resumen_fuerza"]["series_con_hora"], 0)
+        self.assertEqual(sesion["resumen_fuerza"]["motivo_sin_descansos"], "sin_tiempos")
+
+    def test_motivo_sin_descansos_is_none_when_rests_exist(self):
+        _insert_activity(self.conn, 1, "a5", "2026-11-14")
+        db.save_exercise_sets(self.conn, 1, "garmin", "a5", [
+            _watch_set(exercise="sentadilla"),
+            garmin_adapter.ExerciseSet(set_type="rest", duration_s=90.0, start_local="2026-11-14T07:00:30"),
+            _watch_set(exercise="sentadilla"),
+        ])
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-14"}, "completo")
+        sesion = out["sesiones"][0]
+        self.assertIsNone(sesion["resumen_fuerza"]["motivo_sin_descansos"])
+
 
 class LeerEntrenoAyunoTest(unittest.TestCase):
     """BODY-AYUNO-ENTRENO-1 ruling 4: `leer_entreno`'s own `ayuno` key -- honestly None when no

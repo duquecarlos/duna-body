@@ -429,7 +429,26 @@ class DescansosCardTest(unittest.TestCase):
         ])
         r = client.get(f"/day/{self.DAY}/entreno/s2")
         t_es = T("es")
+        # This one set is timed (`start_local` present): "sin_pausas", the existing key, reworded.
         self.assertIn(t_es("entreno_sesion.descansos.sin_descansos"), r.text)
+
+    def test_a_session_with_no_watch_timing_at_all_shows_sin_tiempos(self):
+        # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: the real 2 Dec surface -- every row untimed
+        # (`garmin_start_local` NULL on every slot), never the "no recorded rest intervals" line
+        # that would read as "you did not rest".
+        _activity(self.conn, 1, "s3", self.DAY, None, "strength_training", None, None)
+        db.save_exercise_sets(self.conn, 1, "garmin", "s3", [
+            garmin_adapter.ExerciseSet(set_type="active", category="pierna", exercise="sentadilla",
+                                        reps=8.0, weight_value=50.0, weight_unit="kg", duration_s=None,
+                                        start_local=None),
+            garmin_adapter.ExerciseSet(set_type="active", category="pierna", exercise="sentadilla",
+                                        reps=8.0, weight_value=55.0, weight_unit="kg", duration_s=None,
+                                        start_local=None),
+        ])
+        r = client.get(f"/day/{self.DAY}/entreno/s3")
+        t_es = T("es")
+        self.assertIn(t_es("entreno_sesion.descansos.sin_tiempos"), r.text)
+        self.assertNotIn(t_es("entreno_sesion.descansos.sin_descansos"), r.text)
 
     def test_a_non_strength_activity_shows_no_descansos_card(self):
         _activity(self.conn, 1, "r1", self.DAY, f"{self.DAY}T06:00:00", "running", None, 1200.0)

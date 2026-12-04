@@ -2389,7 +2389,11 @@ def _leer_entreno(conn: sqlite3.Connection, person_id: int, day: str | None = No
                        # BODY-LESION-ZONA-1 ruling 2: the one shared plain line, or None when this
                        # set's own categoria is not among today's open-lesion zonas.
                        "liviano_a_proposito": anatomia.texto_liviano_a_proposito(
-                           t, {s["category"]} if s["category"] in zonas_dia else set())}
+                           t, {s["category"]} if s["category"] in zonas_dia else set()),
+                       # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: whether the watch's own timeline
+                       # gave this slot a `start_local` -- a flag, never the time value itself, so
+                       # the assistant can tell a timed set from a spoken one stored with no timing.
+                       "con_hora": bool(s["start_local"])}
                       for s in sets
                       if s["set_type"] == "active" and not s["excluded_by_person"]]
             # BODY-ENTRENO-ULTIMA-VEZ-1 ruling 3: additive -- what the person did last time this
@@ -4936,11 +4940,16 @@ HERRAMIENTAS = [
                      "en orden, con su duración, cuánto bajó el pulso en ella, y su 'origen' ('registrado' si "
                      "el reloj guardó esa pausa, 'calculado' si Body la deriva del tiempo entre series porque "
                      "esta sesión no guardó ninguna) y 'resumen_fuerza' (descanso "
-                     "mediano, relación trabajo:descanso, caída mediana del pulso, volumen en kg, y "
+                     "mediano, relación trabajo:descanso, caída mediana del pulso, volumen en kg, "
+                     "'series_con_hora' (cuántas series de esta sesión traen la hora de inicio del reloj) y, "
+                     "cuando no hay ninguna pausa, 'motivo_sin_descansos' ('sin_tiempos' si ninguna serie "
+                     "trae esa hora, por lo que no se pueden medir descansos; 'sin_pausas' si sí la traen pero "
+                     "el reloj no registró ninguna pausa real), y "
                      "'comparacion': cómo se compara cada una contra las sesiones ANTERIORES de esta misma "
                      "persona que entrenaron la misma zona del cuerpo -- nunca contra una sesión de otro tipo "
                      "ni contra una norma poblacional); ambas llegan vacías ([]/null) en una sesión que no es "
-                     "de fuerza. Cada "
+                     "de fuerza. Cada serie activa lleva también 'con_hora' (si esa serie trae la hora de "
+                     "inicio del reloj). Cada "
                      "sesión lleva también su check-in post-sesión ('checkin'): las respuestas que la persona "
                      "dio, por clave ('sensacion', 'calentamiento', 'comida' y, según el deporte, 'formato', "
                      "'terreno' o 'enfoque'), vacío cuando no respondió.",

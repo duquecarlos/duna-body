@@ -250,6 +250,11 @@ class DescansosCalculadosTest(unittest.TestCase):
         resumen = fuerza_descansos.resumen(self.conn, 1, a)
         self.assertEqual(resumen["n_descansos"], 0)
         self.assertIsNone(resumen["origen"])
+        # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: this one set IS timed (its own start_local is
+        # set), so the honest gap is "sin_pausas" -- a timed session that genuinely took no pause
+        # -- never "sin_tiempos".
+        self.assertEqual(resumen["motivo_sin_descansos"], "sin_pausas")
+        self.assertEqual(resumen["series_con_hora"], 1)
 
 
 class DescansoSinDuracionTest(unittest.TestCase):
@@ -368,6 +373,81 @@ class CodigoBandasTest(unittest.TestCase):
     def test_a_missing_side_gives_no_code(self):
         self.assertIsNone(fuerza_descansos._codigo("descanso_mediana_s", None, 50.0))
         self.assertIsNone(fuerza_descansos._codigo("descanso_mediana_s", 50.0, None))
+
+
+class MotivoSinDescansosTest(unittest.TestCase):
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: `resumen`'s own `motivo_sin_descansos` -- the real
+    2 Dec surface this slice answers (16 corrected rows, all `garmin_start_local` NULL, read as an
+    unqualified "no recorded rest intervals"). Invented fixtures only."""
+
+    DAY = "2026-12-02"
+    SOURCE_ID = "s1"
+
+    def setUp(self):
+        self.conn = _reset_db(self, "motivo.db")
+        _activity(self.conn, 1, self.SOURCE_ID, self.DAY, f"{self.DAY}T07:00:00", 600.0)
+
+    def test_sin_tiempos_when_no_active_set_carries_a_watch_start_time(self):
+        # Spoken sets Body stored as brand-new rows with no watch timing at all -- exactly
+        # `_registrar_entreno`'s own "no active watch slot left" path (body/agente/herramientas.
+        # py's `destino = siguiente_orden`): `start_local`/`duration_s` both None.
+        sets = [
+            _active("pierna", "sentadilla", 8.0, 50.0, start_local=None, duration_s=None),
+            _active("pierna", "sentadilla", 8.0, 55.0, start_local=None, duration_s=None),
+        ]
+        db.save_exercise_sets(self.conn, 1, "garmin", self.SOURCE_ID, sets)
+        self.conn.commit()
+        a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
+        resumen = fuerza_descansos.resumen(self.conn, 1, a)
+        self.assertEqual(resumen["n_descansos"], 0)
+        self.assertEqual(resumen["motivo_sin_descansos"], "sin_tiempos")
+        self.assertEqual(resumen["series_con_hora"], 0)
+
+    def test_sin_pausas_when_every_set_is_timed_but_no_pause_is_found(self):
+        # Both sets carry their own start_local (timed), but neither carries a duration_s, so
+        # series_de_sets can compute no gap for either (`_fin_local` needs both) -- a genuinely
+        # absent pause, never a 0.0s one.
+        sets = [
+            _active("pierna", "sentadilla", 8.0, 50.0, f"{self.DAY}T07:00:00", duration_s=None),
+            _active("pierna", "sentadilla", 8.0, 55.0, f"{self.DAY}T07:05:00", duration_s=None),
+        ]
+        db.save_exercise_sets(self.conn, 1, "garmin", self.SOURCE_ID, sets)
+        self.conn.commit()
+        a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
+        resumen = fuerza_descansos.resumen(self.conn, 1, a)
+        self.assertEqual(resumen["n_descansos"], 0)
+        self.assertEqual(resumen["motivo_sin_descansos"], "sin_pausas")
+        self.assertEqual(resumen["series_con_hora"], 2)
+
+    def test_partial_timing_still_measures_what_it_can(self):
+        # Ruling 1: "Partial timing (some sets timed, some not) measures what it can and adds
+        # nothing new" -- one timed set, one untimed, no gap to find either way: still
+        # "sin_pausas", never a third code.
+        sets = [
+            _active("pierna", "sentadilla", 8.0, 50.0, f"{self.DAY}T07:00:00", duration_s=60.0),
+            _active("pierna", "sentadilla", 8.0, 55.0, start_local=None, duration_s=None),
+        ]
+        db.save_exercise_sets(self.conn, 1, "garmin", self.SOURCE_ID, sets)
+        self.conn.commit()
+        a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
+        resumen = fuerza_descansos.resumen(self.conn, 1, a)
+        self.assertEqual(resumen["n_descansos"], 0)
+        self.assertEqual(resumen["motivo_sin_descansos"], "sin_pausas")
+        self.assertEqual(resumen["series_con_hora"], 1)
+
+    def test_motivo_is_none_once_a_rest_is_found(self):
+        sets = [
+            _active("pierna", "sentadilla", 8.0, 50.0, f"{self.DAY}T07:00:00"),  # ends 07:01:00
+            _rest(90.0, f"{self.DAY}T07:01:00"),
+            _active("pierna", "sentadilla", 8.0, 55.0, f"{self.DAY}T07:02:30"),
+        ]
+        db.save_exercise_sets(self.conn, 1, "garmin", self.SOURCE_ID, sets)
+        self.conn.commit()
+        a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
+        resumen = fuerza_descansos.resumen(self.conn, 1, a)
+        self.assertEqual(resumen["n_descansos"], 1)
+        self.assertIsNone(resumen["motivo_sin_descansos"])
+        self.assertEqual(resumen["series_con_hora"], 2)
 
 
 class NoFuerzaTest(unittest.TestCase):
