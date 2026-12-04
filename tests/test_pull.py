@@ -20,6 +20,7 @@ privacidad.guarda_detalle explicitly, since its real default (True whenever cuen
 False, which every test here leaves unset) would otherwise widen or shrink what each test's
 pre-BODY-ENTRENO-DETALLE-1 assertions expected. No network; no real health figures, invented
 demo data only."""
+import inspect
 import io
 import os
 import tempfile
@@ -992,6 +993,46 @@ class ActualizarIntradiaSiCorrespondeTest(unittest.TestCase):
             fallo = pull.actualizar_intradia_si_corresponde(self.person_id, dia)
         self.assertTrue(fallo)
         m_traer.assert_not_called()
+
+
+def _exercise_set(set_type="active", category="piernas", exercise="sentadilla", reps=8.0,
+                   weight_value=50.0, weight_unit="kg", duration_s=30.0,
+                   start_local="2026-12-02T07:00:00"):
+    return garmin_adapter.ExerciseSet(
+        set_type=set_type, category=category, exercise=exercise, reps=reps,
+        weight_value=weight_value, weight_unit=weight_unit, duration_s=duration_s,
+        start_local=start_local,
+    )
+
+
+class SeriesDelRelojTest(unittest.TestCase):
+    """BODY-SERIES-REEMPAREJAR-1 ruling 1: pull.series_del_reloj is the fetch-only half of
+    pull.traer_series -- the same adapter call and the same weight/unit filter, and it takes no
+    `conn` at all, so it can never save anything (tests/test_entreno_sets.py's own TraerSeriesTest
+    already covers traer_series itself returning and saving exactly as before)."""
+
+    def test_local_mode_returns_the_filtered_sets(self):
+        data = garmin_adapter.ExerciseSetsData(
+            activity_id="a1",
+            sets=(_exercise_set(exercise="press"),
+                  _exercise_set(exercise="descartada", weight_value=None, weight_unit="kg")),
+        )
+        with mock.patch("body.pull.garmin_adapter.fetch_exercise_sets", return_value=data) as m:
+            sets = pull.series_del_reloj("a1")
+        m.assert_called_once_with("a1")
+        self.assertEqual([s.exercise for s in sets], ["press"])
+
+    def test_hosted_token_path_returns_the_refreshed_token(self):
+        data = garmin_adapter.ExerciseSetsData(activity_id="a1", sets=(_exercise_set(exercise="press"),))
+        with mock.patch("body.pull.garmin_adapter.fetch_exercise_sets",
+                         return_value=(data, "tok-after")) as m:
+            sets, token_after = pull.series_del_reloj("a1", token_str="tok-before")
+        m.assert_called_once_with("a1", token_str="tok-before")
+        self.assertEqual([s.exercise for s in sets], ["press"])
+        self.assertEqual(token_after, "tok-after")
+
+    def test_takes_no_connection_at_all(self):
+        self.assertNotIn("conn", inspect.signature(pull.series_del_reloj).parameters)
 
 
 if __name__ == "__main__":

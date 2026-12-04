@@ -271,6 +271,169 @@ class TraerSeriesTest(unittest.TestCase):
         self.assertEqual((n, token_after), (1, "tok-after"))
 
 
+class PlanearEmparejamientoTest(unittest.TestCase):
+    """BODY-SERIES-REEMPAREJAR-1 ruling 2: db.planear_emparejamiento, pure -- never writes, for
+    any estado."""
+
+    def setUp(self):
+        self.conn = _db(self, "planear.db")
+        db.init(self.conn)
+        _insert_activity(self.conn, 1, "a1", "2026-12-02")
+        self.conn.commit()
+
+    def test_sin_series_reloj_when_the_watch_has_no_active_items(self):
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", [_set(set_type="rest")])
+        self.assertEqual(plan["estado"], "sin_series_reloj")
+        self.assertEqual(plan["pares"], [])
+
+    def test_rest_items_are_dropped_from_the_watchs_own_side(self):
+        db.correct_exercise_set(self.conn, 1, "garmin", "a1", 1, exercise="sentadilla")
+        sets_reloj = [
+            _set(set_type="rest", exercise="pausa", start_local="2026-12-02T07:00:00"),
+            _set(set_type="active", exercise="sentadilla", start_local="2026-12-02T07:05:00"),
+        ]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", sets_reloj)
+        self.assertEqual(plan["estado"], "listo")
+        self.assertEqual(len(plan["pares"]), 1)
+        self.assertEqual(plan["pares"][0]["despues"]["garmin_start_local"], "2026-12-02T07:05:00")
+
+    def test_untimed_row_adopts_the_watch_item_keeping_every_person_field(self):
+        db.correct_exercise_set(self.conn, 1, "garmin", "a1", 1, exercise="sentadilla propia", reps=10,
+                                 weight_kg=42.0, note="rodilla bien")
+        sets_reloj = [_set(exercise="sentadilla", reps=9, start_local="2026-12-02T07:05:00")]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", sets_reloj)
+        self.assertEqual(plan["estado"], "listo")
+        par = plan["pares"][0]
+        self.assertEqual(par["set_order"], 1)
+        self.assertIsNone(par["antes"]["garmin_start_local"])
+        self.assertEqual(par["despues"]["garmin_start_local"], "2026-12-02T07:05:00")
+        self.assertEqual(par["despues"]["garmin_exercise"], "sentadilla")
+        db.aplicar_emparejamiento(self.conn, 1, "garmin", "a1", plan["pares"])
+        row = self.conn.execute(
+            "SELECT person_exercise, person_reps, person_weight_kg, person_note, corrected_by_person, "
+            "garmin_exercise, garmin_reps, garmin_start_local FROM workout_set WHERE person_id = 1 "
+            "AND set_order = 1"
+        ).fetchone()
+        self.assertEqual(row["person_exercise"], "sentadilla propia")  # never touched
+        self.assertEqual(row["person_reps"], 10)
+        self.assertEqual(row["person_weight_kg"], 42.0)
+        self.assertEqual(row["person_note"], "rodilla bien")
+        self.assertEqual(row["corrected_by_person"], 1)
+        self.assertEqual(row["garmin_exercise"], "sentadilla")
+        self.assertEqual(row["garmin_reps"], 9)
+        self.assertEqual(row["garmin_start_local"], "2026-12-02T07:05:00")
+
+    def test_already_timed_row_matching_the_watch_is_ya_emparejada_not_a_par(self):
+        db.save_exercise_sets(self.conn, 1, "garmin", "a1",
+                               [_set(exercise="press", start_local="2026-12-02T07:00:00")])
+        sets_reloj = [_set(exercise="press", start_local="2026-12-02T07:00:00")]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", sets_reloj)
+        self.assertEqual(plan["estado"], "nada_que_emparejar")
+        self.assertEqual(plan["ya_emparejadas"], 1)
+        self.assertEqual(plan["pares"], [])
+
+    def test_mismatched_timed_row_is_no_alinea_and_writes_nothing(self):
+        db.save_exercise_sets(self.conn, 1, "garmin", "a1",
+                               [_set(exercise="press", start_local="2026-12-02T07:00:00")])
+        sets_reloj = [_set(exercise="press", start_local="2026-12-02T09:00:00")]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", sets_reloj)
+        self.assertEqual(plan["estado"], "no_alinea")
+        self.assertEqual(plan["pares"], [])
+        row = self.conn.execute(
+            "SELECT garmin_start_local FROM workout_set WHERE person_id = 1 AND set_order = 1"
+        ).fetchone()
+        self.assertEqual(row["garmin_start_local"], "2026-12-02T07:00:00")  # untouched
+
+    def test_more_stored_rows_than_watch_items_leaves_the_extra_sin_par(self):
+        db.correct_exercise_set(self.conn, 1, "garmin", "a1", 1, exercise="uno")
+        db.correct_exercise_set(self.conn, 1, "garmin", "a1", 2, exercise="dos")
+        sets_reloj = [_set(exercise="uno", start_local="2026-12-02T07:00:00")]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", sets_reloj)
+        self.assertEqual(plan["estado"], "listo")
+        self.assertEqual(plan["sin_par"], 1)
+        self.assertEqual(len(plan["pares"]), 1)
+
+    def test_more_watch_items_than_rows_leaves_the_extra_reloj_sobrantes(self):
+        db.correct_exercise_set(self.conn, 1, "garmin", "a1", 1, exercise="uno")
+        sets_reloj = [
+            _set(exercise="uno", start_local="2026-12-02T07:00:00"),
+            _set(exercise="dos", start_local="2026-12-02T07:05:00"),
+        ]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", sets_reloj)
+        self.assertEqual(plan["estado"], "listo")
+        self.assertEqual(plan["reloj_sobrantes"], 1)
+
+    def test_an_excluded_row_still_takes_a_slot(self):
+        db.correct_exercise_set(self.conn, 1, "garmin", "a1", 1, exercise="uno")
+        db.set_series_excluida(self.conn, 1, "garmin", "a1", 1, True)
+        db.correct_exercise_set(self.conn, 1, "garmin", "a1", 2, exercise="dos")
+        sets_reloj = [
+            _set(exercise="uno", start_local="2026-12-02T07:00:00"),
+            _set(exercise="dos", start_local="2026-12-02T07:05:00"),
+        ]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", sets_reloj)
+        self.assertEqual(plan["estado"], "listo")
+        self.assertEqual(len(plan["pares"]), 2)
+        self.assertEqual(plan["sin_par"], 0)
+        self.assertEqual(plan["reloj_sobrantes"], 0)
+
+
+class AplicarYDeshacerEmparejamientoTest(unittest.TestCase):
+    """BODY-SERIES-REEMPAREJAR-1 ruling 3."""
+
+    def setUp(self):
+        self.conn = _db(self, "aplicar_emparejamiento.db")
+        db.init(self.conn)
+        _insert_activity(self.conn, 1, "a1", "2026-12-02")
+        self.conn.commit()
+
+    def test_writer_refuses_a_row_that_gained_timing_between_plan_and_apply(self):
+        db.correct_exercise_set(self.conn, 1, "garmin", "a1", 1, exercise="sentadilla")
+        sets_reloj = [_set(exercise="sentadilla", start_local="2026-12-02T07:05:00")]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", sets_reloj)
+        self.conn.execute(
+            "UPDATE workout_set SET garmin_start_local = ? WHERE person_id = 1 AND set_order = 1",
+            ("2026-12-02T07:06:00",),
+        )
+        self.conn.commit()
+        with self.assertRaises(ValueError):
+            db.aplicar_emparejamiento(self.conn, 1, "garmin", "a1", plan["pares"])
+        row = self.conn.execute(
+            "SELECT garmin_start_local FROM workout_set WHERE person_id = 1 AND set_order = 1"
+        ).fetchone()
+        self.assertEqual(row["garmin_start_local"], "2026-12-02T07:06:00")  # refused apply changed nothing
+
+    def test_undo_restores_antes_byte_for_byte(self):
+        db.correct_exercise_set(self.conn, 1, "garmin", "a1", 1, exercise="sentadilla propia", reps=10,
+                                 weight_kg=42.0, note="rodilla bien")
+        sets_reloj = [_set(exercise="sentadilla", start_local="2026-12-02T07:05:00")]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", sets_reloj)
+        db.aplicar_emparejamiento(self.conn, 1, "garmin", "a1", plan["pares"])
+        db.deshacer_emparejamiento(self.conn, 1, "garmin", "a1", plan["pares"])
+        row = self.conn.execute(
+            "SELECT garmin_category, garmin_exercise, garmin_reps, garmin_weight_value, "
+            "garmin_weight_unit, garmin_duration_s, garmin_start_local, person_exercise, "
+            "corrected_by_person FROM workout_set WHERE person_id = 1 AND set_order = 1"
+        ).fetchone()
+        for col in db.COLUMNAS_RELOJ_EMPAREJAMIENTO:
+            self.assertIsNone(row[col])
+        self.assertEqual(row["person_exercise"], "sentadilla propia")  # untouched throughout
+        self.assertEqual(row["corrected_by_person"], 1)
+
+    def test_undo_guard_refuses_a_row_changed_since_apply(self):
+        db.correct_exercise_set(self.conn, 1, "garmin", "a1", 1, exercise="sentadilla")
+        sets_reloj = [_set(exercise="sentadilla", start_local="2026-12-02T07:05:00")]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", sets_reloj)
+        db.aplicar_emparejamiento(self.conn, 1, "garmin", "a1", plan["pares"])
+        self.conn.execute(
+            "UPDATE workout_set SET garmin_start_local = ? WHERE person_id = 1 AND set_order = 1",
+            ("2026-12-02T09:00:00",),
+        )
+        self.conn.commit()
+        with self.assertRaises(ValueError):
+            db.deshacer_emparejamiento(self.conn, 1, "garmin", "a1", plan["pares"])
+
+
 class TraerSeriesNotCalledByAnyJobTest(unittest.TestCase):
     """traer_series / garmin_adapter.fetch_exercise_sets must not be reachable from pull_all,
     pull_hosted or pull_backfill_hosted -- BODY-ENTRENO-PULL-1 adds no new Garmin traffic to the

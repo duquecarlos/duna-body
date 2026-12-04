@@ -120,7 +120,7 @@ _PROPUESTA_AGENTE_COLUMNS = """
                          'corregir_entreno', 'importar_desplazamiento', 'proponer_practica',
                          'corregir_despertar', 'registrar_dolor', 'corregir_fase', 'registrar_altitud',
                          'crear_producto', 'proponer_meta_musculo', 'proponer_tipo_bloque',
-                         'mover_sesion', 'cancelar_sesion', 'cambiar_sesion')),
+                         'mover_sesion', 'cancelar_sesion', 'cambiar_sesion', 'emparejar_tiempos_reloj')),
     objetivo_id     INTEGER REFERENCES goal(id),
     antes_json      TEXT CHECK (antes_json IS NULL OR json_valid(antes_json)),
     despues_json    TEXT NOT NULL CHECK (json_valid(despues_json)),
@@ -2459,6 +2459,13 @@ def _propuesta_agente_needs_plan_mover_rebuild(conn: sqlite3.Connection) -> bool
     return row is not None and "mover_sesion" not in row[0]
 
 
+def _propuesta_agente_needs_series_reemparejar_rebuild(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'propuesta_agente'"
+    ).fetchone()
+    return row is not None and "emparejar_tiempos_reloj" not in row[0]
+
+
 def _migrate_propuestas(conn: sqlite3.Connection) -> None:
     if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_rebuild(conn):
         _rebuild_propuesta_agente_table(conn)
@@ -2556,6 +2563,11 @@ def _migrate_propuestas(conn: sqlite3.Connection) -> None:
     # BODY-PLAN-MOVER-1 ruling 4: a twenty-third widening, all three new actions (mover_sesion,
     # cancelar_sesion, cambiar_sesion) in ONE rebuild, same reusable rebuild.
     if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_plan_mover_rebuild(conn):
+        _rebuild_propuesta_agente_table(conn)
+
+    # BODY-SERIES-REEMPAREJAR-1 ruling 9: a twenty-fourth widening (emparejar_tiempos_reloj), same
+    # reusable rebuild.
+    if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_series_reemparejar_rebuild(conn):
         _rebuild_propuesta_agente_table(conn)
 
 
@@ -3925,6 +3937,113 @@ def set_series_excluida(conn: sqlite3.Connection, person_id: int, source: str, s
             "activity_source = ? AND activity_source_id = ? AND set_order = ?",
             (int(excluded), now, person_id, source, source_id, set_order),
         )
+
+
+# ---- BODY-SERIES-REEMPAREJAR-1: bringing the watch's own timings onto untimed rows -----------------
+
+# The seven watch-owned columns a pair's own `antes`/`despues` carries (ruling 2) -- shared with
+# body/agente/propuestas.py's own drift checks, so the column list is named once, not retyped.
+COLUMNAS_RELOJ_EMPAREJAMIENTO = ("garmin_category", "garmin_exercise", "garmin_reps",
+                                  "garmin_weight_value", "garmin_weight_unit", "garmin_duration_s",
+                                  "garmin_start_local")
+
+
+def planear_emparejamiento(conn: sqlite3.Connection, person_id: int, source: str, source_id: str,
+                            sets_reloj) -> dict:
+    """Ruling 2: pairs this session's own stored ACTIVE rows (in `set_order`, excluded rows
+    included -- an excluded set still took a slot on the watch) with the watch's own ACTIVE items
+    (`sets_reloj`, rest items dropped -- finding f: rests come from the gaps between timed sets,
+    never stored), position by position. Pure: no write, only a plan `aplicar_emparejamiento` may
+    later apply. A stored row already carrying a `garmin_start_local` must match the watch item at
+    its own position exactly, or the WHOLE plan is `no_alinea` -- the watch's slots do not line up
+    with what is stored, never guessed past. An untimed row (`garmin_start_local IS NULL`) ADOPTS
+    that position's watch item -- never a `person_*` column, `corrected_by_person`, `set_type` or
+    `set_order`, only the seven watch columns. More stored rows than watch items leave the extras
+    `sin_par`; more watch items than rows leave the extras `reloj_sobrantes`, never added."""
+    activos_reloj = [s for s in sets_reloj if s.set_type == "active"]
+    if not activos_reloj:
+        return {"estado": "sin_series_reloj", "pares": [], "ya_emparejadas": 0, "sin_par": 0,
+                "reloj_sobrantes": 0}
+    filas = conn.execute(
+        "SELECT set_order, garmin_category, garmin_exercise, garmin_reps, garmin_weight_value, "
+        "garmin_weight_unit, garmin_duration_s, garmin_start_local FROM workout_set WHERE "
+        "person_id = ? AND activity_source = ? AND activity_source_id = ? AND set_type = 'active' "
+        "ORDER BY set_order",
+        (person_id, source, source_id),
+    ).fetchall()
+    n = min(len(filas), len(activos_reloj))
+    pares, ya_emparejadas = [], 0
+    for i in range(n):
+        fila, watch = filas[i], activos_reloj[i]
+        if fila["garmin_start_local"] is not None:
+            if fila["garmin_start_local"] != watch.start_local:
+                return {"estado": "no_alinea", "pares": [], "ya_emparejadas": 0, "sin_par": 0,
+                        "reloj_sobrantes": 0}
+            ya_emparejadas += 1
+            continue
+        pares.append({
+            "set_order": fila["set_order"],
+            "antes": {c: fila[c] for c in COLUMNAS_RELOJ_EMPAREJAMIENTO},
+            "despues": {
+                "garmin_category": watch.category, "garmin_exercise": watch.exercise,
+                "garmin_reps": watch.reps, "garmin_weight_value": watch.weight_value,
+                "garmin_weight_unit": watch.weight_unit, "garmin_duration_s": watch.duration_s,
+                "garmin_start_local": watch.start_local,
+            },
+        })
+    sin_par, reloj_sobrantes = len(filas) - n, len(activos_reloj) - n
+    if not pares:
+        return {"estado": "nada_que_emparejar", "pares": [], "ya_emparejadas": ya_emparejadas,
+                "sin_par": sin_par, "reloj_sobrantes": reloj_sobrantes}
+    return {"estado": "listo", "pares": pares, "ya_emparejadas": ya_emparejadas, "sin_par": sin_par,
+            "reloj_sobrantes": reloj_sobrantes}
+
+
+def aplicar_emparejamiento(conn: sqlite3.Connection, person_id: int, source: str, source_id: str,
+                            pares: list[dict]) -> None:
+    """Ruling 3: writes each pair's own `despues` (the watch's seven columns) onto its own
+    `set_order`, guarded by `garmin_start_local IS NULL` -- the row must still be untimed, exactly
+    as `planear_emparejamiento` found it. One transaction for the whole plan; any single guard miss
+    (the row gained timing since the plan was made) rolls the WHOLE apply back and raises, rather
+    than writing some pairs and not others."""
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with conn:
+        for par in pares:
+            despues = par["despues"]
+            cur = conn.execute(
+                "UPDATE workout_set SET garmin_category = ?, garmin_exercise = ?, garmin_reps = ?, "
+                "garmin_weight_value = ?, garmin_weight_unit = ?, garmin_duration_s = ?, "
+                "garmin_start_local = ?, updated_at = ? WHERE person_id = ? AND activity_source = ? "
+                "AND activity_source_id = ? AND set_order = ? AND garmin_start_local IS NULL",
+                (despues["garmin_category"], despues["garmin_exercise"], despues["garmin_reps"],
+                 despues["garmin_weight_value"], despues["garmin_weight_unit"], despues["garmin_duration_s"],
+                 despues["garmin_start_local"], now, person_id, source, source_id, par["set_order"]),
+            )
+            if cur.rowcount != 1:
+                raise ValueError("emparejamiento: la serie cambió desde el plan")
+
+
+def deshacer_emparejamiento(conn: sqlite3.Connection, person_id: int, source: str, source_id: str,
+                             pares: list[dict]) -> None:
+    """The mirror of `aplicar_emparejamiento`: restores each pair's own `antes` exactly, guarded by
+    the row still holding exactly what `aplicar_emparejamiento` wrote (`despues`) -- any rowcount
+    miss (something else changed the row since apply) rolls the WHOLE undo back and raises."""
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with conn:
+        for par in pares:
+            antes, despues = par["antes"], par["despues"]
+            cur = conn.execute(
+                "UPDATE workout_set SET garmin_category = ?, garmin_exercise = ?, garmin_reps = ?, "
+                "garmin_weight_value = ?, garmin_weight_unit = ?, garmin_duration_s = ?, "
+                "garmin_start_local = ?, updated_at = ? WHERE person_id = ? AND activity_source = ? "
+                "AND activity_source_id = ? AND set_order = ? AND garmin_start_local = ?",
+                (antes["garmin_category"], antes["garmin_exercise"], antes["garmin_reps"],
+                 antes["garmin_weight_value"], antes["garmin_weight_unit"], antes["garmin_duration_s"],
+                 antes["garmin_start_local"], now, person_id, source, source_id, par["set_order"],
+                 despues["garmin_start_local"]),
+            )
+            if cur.rowcount != 1:
+                raise ValueError("emparejamiento: la serie cambió desde que se aplicó")
 
 
 # ---- experimentos (wave 9, BODY-EXPERIMENTOS-ESQUEMA-1) --------------------------------------------

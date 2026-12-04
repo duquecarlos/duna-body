@@ -435,6 +435,37 @@ class MotivoSinDescansosTest(unittest.TestCase):
         self.assertEqual(resumen["motivo_sin_descansos"], "sin_pausas")
         self.assertEqual(resumen["series_con_hora"], 1)
 
+    def test_re_pairing_turns_sin_tiempos_into_rests_from_the_gap(self):
+        """BODY-SERIES-REEMPAREJAR-1: the exact surface this slice fixes -- two spoken sets stored
+        as person-created rows with no watch timing (sin_tiempos, like the test just above), then
+        the watch's own timings adopted through db.planear_emparejamiento/aplicar_emparejamiento.
+        aplicar_emparejamiento never creates a 'rest' row, so the rest afterward is 'calculado',
+        read straight from the now-timed active rows' own gap -- never a second, stored number."""
+        db.correct_exercise_set(self.conn, 1, "garmin", self.SOURCE_ID, 1, exercise="sentadilla",
+                                 category="pierna", reps=8, weight_kg=50.0)
+        db.correct_exercise_set(self.conn, 1, "garmin", self.SOURCE_ID, 2, exercise="sentadilla",
+                                 category="pierna", reps=8, weight_kg=55.0)
+        self.conn.commit()
+        a = entreno_sesion.actividad(self.conn, 1, self.DAY, self.SOURCE_ID)
+        antes = fuerza_descansos.resumen(self.conn, 1, a)
+        self.assertEqual(antes["motivo_sin_descansos"], "sin_tiempos")
+
+        sets_reloj = [
+            _active("pierna", "sentadilla", 8.0, 50.0, f"{self.DAY}T07:00:00"),  # ends 07:01:00
+            _active("pierna", "sentadilla", 8.0, 55.0, f"{self.DAY}T07:02:00"),
+        ]
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", self.SOURCE_ID, sets_reloj)
+        self.assertEqual(plan["estado"], "listo")
+        db.aplicar_emparejamiento(self.conn, 1, "garmin", self.SOURCE_ID, plan["pares"])
+        self.conn.commit()
+
+        despues = fuerza_descansos.resumen(self.conn, 1, a)
+        self.assertIsNone(despues["motivo_sin_descansos"])
+        self.assertEqual(despues["n_descansos"], 1)
+        self.assertEqual(despues["origen"], "calculado")
+        self.assertEqual(despues["series_con_hora"], 2)
+        self.assertEqual(despues["descanso_mediana_s"], 60.0)
+
     def test_motivo_is_none_once_a_rest_is_found(self):
         sets = [
             _active("pierna", "sentadilla", 8.0, 50.0, f"{self.DAY}T07:00:00"),  # ends 07:01:00

@@ -195,6 +195,9 @@ _FIXED_DYNAMIC = {
     # body/agente/herramientas.py _leer_intradia(): the three honest reasons leer_intradia's own
     # empty-window explanation can name (BODY-DESPERTAR-REAL-2 ruling 1).
     "asistente.intradia.sin_datos.+": list(herramientas.MOTIVOS_INTRADIA_SIN_DATOS),
+    # body/agente/herramientas.py _resultado_emparejar_tiempos_reloj(): every honest reason
+    # emparejar_tiempos_reloj can stage nothing (BODY-SERIES-REEMPAREJAR-1 ruling 6).
+    "agente.resultado.emparejar_tiempos_reloj.+": list(herramientas.MOTIVOS_EMPAREJAR_TIEMPOS_RELOJ),
     # body/rutas/hoy.py _reading() (BODY-REVISION-COPY-GAPS-1 ruling 5): the small, versioned
     # action-per-part table in body/readiness.py -- every word it can hand back.
     "today.accion.+": sorted(set(readiness._ACCION_PARTE.values())),
