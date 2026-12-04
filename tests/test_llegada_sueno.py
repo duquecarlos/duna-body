@@ -347,16 +347,24 @@ class ReportCliTest(unittest.TestCase):
 # ---------------------------------------------------------------------- ruling 5: the read tool
 
 class LeerLlegadaSuenoToolTest(unittest.TestCase):
+    """BODY-TESTS-RELOJ-1 ruling 1b: `leer_llegada_sueno` with no arguments defaults `hasta` to
+    the person's own local today and `desde` to `llegada_sueno.DIAS_DEFECTO` nights back from it
+    -- so the two seeded nights are anchored to that same real local today (plus fixed offsets
+    well inside the default window), never to a literal date that eventually falls outside it."""
+
     def setUp(self):
         self.conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / "tool.db")
         db.init(self.conn)
         self.person_id = db.local_person_id(self.conn)
         self.conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'Otra')")
         self.conn.commit()
-        db.registrar_llegada_sueno(self.conn, self.person_id, "2026-11-20", "2026-11-20T06:30",
-                                    datetime(2026, 11, 20, 11, 45, tzinfo=timezone.utc), "diaria")
-        db.registrar_llegada_sueno(self.conn, 2, "2026-11-21", "2026-11-21T06:30",
-                                    datetime(2026, 11, 21, 11, 45, tzinfo=timezone.utc), "hoy")
+        anchor = fechas.hoy_local(db.person(self.conn, self.person_id))
+        self.dia_1 = (anchor - timedelta(days=2)).isoformat()
+        self.dia_2 = (anchor - timedelta(days=1)).isoformat()
+        db.registrar_llegada_sueno(self.conn, self.person_id, self.dia_1, f"{self.dia_1}T06:30",
+                                    datetime.fromisoformat(f"{self.dia_1}T11:45+00:00"), "diaria")
+        db.registrar_llegada_sueno(self.conn, 2, self.dia_2, f"{self.dia_2}T06:30",
+                                    datetime.fromisoformat(f"{self.dia_2}T11:45+00:00"), "hoy")
         self.conn.commit()
 
     def test_is_registered_at_nivel_ninguno(self):
@@ -367,12 +375,12 @@ class LeerLlegadaSuenoToolTest(unittest.TestCase):
     def test_returns_only_the_session_persons_rows_never_mixing(self):
         salida = herramientas.ejecutar(self.conn, self.person_id, "leer_llegada_sueno", {}, "ninguno")
         self.assertEqual(len(salida["noches"]), 1)
-        self.assertEqual(salida["noches"][0]["dia"], "2026-11-20")
+        self.assertEqual(salida["noches"][0]["dia"], self.dia_1)
         self.assertEqual(salida["resumen"]["noches"], 1)
 
         salida_otra = herramientas.ejecutar(self.conn, 2, "leer_llegada_sueno", {}, "ninguno")
         self.assertEqual(len(salida_otra["noches"]), 1)
-        self.assertEqual(salida_otra["noches"][0]["dia"], "2026-11-21")
+        self.assertEqual(salida_otra["noches"][0]["dia"], self.dia_2)
         self.assertNotEqual(salida, salida_otra)
 
     def test_never_outputs_a_sleep_figure(self):

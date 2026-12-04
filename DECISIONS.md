@@ -41770,3 +41770,67 @@ Merged `--no-ff` into `main`; branch `feat/body-guardia-parches-rapida-1` delete
 checked out.
 
 Merge sha: `468805f012b98389e997e47a119fabd0810ca94d`.
+
+### BODY-TESTS-RELOJ-1 -- landed (2026-12-04)
+
+Fixes the two reds BODY-GUARDIA-PARCHES-RAPIDA-1-M's own gate found and correctly left out of its
+`touches` (`tests/test_llegada_sueno.py::LeerLlegadaSuenoToolTest::test_never_outputs_a_sleep_figure`
+and `.test_returns_only_the_session_persons_rows_never_mixing`), folding in the -C worker's
+follow-up **BODY-LLEGADA-SUENO-SESSION-MIX-1** as instructed, under orchestrator approval
+`ORCH-CARLOS-DELEGATES-TIER-1-1`.
+
+**Ruling 1 (`PlanMoverPropuestaTest`, `tests/test_agente_propuestas.py`): already done.** Read the
+class first, per the ruling's own instruction: every date in it is already derived from one anchor
+(`anchor = fechas.hoy_local(db.person(self.conn, 1))`, `seed_day = anchor + 1`,
+`target_day = anchor + 2`) by **BODY-FUERZA-DESCANSOS-1** ruling 9, commit
+`e3e39d4` (merged `75fa6be`, ledger'd `78a80d5`), both already on this slice's base. Ran
+`tests.test_agente_propuestas` alone to confirm: 53 tests, OK, 36.042s.
+
+**Ruling 1b (`LeerLlegadaSuenoToolTest`, `tests/test_llegada_sueno.py`): fixed.** `_leer_llegada_sueno`
+(`body/agente/herramientas.py:2245`) takes no injectable clock by design -- it reads the person's
+real local today (`hasta` defaults to `fechas.hoy_local(person)`, `desde` defaults to
+`hasta - (llegada_sueno.DIAS_DEFECTO - 1)` days, `DIAS_DEFECTO = 14`) -- so the fixture had to move
+with that clock instead. `setUp` now anchors both seeded nights to
+`anchor = fechas.hoy_local(db.person(self.conn, self.person_id))`: person 1's night at
+`anchor - 2`, person 2's at `anchor - 1`, both always well inside the 14-day default window, every
+assertion unchanged (same count, same `dia`, same shape check). Ran `tests.test_llegada_sueno`
+alone to confirm: 28 tests, OK, 18.168s.
+
+**Ruling 2: census, read-only.** Searched `body/` for functions reading the real clock
+(`datetime.now`, `date.today`, `fechas.hoy_local`, `time.time`) with no injected-clock parameter,
+then sampled the test modules most likely to call them with a literal 2026 date left uncontrolled
+(the same shape as the two fixes above): `tests/test_entreno_racha.py`, `test_horizonte.py`,
+`test_turnos_costo.py`, `test_vida_export.py`, `test_persona_garmin.py`, `test_hoy.py`,
+`test_tendencias_patron.py`, `test_agente_tendencias_catalogo.py`, `test_turnos_perfil.py`,
+`test_buscar_noches.py`, `test_altitud.py`, `test_turno_dia_plan.py`, `test_agente_registro.py`
+(≈20 files, drawn from the ≈30-file candidate list a direct grep for calls into those clock-reading
+functions produced). Every one sampled either (a) passes its own `hoy=`/`today=` parameter
+explicitly on every call that reaches a clock-dependent branch, (b) seeds data through a
+`date.today()`/`fechas.hoy_local()`-anchored helper (e.g. `_seed_today_anchored`,
+`DiagnosticoTest`'s own `hoy = date.today()`) rather than a literal date, (c) mocks the clock
+source directly (`mock.patch.object(comun, "_today_local", ...)`), or (d) asserts a shape/refusal
+that does not depend on the literal date's position relative to "today" (e.g. `leer_altitudes`'s
+open-ended home row, which the function's own docstring says "shows regardless of how far back
+[the] default reaches"). No further red or soon-to-go-red case was found in this sample. This is a
+sample of the ≈140-module figure the orchestrator measured, not a full census of every one of
+them -- see open follow-up below.
+
+**Ruling 3: the whole gate**, `.venv/Scripts/python.exe -m unittest tests.<module...>`, run as 27
+foreground chunks (one call each, at most 12 dotted modules per chunk, the `test_garmin_*` family
+split into 3 chunks of 5/5/3 and `test_host_*` into 1 chunk of 5, `tests.test_guardia_parches` run
+whole inside its own chunk at 290.390s for that 9-module chunk), summing to exactly 6856 tests --
+reconciled exactly against `unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases()` == 6856, matching BODY-GUARDIA-PARCHES-RAPIDA-1-M's own
+reconciled floor of 6856 (6854 passed + 2 failed there; 6856 passed here, the two fixes accounting
+for the difference). Every chunk: OK (one chunk carried `expected failures=1`, another `skipped=1`,
+both pre-existing and intentional, unrelated to this slice). No red anywhere on the final tree.
+
+Open follow-up coined here: **BODY-TESTS-RELOJ-CENSO-COMPLETO-1** -- ruling 2's sample covered
+≈20 of the orchestrator's measured 140 literal-2026-date test modules and found the codebase's
+dominant pattern (explicit clock injection) holding everywhere sampled; a full, ideally automated
+sweep (an AST scan for `herramientas.ejecutar`/route calls with literal-date fixtures reaching a
+clock-reading function with no override) would cover the remaining ≈120 modules this slice did not
+read, queued next rather than attempted by hand here.
+
+The whole gate ran green on this branch's own tip before merge. Merging `--no-ff` into `main` next;
+the merge sha follows in a new line once that lands.
