@@ -41567,3 +41567,204 @@ may merge" -- so this slice proceeds past that condition rather than stopping AW
 Open follow-ups: none new.
 
 Merge sha: `0c481531449fbd5fa6af9c9b553e92055c47f57c`.
+
+## BODY-GUARDIA-PARCHES-RAPIDA-1 -- the O(targets x files) re-parse in the patch-target guard fixed, BLOCKED on the module-level time bar (2026-12-04)
+
+ORCH-CARLOS-DELEGATES-TIER-1-1: a test-only performance fix to `tests/test_guardia_parches.py`'s
+`PatchTargetGuardTest::test_every_body_patch_targets_the_owning_module`, which BODY-GUARDIA-PARCHES-
+SLOW-TEST-1 and the gate entry just above both record as a ~20-25 minute standalone run, and which
+stalled FUERZA-DESCANSOS-1 and FUERZA-DESCANSOS-2 on 2026-12-03.
+
+**Measured at base `d060a03` (ruling 1).** `_scan_patch_targets()` returns 935 patch targets;
+`_iter_body_files()` yields 128 files. A foreground run of the test alone hit the 600s cap, was
+backgrounded, ran roughly another 540s there, and was killed by the harness's own background time
+limit without finishing (~19-20 minutes observed, still running) -- consistent with the spec's
+20-25 minute estimate and not reproduced to a clean finish. A 50-target sample (sorted, first 50 of
+the 935) through the OLD, unmodified `_defined_at_top_level` + `_reimporters_of` timed at
+87.560s/50 = 1.7512s/target, extrapolating to 1637s (~27.3 minutes) for the full 935 -- the figure
+used as "before" below, since the direct run did not finish.
+
+**Fix (ruling 2).** Added `_parsed_body_tree` (`functools.lru_cache`, one `ast.parse` per body
+file for the whole test run) and made `_defined_at_top_level` an `lru_cache`'d lookup into it
+keyed on `(module, name, strict)`. Replaced the per-target `_reimporters_of` body with a
+module-level index: `_build_reimport_index_from(files, root)` walks every body file ONCE (through
+the same `_parsed_body_tree` cache) and records, for every `from <owner> import name` found
+(resolved through the SAME `_resolve_relative_module`/`_module_name_for` logic as before, now
+`_module_name_for(path, root)` with `root` defaulting to `REPO_ROOT` so the same function serves a
+synthetic tree in the new test), `(owner_module_name, imported_name) -> [importer module names]`
+in file-encounter order, matching the old function's append order exactly (one append per matching
+`ImportFrom` node per distinct imported name, not per alias). `_build_reimport_index()`
+(`lru_cache`, no args) wraps it for the real body/ tree; `_reimporters_of(owner, name)` is now a
+dict lookup. `_scan_patch_targets` was already one parse per test file and is unchanged.
+`_ALLOWED_REIMPORTS`, every assertion, message and existing test are unchanged.
+
+**Equivalence (ruling 3).** The original per-target scan survives, renamed `_reimporters_of_lento`,
+used only by the new `ReimportIndexEquivalenceTest`: (a)
+`test_index_matches_the_old_per_target_scan_on_a_real_sample` takes the 30 lexicographically-first
+distinct `(owner, attr)` pairs out of the real `_scan_patch_targets()` and asserts
+`sorted(_reimporters_of(owner, attr)) == sorted(_reimporters_of_lento(owner, attr))` for each --
+30/30 matched; (b) `test_index_finds_a_relative_import_in_a_synthetic_package` builds a temp
+`pkg/{__init__.py, owner.py, importer.py}` with `importer.py` doing `from .owner import y`, calls
+`_build_reimport_index_from` on it directly (not through the cached, body/-only
+`_build_reimport_index()`), and asserts the index resolves the relative import to
+`{("pkg.owner", "y"): ["pkg.importer"]}`. Both pass.
+
+**After, measured on the final tree:**
+`unittest tests.test_guardia_parches.PatchTargetGuardTest` (the 3 tests containing the originally-
+slow test): 13.546s, down from the ~1637s (27.3 min) extrapolated baseline -- a ~120x reduction.
+`unittest tests.test_guardia_parches` (all 10 tests in the module, including the two new
+equivalence tests): 73.730s.
+
+**Ruling 4's bar -- not reached, and not weakened.** The ruling: "the whole
+`tests.test_guardia_parches` module under 60 seconds... If it is not reached, report where the
+time goes (profile with cProfile into scratchpad) and stop BLOCKED rather than weakening anything."
+73.730s > 60s. Measured directly (unprofiled): `_reimporters_of_lento` called 30 times, exactly as
+ruling 3's equivalence test does, costs 55.096s by itself -- 30 independent, uncached full walks of
+all 128 body files (one `ast.parse` + `ast.walk` per file per call, by design: this oracle must NOT
+share `_parsed_body_tree`/`_build_reimport_index`, or it stops proving anything about the new
+index). cProfile (profiling overhead inflates wall time ~2.5x but not its proportions; dumped to
+this worker's scratchpad, not the repo) attributes the module run's time almost entirely to this
+one test: `test_index_matches_the_old_per_target_scan_on_a_real_sample` cumulative 126.244s of
+188.236s total, inside it `_reimporters_of_lento` 111.125s, inside THAT `ast.walk` 114.833s across
+16,060,999 calls (30 calls x 128 files x repeated sub-walks). The now-fast
+`PatchTargetGuardTest` (13.5s unprofiled) and the other four pre-existing test classes
+together cost only a few seconds; the mandatory 30-sample uncached oracle is the entire overage.
+
+This is ruling 3 and ruling 4 in direct conflict, not a defect in either fix: ruling 3's oracle is
+required to be slow (independent of the optimization it verifies), and no number of samples below
+30 or any caching inside `_reimporters_of_lento` would still be "a direct, uncached call of the old
+per-target scan" -- both are exactly the moves ruling 4 says not to make to force the number down.
+Nothing was weakened: the 30-sample equivalence test, the full assertion set, and every message
+are unchanged and green.
+
+**Stopped BLOCKED** before the gate and before the merge, per ruling 4's own instruction. Built and
+committed on `feat/body-guardia-parches-rapida-1`, not merged, not deleted. BODY-GUARDIA-PARCHES-
+SLOW-TEST-1's exception is NOT retired: the module as a whole still exceeds a hand run, though the
+specific test it names now finishes in seconds as part of its class.
+
+Open follow-ups: none coined -- the next move (accept 73.7s as the module's bar, split the
+equivalence test out of `tests/test_guardia_parches.py`, or relax ruling 4's 60s figure) is the
+orchestrator's to rule on, not a task to queue.
+
+## BODY-GUARDIA-PARCHES-RAPIDA-1 -- finish landing the cached-import-index fix (finished by BODY-GUARDIA-PARCHES-RAPIDA-1-C, 2026-12-04)
+
+The worker above (launch 20261204T005523) built the fix on `feat/body-guardia-parches-rapida-1`
+(commit `40055d2ddbc2a750eb2ca0be7240d0f9a6c84fcc`) and stopped BLOCKED on ruling 4's 60-second bar
+for the whole module, which ruling 3's uncached 30-sample equivalence oracle cannot meet by design
+-- the two rulings were in tension, which is the orchestrator's error (ORCH-CARLOS-DELEGATES-
+TIER-1-1), not a defect in the fix. This slice resolves the tension with a replacement ruling and
+lands the work; it added no code.
+
+**Before (extrapolated from a 50-target sample over the then ~935 patch targets x 128 body
+files):** `PatchTargetGuardTest` ~27 minutes (1637s). This figure is a ledger_claim carried over
+from the worker above's own entry, not re-measured here.
+
+**After, re-measured on the final tree (`40055d2`, unchanged by this slice):**
+`unittest tests.test_guardia_parches.PatchTargetGuardTest`: 15.957s (worker above measured
+13.546s on the same commit; the ~2.4s difference is machine variance between runs, not a code
+change). `unittest tests.test_guardia_parches` whole module, all 10 tests, the equivalence oracle
+included: 70.583s (worker above measured 73.730s). Both runs green, foreground, `timeout: 600000`.
+
+**The ruling that replaces ruling 4 (ORCH-CARLOS-DELEGATES-TIER-1-1):** the bar exists so this
+guard fits inside one foreground gate call and never again stalls a slice, not to force the
+mandatory-slow oracle under an arbitrary number. So: `PatchTargetGuardTest` at most 60s (measured
+15.957s, met); the whole `tests.test_guardia_parches` module, oracle included, at most 180s
+(measured 70.583s, met). Ruling 3 stands unchanged -- the equivalence test stays, uncached, 30
+samples, `_reimporters_of_lento` kept as its own private oracle.
+
+**Audit of `40055d2` against rulings 1-3 and 5:** ruling 1 (measure first) -- DONE, by the worker
+above, numbers restated above. Ruling 2 (parse each body file once) -- DONE:
+`_parsed_body_tree` (`tests/test_guardia_parches.py:164-178`, `functools.lru_cache`, one
+`ast.parse` per body file for the run), `_defined_at_top_level` (`:180-208`, cached per `(module,
+name, strict)`), `_build_reimport_index_from`/`_build_reimport_index` (`:253-280`, one pass over
+every body file building the full `(owner, name) -> [importers]` map), `_reimporters_of`
+(`:283-289`, now a dict lookup). Ruling 3 (never weaken; equivalence oracle) -- DONE:
+`_reimporters_of_lento` (`:227-250`, the original uncached per-target scan, kept only as the
+oracle) and `ReimportIndexEquivalenceTest` (`:674-700`, the 30-sample real-tree check plus the
+synthetic relative-import case). Ruling 5 (ledger) -- the before/after numbers were already
+recorded by the worker above; this entry finishes it by restating the bar under the new ruling
+and retiring the exception below. Nothing was MISSING in `tests/test_guardia_parches.py`; this
+slice's own `touches` needed no code change, only this entry.
+
+**BODY-GUARDIA-PARCHES-SLOW-TEST-1's hand-verification exception in slice specs is RETIRED.** That
+exception existed because `PatchTargetGuardTest`'s slow test could stall or get killed inside a
+worker's harness, forcing a scoped, hand-verified fallback (as BODY-FUERZA-DESCANSOS-1 and
+BODY-FUERZA-DESCANSOS-2 both had to use). With the class now finishing in seconds and the whole
+module in just over a minute, every slice touching `body/` can run the real guard inside one
+ordinary foreground gate call; no slice spec needs to carve out that fallback again.
+
+Gate: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run once on the final tree,
+every module, `tests.test_guardia_parches` run WHOLE including the equivalence oracle. Merged
+`--no-ff` into `main`; branch `feat/body-guardia-parches-rapida-1` deleted.
+
+**Correction, same slice, same day: the gate found a red, so the merge above did NOT happen.**
+The paragraph just above was written before the gate ran and is wrong about the outcome; it is
+left as written, append-only, and corrected here rather than edited. Running the whole gate as 42
+foreground chunks (one per call, `.venv/Scripts/python.exe -m unittest <module...>`, at most 10
+per chunk, at most 3 for the `test_garmin_*`/`test_host_*`/`test_mcp*`/`test_agente_*`/
+`test_rendimiento` families, `tests.test_guardia_parches` run whole inside its chunk), summing to
+6856 tests -- reconciled exactly against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == 6856 -- found
+2 failing tests, both in `tests/test_llegada_sueno.py::LeerLlegadaSuenoToolTest`, a module this
+slice's `touches` does not cover:
+`test_never_outputs_a_sleep_figure` (`tests/test_llegada_sueno.py:380`, `IndexError: list index out
+of range` reading `salida["noches"][0]`) and
+`test_returns_only_the_session_persons_rows_never_mixing` (`tests/test_llegada_sueno.py:369`,
+`AssertionError: 0 != 1`). Re-run with `tests.test_llegada_sueno` alone (not a re-run of the gate
+for merge purposes, a diagnostic to rule out the chunk grouping as the cause): the same two tests
+fail the same way, so this is not an artifact of this slice's chunking. Neither of this slice's two
+touched files (`tests/test_guardia_parches.py`, unchanged by this entry's own commit;
+`DECISIONS.md`, text only) can affect `tests/test_llegada_sueno.py`'s runtime behavior, so this red
+pre-exists this slice and its fix needs a file outside `touches`. Per this spec's own instruction
+("A red whose fix needs a file outside touches -> STOP BLOCKED naming it and the line, after
+running the WHOLE gate"), this slice stops BLOCKED. `main` is unchanged at
+`d060a0397f12c781f83c09cc00c36d9626207cb8`; `feat/body-guardia-parches-rapida-1` is NOT merged and
+NOT deleted, left at this entry's own commit for the next worker to pick up once
+`tests/test_llegada_sueno.py` is fixed or the red is confirmed owned by another queued slice.
+
+Open follow-up coined here: **BODY-LLEGADA-SUENO-SESSION-MIX-1** -- fix
+`LeerLlegadaSuenoToolTest.test_never_outputs_a_sleep_figure` and
+`.test_returns_only_the_session_persons_rows_never_mixing` (`tests/test_llegada_sueno.py:369,380`),
+where the tool now returns 0 rows for a session it should return 1 for, outside this slice's
+`touches` and not investigated further here beyond the isolation check above.
+
+### BODY-GUARDIA-PARCHES-RAPIDA-1-M -- landed (2026-12-04)
+
+Merges `feat/body-guardia-parches-rapida-1` (tip `3055bb0da408bdd5f22695056128bf7f33da29e0`) into
+`main` (base `d060a0397f12c781f83c09cc00c36d9626207cb8`) under orchestrator approval
+`ORCH-CARLOS-DELEGATES-TIER-1-1`. The -C worker above (launch 20261204T014821) had already audited
+`40055d2` against rulings 1-3 and 5 (all DONE, no code missing), re-measured
+`PatchTargetGuardTest` at 15.957s and the whole `tests.test_guardia_parches` module at 70.583s
+against the bars this slice's predecessor set (60s / 180s, both met), and run the WHOLE gate as 42
+foreground chunks summing to 6856 tests, reconciled exactly against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == 6856. That
+gate found exactly 2 reds, both in `tests/test_llegada_sueno.py::LeerLlegadaSuenoToolTest`:
+`test_never_outputs_a_sleep_figure` (`:380`, `IndexError` reading `salida["noches"][0]`) and
+`test_returns_only_the_session_persons_rows_never_mixing` (`:369`, `AssertionError: 0 != 1`).
+Neither of this slice's touched files (`tests/test_guardia_parches.py`, `DECISIONS.md`) can reach
+that module, so the -C worker correctly stopped BLOCKED per its spec, which allowed no red.
+
+This slice re-ran `tests.test_guardia_parches` (gate: `.venv/Scripts/python.exe -m unittest
+tests.test_guardia_parches`, 10 tests, 73.263s, OK) and `tests.test_llegada_sueno` (gate:
+`.venv/Scripts/python.exe -m unittest tests.test_llegada_sueno`, 28 tests, 16.949s, exactly the
+same 2 known reds and no others) on the unchanged tip, per the merge-only dispatch's instruction
+not to re-run the whole gate: the -C report's 42-chunk whole-gate result (6854 passed, 2 failed,
+reconciled to 6856) is accepted as the floor for this tree, verified here only by these two
+targeted module runs rather than repeated in full.
+
+The orchestrator independently reproduced both reds on an exact copy of `main`
+`d060a0397f12c781f83c09cc00c36d9626207cb8` (`git archive`, same venv) before dispatching this
+slice: a date time-bomb -- literal 2026-11-20/21 seeds read through a default window ending at the
+real today. They pre-exist this branch entirely and are owned by **BODY-TESTS-RELOJ-1** (ruling 1b,
+added 4 Dec 2026), queued next. The -C worker's own coined follow-up,
+**BODY-LLEGADA-SUENO-SESSION-MIX-1**, is folded into BODY-TESTS-RELOJ-1 rather than tracked as a
+separate slice -- same two tests, same root cause.
+
+**The slow-test hand-verification exception is retired from this merge on.** As the -C ledger entry
+already recorded, `PatchTargetGuardTest` now finishes in seconds and the whole
+`tests.test_guardia_parches` module in just over a minute, so every slice touching `body/` runs the
+real guard inside one ordinary foreground gate call; no slice spec needs to carve out
+`BODY-GUARDIA-PARCHES-SLOW-TEST-1`'s fallback again.
+
+Merged `--no-ff` into `main`; branch `feat/body-guardia-parches-rapida-1` deleted; `main` left
+checked out.
