@@ -41721,3 +41721,9 @@ running the WHOLE gate"), this slice stops BLOCKED. `main` is unchanged at
 `d060a0397f12c781f83c09cc00c36d9626207cb8`; `feat/body-guardia-parches-rapida-1` is NOT merged and
 NOT deleted, left at this entry's own commit for the next worker to pick up once
 `tests/test_llegada_sueno.py` is fixed or the red is confirmed owned by another queued slice.
+
+Open follow-up coined here: **BODY-LLEGADA-SUENO-SESSION-MIX-1** -- fix
+`LeerLlegadaSuenoToolTest.test_never_outputs_a_sleep_figure` and
+`.test_returns_only_the_session_persons_rows_never_mixing` (`tests/test_llegada_sueno.py:369,380`),
+where the tool now returns 0 rows for a session it should return 1 for, outside this slice's
+`touches` and not investigated further here beyond the isolation check above.
