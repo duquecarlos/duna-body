@@ -42054,3 +42054,39 @@ This is Tier 2, test tooling only -- no product byte, no customer-facing string,
 
 **Lane 2 (BODY-GATE-RAPIDO-1):** runs in a git worktree and does not merge. Committed on branch
 `feat/body-gate-rapido-1`; an `-M` slice merges it into `main`.
+
+### BODY-GATE-RAPIDO-1-M -- landed (2026-12-04)
+
+Merged `feat/body-gate-rapido-1` (`b3a554949c6b13d02e02ef66cf51f8f9d9ec3221`, lane-2's single commit, unchanged
+since BODY-GATE-RAPIDO-1's own COMPLETE report) into `feat/body-gate-rapido-1-m`, a branch the dispatcher had already
+cut from `main`'s tip `956ff143ee197b5685432879d5c3bb2ea1bb6dd2` (itself six commits ahead of the lane-2 branch's own
+base `641d05d`, all from BODY-SERIES-REEMPAREJAR-1-C2's landing). `DECISIONS.md` was the only file touched on both
+sides; the conflict was resolved by keeping both appended blocks verbatim, main's own BODY-SERIES-REEMPAREJAR-1-C2
+paragraph first and then lane-2's BODY-GATE-RAPIDO-1 paragraph, nothing dropped or reworded -- `git diff 641d05d --
+DECISIONS.md` on the resolved file shows only added lines. No other file conflicted.
+
+**The gate, run whole on the merged tree** (not reused from lane-2's own two runs, which were measured on a tree
+without main's six new commits and their own new tests): `.venv/Scripts/python.exe -c "import unittest;print(unittest
+.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"` == **6904**. Ran
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each its own foreground call:
+
+| grupo | esperado=corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 349 | 799.74s |
+| 2/9 | 704 | 135.52s |
+| 3/9 | 763 | 156.41s |
+| 4/9 (holds `test_garmin_host`) | 905 | 253.84s |
+| 5/9 | 698 | 149.77s |
+| 6/9 | 849 | 175.59s |
+| 7/9 | 1049 | 179.74s |
+| 8/9 | 718 | 160.06s |
+| 9/9 | 869 | 152.60s |
+
+Sum of the nine groups' `corridas`: 349+704+763+905+698+849+1049+718+869 = **6904**, reconciled exactly against the
+discover count above. Every group: `esperado=corridas`, every module green, no descuadre. Sum of the nine groups'
+own wall-clock: 2163.27s (~36.1 min) across 9 foreground calls -- group 1 (holding `test_demo`) ran past the 600s
+foreground cap as expected and was waited on, not killed. Gate command and count recorded here exactly as run.
+
+Merged `--no-ff` into `main`; branches `feat/body-gate-rapido-1` and `feat/body-gate-rapido-1-m` deleted; `main`
+left checked out. No product byte, no customer-facing string, no schema changed by this merge beyond what
+BODY-GATE-RAPIDO-1 already carried; test tooling only.
