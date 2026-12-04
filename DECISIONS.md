@@ -41696,3 +41696,28 @@ ordinary foreground gate call; no slice spec needs to carve out that fallback ag
 Gate: `.venv/Scripts/python.exe -m unittest discover tests -t .`, run once on the final tree,
 every module, `tests.test_guardia_parches` run WHOLE including the equivalence oracle. Merged
 `--no-ff` into `main`; branch `feat/body-guardia-parches-rapida-1` deleted.
+
+**Correction, same slice, same day: the gate found a red, so the merge above did NOT happen.**
+The paragraph just above was written before the gate ran and is wrong about the outcome; it is
+left as written, append-only, and corrected here rather than edited. Running the whole gate as 42
+foreground chunks (one per call, `.venv/Scripts/python.exe -m unittest <module...>`, at most 10
+per chunk, at most 3 for the `test_garmin_*`/`test_host_*`/`test_mcp*`/`test_agente_*`/
+`test_rendimiento` families, `tests.test_guardia_parches` run whole inside its chunk), summing to
+6856 tests -- reconciled exactly against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == 6856 -- found
+2 failing tests, both in `tests/test_llegada_sueno.py::LeerLlegadaSuenoToolTest`, a module this
+slice's `touches` does not cover:
+`test_never_outputs_a_sleep_figure` (`tests/test_llegada_sueno.py:380`, `IndexError: list index out
+of range` reading `salida["noches"][0]`) and
+`test_returns_only_the_session_persons_rows_never_mixing` (`tests/test_llegada_sueno.py:369`,
+`AssertionError: 0 != 1`). Re-run with `tests.test_llegada_sueno` alone (not a re-run of the gate
+for merge purposes, a diagnostic to rule out the chunk grouping as the cause): the same two tests
+fail the same way, so this is not an artifact of this slice's chunking. Neither of this slice's two
+touched files (`tests/test_guardia_parches.py`, unchanged by this entry's own commit;
+`DECISIONS.md`, text only) can affect `tests/test_llegada_sueno.py`'s runtime behavior, so this red
+pre-exists this slice and its fix needs a file outside `touches`. Per this spec's own instruction
+("A red whose fix needs a file outside touches -> STOP BLOCKED naming it and the line, after
+running the WHOLE gate"), this slice stops BLOCKED. `main` is unchanged at
+`d060a0397f12c781f83c09cc00c36d9626207cb8`; `feat/body-guardia-parches-rapida-1` is NOT merged and
+NOT deleted, left at this entry's own commit for the next worker to pick up once
+`tests/test_llegada_sueno.py` is fixed or the red is confirmed owned by another queued slice.
