@@ -42090,3 +42090,5 @@ foreground cap as expected and was waited on, not killed. Gate command and count
 Merged `--no-ff` into `main`; branches `feat/body-gate-rapido-1` and `feat/body-gate-rapido-1-m` deleted; `main`
 left checked out. No product byte, no customer-facing string, no schema changed by this merge beyond what
 BODY-GATE-RAPIDO-1 already carried; test tooling only.
+
+Merge sha: `a682b789a958cd8ffa08f13b3b5fb8b0bcb09449`.
