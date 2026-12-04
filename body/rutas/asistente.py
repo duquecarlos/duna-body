@@ -811,6 +811,19 @@ def _tarjeta_unir_sesiones(t: T, defs: dict, despues: dict, antes_json: dict | N
     return None, despues_txt, None
 
 
+def _tarjeta_emparejar_tiempos_reloj(t: T, defs: dict, despues: dict, antes_json: dict | None, conn,
+                                      person_id: int) -> tuple:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-SERIES-REEMPAREJAR-1 ruling 6/8): how many sets get the
+    watch's own timings, then the two honest leftover counts only when they are not zero -- how many
+    stay without one (sin_par) and how many of the watch's own sets had no match (reloj_sobrantes)."""
+    despues_txt = t("asistente.propuesta.entreno_reemparejar", n=len(despues["pares"]))
+    if despues["sin_par"]:
+        despues_txt += "\n" + t("asistente.propuesta.entreno_reemparejar_sin_par", n=despues["sin_par"])
+    if despues["reloj_sobrantes"]:
+        despues_txt += "\n" + t("asistente.propuesta.entreno_reemparejar_sobrantes", n=despues["reloj_sobrantes"])
+    return None, despues_txt, None
+
+
 def _filtro_dias_txt(t: T, filtro_dias: dict) -> str:
     """"which days count" in plain words (BODY-EXPERIMENTOS-REGISTRO-1): the shift kinds a day must
     or must not have, plus whether a post-night recovery day is excluded -- built from
@@ -1172,6 +1185,7 @@ TARJETAS = {
     "descartar_series": _tarjeta_descartar_series,
     "separar_sesion": _tarjeta_separar_sesion,
     "unir_sesiones": _tarjeta_unir_sesiones,
+    "emparejar_tiempos_reloj": _tarjeta_emparejar_tiempos_reloj,
     "proponer_objetivo_nutriente": _tarjeta_proponer_objetivo_nutriente,
     "proponer_plan": _tarjeta_proponer_plan,
     "ampliar_plan": _tarjeta_ampliar_plan,

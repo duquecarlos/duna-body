@@ -2565,8 +2565,9 @@ def _migrate_propuestas(conn: sqlite3.Connection) -> None:
     if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_plan_mover_rebuild(conn):
         _rebuild_propuesta_agente_table(conn)
 
-    # BODY-SERIES-REEMPAREJAR-1 ruling 9: a twenty-fourth widening (emparejar_tiempos_reloj), same
-    # reusable rebuild.
+    # ORCH-CARLOS-DELEGATES-TIER-1-1: the orchestrator's own widening of BODY-SERIES-REEMPAREJAR-1's
+    # scope (not a numbered ruling of that slice) -- a twenty-fourth widening (emparejar_tiempos_reloj),
+    # same reusable rebuild.
     if _table_exists(conn, "propuesta_agente") and _propuesta_agente_needs_series_reemparejar_rebuild(conn):
         _rebuild_propuesta_agente_table(conn)
 

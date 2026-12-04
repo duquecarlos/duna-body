@@ -163,8 +163,11 @@ class PropuestaAgenteEntrenoVinculoMigrationTest(unittest.TestCase):
 
 
 class PropuestaAgenteSeriesReemparejarMigrationTest(unittest.TestCase):
-    """BODY-SERIES-REEMPAREJAR-1 ruling 9: a twenty-fourth widening of propuesta_agente.accion
-    (emparejar_tiempos_reloj) -- the existing row survives, the new action is accepted."""
+    """ORCH-CARLOS-DELEGATES-TIER-1-1: a twenty-fourth widening of propuesta_agente.accion
+    (emparejar_tiempos_reloj), the orchestrator's own widening of BODY-SERIES-REEMPAREJAR-1's scope
+    (not a numbered ruling of that slice) -- same shape as the plan_mover precedent
+    (test_plan_mover.py's PropuestaAgentePlanMoverMigrationTest): several existing rows of different
+    accion/estado survive byte-for-byte, and the new action is then accepted."""
 
     _OLD_SQL = """
         CREATE TABLE propuesta_agente (
@@ -208,30 +211,47 @@ class PropuestaAgenteSeriesReemparejarMigrationTest(unittest.TestCase):
             "INSERT INTO conversacion_agente (person_id, creada_en) VALUES (1, '2026-11-09T00:00:00+00:00')"
         ).lastrowid
         self.conn.execute(
-            "INSERT INTO propuesta_agente (person_id, conversacion_id, accion, despues_json, creada_en, "
-            "expira_en) VALUES (1, ?, 'cambiar_sesion', '{}', '2026-11-09T00:00:00+00:00', "
-            "'2026-11-09T00:10:00+00:00')", (self.cid,),
+            "INSERT INTO propuesta_agente (person_id, conversacion_id, accion, despues_json, estado, "
+            "creada_en, expira_en) VALUES (1, ?, 'cambiar_sesion', '{}', 'aplicada', "
+            "'2026-11-09T00:00:00+00:00', '2026-11-09T00:10:00+00:00')", (self.cid,),
         )
+        self.conn.execute(
+            "INSERT INTO propuesta_agente (person_id, conversacion_id, accion, despues_json, estado, "
+            "creada_en, expira_en) VALUES (1, ?, 'corregir_entreno', '{}', 'propuesta', "
+            "'2026-11-09T00:00:00+00:00', '2026-11-09T00:10:00+00:00')", (self.cid,),
+        )
+        self.old_ids = [
+            r["id"] for r in self.conn.execute(
+                "SELECT id FROM propuesta_agente WHERE conversacion_id = ? ORDER BY id", (self.cid,)
+            ).fetchall()
+        ]
         self.conn.commit()
 
-    def test_migration_preserves_the_old_row_and_accepts_emparejar_tiempos_reloj(self):
+    def test_migration_widens_accion_keeping_the_old_rows_byte_for_byte(self):
         db.init(self.conn)
-        old = self.conn.execute(
-            "SELECT accion FROM propuesta_agente WHERE conversacion_id = ?", (self.cid,)
-        ).fetchone()
-        self.assertEqual(old["accion"], "cambiar_sesion")
-        self.conn.execute(
+        rows = self.conn.execute(
+            "SELECT id, accion, estado FROM propuesta_agente WHERE conversacion_id = ? ORDER BY id",
+            (self.cid,),
+        ).fetchall()
+        self.assertEqual([r["id"] for r in rows], self.old_ids)
+        self.assertEqual([(r["accion"], r["estado"]) for r in rows],
+                          [("cambiar_sesion", "aplicada"), ("corregir_entreno", "propuesta")])
+        insert = self.conn.execute(
             "INSERT INTO propuesta_agente (person_id, conversacion_id, accion, despues_json, creada_en, "
             "expira_en) VALUES (1, ?, 'emparejar_tiempos_reloj', '{}', '2026-11-09T00:00:00+00:00', "
             "'2026-11-09T00:10:00+00:00')", (self.cid,),
         )
+        self.assertEqual(insert.rowcount, 1)
         self.conn.commit()
 
     def test_migration_is_idempotent(self):
         db.init(self.conn)
         db.init(self.conn)
-        count = self.conn.execute("SELECT COUNT(*) AS n FROM propuesta_agente").fetchone()["n"]
-        self.assertEqual(count, 1)
+        rows = self.conn.execute(
+            "SELECT id FROM propuesta_agente WHERE conversacion_id = ? ORDER BY id", (self.cid,)
+        ).fetchall()
+        self.assertEqual([r["id"] for r in rows], self.old_ids)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM propuesta_agente").fetchone()[0], 2)
 
 
 class SaveDayLinkingTest(unittest.TestCase):
