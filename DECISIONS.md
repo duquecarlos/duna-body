@@ -41567,3 +41567,81 @@ may merge" -- so this slice proceeds past that condition rather than stopping AW
 Open follow-ups: none new.
 
 Merge sha: `0c481531449fbd5fa6af9c9b553e92055c47f57c`.
+
+## BODY-GUARDIA-PARCHES-RAPIDA-1 -- the O(targets x files) re-parse in the patch-target guard fixed, BLOCKED on the module-level time bar (2026-12-04)
+
+ORCH-CARLOS-DELEGATES-TIER-1-1: a test-only performance fix to `tests/test_guardia_parches.py`'s
+`PatchTargetGuardTest::test_every_body_patch_targets_the_owning_module`, which BODY-GUARDIA-PARCHES-
+SLOW-TEST-1 and the gate entry just above both record as a ~20-25 minute standalone run, and which
+stalled FUERZA-DESCANSOS-1 and FUERZA-DESCANSOS-2 on 2026-12-03.
+
+**Measured at base `d060a03` (ruling 1).** `_scan_patch_targets()` returns 935 patch targets;
+`_iter_body_files()` yields 128 files. A foreground run of the test alone hit the 600s cap, was
+backgrounded, ran roughly another 540s there, and was killed by the harness's own background time
+limit without finishing (~19-20 minutes observed, still running) -- consistent with the spec's
+20-25 minute estimate and not reproduced to a clean finish. A 50-target sample (sorted, first 50 of
+the 935) through the OLD, unmodified `_defined_at_top_level` + `_reimporters_of` timed at
+87.560s/50 = 1.7512s/target, extrapolating to 1637s (~27.3 minutes) for the full 935 -- the figure
+used as "before" below, since the direct run did not finish.
+
+**Fix (ruling 2).** Added `_parsed_body_tree` (`functools.lru_cache`, one `ast.parse` per body
+file for the whole test run) and made `_defined_at_top_level` an `lru_cache`'d lookup into it
+keyed on `(module, name, strict)`. Replaced the per-target `_reimporters_of` body with a
+module-level index: `_build_reimport_index_from(files, root)` walks every body file ONCE (through
+the same `_parsed_body_tree` cache) and records, for every `from <owner> import name` found
+(resolved through the SAME `_resolve_relative_module`/`_module_name_for` logic as before, now
+`_module_name_for(path, root)` with `root` defaulting to `REPO_ROOT` so the same function serves a
+synthetic tree in the new test), `(owner_module_name, imported_name) -> [importer module names]`
+in file-encounter order, matching the old function's append order exactly (one append per matching
+`ImportFrom` node per distinct imported name, not per alias). `_build_reimport_index()`
+(`lru_cache`, no args) wraps it for the real body/ tree; `_reimporters_of(owner, name)` is now a
+dict lookup. `_scan_patch_targets` was already one parse per test file and is unchanged.
+`_ALLOWED_REIMPORTS`, every assertion, message and existing test are unchanged.
+
+**Equivalence (ruling 3).** The original per-target scan survives, renamed `_reimporters_of_lento`,
+used only by the new `ReimportIndexEquivalenceTest`: (a)
+`test_index_matches_the_old_per_target_scan_on_a_real_sample` takes the 30 lexicographically-first
+distinct `(owner, attr)` pairs out of the real `_scan_patch_targets()` and asserts
+`sorted(_reimporters_of(owner, attr)) == sorted(_reimporters_of_lento(owner, attr))` for each --
+30/30 matched; (b) `test_index_finds_a_relative_import_in_a_synthetic_package` builds a temp
+`pkg/{__init__.py, owner.py, importer.py}` with `importer.py` doing `from .owner import y`, calls
+`_build_reimport_index_from` on it directly (not through the cached, body/-only
+`_build_reimport_index()`), and asserts the index resolves the relative import to
+`{("pkg.owner", "y"): ["pkg.importer"]}`. Both pass.
+
+**After, measured on the final tree:**
+`unittest tests.test_guardia_parches.PatchTargetGuardTest` (the 3 tests containing the originally-
+slow test): 13.546s, down from the ~1637s (27.3 min) extrapolated baseline -- a ~120x reduction.
+`unittest tests.test_guardia_parches` (all 10 tests in the module, including the two new
+equivalence tests): 73.730s.
+
+**Ruling 4's bar -- not reached, and not weakened.** The ruling: "the whole
+`tests.test_guardia_parches` module under 60 seconds... If it is not reached, report where the
+time goes (profile with cProfile into scratchpad) and stop BLOCKED rather than weakening anything."
+73.730s > 60s. Measured directly (unprofiled): `_reimporters_of_lento` called 30 times, exactly as
+ruling 3's equivalence test does, costs 55.096s by itself -- 30 independent, uncached full walks of
+all 128 body files (one `ast.parse` + `ast.walk` per file per call, by design: this oracle must NOT
+share `_parsed_body_tree`/`_build_reimport_index`, or it stops proving anything about the new
+index). cProfile (profiling overhead inflates wall time ~2.5x but not its proportions; dumped to
+this worker's scratchpad, not the repo) attributes the module run's time almost entirely to this
+one test: `test_index_matches_the_old_per_target_scan_on_a_real_sample` cumulative 126.244s of
+188.236s total, inside it `_reimporters_of_lento` 111.125s, inside THAT `ast.walk` 114.833s across
+16,060,999 calls (30 calls x 128 files x repeated sub-walks). The now-fast
+`PatchTargetGuardTest` (13.5s unprofiled) and the other four pre-existing test classes
+together cost only a few seconds; the mandatory 30-sample uncached oracle is the entire overage.
+
+This is ruling 3 and ruling 4 in direct conflict, not a defect in either fix: ruling 3's oracle is
+required to be slow (independent of the optimization it verifies), and no number of samples below
+30 or any caching inside `_reimporters_of_lento` would still be "a direct, uncached call of the old
+per-target scan" -- both are exactly the moves ruling 4 says not to make to force the number down.
+Nothing was weakened: the 30-sample equivalence test, the full assertion set, and every message
+are unchanged and green.
+
+**Stopped BLOCKED** before the gate and before the merge, per ruling 4's own instruction. Built and
+committed on `feat/body-guardia-parches-rapida-1`, not merged, not deleted. BODY-GUARDIA-PARCHES-
+SLOW-TEST-1's exception is NOT retired: the module as a whole still exceeds a hand run, though the
+specific test it names now finishes in seconds as part of its class.
+
+Open follow-ups: none coined -- the next move (accept 73.7s as the module's bar, split the
+equivalence test out of `tests/test_guardia_parches.py`, or relax ruling 4's 60s figure) is the
+orchestrator's to rule on, not a task to queue.

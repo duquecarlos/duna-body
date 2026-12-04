@@ -14,10 +14,12 @@ module boundary this slice's whole move exists to keep one-directional.
 from __future__ import annotations
 
 import ast
+import functools
 import importlib
 import importlib.util
 import inspect
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -44,8 +46,8 @@ def _iter_body_files():
     return sorted(BODY_DIR.rglob("*.py"))
 
 
-def _module_name_for(path: Path) -> tuple[str, bool]:
-    rel = path.relative_to(REPO_ROOT).with_suffix("")
+def _module_name_for(path: Path, root: Path = REPO_ROOT) -> tuple[str, bool]:
+    rel = path.relative_to(root).with_suffix("")
     parts = list(rel.parts)
     is_init = parts[-1] == "__init__"
     if is_init:
@@ -159,18 +161,37 @@ def _is_shim_alias_assign(node: ast.Assign) -> bool:
             and isinstance(node.value, ast.Attribute) and isinstance(node.value.value, ast.Name))
 
 
+@functools.lru_cache(maxsize=None)
+def _parsed_body_tree(path_str) -> ast.Module | None:
+    """One ast.parse per body-tree source file, cached for the lifetime of the test run
+    (BODY-GUARDIA-PARCHES-RAPIDA-1): both `_defined_at_top_level` and the re-import index below
+    read a module's tree repeatedly across hundreds of patch targets, and re-parsing the same
+    unchanged source every time was the O(targets x files) cost this slice exists to remove."""
+    try:
+        src = Path(path_str).read_text(encoding="utf-8")
+    except (TypeError, OSError):
+        return None
+    try:
+        return ast.parse(src)
+    except SyntaxError:
+        return None
+
+
+@functools.lru_cache(maxsize=None)
 def _defined_at_top_level(module, name: str, strict: bool = False) -> bool:
     """def, class, assignment or import binding at the module's own top level -- read from its
     source (not runtime getattr, which would also find a name only inherited or re-exported).
 
     strict=True (BODY-WEB-ESTRUCTURA-3) additionally rejects a shim-alias assignment
     (`_is_shim_alias_assign`): a name only ever bound that way is not really defined at this
-    module's own top level, it is borrowed from whatever module the alias's value names."""
-    try:
-        src = Path(module.__file__).read_text(encoding="utf-8")
-    except (TypeError, OSError):
+    module's own top level, it is borrowed from whatever module the alias's value names.
+
+    Cached per (module, name, strict) -- BODY-GUARDIA-PARCHES-RAPIDA-1 -- since hundreds of
+    patch targets share the same handful of owner modules."""
+    module_file = getattr(module, "__file__", None)
+    tree = _parsed_body_tree(module_file)
+    if tree is None:
         return False
-    tree = ast.parse(src)
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name:
             return True
@@ -203,10 +224,13 @@ def _resolve_relative_module(importing_module: str, is_init: bool, node: ast.Imp
         return None
 
 
-def _reimporters_of(owner_module_name: str, name: str) -> list[str]:
-    """Every module under body/ (other than the owner itself) that does
-    `from <owner> import name`, directly or through a relative import -- a patch on the real
-    owner would miss a route call written through one of these modules' own copied binding."""
+def _reimporters_of_lento(owner_module_name: str, name: str) -> list[str]:
+    """The original, uncached per-target scan: every module under body/ (other than the owner
+    itself) that does `from <owner> import name`, directly or through a relative import -- a
+    patch on the real owner would miss a route call written through one of these modules' own
+    copied binding. Kept ONLY as the equivalence oracle for
+    ReimportIndexEquivalenceTest (BODY-GUARDIA-PARCHES-RAPIDA-1); `_reimporters_of` below is what
+    the guard test actually calls."""
     offenders = []
     for path in _iter_body_files():
         mod_name, is_init = _module_name_for(path)
@@ -224,6 +248,45 @@ def _reimporters_of(owner_module_name: str, name: str) -> list[str]:
             if any(alias.name == name for alias in node.names):
                 offenders.append(mod_name)
     return offenders
+
+
+def _build_reimport_index_from(files, root: Path) -> dict[tuple[str, str], list[str]]:
+    """One pass over FILES (each ast.parse'd through the shared `_parsed_body_tree` cache),
+    building (owner_module_name, imported_name) -> [importer module names] for every
+    `from <owner> import name` found, directly or through a relative import -- the same
+    resolution `_reimporters_of_lento` does per target, done once for every target at once
+    (BODY-GUARDIA-PARCHES-RAPIDA-1). ROOT is the package root FILES's module names are computed
+    against, so this same function serves both the real body/ tree and a synthetic temp package
+    in the equivalence test below."""
+    index: dict[tuple[str, str], list[str]] = {}
+    for path in files:
+        mod_name, is_init = _module_name_for(path, root)
+        tree = _parsed_body_tree(str(path))
+        if tree is None:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            resolved = _resolve_relative_module(mod_name, is_init, node)
+            if resolved is None or resolved == mod_name:
+                continue
+            for imported_name in {alias.name for alias in node.names}:
+                index.setdefault((resolved, imported_name), []).append(mod_name)
+    return index
+
+
+@functools.lru_cache(maxsize=None)
+def _build_reimport_index() -> dict[tuple[str, str], list[str]]:
+    return _build_reimport_index_from(_iter_body_files(), REPO_ROOT)
+
+
+def _reimporters_of(owner_module_name: str, name: str) -> list[str]:
+    """Every module under body/ (other than the owner itself) that does
+    `from <owner> import name`, directly or through a relative import -- a patch on the real
+    owner would miss a route call written through one of these modules' own copied binding.
+    A lookup in the module-level index built once per test run (BODY-GUARDIA-PARCHES-RAPIDA-1),
+    instead of `_reimporters_of_lento`'s re-parse of every body/ file per target."""
+    return _build_reimport_index().get((owner_module_name, name), [])
 
 
 def _scan_patch_targets():
@@ -606,6 +669,35 @@ class NoOpenCodedWeekMondayGuardTest(unittest.TestCase):
                 if isinstance(node, ast.BinOp) and _is_week_monday_subtraction(node):
                     offenders.append(f"{path.relative_to(REPO_ROOT)}:{node.lineno}")
         self.assertEqual(offenders, [], f"open-coded week-Monday subtraction(s) outside fechas.py: {offenders}")
+
+
+class ReimportIndexEquivalenceTest(unittest.TestCase):
+    """BODY-GUARDIA-PARCHES-RAPIDA-1: proves the module-level index `_reimporters_of` now reads
+    from returns exactly what the original, uncached per-target scan (`_reimporters_of_lento`)
+    returns, so the speed-up changes no assertion or message in PatchTargetGuardTest."""
+
+    def test_index_matches_the_old_per_target_scan_on_a_real_sample(self):
+        pairs = sorted({(owner_name, attr) for _, _, owner_name, attr in _scan_patch_targets()})
+        sample = pairs[:30]
+        self.assertEqual(len(sample), 30, "fewer than 30 distinct (owner, attr) patch targets -- widen the sample")
+        for owner_name, attr in sample:
+            fast = sorted(_reimporters_of(owner_name, attr))
+            slow = sorted(_reimporters_of_lento(owner_name, attr))
+            self.assertEqual(fast, slow, f"{owner_name}.{attr}: index={fast!r} != per-target scan={slow!r}")
+
+    def test_index_finds_a_relative_import_in_a_synthetic_package(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pkg = root / "pkg"
+            pkg.mkdir()
+            (pkg / "__init__.py").write_text("", encoding="utf-8")
+            (pkg / "owner.py").write_text("y = 1\n", encoding="utf-8")
+            (pkg / "importer.py").write_text("from .owner import y\n", encoding="utf-8")
+
+            files = [pkg / "__init__.py", pkg / "owner.py", pkg / "importer.py"]
+            index = _build_reimport_index_from(files, root)
+
+            self.assertEqual(index.get(("pkg.owner", "y")), ["pkg.importer"])
 
 
 if __name__ == "__main__":
