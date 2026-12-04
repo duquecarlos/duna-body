@@ -41768,3 +41768,5 @@ real guard inside one ordinary foreground gate call; no slice spec needs to carv
 
 Merged `--no-ff` into `main`; branch `feat/body-guardia-parches-rapida-1` deleted; `main` left
 checked out.
+
+Merge sha: `468805f012b98389e997e47a119fabd0810ca94d`.
