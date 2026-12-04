@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import sqlite3
 import statistics
 import sys
@@ -38,6 +39,25 @@ def _run(args: list[str], env: dict | None = None, timeout: int = 120) -> "subpr
 
 def _fresh_dir() -> str:
     return tempfile.mkdtemp(prefix="body-demo-test-")
+
+
+_DEMO_RUN_CACHE: dict[tuple[int, str], str] = {}
+
+
+def _shared_demo_folder(dias: int, idioma: str = "es") -> str:
+    """Builds `body.demo`'s CLI seed once per (dias, idioma) and hands the same folder to every
+    class that only reads it -- DeterminismTest already proves a fresh build would be byte-identical,
+    so reusing one changes nothing a test can observe."""
+    key = (dias, idioma)
+    if key not in _DEMO_RUN_CACHE:
+        folder = _fresh_dir()
+        args = ["--home", folder, "--dias", str(dias)]
+        if idioma != "es":
+            args += ["--idioma", idioma]
+        result = _run(args)
+        assert result.returncode == 0, result.stderr
+        _DEMO_RUN_CACHE[key] = folder
+    return _DEMO_RUN_CACHE[key]
 
 
 def _row_checksum(conn: sqlite3.Connection) -> str:
@@ -92,6 +112,8 @@ class RefusalTest(unittest.TestCase):
         self.assertIn("DEMO", result.stderr)
 
     def test_rerun_into_demo_marked_folder_rebuilds(self):
+        # Own seed: the test re-runs the CLI twice on purpose, to check the rebuild itself -- a
+        # cached folder would already be rebuilt once, so it can't share.
         folder = _fresh_dir()
         first = _run(["--home", folder, "--dias", "20"])
         self.assertEqual(first.returncode, 0, first.stderr)
@@ -101,6 +123,7 @@ class RefusalTest(unittest.TestCase):
 
 class OutputHasNoFigureTest(unittest.TestCase):
     def test_output_is_counts_and_folder_only(self):
+        # Own seed: the test inspects THIS run's own stdout, which a cached run never captured.
         folder = _fresh_dir()
         result = _run(["--home", folder, "--dias", "20"])
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -116,9 +139,9 @@ class OutputHasNoFigureTest(unittest.TestCase):
 class SeededContentTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.folder = _fresh_dir()
-        result = _run(["--home", cls.folder, "--dias", "90"])
-        assert result.returncode == 0, result.stderr
+        # Shared with PlanHorizonteSeedTest.test_plan_exists_in_spanish: same dias, same (default)
+        # idioma, and both only read the result.
+        cls.folder = _shared_demo_folder(90)
         cls.conn = sqlite3.connect(str(Path(cls.folder) / "body.db"))
         cls.conn.row_factory = sqlite3.Row
 
@@ -380,9 +403,9 @@ class ViajesDemoSeedTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.folder = _fresh_dir()
-        result = _run(["--home", cls.folder, "--dias", str(demo.DIAS_DEFAULT)])
-        assert result.returncode == 0, result.stderr
+        # Shared with DemoHoyPendientesTest: same dias (DIAS_DEFAULT), same (default) idioma, and
+        # both only read the result.
+        cls.folder = _shared_demo_folder(demo.DIAS_DEFAULT)
         cls.conn = sqlite3.connect(str(Path(cls.folder) / "body.db"))
         cls.conn.row_factory = sqlite3.Row
 
@@ -452,9 +475,9 @@ class DemoHoyPendientesTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.folder = _fresh_dir()
-        result = _run(["--home", cls.folder, "--dias", str(demo.DIAS_DEFAULT)])
-        assert result.returncode == 0, result.stderr
+        # Shared with ViajesDemoSeedTest: same dias (DIAS_DEFAULT), same (default) idioma, and
+        # both only read the result.
+        cls.folder = _shared_demo_folder(demo.DIAS_DEFAULT)
 
     def setUp(self):
         from body import config, web
@@ -534,12 +557,12 @@ class PlanHorizonteSeedTest(unittest.TestCase):
             conn.close()
 
     def test_plan_exists_in_spanish(self):
-        folder = _fresh_dir()
-        result = _run(["--home", folder, "--dias", "90"])
-        self.assertEqual(result.returncode, 0, result.stderr)
+        # Shared with SeededContentTest: same dias, same (default) idioma, and this test only reads.
+        folder = _shared_demo_folder(90)
         self._check(folder, "es")
 
     def test_plan_exists_in_english(self):
+        # Own seed: the only test in this module seeding --idioma en, so there is nothing to share it with.
         folder = _fresh_dir()
         result = _run(["--home", folder, "--dias", "90", "--idioma", "en"])
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -548,6 +571,8 @@ class PlanHorizonteSeedTest(unittest.TestCase):
 
 class DeterminismTest(unittest.TestCase):
     def test_two_runs_give_identical_rows(self):
+        # Own seed, twice over: the test's whole point is comparing two INDEPENDENT runs, so
+        # neither side can be a cache hit.
         folder_a, folder_b = _fresh_dir(), _fresh_dir()
         ra = _run(["--home", folder_a, "--dias", "40"])
         rb = _run(["--home", folder_b, "--dias", "40"])
@@ -582,6 +607,28 @@ def _seed_at(case: unittest.TestCase, hoy: date, dias: int) -> sqlite3.Connectio
     return conn
 
 
+_SEED_AT_CACHE: dict[tuple[str, int], str] = {}
+
+
+def _cached_seed_path(hoy: date, dias: int) -> str:
+    """Builds `demo._seed()` once per (hoy, dias) and hands the same sqlite file to every test
+    that only reads it -- DeterminismTest already proves a fresh build would be byte-identical, so
+    reusing one changes nothing a test can observe."""
+    key = (hoy.isoformat(), dias)
+    if key not in _SEED_AT_CACHE:
+        path = Path(tempfile.mkdtemp(dir=TMP)) / "t.db"
+        conn = db.connect(path)
+        try:
+            db.init(conn)
+            _FakeToday._valor = hoy
+            with mock.patch.object(demo, "date", _FakeToday):
+                demo._seed(conn, dias=dias, idioma="es", today=hoy)
+        finally:
+            conn.close()
+        _SEED_AT_CACHE[key] = str(path)
+    return _SEED_AT_CACHE[key]
+
+
 class UltimaSemanaReachableTest(unittest.TestCase):
     """BODY-DEMO-TURNOS-1: the default demo seed must show BOTH of REFERENCIA-NOCHE-1's states
     honestly from its own seed, whatever day it runs on -- a verdict for at least one metric from
@@ -592,15 +639,18 @@ class UltimaSemanaReachableTest(unittest.TestCase):
     ANCHOR0 = date(2026, 1, 5)  # arbitrary; a full cycle of offsets covers every phase regardless
 
     def test_default_seed_gives_a_verdict_every_day_of_the_cycle(self):
+        # Shared with PerfilHrvReachableTest.test_default_seed_gives_a_profile_every_day_of_the_cycle:
+        # same 28 anchors, same dias (DIAS_DEFAULT), and both only read the result.
         for offset in range(28):
             hoy = self.ANCHOR0 + timedelta(offset)
             with self.subTest(hoy=hoy.isoformat()):
-                conn = _seed_at(self, hoy, demo.DIAS_DEFAULT)
+                conn = open_conn(self, Path(_cached_seed_path(hoy, demo.DIAS_DEFAULT)))
                 u = turnos_costo.resumen(conn, 1, hoy=hoy)["ultima_semana"]
                 self.assertIsNotNone(u, f"no completed night block seeded for hoy={hoy}")
                 self.assertTrue(u["metricas"], f"no metric reached a verdict for hoy={hoy}")
 
     def test_short_seed_still_shows_the_gap_every_day_of_the_cycle(self):
+        # Own seed: dias=40 here is unique to this test, so there is nothing to share it with.
         corto = 40  # well under MIN_BLOQUES_PREVIOS's reach (BODY-TURNOS-REFERENCIA-NOCHE-1)
         for offset in range(28):
             hoy = self.ANCHOR0 + timedelta(offset)
@@ -620,11 +670,13 @@ class PerfilHrvReachableTest(unittest.TestCase):
     ANCHOR0 = date(2026, 1, 5)
 
     def test_default_seed_gives_a_profile_every_day_of_the_cycle(self):
+        # Shared with UltimaSemanaReachableTest.test_default_seed_gives_a_verdict_every_day_of_the_cycle:
+        # same 28 anchors, same dias (DIAS_DEFAULT), and both only read the result.
         vueltas_vistas = 0
         for offset in range(28):
             hoy = self.ANCHOR0 + timedelta(offset)
             with self.subTest(hoy=hoy.isoformat()):
-                conn = _seed_at(self, hoy, demo.DIAS_DEFAULT)
+                conn = open_conn(self, Path(_cached_seed_path(hoy, demo.DIAS_DEFAULT)))
                 p = turnos_costo.resumen(conn, 1, hoy=hoy)["perfil_hrv"]
                 self.assertIsNone(p["motivo"], f"no perfil_hrv for hoy={hoy}: {p}")
                 self.assertIn("noche_1", {o["offset"] for o in p["offsets"]})
@@ -641,6 +693,8 @@ class PlanHorizonteCardioCuentaBaloncestoTest(unittest.TestCase):
     counted zero toward it)."""
 
     def test_basketball_day_counts_toward_its_own_week(self):
+        # Own seed: this test UPDATEs the seeded activity row below, so it cannot share a
+        # connection another class or test might still be reading.
         from body import fechas, horizonte
         hoy = date(2026, 1, 8)
         conn = _seed_at(self, hoy, demo.DIAS_DEFAULT)
@@ -676,10 +730,16 @@ class BasketEsfuerzoCurvaCoherenteTest(unittest.TestCase):
 
     ANCHOR = date(2026, 11, 15)
 
+    @classmethod
+    def setUpClass(cls):
+        # Shared with CheckinSesionDemoTest: same anchor and dias, read-only in both.
+        cls.conn = db.connect(Path(_cached_seed_path(cls.ANCHOR, 60)))
+        cls.addClassCleanup(cls.conn.close)
+
     def test_every_basketball_game_s_curve_matches_its_own_avg_max_and_its_own_zones(self):
         from body import esfuerzo_sesion, garmin_adapter
 
-        conn = _seed_at(self, self.ANCHOR, 60)
+        conn = self.conn
         person_id = conn.execute("SELECT id FROM person LIMIT 1").fetchone()[0]
         dia_reciente = (self.ANCHOR - timedelta(1)).isoformat()
         filas = conn.execute(
@@ -721,10 +781,14 @@ class CheckinSesionDemoTest(unittest.TestCase):
 
     ANCHOR = date(2026, 11, 15)
 
-    def test_anchor_game_is_answered_and_an_earlier_one_is_not(self):
-        from body import db
+    @classmethod
+    def setUpClass(cls):
+        # Shared with BasketEsfuerzoCurvaCoherenteTest: same anchor and dias, read-only in both.
+        cls.conn = db.connect(Path(_cached_seed_path(cls.ANCHOR, 60)))
+        cls.addClassCleanup(cls.conn.close)
 
-        conn = _seed_at(self, self.ANCHOR, 60)
+    def test_anchor_game_is_answered_and_an_earlier_one_is_not(self):
+        conn = self.conn
         person_id = conn.execute("SELECT id FROM person LIMIT 1").fetchone()[0]
         dia_reciente = (self.ANCHOR - timedelta(1)).isoformat()
         dia_fuerza = self.ANCHOR.isoformat()
@@ -754,8 +818,14 @@ class FuerzaDescansosDemoTest(unittest.TestCase):
 
     ANCHOR = date(2026, 11, 20)
 
+    @classmethod
+    def setUpClass(cls):
+        # Shared between this class's own two tests: same anchor and dias, both read-only.
+        cls.conn = db.connect(Path(_cached_seed_path(cls.ANCHOR, demo.DIAS_DEFAULT)))
+        cls.addClassCleanup(cls.conn.close)
+
     def test_todays_strength_session_shows_the_registered_path(self):
-        conn = _seed_at(self, self.ANCHOR, demo.DIAS_DEFAULT)
+        conn = self.conn
         dia = self.ANCHOR.isoformat()
         a = entreno_sesion.actividad(conn, 1, dia, f"demo-{dia}-1")
         self.assertEqual(a["type"], "strength_training")
@@ -768,7 +838,7 @@ class FuerzaDescansosDemoTest(unittest.TestCase):
             self.assertEqual(d["origen"], "registrado")
 
     def test_demo_piernas_0_shows_the_calculated_path(self):
-        conn = _seed_at(self, self.ANCHOR, demo.DIAS_DEFAULT)
+        conn = self.conn
         dia = (self.ANCHOR - timedelta(demo._PIERNAS_DIAS_ATRAS)).isoformat()
         a = entreno_sesion.actividad(conn, 1, dia, "demo-piernas-0")
         self.assertIsNotNone(a)
@@ -777,6 +847,13 @@ class FuerzaDescansosDemoTest(unittest.TestCase):
         self.assertEqual(resumen["origen"], "calculado")
         for d in fuerza_descansos.descansos(conn, 1, a):
             self.assertEqual(d["origen"], "calculado")
+
+
+def tearDownModule():
+    for folder in _DEMO_RUN_CACHE.values():
+        shutil.rmtree(folder, ignore_errors=True)
+    for path in _SEED_AT_CACHE.values():
+        shutil.rmtree(Path(path).parent, ignore_errors=True)
 
 
 if __name__ == "__main__":
