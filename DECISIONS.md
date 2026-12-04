@@ -41565,3 +41565,5 @@ but ORCH-CARLOS-DELEGATES-TIER-1-1's own approval-reason names exactly this surf
 may merge" -- so this slice proceeds past that condition rather than stopping AWAITING_APPROVAL.
 
 Open follow-ups: none new.
+
+Merge sha: `0c481531449fbd5fa6af9c9b553e92055c47f57c`.
