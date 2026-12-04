@@ -41836,3 +41836,87 @@ The whole gate ran green on this branch's own tip before merge. Merged `--no-ff`
 branch `feat/body-tests-reloj-1` deleted; `main` left checked out.
 
 Merge sha: `d37b45b0ff5d10653e4ef34f81e91df118109921`.
+
+### BODY-TEST-DEMO-RAPIDO-1 -- test_demo's own fixtures shared (not yet merged, lane 2)
+
+`tests/test_demo.py` cost 673.066s (48 tests) on its own -- the gate's single-module floor
+BODY-GATE-RAPIDO-1 (b3a5549, not yet merged) could not get under, since 9 of its classes each
+seeded `body.demo`'s whole invented dataset into their own fresh folder or temp db, including
+several with the *same* arguments that only ever read the result back, under orchestrator approval
+`ORCH-CARLOS-DELEGATES-TIER-1-1`.
+
+**Measured first (ruling 1).** `tests.test_demo` alone: 48 tests, 673.066s. Per-class breakdown
+(summed via `unittest.TestLoader().loadTestsFromTestCase` run one class at a time, cross-checked
+against the real full-module run): the two 28-iteration cycle-coverage classes dominate --
+`UltimaSemanaReachableTest` 391.9s (its own two tests, each looping 28 anchor days) and
+`PerfilHrvReachableTest` 237.7s (one test, same 28 anchors) -- together 629.6s, 82% of the module,
+both built through `_seed_at` (in-process `demo._seed()`, no subprocess). The rest
+(`RefusalTest`, `OutputHasNoFigureTest`, `SeededContentTest`, `ViajesDemoSeedTest`,
+`DemoHoyPendientesTest`, `PlanHorizonteSeedTest`, `DeterminismTest`) seed through `_run` (the CLI
+subprocess, `--home`). `SeededContentTest` (dias=90) and `PlanHorizonteSeedTest.test_plan_exists_
+in_spanish` (dias=90) share identical arguments and both only read; so do `ViajesDemoSeedTest` and
+`DemoHoyPendientesTest` (both dias=`DIAS_DEFAULT`). `UltimaSemanaReachableTest.test_default_seed_
+gives_a_verdict_every_day_of_the_cycle` and `PerfilHrvReachableTest`'s one test loop the identical
+28 anchors at the identical dias (`DIAS_DEFAULT`) and both only read.
+`BasketEsfuerzoCurvaCoherenteTest`/`CheckinSesionDemoTest` (hoy=2026-11-15, dias=60) and
+`FuerzaDescansosDemoTest`'s own two tests (hoy=2026-11-20, dias=`DIAS_DEFAULT`) are the same
+pattern, found by reading every class as ruling 1 asked.
+
+**One shared seed per distinct argument set, per module (ruling 2).** Added two lazily-built
+module-level caches: `_shared_demo_folder(dias, idioma)` (keyed cache of the CLI's `--home` run,
+used by `SeededContentTest`, `ViajesDemoSeedTest`, `DemoHoyPendientesTest`, and
+`PlanHorizonteSeedTest.test_plan_exists_in_spanish`) and `_cached_seed_path(hoy, dias)` (keyed
+cache of `demo._seed()`'s own sqlite file, used by both reachable-cycle tests' default-dias loops,
+`BasketEsfuerzoCurvaCoherenteTest`, `CheckinSesionDemoTest`, and `FuerzaDescansosDemoTest`). Every
+sharing class/test still opens its OWN connection to the cached file in `setUpClass` (closed via
+`addClassCleanup`) or per loop iteration (closed via the per-test `addCleanup` `open_conn` already
+used), exactly as before -- only the expensive BUILD step is shared. `tearDownModule` removes both
+caches' folders/files at the end of the real module run.
+
+**Kept their own seed, with a one-line comment saying why (ruling 3):**
+`RefusalTest.test_rerun_into_demo_marked_folder_rebuilds` (re-runs the CLI twice on purpose, to
+check the rebuild itself); `OutputHasNoFigureTest` (inspects THIS run's own stdout);
+`DeterminismTest` (the whole point is comparing two independent runs); `PlanHorizonteSeedTest.
+test_plan_exists_in_english` (the only `--idioma en` seed, nothing to share with);
+`UltimaSemanaReachableTest.test_short_seed_still_shows_the_gap_every_day_of_the_cycle` (dias=40,
+unique); `PlanHorizonteCardioCuentaBaloncestoTest` (UPDATEs the seeded `activity` row, so it
+cannot share a connection another test might still be reading). Every test kept its name and every
+assertion; the count is unchanged at 48 -- no `skip`, no lowered `--dias`, no mocked `demo` call.
+
+**A measurement trap found and discarded**: the first "after" measurement, built by running each
+class through a separate `TestLoader().loadTestsFromTestCase()` + `TextTestRunner().run()` call,
+showed every cross-class cache reuse failing with `sqlite3.OperationalError: unable to open
+database file`. Traced with a monkeypatched `shutil.rmtree`/`os.rmdir`: `unittest.TestSuite.run()`
+calls the module's `tearDownModule()` whenever a suite leaves the module boundary -- which happens
+*per class* when each class is loaded and run separately, deleting the shared caches' folders
+before the next class could reuse them. This is an artifact of that ad hoc measurement script, not
+a defect in the test file: the real invocation (`python -m unittest tests.test_demo`, one combined
+suite, `tearDownModule` firing once at the true end) passed cleanly throughout. Confirmed with an
+instrumented run that logged every cache build/hit: every reuse (`dt=0.00s`) was a real hit, no
+rebuild.
+
+**Measured after (ruling 4).** Same command, clean: 48 tests, **419.056s** (down from 673.066s, a
+254s / 37.8% cut). Target was ~150s; not reached. The honest remaining floor, re-measured directly:
+the 28 shared `dias=120` builds (`UltimaSemanaReachableTest`'s default test +
+`PerfilHrvReachableTest`, now built once instead of twice) cost ~346s on their own (summed from an
+instrumented run's per-build timings), and `UltimaSemanaReachableTest.test_short_seed_still_shows_
+the_gap_every_day_of_the_cycle`'s own 28 `dias=40` builds, run in isolation, cost 95.581s. Together
+these two classes' 56 total seed builds (one real dataset per anchor day of the 28-day shift
+cycle, by design -- REFERENCIA-NOCHE-1's own cycle-coverage guard) account for essentially all of
+the remaining 419s. Sharing already collapsed what would otherwise be 84 such builds (56 + 28) down
+to 56; going lower would mean fewer anchor days, i.e. weakening the cycle coverage ruling 3
+forbids. Not attempted: making `demo._seed()` itself faster (outside this slice's `touches`).
+
+**Gate**: `scripts/gate_paralelo.py` (copied unchanged from `feat/body-gate-rapido-1` at `b3a5549`
+into the worker's scratchpad, never into the repository) run as 9 foreground calls, `--grupo k/9`
+for k = 1..9, from this branch's own tip. Every group `ok`; counts 871, 871, 580, 640, 895, 699,
+818, 751, 731, summing to exactly 6856 -- reconciled against `unittest.defaultTestLoader.
+discover('tests', top_level_dir='.').countTestCases()` == 6856 (unchanged from BODY-GUARDIA-
+PARCHES-RAPIDA-1-M's own floor; this slice touches only `tests/test_demo.py`, so the whole-suite
+count cannot move). No red anywhere.
+
+No product byte, no customer-facing string, no schema touched; every test name and assertion
+unchanged, so what the suite proves is unchanged -- only the cost of proving it.
+
+**Lane 2: not merged.** Committed on `feat/body-test-demo-rapido-1` (`838328b`), branch left in
+place for an `-M` slice to merge `--no-ff` into `main`.
