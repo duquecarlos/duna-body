@@ -41836,3 +41836,138 @@ The whole gate ran green on this branch's own tip before merge. Merged `--no-ff`
 branch `feat/body-tests-reloj-1` deleted; `main` left checked out.
 
 Merge sha: `d37b45b0ff5d10653e4ef34f81e91df118109921`.
+
+## BODY-SERIES-REEMPAREJAR-1 -- bringing the watch's own timings onto untimed sets (finished by BODY-SERIES-REEMPAREJAR-1-C2, 2026-12-04)
+
+Finishes the slice the worker launched 20261204T061137 built but left uncommitted, which
+BODY-SERIES-REEMPAREJAR-1-C committed as-is (`b0633e7`), audited and finished (the
+`propuesta_agente.accion` CHECK rebuild and `asistente.py`'s own card, both the orchestrator's
+own widening, `3857fab`), and reworded four es strings off the usted-register guard (`b402c04`).
+That worker's own gate, run whole, found 14 reds in three modules outside its `touches` --
+`tests/test_corregir_entreno.py::SessionResolutionTest::test_a_watch_strength_day_is_preferred_
+over_a_manual_one`, `tests/test_agente_bucle.py::NivelDatosEnforcementTest`, and 12 in
+`tests/test_agente_conformidad.py` -- every one a direct consequence of this slice's own
+rulings, per the orchestrator's approval `ORCH-CARLOS-DELEGATES-TIER-1-1` (widened once more, to
+these three test modules, no product byte beyond what -C already carried).
+
+**Step 2, confirmed empirically before touching the test (`db.py` read first, per the spec's own
+instruction).** Seeding a watch strength day then a manual session that same day through
+`db.create_manual_session` LINKS them: its own `_enlazar_reloj_unico` finds exactly one unlinked
+watch strength candidate and no other unlinked manual session that day, so it sets the watch
+row's own `vinculo_manual` to the manual session's `source_id`. Measured directly against an
+in-memory db: `garmin row vinculo_manual = manual-08293134e3a1484f91a9952acee427d7, manual sid =
+manual-08293134e3a1484f91a9952acee427d7` -- the two match, so the pair IS linked. Ruling 5's own
+resolver change (`herramientas._resolver_sesion_entreno_dia`) follows that link to the manual
+identity, so the old `test_a_watch_strength_day_is_preferred_over_a_manual_one` was asserting
+exactly the behaviour ruling 5 replaces (`source == 'garmin'` on a now-linked pair). Renamed to
+`test_a_linked_manual_session_is_the_session_of_record`, asserting `source == 'manual'`. Added a
+twin, `test_a_watch_strength_day_is_preferred_over_a_manual_one_when_not_linked`, that
+deliberately unlinks the same pair with `db.set_vinculo_manual(conn, 1, "garmin", source_id,
+None, True)` -- the same column `separar_sesion` itself writes -- and asserts the old `source ==
+'garmin'` behaviour for a genuinely separate pair, confirmed empirically the same way
+(`vinculo_manual=None, vinculo_separado=1` after that call).
+
+**Step 3.** `tests/test_agente_bucle.py::NivelDatosEnforcementTest`: added
+`"emparejar_tiempos_reloj"` to the `nivel='ninguno'` expected offered set, beside
+`unir_sesiones` -- it is a `propuesta` tool with `nivel='ninguno'` like every other proposal
+tool (decision 2), nothing else changed. `tests/test_agente_conformidad.py`: added
+`emparejar_tiempos_reloj`'s own fixture to `_seed_todo` (`dia_emparejar`, a watch strength day
+whose one set was spoken live and stored with no watch timing, same shape as
+`tests/test_entreno_vinculo.py`'s `EmparejarTiemposRelojUnlinkedTest`) and its argument,
+`{"dia": ids["dia_emparejar"]}`, to `_argumentos()`. `ConformidadTestCase.setUp` now patches
+`body.pull.garmin_adapter.fetch_exercise_sets` with a demo `ExerciseSetsData` (one `sentadilla`
+set matching the fixture) so every clause-2 loop over `NOMBRES_PROPUESTA` (now 42 `propuesta`
+tools, up from 41) exercises the tool through a real `db.planear_emparejamiento` plan without
+ever reaching the network. The pre-existing `expectedFailure`
+(`Clause5MonthlyQuotaNeverRefusesTest`) is unchanged. No key, placeholder or estado code
+changed; only test fixtures and assertions.
+
+**Registry entries landed by -C, verbatim (unchanged by this continuation).**
+`HERRAMIENTAS` (`body/agente/herramientas.py`): `{"nombre": "emparejar_tiempos_reloj", "tipo":
+"propuesta", "nivel": "ninguno", "descripcion": "Propone traer las horas del reloj a las series
+de un día que ya se registraron sin ellas -- por ejemplo una sesión de fuerza que la persona le
+dictó a Body antes de que el reloj sincronizara. Compara, posición por posición, las series
+activas ya guardadas con las series activas del reloj: una serie sin hora del reloj adopta la
+suya; si una serie ya tiene hora del reloj debe coincidir con la que trae ahora, o no se cambia
+nada ('no_alinea' -- las series del reloj no coinciden con lo guardado, nunca se adivina).
+'source_id' solo hace falta cuando ese día tiene más de una sesión de fuerza del reloj; sin él,
+en ese caso, esta herramienta lista esas sesiones y no propone nada. No lo aplica: registra la
+propuesta para que la persona la apruebe en el chat, y se puede deshacer exactamente.",
+"parametros": _PARAM_EMPAREJAR_TIEMPOS_RELOJ, "funcion": _emparejar_tiempos_reloj}`. `TARJETAS`
+(`body/rutas/asistente.py`): `"emparejar_tiempos_reloj": _tarjeta_emparejar_tiempos_reloj`. The
+es strings (`body/i18n/es.json`), verbatim: `"agente.error.entreno_emparejar_reloj_fallo": "No se
+pudo leer los tiempos del reloj para ese día; intenta de nuevo en un rato."`,
+`"agente.resultado.emparejar_tiempos_reloj.sin_reloj": "Esa sesión no incluye una parte del
+reloj; no hay tiempos que traer."`, `"agente.resultado.emparejar_tiempos_reloj.varias_sesiones":
+"Ese día incluye más de una sesión de fuerza del reloj; dime cuál, con el source_id."`,
+`"agente.resultado.emparejar_tiempos_reloj.sin_series_reloj": "El reloj no guardó ninguna serie
+activa para esa sesión."`, `"agente.resultado.emparejar_tiempos_reloj.no_alinea": "Una de las
+series ya lleva una hora del reloj que no coincide con lo que el reloj trae ahora; no se tocó
+nada."`, `"agente.resultado.emparejar_tiempos_reloj.nada_que_emparejar": "Todas las series de esa
+sesión ya tienen hora del reloj; no hay nada que traer."`,
+`"asistente.propuesta.titulo.emparejar_tiempos_reloj": "Traer tiempos del reloj"`,
+`"asistente.propuesta.entreno_reemparejar": "Traer los tiempos del reloj a {n} series"`,
+`"asistente.propuesta.entreno_reemparejar_sin_par": "{n} serie se queda sin hora del reloj"`,
+`"asistente.propuesta.entreno_reemparejar_sobrantes": "{n} serie del reloj no tuvo con qué
+emparejar"`.
+
+**The gate.** `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.
+discover('tests', top_level_dir='.').countTestCases())"` on this branch's final tree ==
+**6894** (up from main's 6856 -- this slice's own new tests). Computed the 42-module chunking
+up front from `.venv/Scripts/python.exe -c "import pathlib;print(' '.join('tests.'+p.stem for p
+in sorted(pathlib.Path('tests').glob('test_*.py'))))"` (at most 10 modules per chunk, at most 3
+for the `test_garmin_*`/`test_host_*`/`test_mcp*`/`test_agente_*`/`test_rendimiento` families),
+and ran `.venv/Scripts/python.exe -m unittest tests.<mod> tests.<mod> ...` per chunk, foreground,
+every module exactly once. The machine was intermittently slow this run (unrelated to this
+slice's own diff): three of the 42 base chunks had to be split further after a background-
+timeout kill with no tally (original chunks covering `test_css_cascada`..`test_deploy_host` and
+`test_desplazamiento_import`..`test_entreno_numeros`), and one five-module demo sub-chunk showed
+one transient subprocess timeout (`tests/test_demo.py::RefusalTest::
+test_rerun_into_demo_marked_folder_rebuilds`'s own `body.demo` CLI call exceeded its internal
+120s budget once under load) and one nine-module chunk (`test_tutoriales_puertas`..
+`test_web_entry`) showed four transient `git -C ... rev-parse` subprocess timeouts in
+`tests/test_vivo.py::MainTest` (10s budget) -- both confirmed transient by an immediate isolated
+re-run of the same test/module alone, clean and fast (`test_rerun_into_demo_marked_folder_
+rebuilds` alone: 1 test, 15.2s, OK; `tests.test_vivo` alone: 52 tests, 32.1s, OK), never by
+re-running the same chunk hoping for a different result. No chunk's tally was discarded except
+the ones that were killed with no tally or that errored and were then superseded by a smaller,
+clean, immediately-following run covering the exact same modules. Ran as 47 foreground calls in
+total (42 base chunks, with the three above each split into smaller pieces); summed to exactly
+**6894**, reconciled exactly against the discover count. Every chunk: `OK`, except one pre-
+existing `expected failures=1` (`Clause5MonthlyQuotaNeverRefusesTest`, unrelated, unchanged) and
+one pre-existing `skipped=1` (unrelated, unchanged). No red anywhere on the final tree.
+
+**WHAT THIS DOES TO STORED DATA.** `emparejar_tiempos_reloj` never writes on its own BUILD call
+(`_emparejar_tiempos_reloj` only reads `activity`/`workout_set`, reads the watch through
+`pull.series_del_reloj`, and stages a `propuesta_agente` row) -- confirmed by this slice's own
+`Clause2WritesOnlyByProposalTest`, which asserts calling every `propuesta` tool changes no table
+but `propuesta_agente`. Only `propuestas.aplicar` ever writes a stored `workout_set` row, and
+only the row's own seven `garmin_*` timing columns (`garmin_category`, `garmin_exercise`,
+`garmin_reps`, `garmin_weight_value`, `garmin_weight_unit`, `garmin_duration_s`,
+`garmin_start_local`) -- never a `person_*` column, `corrected_by_person`, `excluded_by_person`,
+`set_type` or `set_order` -- and only on a row `db.planear_emparejamiento` found with
+`garmin_start_local IS NULL` at apply time (`db.aplicar_emparejamiento`'s own guard re-checks
+that at the moment of the UPDATE, not just at plan time, so a row that gained timing in between
+is left untouched and the whole apply rolls back). The undo
+(`db.deshacer_emparejamiento`/`propuestas.deshacer`) restores each row's own exact prior values
+from the proposal's own stored `antes`, guarded the same way in the opposite direction. The
+`propuesta_agente.accion` CHECK constraint widened (schema, this slice's own migration,
+`_propuesta_agente_needs_series_reemparejar_rebuild`/`_rebuild_propuesta_agente_table`, already
+built, audited and tested by -C) to allow `'emparejar_tiempos_reloj'` as a stored `accion` value;
+every pre-existing row of any other `accion`/`estado` survives that rebuild byte-for-byte, per
+-C's own `PropuestaAgenteSeriesReemparejarMigrationTest`. This continuation (-C2) wrote no
+production code and ran no migration itself -- it moved three test modules to assertions that
+match the already-built, already-migrated behaviour, and its own gate (`Clause2WritesOnlyByProp
+osalTest`, `Clause2ApplyOnceTest`, `Clause2AnotherPersonTest`, `Clause2ExpiredTest`,
+`tests/test_entreno_vinculo.py::EmparejarTiemposRelojUnlinkedTest`/`EmparejarTiemposRelojLinkedTest`)
+exercises that writer/undo pair end to end, including the build-time-only network read, against
+invented demo data -- never Carlos's own real health database.
+
+Open follow-ups: none coined by this continuation; BODY-TESTS-RELOJ-CENSO-COMPLETO-1 (queued by
+BODY-TESTS-RELOJ-1 above) and BODY-LLEGADA-SUENO-SESSION-MIX-1 (already folded into
+BODY-TESTS-RELOJ-1 and fixed there) are unaffected by this slice.
+
+Merged `--no-ff` into `main`; branch `feat/body-series-reemparejar-1` deleted; `main` left
+checked out.
+
+Merge sha: `2e697170b61aff5e0cb0509f86e477ede1b77ad8`.
