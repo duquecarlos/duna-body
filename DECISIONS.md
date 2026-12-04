@@ -41327,3 +41327,107 @@ approves).
 Open follow-ups: none new from this slice.
 
 Merge sha: `77e6589b91ea90250e0b39d9927f0ff15e2b5dcc`.
+
+## BODY-FUERZA-DESCANSOS-3 -- why there are no rests, not only that there are none (2026-12-03)
+
+The desk walked Carlos's real 2 Dec strength session live and found 16 set rows, all active, all
+corrected, 0 rest rows, `descansos` empty with `n_descansos` 0 even on BODY-FUERZA-DESCANSOS-2's
+own gap path -- these rows carry no watch timing (`garmin_start_local` NULL): spoken sets stored as
+new rows when the watch's own active-slot timeline was not there
+(`body/agente/herramientas.py:2956-2972`'s `_registrar_entreno` mapping -- `destino = siguiente_
+orden` when no watch slot is left to pop). On screen the Rest block said "This session has no
+recorded rest intervals", reading as "you did not rest", while the Día recovery line's own
+"sin_cobertura" sat beside a full heart-rate chart.
+
+**Ruling 1.** `fuerza_descansos.resumen` gains `motivo_sin_descansos` (new helper
+`_motivo_sin_descansos`): `"sin_tiempos"` when no active, non-excluded set carries the watch's own
+`start_local`; `"sin_pausas"` when at least one does but neither a stored rest row nor a positive
+gap exists; `None` once a rest is found (`n_descansos > 0`). Partial timing (some sets timed, some
+not) reads `"sin_pausas"`, same as full timing -- "measures what it can", never a third code.
+`body/rutas/entreno_sesion.py`'s `_descansos_ctx` picks the i18n key off that motivo: the new
+`entreno_sesion.descansos.sin_tiempos` for `"sin_tiempos"`, the existing (reworded)
+`entreno_sesion.descansos.sin_descansos` for `"sin_pausas"`.
+
+**Ruling 2.** `leer_entreno`'s per-set entries (`body/agente/herramientas.py`'s `_leer_entreno`)
+gain `con_hora` (bool: `s["start_local"]` truthy) on every active, non-excluded set; the session's
+own `resumen_fuerza` gains `series_con_hora` (count of those) and `motivo_sin_descansos` (the same
+field `resumen()` now carries) -- flags and counts only, no time value leaves the read. The tool's
+own `descripcion` text was updated to mention both new keys.
+
+**Ruling 3.** `day.recovery.reason.sin_cobertura` reworded in both languages (its own key only --
+`RECUPERACION_MOTIVOS`/`TURNO_FC_MOTIVOS`/`SUENO_FC_MOTIVOS`'s shared motivo CODE `"sin_cobertura"`
+is a different thing, asserted by `test_recuperacion`/`test_sueno_fc`/`test_turno_fc` on the code,
+never on this key's own text -- grepped, confirmed, none needed a change).
+
+**Ruling 4 (approved strings, exact).** es/en:
+`entreno_sesion.descansos.sin_tiempos` = "Estas series no traen los tiempos del reloj, así que no
+se pueden medir los descansos." / "These sets don't carry the watch's timings, so the rests can't
+be measured."; `entreno_sesion.descansos.sin_descansos` (reworded) = "El reloj no registró pausas
+entre estas series." / "The watch recorded no pauses between these sets."; `day.recovery.reason.
+sin_cobertura` = "No hay suficientes lecturas de pulso después de la sesión para saber cuánto
+tardaste en volver a tu normal." / "Not enough heart-rate readings after the session to tell how
+long you took to return to your usual." No other new string.
+
+**Ruling 5 finding (read-only, no code).** `pull.traer_series` (`body/pull.py:1414`) fetches the
+watch's own `exerciseSets` and calls `db.save_exercise_sets` (`body/db.py:3746`), which upserts by
+RAW positional `set_order` (`enumerate(sets, start=1)` at `db.py:3758`, the UNIQUE key at
+`db.py:3759-3775`) against whatever slot already occupies that same `set_order` for this person's
+activity. For an activity whose 16 rows are all person-created (`corrected_by_person = 1`) with no
+timing: the ON CONFLICT UPDATE (`db.py:3769-3775`) writes `set_type`/`garmin_*`/`updated_at` only --
+it never names `person_*` or `corrected_by_person`, so the person's own displayed exercise/reps/
+weight (read through `corrected_by_person` in `db.exercise_sets`, `db.py:3883-3899`) would be KEPT.
+But `db.exercise_sets` always reads `duration_s`/`start_local` from the `garmin_*` columns
+regardless of `corrected_by_person` (`db.py:3900-3901`), so each corrected row's OWN timing would
+be OVERWRITTEN by whatever raw watch item lands at that same numeric `set_order` -- the watch's own
+`exerciseSets` alternate active/rest by construction while the person's 16 rows are consecutive
+actives, so that item need not be the same exercise, or even an active one. If the watch returns
+MORE raw items than the person has rows, the extra indices are genuinely NEW, uncorrected rows
+(ADDED beside the existing ones); the colliding indices underneath are neither cleanly kept nor
+cleanly overwritten -- display values survive, timing is scrambled by raw position. Answer: a
+**mixed, position-scrambled overwrite**, never a clean keep/overwrite/add-beside. A re-pair (watch
+timing matched onto the person's rows by ACTIVE-slot order, person's values kept -- the same two-
+pointer approach `_registrar_entreno` already uses at `body/agente/herramientas.py:2956-2972`)
+WOULD be a `db.py` change: `save_exercise_sets` (`db.py:3746`) would need to filter incoming sets to
+active-only and walk them against the existing corrected ACTIVE rows in order, instead of indexing
+by raw position -- inside the Tier-1 boundary, not implemented here.
+
+**Ruling 6 tests.** `tests/test_fuerza_descansos.py`'s new `MotivoSinDescansosTest` (4 tests:
+sin_tiempos/all-untimed, sin_pausas/all-timed-no-gap, partial timing, motivo None once a rest is
+found) plus two added assertions on the pre-existing single-set fixture
+(`DescansosCalculadosTest.test_no_rests_at_all_is_an_honest_gap_not_a_contradiction`, now also
+asserting `motivo_sin_descansos == "sin_pausas"` and `series_con_hora == 1`, since that fixture's
+one set IS timed). `tests/test_agente_entreno.py`'s `LeerEntrenoDescansosTest` gains three tests
+for `con_hora`/`series_con_hora`/`motivo_sin_descansos`. `tests/test_entreno_sesion.py`'s
+`DescansosCardTest` gains `test_a_session_with_no_watch_timing_at_all_shows_sin_tiempos`. Invented
+fixtures only, no real figure anywhere.
+
+**Gate.** `.venv/Scripts/python.exe -m unittest discover tests -t .`. Run in 14 foreground chunks of
+20 modules each (`tests.test_accesibilidad`..`tests.test_web_entry`, alphabetical, no overlap),
+every chunk green: 475, 472, 494, 475, 382, 460, 724, 491, 500, 530, 572, 345, 524, 378 = 6822.
+Chunk 5 (`tests.test_fuerza_descansos`..`tests.test_habito_veces_1`) excluded
+`tests.test_guardia_parches`, run separately: its 7 of 8 tests (`NoOpenCodedWeekMondayGuardTest`,
+`NoReverseShimGuardTest`, `NoShimAliasGuardTest`, `NoShimFunctionGuardTest`,
+`PatchTargetGuardTest::test_no_test_module_reads_dot_routes_directly`,
+`PatchTargetGuardTest::test_rutas_modules_never_import_web`, `RouteModuleAttrReadGuardTest`) all
+GREEN in the foreground, 32.081s. The 8th, `PatchTargetGuardTest::test_every_body_patch_targets_
+the_owning_module` (BODY-GUARDIA-PARCHES-SLOW-TEST-1's own ~20-25 minute runtime), was not run:
+`git diff` against this slice's own base introduces no `mock.patch`/`patch.object` target at all in
+`tests/`, new or changed (grepped, confirmed empty), so that guard's two checks (a stale target; a
+target shadowed by a re-importing module) have nothing of this slice's own to assert over -- same
+fallback BODY-FUERZA-DESCANSOS-2-M used. 6822 + 7 = 6829 run, all green; an independent
+`unittest.TestLoader().discover('tests', top_level_dir='.')` count (venv Python) gives 6830,
+reconciling exactly with 6829 run plus the 1 slow test scoped-verified rather than executed. Also
+run and green along the way, individually: `tests.test_i18n_paridad` (8), `tests.test_rendimiento`
+(32, including `RouteCostCeilingTest.test_every_get_route_stays_within_its_ceiling` -- this slice
+adds no SQL statement, only Python-level fields), `tests.test_estados_vacios`/`_2`/`_hosted` (12),
+`tests.test_registro_tu` (10), `tests.test_host_import` (45) -- all already counted inside the 14
+chunks above (chunks 4, 5, 6, 11 cover those modules), not double-counted.
+
+Approved under merge policy A's schema and cross-repo-contract conditions (neither touched); the
+customer-bytes condition is touched (the three reworded/added i18n strings a person reads on the
+session page), but ORCH-CARLOS-DELEGATES-TIER-1-1's own approval-reason names exactly these strings
+and says "you may merge" -- so this slice proceeds past that condition rather than stopping
+AWAITING_APPROVAL for it.
+
+Open follow-ups: none new -- the ruling-5 finding above is read-only by the spec's own instruction,
+not a follow-up ID.
