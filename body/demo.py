@@ -240,6 +240,52 @@ def _seed_entreno_piernas_historial(conn, db, anchor: date, person_id: int, idio
     conn.commit()
 
 
+# BODY-ENTRENO-COMPARAR-1 ruling 5: enough earlier PECHO-dominant (bench-press-only) strength
+# sessions that every entreno_comparar.py pool shows real numbers on the demo's own anchor
+# strength session, whose dominant zone is "pecho" (_seed_entreno_vista_sesion_actividades below
+# ties 4 BENCH_PRESS sets against 4 SQUAT sets; GRUPOS_ORDEN's front-first tie-break picks
+# "pecho"). 2/4/6 days back sit inside the 7-day "semana" window; 10/15/20/25 inside the 30-day
+# "mes" window. `anchor`'s own shift is always forced to a confirmed "day" kind
+# (_seed_turno_hoy_confirmado, regardless of where the historical cycle would otherwise land it,
+# and carrying no post-night proximity key of its own) -- NOT a fixed 28-day gap from `anchor`
+# itself, so 16/20/44 days back are measured, not assumed: confirmed (more than 7 days back, past
+# the still-"proposed" shift batch) weekdays whose own cycle position also lands on "day"
+# (_shift_kind_for, which repeats every 28 days), the ones that actually give the "turno" pool its
+# matches and clear entreno_comparar.MIN_PERCENTIL (2). Called LAST in `_seed`, same reason
+# `_seed_entreno_piernas_historial` above is: so it never becomes `_seed_periodo`'s "most recent
+# strength day before today" pick or `_seed_entreno_vinculado`'s "earliest session" pick, both of
+# which already ran and committed by then.
+_COMPARAR_HISTORIAL_DIAS_ATRAS = (2, 4, 6, 10, 15, 16, 20, 25, 44)
+_COMPARAR_EJERCICIO = {"es": "press banca", "en": "bench press"}
+
+
+def _seed_entreno_comparar_historial(conn, db, anchor: date, person_id: int, idioma: str) -> None:
+    ejercicio = _COMPARAR_EJERCICIO[idioma]
+    for i, dias_atras in enumerate(_COMPARAR_HISTORIAL_DIAS_ATRAS):
+        dia = anchor - timedelta(dias_atras)
+        source_id = f"demo-comparar-{i}"
+        t = datetime.combine(dia, datetime.min.time()) + timedelta(hours=18)
+        conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, duration_s, "
+            "distance_m, avg_hr, max_hr, calories, source) "
+            "VALUES (?, ?, ?, ?, 'strength_training', NULL, ?, NULL, ?, ?, ?, 'garmin')",
+            (person_id, source_id, dia.isoformat(), t.isoformat(), 1200.0 + i * 20,
+             115 + i % 3, 138 + i % 4, 280 + i * 6),
+        )
+        filas = []
+        for j in range(3):
+            filas.append(_SetData(set_type="active", category="BENCH_PRESS", exercise=ejercicio,
+                                   reps=8.0 + j, weight_value=40.0 + i * 2.0 + j * 10.0, weight_unit="kg",
+                                   duration_s=40.0, start_local=t.isoformat()))
+            t += timedelta(seconds=40)
+            if j < 2:
+                descanso_s = 75.0 + j * 10.0
+                filas.append(_SetData(set_type="rest", duration_s=descanso_s, start_local=t.isoformat()))
+                t += timedelta(seconds=descanso_s)
+        db.save_exercise_sets(conn, person_id, "garmin", source_id, filas)
+    conn.commit()
+
+
 # BODY-ENTRENO-VINCULO-1 ruling 8: the manual session's own title on the one demo day seeded
 # already linked to its watch session, so Día shows ruling 3's "joined" line without the person
 # needing to do anything.
@@ -2070,6 +2116,7 @@ def _seed(conn, *, dias: int, idioma: str, today: date | None = None) -> dict[st
     # BODY-FUERZA-DESCANSOS-1 ruling 5: last, deliberately -- see this function's own docstring for
     # why its timing matters.
     _seed_entreno_piernas_historial(conn, db, anchor, person_id, idioma)
+    _seed_entreno_comparar_historial(conn, db, anchor, person_id, idioma)
 
     return {
         "personas": 2, "dias_sembrados": dias, "valores_diarios": metric_rows, "actividades": activity_rows,

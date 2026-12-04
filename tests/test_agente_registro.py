@@ -95,6 +95,13 @@ def _seed(conn) -> int:
         "INSERT INTO shift (person_id, day, kind, start_local, source) VALUES "
         "(1, '2026-10-05', 'night', '2026-10-05T22:00:00', 'manual')"
     )
+    # BODY-ENTRENO-COMPARAR-1: one stored activity so comparar_entreno has something to read --
+    # invented, no real figure.
+    conn.execute(
+        "INSERT INTO activity (person_id, source_id, day, start_local, type, name, duration_s, "
+        "distance_m, avg_hr, max_hr, calories, source) VALUES "
+        "(1, 'a1', '2026-11-12', '2026-11-12T18:00:00', 'running', NULL, 1800, 5000, 130, 150, 300, 'garmin')"
+    )
     gid = goals.propose(conn, 1, "Bajar FC en reposo", "2026-10-01", metric_key="resting_hr",
                         direction="lower", target_value=50.0, baseline_value=60.0, deadline="2026-12-01")
     goals.activate(conn, gid)
@@ -115,6 +122,7 @@ def _all_tool_calls():
         "leer_turnos": {}, "leer_costo_turnos": {}, "leer_ajustes": {}, "leer_tutoriales": {},
         "leer_estado_reloj": {}, "leer_dias_libres": {"desde": "2026-10-01", "dias": 3},
         "leer_entreno": {"day": "2026-10-05"}, "leer_experimentos": {},
+        "comparar_entreno": {"fecha": "2026-11-12"},
         "leer_serie": {"metricas": ["resting_hr"], "desde": "2026-10-01", "hasta": "2026-10-05", "paso": "dia"},
         "leer_intradia": {"fecha": "2026-10-05", "desde": "06:00", "hasta": "08:00"},
         "leer_noche": {"fecha": "2026-10-05"},
@@ -244,9 +252,13 @@ class RegistryShapeTest(unittest.TestCase):
             # the one new entry, also at nivel 'ninguno' (minute gaps and a vía, never a sleep
             # figure).
             "leer_llegada_sueno": "ninguno",
+            # BODY-ENTRENO-COMPARAR-1: extended from twenty-seven -- comparar_entreno is the one
+            # new entry, at nivel 'completo' like comparar_noche (it reads the same per-session
+            # strength/effort detail leer_entreno does).
+            "comparar_entreno": "completo",
         }
         lectura = [h for h in herramientas.HERRAMIENTAS if h["tipo"] == "lectura"]
-        self.assertEqual(len(lectura), 27)
+        self.assertEqual(len(lectura), 28)
         self.assertEqual({h["nombre"]: h["nivel"] for h in lectura}, expected_levels)
 
     def test_thirty_propuesta_tools_with_one_at_nivel_resumen(self):
@@ -306,7 +318,8 @@ class RegistryShapeTest(unittest.TestCase):
         # new entry.
         # BODY-PLAN-MOVER-1 ruling 5: extended from 65 -- mover_sesion, cancelar_sesion and
         # cambiar_sesion are the three new entries.
-        self.assertEqual(len(herramientas.HERRAMIENTAS), 68)
+        # BODY-ENTRENO-COMPARAR-1: extended from 68 -- comparar_entreno is the one new entry.
+        self.assertEqual(len(herramientas.HERRAMIENTAS), 69)
 
     def test_every_entry_carries_the_reserved_plan_field_unset(self):
         # BODY-ASISTENTE-CONFORMIDAD-1 ruling 2 (agent-capabilities-v1 section 5): the field

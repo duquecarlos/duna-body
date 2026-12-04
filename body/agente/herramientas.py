@@ -74,7 +74,8 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .. import anatomia, ayuno_entreno, baselines, captura_sueno, catalogo_tendencias, comidas, compartir, \
-    contexto_dia, cuenta, db, despertar_real, desplazamiento_import, enlaces, entreno_historial, errores, \
+    contexto_dia, cuenta, db, despertar_real, desplazamiento_import, enlaces, entreno_comparar, \
+    entreno_historial, errores, \
     esfuerzo_sesion, \
     experimentos, fechas, fuerza_descansos, garmin_adapter, garmin_cuenta, goals, history, horizonte, household, \
     llegada_sueno, \
@@ -377,6 +378,18 @@ _PARAM_LEER_ENTRENO = {
         "desde": {"type": "string", "format": "date"},
         "hasta": {"type": "string", "format": "date"},
     },
+    "additionalProperties": False,
+}
+# BODY-ENTRENO-COMPARAR-1 (ORCH-CARLOS-DELEGATES-TIER-1-1): `indice` picks which of that day's own
+# sessions, 0-based in start order -- validated against the day's own actual count inside
+# `_comparar_entreno`, since that count is only known once the day's rows are read.
+_PARAM_COMPARAR_ENTRENO = {
+    "type": "object",
+    "properties": {
+        "fecha": {"type": "string", "format": "date"},
+        "indice": {"type": "integer", "minimum": 0},
+    },
+    "required": ["fecha"],
     "additionalProperties": False,
 }
 _LEER_DIAS_LIBRES_MIN_DIAS = 1
@@ -2437,6 +2450,32 @@ def _leer_entreno(conn: sqlite3.Connection, person_id: int, day: str | None = No
     planeado = [{"id": p["id"], "dia": p["day"], "titulo": p["title"], "hora": p["time"],
                  "ejercicios": json.loads(p["ejercicios_json"])} for p in planes]
     return {"sesiones": sesiones, "planeado": planeado}
+
+
+def _comparar_entreno(conn: sqlite3.Connection, person_id: int, fecha: str, indice: int | None = None) -> dict:
+    """BODY-ENTRENO-COMPARAR-1 (ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 0): one stored workout's own
+    figures ranked against this person's own earlier similar sessions -- the twin of
+    comparar_noche, meant to be called right after each workout the same way that tool is called
+    right after each night. body/entreno_comparar.py does every statement; this wrapper only
+    resolves which of the day's own sessions `indice` names (default the newest, 0-based in start
+    order) and turns "nothing stored for that day/index" into the same kind of ToolError every
+    other lectura tool raises."""
+    person = db.person(conn, person_id)
+    t = T(person["language"])
+    hoy = fechas.hoy_local(person)
+    try:
+        dia_d = date.fromisoformat(fecha)
+    except ValueError:
+        raise ToolError("'fecha' debe ser una fecha ISO (AAAA-MM-DD)")
+    if dia_d > hoy:
+        raise ToolError("'fecha' no puede ser una fecha futura")
+    actividades = db.merge_linked_training(conn.execute(
+        "SELECT * FROM activity WHERE person_id = ? AND day = ? ORDER BY start_local",
+        (person_id, fecha)).fetchall())
+    posicion = len(actividades) - 1 if indice is None else indice
+    if not actividades or not (0 <= posicion < len(actividades)):
+        raise ToolError(t("agente.error.comparar_entreno_sin_entreno"))
+    return entreno_comparar.comparar(conn, person_id, dict(actividades[posicion]))
 
 
 def _numero_entreno(t: T, ejercicio: str, valor, *, entero: bool, clave_error: str):
@@ -4952,8 +4991,30 @@ HERRAMIENTAS = [
                      "inicio del reloj). Cada "
                      "sesión lleva también su check-in post-sesión ('checkin'): las respuestas que la persona "
                      "dio, por clave ('sensacion', 'calentamiento', 'comida' y, según el deporte, 'formato', "
-                     "'terreno' o 'enfoque'), vacío cuando no respondió.",
+                     "'terreno' o 'enfoque'), vacío cuando no respondió. Para comparar UNA de estas sesiones "
+                     "con tu propia historia (en vez de su detalle crudo) usa comparar_entreno.",
      "parametros": _PARAM_LEER_ENTRENO, "funcion": _leer_entreno},
+    {"nombre": "comparar_entreno", "tipo": "lectura", "nivel": "completo",
+     "descripcion": "Las cifras de UN entrenamiento ya guardado ('fecha', y 'indice' si ese día tiene más de "
+                     "una sesión -- 0 es la que empezó primero, por defecto la más reciente) comparadas con "
+                     "tus propias sesiones anteriores -- nunca con otras personas. Úsala justo después de "
+                     "cada entrenamiento, igual que comparar_noche justo después de cada noche. Cuatro grupos "
+                     "de comparación, todos sobre tus propias sesiones anteriores del mismo tipo (o, si esta "
+                     "sesión tiene series con categoría, solo las que comparten tu zona del cuerpo más "
+                     "entrenada ese día): 'similares' (esas sesiones), 'semana' (solo las de los 7 días antes "
+                     "de esta), 'mes' (los 30 días antes) y 'turno' (solo los días con el mismo tipo de turno "
+                     "y, cuando ese día cae dentro o justo después de un turno de noche, con la misma "
+                     "cercanía a tu último turno de noche) -- 'turno' es null cuando nunca has importado tus "
+                     "turnos. Por cada cifra que esta sesión tenga (duración, pulso promedio y máximo, "
+                     "calorías, porcentaje en zona alta, caída del pulso al minuto siguiente y, en fuerza, "
+                     "descanso mediano, relación trabajo:descanso y volumen) devuelve su valor y, por cada "
+                     "grupo, cuántas sesiones tuyas lo respaldan, los percentiles 25/50/75 y en qué percentil "
+                     "(0-100) cae esta sesión entre ellas -- por debajo del mínimo para percentiles, solo el "
+                     "conteo. 'patron' nombra como mucho UNA cifra -- la que se aleja más de la mediana "
+                     "dentro de 'turno' (o 'similares' si 'turno' no aplica o tiene pocas sesiones), solo "
+                     "cuando esa distancia es grande; null si ninguna lo es. Para el detalle crudo completo "
+                     "de esta misma sesión usa leer_entreno.",
+     "parametros": _PARAM_COMPARAR_ENTRENO, "funcion": _comparar_entreno},
     {"nombre": "leer_serie", "tipo": "lectura", "nivel": "resumen",
      "descripcion": "Una o más métricas, día por día (o por semana/mes) a lo largo de un rango de fechas -- "
                      "úsala para cualquier rango de días; leer_dia es para el detalle completo de un solo "
