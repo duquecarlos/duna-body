@@ -1411,14 +1411,15 @@ def pull_backfill_hosted(conn, *, hoy: date | None = None) -> tuple[int, int, in
     return ok, failed, saved
 
 
-def traer_series(conn, person_id: int, activity_source_id: str, token_str: str | None = None):
-    """Pulls one activity's per-set detail through the adapter (`garmin_adapter.fetch_exercise_
-    sets` -- the only Garmin access here) and stores it (`db.save_exercise_sets`). Returns the
-    number of sets saved, or `(sets saved, token_after)` when `token_str` is given (hosted,
-    per-person token path -- the same dual-return shape `garmin_adapter.fetch_exercise_sets`
-    itself uses). NOT called by `pull_all`, `pull_hosted`, `pull_backfill_hosted` or `main` --
-    this runs only on demand, when a person logs or corrects a session (the assistant tools,
-    BODY-ENTRENO-1-INV slice 4)."""
+def series_del_reloj(activity_source_id: str, token_str: str | None = None):
+    """BODY-SERIES-REEMPAREJAR-1 ruling 1: the fetch-only half of `traer_series` -- the adapter
+    call (`garmin_adapter.fetch_exercise_sets` -- the only Garmin access here) and the weight/unit
+    filter (a set whose `weight_value`/`weight_unit` disagree on presence is dropped, same as
+    `traer_series` itself already does), returning the filtered sets -- and `token_after` on the
+    hosted path, the same dual-return shape `garmin_adapter.fetch_exercise_sets` itself uses.
+    Never saves anything; `traer_series` below calls this and saves, and
+    `db.planear_emparejamiento`'s own caller calls this alone to plan a re-pairing without writing
+    anything yet."""
     if token_str is not None:
         data, token_after = garmin_adapter.fetch_exercise_sets(activity_source_id, token_str=token_str)
     else:
@@ -1427,6 +1428,22 @@ def traer_series(conn, person_id: int, activity_source_id: str, token_str: str |
     descartadas = len(data.sets) - len(sets)
     if descartadas:
         print(f"series descartadas: {descartadas}", file=sys.stderr)
+    if token_str is not None:
+        return sets, token_after
+    return sets
+
+
+def traer_series(conn, person_id: int, activity_source_id: str, token_str: str | None = None):
+    """Pulls one activity's per-set detail through `series_del_reloj` and stores it
+    (`db.save_exercise_sets`). Returns the number of sets saved, or `(sets saved, token_after)`
+    when `token_str` is given (hosted, per-person token path -- the same dual-return shape
+    `garmin_adapter.fetch_exercise_sets` itself uses). NOT called by `pull_all`, `pull_hosted`,
+    `pull_backfill_hosted` or `main` -- this runs only on demand, when a person logs or corrects a
+    session (the assistant tools, BODY-ENTRENO-1-INV slice 4)."""
+    if token_str is not None:
+        sets, token_after = series_del_reloj(activity_source_id, token_str=token_str)
+    else:
+        sets = series_del_reloj(activity_source_id)
     db.save_exercise_sets(conn, person_id, garmin_adapter.SOURCE, str(activity_source_id), sets)
     if token_str is not None:
         return len(sets), token_after

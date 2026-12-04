@@ -153,9 +153,28 @@ class SessionResolutionTest(unittest.TestCase, GarminFixture, ManualFixture):
             "SELECT corrected_by_person FROM workout_set WHERE person_id = 2 AND set_order = 1").fetchone()
         self.assertEqual(fila["corrected_by_person"], 0)
 
-    def test_a_watch_strength_day_is_preferred_over_a_manual_one(self):
+    def test_a_linked_manual_session_is_the_session_of_record(self):
+        """BODY-SERIES-REEMPAREJAR-1 ruling 5: seeding a watch strength day then a manual session
+        that same day links them (`db.create_manual_session`'s own `_enlazar_reloj_unico`, exactly
+        one watch candidate and no other unlinked manual that day) -- confirmed empirically before
+        this slice: the watch row's own `vinculo_manual` ends up set to the manual session's
+        `source_id`. The resolver now follows that link, so the linked MANUAL session is the
+        session of record, not the watch row."""
         self._seed_garmin(self.conn)
         self._seed_manual(self.conn)
+        out = herramientas.ejecutar(self.conn, 1, "corregir_entreno",
+                                    {"dia": DAY, "orden": 1, "reps": 9}, "ninguno", self.cid)
+        registro = self.conn.execute(
+            "SELECT despues_json FROM propuesta_agente WHERE id = ?", (out["propuesta_id"],)).fetchone()
+        self.assertEqual(json.loads(registro["despues_json"])["source"], "manual")
+
+    def test_a_watch_strength_day_is_preferred_over_a_manual_one_when_not_linked(self):
+        """The old behaviour, for a genuinely separate pair: deliberately unlinked
+        (`db.set_vinculo_manual(..., None, True)`, the same column `separar_sesion` writes) rather
+        than left to auto-link, so the watch row is resolved on its own."""
+        source_id = self._seed_garmin(self.conn)
+        self._seed_manual(self.conn)
+        db.set_vinculo_manual(self.conn, 1, "garmin", source_id, None, True)
         out = herramientas.ejecutar(self.conn, 1, "corregir_entreno",
                                     {"dia": DAY, "orden": 1, "reps": 9}, "ninguno", self.cid)
         registro = self.conn.execute(

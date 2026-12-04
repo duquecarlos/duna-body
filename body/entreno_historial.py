@@ -58,6 +58,23 @@ def ultima_vez(conn: sqlite3.Connection, person_id: int, ejercicio: str, *, ante
     return {"source": fila["source"], "source_id": fila["source_id"], "day": fila["day"], **_resumen(propias)}
 
 
+def _pareja_vinculada(conn: sqlite3.Connection, person_id: int, source: str, source_id: str,
+                       vinculo_manual: str | None) -> tuple[str, str] | None:
+    """BODY-SERIES-REEMPAREJAR-1 ruling 7: this session's own OTHER half of a linked watch/manual
+    pair (`db.merge_linked_training`'s own identity), or None when unlinked. `source`'s own
+    `vinculo_manual` names the manual half directly; the reverse direction (this IS the manual
+    half) is found by looking for a watch row that names this `source_id` as ITS `vinculo_manual`
+    -- manual source_ids are never reused as a watch row's own, so this can never match the wrong
+    row."""
+    if vinculo_manual is not None:
+        return "manual", vinculo_manual
+    fila = conn.execute(
+        "SELECT source, source_id FROM activity WHERE person_id = ? AND vinculo_manual = ?",
+        (person_id, source_id),
+    ).fetchone()
+    return (fila["source"], fila["source_id"]) if fila is not None else None
+
+
 def ultimas_veces(conn: sqlite3.Connection, person_id: int, source: str, source_id: str) -> dict[str, dict | None]:
     """`ultima_vez` before THIS session's own start, for every exercise this session has
     (BODY-ENTRENO-ULTIMA-VEZ-1 ruling 2). A bounded number of statements independent of the number
@@ -65,13 +82,18 @@ def ultimas_veces(conn: sqlite3.Connection, person_id: int, source: str, source_
     candidate earlier sessions (each already known to hold at least one counting set), then
     `db.exercise_sets` only for the earlier sessions actually opened -- opening stops the moment
     every exercise has been found, so a session that already covers every exercise this time costs
-    one extra statement no matter how many exercises there are."""
+    one extra statement no matter how many exercises there are.
+
+    BODY-SERIES-REEMPAREJAR-1 ruling 7: a linked watch/manual pair is really ONE session told from
+    two identities -- its own OTHER half (`_pareja_vinculada`) is excluded from the candidates too,
+    so a session is never compared with its own other half."""
     propias = db.exercise_sets(conn, person_id, source, source_id)
     necesarios = {s["exercise"] for s in propias if _cuenta(s)}
     if not necesarios:
         return {}
     fila = conn.execute(
-        "SELECT day, start_local FROM activity WHERE person_id = ? AND source = ? AND source_id = ?",
+        "SELECT day, start_local, vinculo_manual FROM activity WHERE person_id = ? AND source = ? "
+        "AND source_id = ?",
         (person_id, source, source_id),
     ).fetchone()
     out: dict[str, dict | None] = {nombre: None for nombre in necesarios}
@@ -79,16 +101,19 @@ def ultimas_veces(conn: sqlite3.Connection, person_id: int, source: str, source_
         return out
     limite = fila["start_local"] if fila["start_local"] is not None else fila["day"]
     pendientes = set(necesarios)
-    candidatos = conn.execute(
-        "SELECT DISTINCT a.source AS source, a.source_id AS source_id, a.day AS day "
-        "FROM workout_set w JOIN activity a ON a.person_id = w.person_id "
-        "AND a.source = w.activity_source AND a.source_id = w.activity_source_id "
-        "WHERE w.person_id = ? AND w.set_type = 'active' AND w.excluded_by_person = 0 "
-        "AND NOT (a.source = ? AND a.source_id = ?) "
-        "AND COALESCE(a.start_local, a.day) < ? "
-        "ORDER BY COALESCE(a.start_local, a.day) DESC",
-        (person_id, source, source_id, limite),
-    ).fetchall()
+    pareja = _pareja_vinculada(conn, person_id, source, source_id, fila["vinculo_manual"])
+    sql = ("SELECT DISTINCT a.source AS source, a.source_id AS source_id, a.day AS day "
+           "FROM workout_set w JOIN activity a ON a.person_id = w.person_id "
+           "AND a.source = w.activity_source AND a.source_id = w.activity_source_id "
+           "WHERE w.person_id = ? AND w.set_type = 'active' AND w.excluded_by_person = 0 "
+           "AND NOT (a.source = ? AND a.source_id = ?) ")
+    parametros = [person_id, source, source_id]
+    if pareja is not None:
+        sql += "AND NOT (a.source = ? AND a.source_id = ?) "
+        parametros += [pareja[0], pareja[1]]
+    sql += "AND COALESCE(a.start_local, a.day) < ? ORDER BY COALESCE(a.start_local, a.day) DESC"
+    parametros.append(limite)
+    candidatos = conn.execute(sql, parametros).fetchall()
     for c in candidatos:
         if not pendientes:
             break

@@ -23,6 +23,13 @@ both versions at once (BODY-ENTRENO-1-INV slice 4 design). That call only ever f
 `garmin_*` columns -- a mirror of what the watch already recorded -- and never touches a `person_*`
 column or sends anything to Garmin.
 
+`emparejar_tiempos_reloj` (BODY-SERIES-REEMPAREJAR-1) takes the SAME kind of narrow exception: when
+BUILT it may call `pull.series_del_reloj` -- the fetch-only half of `pull.traer_series` -- to read the
+watch's own sets for a day, never saving them itself. Applying it writes only the seven `garmin_*`
+timing columns of a row `db.planear_emparejamiento` found untimed -- never a `person_*` column,
+`corrected_by_person`, `excluded_by_person`, `set_type` or `set_order` -- and only once the person
+taps Aplicar; it is undoable exactly.
+
 `registrar_medida`'s `metric_key` is any `metric_def` row with `origen = 'self'` -- checked against
 the live table at call time, never against a hardcoded pair of keys, so a metric_def row added later
 is accepted the same way (template, not one person). The JSON-schema `enum` offered to the model is
@@ -563,6 +570,22 @@ _PARAM_UNIR_SESIONES = {
     "required": ["day"],
     "additionalProperties": False,
 }
+_PARAM_EMPAREJAR_TIEMPOS_RELOJ = {
+    "type": "object",
+    "properties": {
+        "dia": {"type": "string", "format": "date"},
+        "source_id": {"type": "string"},
+    },
+    "required": ["dia"],
+    "additionalProperties": False,
+}
+# BODY-SERIES-REEMPAREJAR-1: the five honest reasons `_emparejar_tiempos_reloj` can stage nothing --
+# never a hand-typed list anywhere else (test_i18n_paridad.py's own dynamic-prefix census reads this
+# one). "sin_reloj"/"varias_sesiones" are this tool's own resolution step (ruling 4); the other three
+# are `db.planear_emparejamiento`'s own estados (ruling 2), minus "listo" (that one stages a proposal
+# instead of returning a plain result).
+MOTIVOS_EMPAREJAR_TIEMPOS_RELOJ = ("sin_reloj", "varias_sesiones", "sin_series_reloj", "no_alinea",
+                                    "nada_que_emparejar")
 
 # BODY-PROTEINA-1: an intake key (agregado = 'suma_ingesta') is excluded from registrar_medida's own
 # enum -- it has exactly one writer, registrar_ingesta, below. BODY-CHECKIN-1: the three check-in
@@ -2937,16 +2960,31 @@ def _resolver_sesion_entreno_dia(conn: sqlite3.Connection, person_id: int, day: 
     person's existing manual session for that day -- told apart by exactly what
     `db.create_manual_session` writes, `source = 'manual'` with no `type` (NULL, there is no manual
     type) -- never any other watch activity (a run, a ride). Returns (source, source_id), or None
-    when the day has neither."""
+    when the day has neither.
+
+    BODY-SERIES-REEMPAREJAR-1 ruling 5: when that watch row's own `vinculo_manual` names an
+    EXISTING manual session (a manual session logged by hand before the watch synced, finding c),
+    returns the MANUAL identity instead -- the same one `db.merge_linked_training` already reads
+    for a linked pair's own sets -- so a registrar/corregir after the sync lands on the person's
+    own rows and never creates a second copy under the watch row. A watch row with no such link,
+    or whose named manual session no longer exists, resolves to the watch row exactly as before."""
     actividad = conn.execute(
-        "SELECT source, source_id FROM activity WHERE person_id = ? AND day = ? AND type = 'strength_training' "
-        "ORDER BY start_local LIMIT 1", (person_id, day),
+        "SELECT source, source_id, vinculo_manual FROM activity WHERE person_id = ? AND day = ? AND "
+        "type = 'strength_training' ORDER BY start_local LIMIT 1", (person_id, day),
     ).fetchone()
-    if actividad is None:
-        actividad = conn.execute(
-            "SELECT source, source_id FROM activity WHERE person_id = ? AND day = ? AND source = 'manual' "
-            "AND type IS NULL ORDER BY start_local LIMIT 1", (person_id, day),
-        ).fetchone()
+    if actividad is not None:
+        if actividad["vinculo_manual"] is not None:
+            manual = conn.execute(
+                "SELECT source, source_id FROM activity WHERE person_id = ? AND source = 'manual' AND "
+                "source_id = ?", (person_id, actividad["vinculo_manual"]),
+            ).fetchone()
+            if manual is not None:
+                return manual["source"], manual["source_id"]
+        return actividad["source"], actividad["source_id"]
+    actividad = conn.execute(
+        "SELECT source, source_id FROM activity WHERE person_id = ? AND day = ? AND source = 'manual' "
+        "AND type IS NULL ORDER BY start_local LIMIT 1", (person_id, day),
+    ).fetchone()
     if actividad is None:
         return None
     return actividad["source"], actividad["source_id"]
@@ -3335,6 +3373,72 @@ def _unir_sesiones(conn: sqlite3.Connection, person_id: int, conversacion_id: in
                "manual_source_id": manual["source_id"], "reloj_titulo": reloj["name"],
                "manual_titulo": manual["name"]}
     registro = propuestas.crear(conn, person_id, conversacion_id, "unir_sesiones", despues)
+    return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
+
+
+def _resultado_emparejar_tiempos_reloj(t: T, estado: str, **extra) -> dict:
+    return {"estado": estado, "mensaje": t("agente.resultado.emparejar_tiempos_reloj." + estado), **extra}
+
+
+def _emparejar_tiempos_reloj(conn: sqlite3.Connection, person_id: int, conversacion_id: int, dia: str,
+                              source_id: str | None = None) -> dict:
+    """Proposes bringing the watch's own timings onto this day's own UNTIMED sets
+    (BODY-SERIES-REEMPAREJAR-1): the sets the person SPOKE live, stored with no watch timing,
+    aligned position by position against the watch's own active sets once Garmin syncs them.
+    Resolves the day's own SESSION OF RECORD (ruling 4): a watch strength row whose own
+    `vinculo_manual` names an EXISTING manual session pairs that MANUAL session's own rows against
+    the WATCH row's own watch items; an unlinked watch row pairs its own rows. A manual session
+    with no watch row that day: 'sin_reloj', nothing to fetch. A day with two or more watch
+    strength rows needs `source_id` to say which -- without it, lists the day's own sessions
+    (start time, title) and stages nothing. `pull.series_del_reloj` is this tool's own narrow
+    BUILD-time exception, like `registrar_entreno`'s own `pull.traer_series` (module docstring):
+    it only ever READS the watch, never saves -- any failure is an honest error, nothing staged.
+    Plans through `db.planear_emparejamiento`; stages a proposal only when the plan is 'listo' --
+    any other estado, including this tool's own 'sin_reloj'/'varias_sesiones', is returned plainly
+    as a read result, nothing staged."""
+    _dia_no_futuro(conn, person_id, dia)
+    t = T(db.person(conn, person_id)["language"])
+    candidatas = conn.execute(
+        "SELECT source, source_id, start_local, name, vinculo_manual FROM activity WHERE "
+        "person_id = ? AND day = ? AND type = 'strength_training' ORDER BY start_local",
+        (person_id, dia),
+    ).fetchall()
+    if not candidatas:
+        manual = conn.execute(
+            "SELECT 1 FROM activity WHERE person_id = ? AND day = ? AND source = 'manual' AND "
+            "type IS NULL", (person_id, dia),
+        ).fetchone()
+        if manual is not None:
+            return _resultado_emparejar_tiempos_reloj(t, "sin_reloj")
+        raise ToolError(t("agente.error.entreno_sin_sesion"))
+    if len(candidatas) > 1 and source_id is None:
+        return _resultado_emparejar_tiempos_reloj(
+            t, "varias_sesiones",
+            sesiones=[{"source_id": c["source_id"], "start_local": c["start_local"], "titulo": c["name"]}
+                      for c in candidatas])
+    if source_id is not None:
+        reloj = next((c for c in candidatas if c["source_id"] == source_id), None)
+        if reloj is None:
+            raise ToolError(t("agente.error.entreno_sesion_desconocida", source_id=source_id))
+    else:
+        reloj = candidatas[0]
+    manual = (conn.execute(
+        "SELECT source, source_id FROM activity WHERE person_id = ? AND source = 'manual' AND source_id = ?",
+        (person_id, reloj["vinculo_manual"]),
+    ).fetchone() if reloj["vinculo_manual"] is not None else None)
+    filas_source, filas_source_id = (manual["source"], manual["source_id"]) if manual is not None \
+        else (reloj["source"], reloj["source_id"])
+    try:
+        sets_reloj = pull.series_del_reloj(reloj["source_id"])
+    except Exception:
+        raise ToolError(t("agente.error.entreno_emparejar_reloj_fallo"))
+    plan = db.planear_emparejamiento(conn, person_id, filas_source, filas_source_id, sets_reloj)
+    if plan["estado"] != "listo":
+        return _resultado_emparejar_tiempos_reloj(t, plan["estado"])
+    despues = {"day": dia, "source": filas_source, "source_id": filas_source_id, "pares": plan["pares"],
+               "ya_emparejadas": plan["ya_emparejadas"], "sin_par": plan["sin_par"],
+               "reloj_sobrantes": plan["reloj_sobrantes"]}
+    registro = propuestas.crear(conn, person_id, conversacion_id, "emparejar_tiempos_reloj", despues)
     return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
 
 
@@ -5430,6 +5534,18 @@ HERRAMIENTAS = [
                      "la apruebe en el chat. Garmin nunca se modifica, esto es la corrección de la persona al "
                      "lado de su dato.",
      "parametros": _PARAM_CORREGIR_DESPERTAR, "funcion": _corregir_despertar},
+    {"nombre": "emparejar_tiempos_reloj", "tipo": "propuesta", "nivel": "ninguno",
+     "descripcion": "Propone traer las horas del reloj a las series de un día que ya se registraron sin "
+                     "ellas -- por ejemplo una sesión de fuerza que la persona le dictó a Body antes de que "
+                     "el reloj sincronizara. Compara, posición por posición, las series activas ya guardadas "
+                     "con las series activas del reloj: una serie sin hora del reloj adopta la suya; si una "
+                     "serie ya tiene hora del reloj debe coincidir con la que trae ahora, o no se cambia nada "
+                     "('no_alinea' -- las series del reloj no coinciden con lo guardado, nunca se adivina). "
+                     "'source_id' solo hace falta cuando ese día tiene más de una sesión de fuerza del reloj; "
+                     "sin él, en ese caso, esta herramienta lista esas sesiones y no propone nada. No lo "
+                     "aplica: registra la propuesta para que la persona la apruebe en el chat, y se puede "
+                     "deshacer exactamente.",
+     "parametros": _PARAM_EMPAREJAR_TIEMPOS_RELOJ, "funcion": _emparejar_tiempos_reloj},
 ]
 
 # BODY-ASISTENTE-CONFORMIDAD-1 ruling 2 (agent-capabilities-v1 section 5): the plan field is

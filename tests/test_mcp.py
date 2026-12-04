@@ -14,7 +14,7 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from fastapi.testclient import TestClient
 
-from body import config, db, identity, mcp, web
+from body import config, db, garmin_adapter, identity, mcp, web
 from body.agente import ajustes as agente_ajustes
 from body.agente import conversacion as agente_conversacion
 from body.agente import herramientas
@@ -449,6 +449,35 @@ class ToolsCallTest(_McpTestCase):
             "SELECT person_reps FROM workout_set WHERE person_id = ? AND activity_source = 'manual' "
             "AND activity_source_id = ? AND set_order = 1", (self.person_id, source_id)).fetchone()
         self.assertEqual(fila["person_reps"], 10)  # still unapplied
+        salida = json.loads(r["content"][-1]["text"])
+        self.assertIn("propuesta_id", salida)
+        self.assertEqual(salida["estado"], "propuesta")
+
+    def test_emparejar_tiempos_reloj_is_offered_and_callable(self):
+        """BODY-SERIES-REEMPAREJAR-1 ruling 6: same generic `tipo: propuesta` path as
+        corregir_entreno above -- body.mcp needs no new code to list or call it."""
+        self.conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, source) "
+            "VALUES (?, 'g1', '2026-11-05', '2026-11-05T07:00:00', 'strength_training', NULL, 'garmin')",
+            (self.person_id,))
+        db.correct_exercise_set(self.conn, self.person_id, "garmin", "g1", 1, exercise="sentadilla",
+                                 reps=8, weight_kg=50.0)
+        self.conn.commit()
+
+        _, listado = self._ejecutar([{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}])
+        nombres = {t["name"] for t in listado[0]["result"]["tools"]}
+        self.assertIn("emparejar_tiempos_reloj", nombres)
+
+        reloj = (garmin_adapter.ExerciseSet(set_type="active", category="pierna", exercise="sentadilla",
+                                             reps=8.0, weight_value=50.0, weight_unit="kg", duration_s=30.0,
+                                             start_local="2026-11-05T07:05:00"),)
+        with mock.patch("body.pull.series_del_reloj", return_value=reloj):
+            _, respuestas = self._ejecutar([
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                 "params": {"name": "emparejar_tiempos_reloj", "arguments": {"dia": "2026-11-05"}}},
+            ])
+        r = respuestas[0]["result"]
+        self.assertNotIn("isError", r)
         salida = json.loads(r["content"][-1]["text"])
         self.assertIn("propuesta_id", salida)
         self.assertEqual(salida["estado"], "propuesta")

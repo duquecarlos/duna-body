@@ -855,5 +855,89 @@ class LeerDiasLibresSenalesTest(unittest.TestCase):
         self.assertNotIn("tras_carga", por_dia["2026-10-11"])
 
 
+def _active_set(exercise="press banca", reps=8.0, weight_value=50.0, start_local="2026-11-10T07:00:00"):
+    return garmin_adapter.ExerciseSet(
+        set_type="active", category="pecho", exercise=exercise, reps=reps, weight_value=weight_value,
+        weight_unit="kg", duration_s=30.0, start_local=start_local,
+    )
+
+
+class EmparejarTiemposRelojTest(unittest.TestCase):
+    """BODY-SERIES-REEMPAREJAR-1 ruling 6: the tool's own resolution step and its plain,
+    nothing-staged results -- `db.planear_emparejamiento`'s own estados are covered in
+    tests/test_entreno_sets.py; this tests the TOOL's own 'sin_reloj'/'varias_sesiones' and that
+    every estado reaches the tool's caller plainly."""
+
+    DAY = "2026-11-10"
+
+    def setUp(self):
+        self.conn = _conn(self)
+        self.cid = _cid(self.conn)
+
+    def test_sin_reloj_when_only_a_manual_session_exists(self):
+        db.create_manual_session(self.conn, 1, self.DAY, None, "Fuerza")
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "emparejar_tiempos_reloj", {"dia": self.DAY}, "ninguno",
+                                     self.cid)
+        self.assertEqual(out["estado"], "sin_reloj")
+        self.assertNotIn("propuesta_id", out)
+
+    def test_refuses_when_the_day_has_no_session_at_all(self):
+        with self.assertRaises(herramientas.ToolError):
+            herramientas.ejecutar(self.conn, 1, "emparejar_tiempos_reloj", {"dia": self.DAY}, "ninguno", self.cid)
+
+    def test_varias_sesiones_lists_them_and_stages_nothing_without_source_id(self):
+        _insert_activity(self.conn, 1, "a1", self.DAY)
+        _insert_activity(self.conn, 1, "a2", self.DAY)
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "emparejar_tiempos_reloj", {"dia": self.DAY}, "ninguno",
+                                     self.cid)
+        self.assertEqual(out["estado"], "varias_sesiones")
+        self.assertEqual({s["source_id"] for s in out["sesiones"]}, {"a1", "a2"})
+
+    def test_an_unknown_source_id_is_refused(self):
+        _insert_activity(self.conn, 1, "a1", self.DAY)
+        self.conn.commit()
+        with self.assertRaises(herramientas.ToolError):
+            herramientas.ejecutar(self.conn, 1, "emparejar_tiempos_reloj",
+                                   {"dia": self.DAY, "source_id": "no-existe"}, "ninguno", self.cid)
+
+    def test_sin_series_reloj_when_the_watch_has_no_active_items(self):
+        _insert_activity(self.conn, 1, "a1", self.DAY)
+        self.conn.commit()
+        with mock.patch("body.pull.series_del_reloj", return_value=()):
+            out = herramientas.ejecutar(self.conn, 1, "emparejar_tiempos_reloj", {"dia": self.DAY}, "ninguno",
+                                         self.cid)
+        self.assertEqual(out["estado"], "sin_series_reloj")
+        self.assertNotIn("propuesta_id", out)
+
+    def test_no_alinea_when_a_timed_row_does_not_match_the_watch(self):
+        _insert_activity(self.conn, 1, "a1", self.DAY)
+        self.conn.commit()
+        db.save_exercise_sets(self.conn, 1, "garmin", "a1", [_active_set(start_local=f"{self.DAY}T07:00:00")])
+        reloj_distinto = (_active_set(start_local=f"{self.DAY}T09:00:00"),)
+        with mock.patch("body.pull.series_del_reloj", return_value=reloj_distinto):
+            out = herramientas.ejecutar(self.conn, 1, "emparejar_tiempos_reloj", {"dia": self.DAY}, "ninguno",
+                                         self.cid)
+        self.assertEqual(out["estado"], "no_alinea")
+        self.assertNotIn("propuesta_id", out)
+
+    def test_nada_que_emparejar_when_every_row_is_already_timed(self):
+        _insert_activity(self.conn, 1, "a1", self.DAY)
+        self.conn.commit()
+        sl = f"{self.DAY}T07:00:00"
+        db.save_exercise_sets(self.conn, 1, "garmin", "a1", [_active_set(start_local=sl)])
+        with mock.patch("body.pull.series_del_reloj", return_value=(_active_set(start_local=sl),)):
+            out = herramientas.ejecutar(self.conn, 1, "emparejar_tiempos_reloj", {"dia": self.DAY}, "ninguno",
+                                         self.cid)
+        self.assertEqual(out["estado"], "nada_que_emparejar")
+        self.assertNotIn("propuesta_id", out)
+
+    def test_a_future_day_is_refused(self):
+        with self.assertRaises(herramientas.ToolError):
+            herramientas.ejecutar(self.conn, 1, "emparejar_tiempos_reloj", {"dia": "2099-01-01"}, "ninguno",
+                                   self.cid)
+
+
 if __name__ == "__main__":
     unittest.main()

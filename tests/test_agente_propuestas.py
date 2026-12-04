@@ -163,7 +163,8 @@ class NoProponibleTest(unittest.TestCase):
                                     "importar_desplazamiento", "proponer_practica", "corregir_despertar",
                                     "registrar_dolor", "corregir_fase", "registrar_altitud",
                                     "crear_producto", "proponer_meta_musculo", "proponer_tipo_bloque",
-                                    "mover_sesion", "cancelar_sesion", "cambiar_sesion"})
+                                    "mover_sesion", "cancelar_sesion", "cambiar_sesion",
+                                    "emparejar_tiempos_reloj"})
 
 
 class UnaPropuestaPorRondaTest(unittest.TestCase):

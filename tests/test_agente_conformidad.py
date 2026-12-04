@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
@@ -121,6 +122,18 @@ def _seed_todo(conn) -> dict:
     db.set_vinculo_manual(conn, 1, "garmin", "a3", None, True)
     db.create_manual_session(conn, 1, ids["dia_a3"], f"{ids['dia_a3']}T08:00:00", "Sesión manual m3")
 
+    # emparejar_tiempos_reloj (ORCH-CARLOS-DELEGATES-TIER-1-1 widening): a watch strength day whose
+    # one set was spoken live, stored with no watch timing yet -- the same shape
+    # tests/test_entreno_vinculo.py's EmparejarTiemposRelojUnlinkedTest fixture uses. The watch's
+    # own reading is supplied by this test file's own `_reloj_data` through a patched
+    # `body.pull.garmin_adapter.fetch_exercise_sets` (ConformidadTestCase.setUp), never the network.
+    ids["dia_emparejar"] = "2020-04-25"
+    _actividad(conn, "garmin", "g_emp", ids["dia_emparejar"])
+    conn.commit()
+    db.correct_exercise_set(conn, 1, "garmin", "g_emp", 1, exercise="sentadilla", category="pierna",
+                             reps=8, weight_kg=50.0)
+    conn.commit()
+
     # corregir_despertar: a Garmin sleep session to correct against.
     ids["dia_sueno"] = "2020-04-20"
     conn.execute(
@@ -228,6 +241,7 @@ def _argumentos(ids: dict) -> dict:
         "descartar_series": {"day": ids["dia_a4"], "series": [1]},
         "separar_sesion": {"day": ids["dia_a2"], "source_id": "a2"},
         "unir_sesiones": {"day": ids["dia_a3"]},
+        "emparejar_tiempos_reloj": {"dia": ids["dia_emparejar"]},
         "proponer_objetivo_nutriente": {"metric_key": db.INGESTA_METRIC_KEYS[0], "kind": "absolute",
                                          "sentido": "al_menos", "amount": 25.0},
         "proponer_plan": {"titulo": "Plan nuevo conformidad", "start_day": "2020-07-01", "deadline": "2020-12-31"},
@@ -262,9 +276,21 @@ def _tabla_conteos(conn) -> dict[str, int]:
     return {t: conn.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0] for t in tablas}
 
 
+def _reloj_data(dia: str) -> garmin_adapter.ExerciseSetsData:
+    """emparejar_tiempos_reloj's own watch reading for `_seed_todo`'s `dia_emparejar` fixture --
+    one active set matching that day's own untimed row (`sentadilla`, 8 reps, 50 kg) so the plan
+    comes out 'listo'. `ConformidadTestCase.setUp` patches `body.pull.garmin_adapter.
+    fetch_exercise_sets` with this, never the real network."""
+    return garmin_adapter.ExerciseSetsData(activity_id="g_emp", sets=(
+        garmin_adapter.ExerciseSet(set_type="active", category="pierna", exercise="sentadilla",
+                                    reps=8.0, weight_value=50.0, weight_unit="kg", duration_s=40.0,
+                                    start_local=f"{dia}T07:02:00"),
+    ))
+
+
 class ConformidadTestCase(unittest.TestCase):
     """Shared setUp for every clause (2) test: one fresh database, the full demo seed, and the
-    38-tool arguments table built from it."""
+    42-tool arguments table built from it."""
 
     def setUp(self):
         self.conn, self.orig = _reset_db()
@@ -274,6 +300,10 @@ class ConformidadTestCase(unittest.TestCase):
         self.argumentos = _argumentos(self.ids)
         self.assertEqual(set(self.argumentos), set(NOMBRES_PROPUESTA),
                           "ARGUMENTOS and the propuesta registry have drifted apart")
+        patcher = mock.patch("body.pull.garmin_adapter.fetch_exercise_sets",
+                              return_value=_reloj_data(self.ids["dia_emparejar"]))
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
 
 # ---- clause (1): every capability declares its kind; the read-only guard holds -----------------

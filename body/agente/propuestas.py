@@ -63,6 +63,13 @@ the same match; its undo restores the link and clears that flag. `unir_sesiones`
 link (clearing `vinculo_separado`, overriding any earlier split); its undo clears it back to plain
 unlinked -- never `vinculo_separado`, since joining was never the same as a person-made split.
 
+`emparejar_tiempos_reloj` (BODY-SERIES-REEMPAREJAR-1) calls `db.aplicar_emparejamiento`/
+`db.deshacer_emparejamiento` directly -- the one writers of `workout_set`'s own seven `garmin_*`
+timing columns for this tool, a conditional UPDATE/UPDATE pair guarded by the row's own
+`garmin_start_local` (apply: must still be NULL; undo: must still hold what apply wrote), never a
+direct write here. `despues_json`'s own `pares` carries each changed row's exact `antes`/`despues`,
+so drift and undo both read it back rather than re-deriving anything.
+
 `importar_desplazamiento` (BODY-DESPLAZAMIENTO-ASISTENTE-1) calls `desplazamiento_import.importar`
 directly -- the SAME function the device route (POST /api/desplazamiento) already calls, one
 import path, two doors. Its `antes_json` snapshots the `fuente_importacion` row and every (day,
@@ -945,6 +952,55 @@ def _aplicar_unir_sesiones(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
 def _deshacer_unir_sesiones(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
     despues = json.loads(row["despues_json"])
     db.set_vinculo_manual(conn, row["person_id"], despues["source"], despues["source_id"], None, False)
+
+
+# -- emparejar_tiempos_reloj (BODY-SERIES-REEMPAREJAR-1 ruling 3: this module calls
+# db.aplicar_emparejamiento/db.deshacer_emparejamiento directly -- the one writers of workout_set's
+# own seven garmin_* timing columns for this tool, never a direct UPDATE here) ----------------------
+
+def _filas_emparejamiento_actuales(conn: sqlite3.Connection, person_id: int, despues: dict) -> dict[int, sqlite3.Row]:
+    ordenes = [p["set_order"] for p in despues["pares"]]
+    placeholders = ",".join("?" * len(ordenes))
+    filas = conn.execute(
+        f"SELECT set_order, garmin_category, garmin_exercise, garmin_reps, garmin_weight_value, "
+        f"garmin_weight_unit, garmin_duration_s, garmin_start_local FROM workout_set WHERE "
+        f"person_id = ? AND activity_source = ? AND activity_source_id = ? AND set_order IN ({placeholders})",
+        (person_id, despues["source"], despues["source_id"], *ordenes),
+    ).fetchall()
+    return {f["set_order"]: f for f in filas}
+
+
+def _drift_aplicar_emparejar_tiempos_reloj(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    """Drifted when a pair's own row no longer holds exactly the `antes` the plan captured --
+    including a row that already gained watch timing some other way since (the writer's own
+    `garmin_start_local IS NULL` guard is the last line of defense for the same race, ruling 3)."""
+    despues = json.loads(row["despues_json"])
+    actuales = _filas_emparejamiento_actuales(conn, row["person_id"], despues)
+    for par in despues["pares"]:
+        actual = actuales.get(par["set_order"])
+        if actual is None or any(actual[c] != par["antes"][c] for c in db.COLUMNAS_RELOJ_EMPAREJAMIENTO):
+            return True
+    return False
+
+
+def _drift_deshacer_emparejar_tiempos_reloj(conn: sqlite3.Connection, row: sqlite3.Row) -> bool:
+    despues = json.loads(row["despues_json"])
+    actuales = _filas_emparejamiento_actuales(conn, row["person_id"], despues)
+    for par in despues["pares"]:
+        actual = actuales.get(par["set_order"])
+        if actual is None or any(actual[c] != par["despues"][c] for c in db.COLUMNAS_RELOJ_EMPAREJAMIENTO):
+            return True
+    return False
+
+
+def _aplicar_emparejar_tiempos_reloj(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+    despues = json.loads(row["despues_json"])
+    db.aplicar_emparejamiento(conn, row["person_id"], despues["source"], despues["source_id"], despues["pares"])
+
+
+def _deshacer_emparejar_tiempos_reloj(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+    despues = json.loads(row["despues_json"])
+    db.deshacer_emparejamiento(conn, row["person_id"], despues["source"], despues["source_id"], despues["pares"])
 
 
 # -- registrar_medida (BODY-ENTRENO-MEDIDA-1: this module calls db.set_metric with source='self') -
@@ -2189,6 +2245,9 @@ TABLA: dict[str, _Accion] = {
                                _aplicar_separar_sesion, _deshacer_separar_sesion),
     "unir_sesiones": _Accion(_drift_aplicar_unir_sesiones, _drift_deshacer_unir_sesiones,
                               _aplicar_unir_sesiones, _deshacer_unir_sesiones),
+    "emparejar_tiempos_reloj": _Accion(_drift_aplicar_emparejar_tiempos_reloj,
+                                        _drift_deshacer_emparejar_tiempos_reloj,
+                                        _aplicar_emparejar_tiempos_reloj, _deshacer_emparejar_tiempos_reloj),
     "proponer_objetivo_nutriente": _Accion(_drift_aplicar_objetivo_nutriente, _drift_deshacer_objetivo_nutriente,
                                             _aplicar_objetivo_nutriente, _deshacer_objetivo_nutriente),
     "proponer_plan": _Accion(_sin_drift, _drift_deshacer_proponer_plan, _aplicar_proponer_plan,

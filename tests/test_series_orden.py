@@ -367,6 +367,54 @@ class CorregirEntrenoOrdenTest(unittest.TestCase):
         self.assertEqual(fila["corrected_by_person"], 1)
 
 
+class PlanearEmparejamientoAlternatingTest(unittest.TestCase):
+    """BODY-SERIES-REEMPAREJAR-1 ruling 2, read against this file's own alternation: the stored
+    side's active rows keep their raw (gapped) set_order -- 1, 3, 5 for three active slots -- and
+    the watch's own rest slots are dropped before the two sides are matched position by position."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        _insert_activity(self.conn, 1, "a1", "2026-11-09")
+        self.conn.commit()
+        # The watch's first sync carried no timing for its own active slots -- the shape this
+        # slice brings a re-synced timing onto, not the already-timed shape `_alternating` builds.
+        datos = []
+        for i in range(3):
+            datos.append(garmin_adapter.ExerciseSet(
+                set_type="active", category="pecho", exercise=f"press banca {i + 1}", reps=8.0,
+                weight_value=40.0, weight_unit="kg", duration_s=None, start_local=None))
+            datos.append(garmin_adapter.ExerciseSet(set_type="rest", duration_s=60.0))
+        db.save_exercise_sets(self.conn, 1, "garmin", "a1", datos)
+        self.conn.commit()
+
+    def _reloj_alternante(self, n):
+        sets = []
+        for i in range(n):
+            sets.append(garmin_adapter.ExerciseSet(
+                set_type="active", category="pecho", exercise=f"press banca {i + 1}", reps=8.0,
+                weight_value=40.0, weight_unit="kg", duration_s=30.0,
+                start_local=f"2026-11-09T07:{i:02d}:00"))
+            sets.append(garmin_adapter.ExerciseSet(set_type="rest", duration_s=60.0))
+        return sets
+
+    def test_pairs_land_on_the_raw_gapped_set_order_of_the_active_slots_only(self):
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", self._reloj_alternante(3))
+        self.assertEqual(plan["estado"], "listo")
+        self.assertEqual([p["set_order"] for p in plan["pares"]], [1, 3, 5])
+        self.assertEqual(plan["ya_emparejadas"], 0)
+        self.assertEqual(plan["sin_par"], 0)
+        self.assertEqual(plan["reloj_sobrantes"], 0)
+
+    def test_applying_never_touches_a_rest_slots_own_row(self):
+        plan = db.planear_emparejamiento(self.conn, 1, "garmin", "a1", self._reloj_alternante(3))
+        db.aplicar_emparejamiento(self.conn, 1, "garmin", "a1", plan["pares"])
+        rest = self.conn.execute(
+            "SELECT set_type, garmin_start_local FROM workout_set WHERE person_id = 1 AND set_order = 2"
+        ).fetchone()
+        self.assertEqual(rest["set_type"], "rest")
+        self.assertIsNone(rest["garmin_start_local"])
+
+
 _OLD_WORKOUT_SET_SQL = """
 CREATE TABLE workout_set (
     id                  INTEGER PRIMARY KEY,

@@ -182,5 +182,38 @@ class UltimasVecesTest(unittest.TestCase):
         self.assertIsNone(out["press banca"])
 
 
+class UltimasVecesLinkedPairTest(unittest.TestCase):
+    """BODY-SERIES-REEMPAREJAR-1 ruling 7: a linked watch/manual pair is one session for
+    "last time" purposes -- neither half counts the other half as an earlier instance of itself."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        _insert_activity(self.conn, 1, "a1", "2026-11-01", start_local="2026-11-01T07:00:00")
+        db.save_exercise_sets(self.conn, 1, "garmin", "a1", [
+            _watch_set(exercise="press banca", reps=8, weight_value=40),
+        ])
+        _insert_activity(self.conn, 1, "w1", "2026-11-08", start_local="2026-11-08T07:00:00")
+        db.save_exercise_sets(self.conn, 1, "garmin", "w1", [
+            _watch_set(exercise="press banca", reps=10, weight_value=45),
+        ])
+        self.manual_id = db.create_manual_session(self.conn, 1, "2026-11-08", "2026-11-08T07:05:00", "Fuerza")
+        db.save_exercise_sets(self.conn, 1, "manual", self.manual_id, [
+            _watch_set(exercise="press banca", reps=10, weight_value=45),
+        ])
+        self.conn.commit()
+        reloj = self.conn.execute(
+            "SELECT vinculo_manual FROM activity WHERE person_id = 1 AND source_id = 'w1'"
+        ).fetchone()
+        self.assertEqual(reloj["vinculo_manual"], self.manual_id)  # the link this test relies on
+
+    def test_the_watch_half_does_not_count_its_manual_partner(self):
+        out = entreno_historial.ultimas_veces(self.conn, 1, "garmin", "w1")
+        self.assertEqual(out["press banca"]["source_id"], "a1")
+
+    def test_the_manual_half_does_not_count_its_watch_partner(self):
+        out = entreno_historial.ultimas_veces(self.conn, 1, "manual", self.manual_id)
+        self.assertEqual(out["press banca"]["source_id"], "a1")
+
+
 if __name__ == "__main__":
     unittest.main()
