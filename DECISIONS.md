@@ -42923,3 +42923,8 @@ rule, not product changes); branches `feat/body-musculo-detalle-1` and `merge/bo
 deleted; `main` left checked out.
 
 Merge sha: recorded in a new line below, per this file's append-only rule.
+
+Merged `--no-ff` into `main` at `c3a30e9fc36dd2c84d27fdc8eabbdbdd92386619`; merge tree
+`d5aede991241370df67277407517c73f6ce1fb2d` equals the branch tip's own tree, proving the merge
+carried the diff with no changes. `feat/body-musculo-detalle-1` and `merge/body-musculo-detalle-1`
+deleted.
