@@ -1502,6 +1502,7 @@ def _propuesta_respuesta(conn, person_id: int, propuesta_id: int, accion, *, rut
 
 
 @router.get("/asistente/cuota")
+@comun._cierra_conexion
 def asistente_cuota(person_id: int = Depends(identity.current_person_id)):
     """BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 12: the monthly counter's data, Lotes' `GET
     /agente/cuota` names. Never blocks, never refuses -- the daily 40-request ceiling stays
@@ -1522,6 +1523,7 @@ def _id_historial(conversacion_id: str) -> int | None:
 
 
 @router.get("/asistente/conversaciones")
+@comun._cierra_conexion
 def asistente_conversaciones(person_id: int = Depends(identity.current_person_id)):
     """BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 12 (HOGAR-ASISTENTE-HISTORIAL-1): the person's own
     conversations, newest activity first, the newest 50."""
@@ -1534,6 +1536,7 @@ def asistente_conversaciones(person_id: int = Depends(identity.current_person_id
 
 
 @router.get("/asistente/conversaciones/{conversacion_id}")
+@comun._cierra_conexion
 def asistente_conversacion_historial(conversacion_id: str, person_id: int = Depends(identity.current_person_id)):
     """One of the person's own conversations, reopened: its summary plus the same thread GET
     /asistente/conversacion/{id} gives. Another person's id, an unknown one or a malformed one:
