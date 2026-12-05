@@ -2032,7 +2032,7 @@
   "comida.productos.despensa_no_conectada": "Despensa no conectada",
   "comida.productos.despensa_conectar": "Conéctala en Ajustes",
   "calendario.titulo": "Calendario de entrenamiento",
-  "calendario.figura_caption": "Los músculos de cada sesión, en el color de su estado.",
+  "calendario.figura_caption": "Los músculos de cada sesión, coloreados según el estado de cada uno.",
   "calendario.mes_anterior": "Mes anterior",
   "calendario.mes_siguiente": "Mes siguiente",
   "calendario.leyenda.fuerza": "Fuerza",
