@@ -352,7 +352,13 @@ assistant) with this warmer palette instead, never the business table.
 **The Duna door (BODY-ENTRADA-DUNA-1, Carlos 1 Dec 2026).** The three screens a person sees before sign-in --
 `sin_acceso.html`, `acceso_rechazado.html` and the Cuenta-is-down page -- render Duna's shared pre-sign-in shell
 (`docs/contracts` login-duna-v1, Tienda's exact design): the animated dune band, the horizontal D·DUNA mark and the
-tagline. Body's own look starts after sign-in.
+footer line. Body's own look starts after sign-in.
+
+**The footer is a per-product slot (Main's login-duna-v1 Amendment 1, 5 Dec 2026, BODY-ENTRADA-LEMA-1).** Business
+products keep the shared default there (`entrada.tagline` = "El sistema operativo de tu negocio." / "The operating
+system of your business."); a personal product sets its own one-line tagline in the same slot, through its own
+i18n. Body's line says what Body does for the person -- reading how the body responds, day by day -- and the
+business default is never used here.
 
 ## Round process (how Carlos designs)
 Mock with realistic demo data → his notes → Se mantiene / Cambia / Nuevo list → build → he tests on his phone →

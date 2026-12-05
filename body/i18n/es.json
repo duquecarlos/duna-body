@@ -1667,7 +1667,7 @@
   "asistente.propuesta.entreno_unir": "Unir en una sola sesión: {reloj} y {manual}",
   "asistente.propuesta.corregir_entreno_resumen": "Corregir la serie {orden} del {dia}: {cambios}",
   "asistente.propuesta.error_render": "No se pudo mostrar esta propuesta.",
-  "entrada.tagline": "El sistema operativo de tu negocio.",
+  "entrada.tagline": "Entiende cómo responde tu cuerpo, día a día.",
   "entreno.titulo_por_defecto": "Entrenamiento",
   "entreno.categoria.pierna": "pierna",
   "entreno.categoria.gluteo": "glúteo",
