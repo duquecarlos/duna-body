@@ -295,7 +295,8 @@ class MainTest(_RepoFixture):
         _refrescar_baseline_modulos(self)
 
     def test_tarea_fuera_del_allowlist_sale_con_2(self):
-        with contextlib.redirect_stderr(io.StringIO()):
+        with patch.object(vivo, "arbol_vivo", return_value=self.live), \
+             contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(vivo.main(["no-existe"]), 2)
 
     def test_corre_la_tarea_con_runpy_en_el_mismo_proceso(self):
