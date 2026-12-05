@@ -42583,3 +42583,195 @@ pre-sign-in pages, reversible, no schema, nothing leaves the PC); branches
 Merge sha on `main`: `26374c9172a126d8760800b08221b947e46faa7d`.
 
 Merge sha: `e360a2f77e28ee60f23985356ab24975feccd55b`.
+
+### BODY-ASISTENTE-ASPECTO-LOTES-1 -- built, BLOCKED on census guards outside touches (2026-12-05)
+
+Carlos, 1 Dec: "Body's assistant doesn't look nearly close to the other ones; the Lotes assistant
+look is the one to spread" and, to Main: "the Lotes assistant is the one that I like. So it's the
+one that we have to spread." Amended 3 Dec, relayed by the desk: "that's not exactly the Assistant
+we have for Lotes, the buttons to change the size of the AI panel aren't the same, check again
+also every other product." Ported from Main's pack `contracts/agent-ui-v2/lotes-b0be7b38/`
+(duna-lotes-ui `b0be7b38`), read from Main's own tree at `0df10499` via `../../../dev-protocol`
+(the same path deviation BODY-ENTRADA-DUNA-1 recorded: from this lane-2 worktree, `../../dev-protocol`
+resolves into Body's own fork, not Main's), plus the desk's parity comparison
+(`research/asistente-paridad-2026-12-03/PARIDAD-desk.md`, Body's own dev-protocol fork at
+`720f9dbb`) and its two reference copies, Hogar's `uso.py`/`conversacion.py`/`asistente.py`/
+`static/assistant.js`/`pantallas.py`/`agente/textos.py` at `8e16f47`, and Pedidos' mic icon at
+`pedidos-151c6b6/agent-panel.composer.L3540-3650.tsx`.
+
+**Built on `feat/body-asistente-aspecto-lotes-1`, from `main` at `1ff1b36`**, four commits:
+`0329d13` (the frame itself: tokens, launcher, panel, header, thread, composer, proposal-card
+shell, history view, the three new routes, the daily/monthly quota rewrite), `687effc` (the new
+test files and fixes to stale assertions in files this slice touches), `e36013f` (measured
+statement ceilings for the three new GET routes), `2ef835e` (the connection-close decorator those
+three routes needed, caught by `test_conexiones_cerradas.py`, outside `touches` but a genuine bug
+in this slice's own code, fixed at the source rather than the guard).
+
+**Pack element by element** (README section 2's resolved values, QUOTED where this slice's own
+files carry them):
+
+- **Tokens (ruling 2).** New `body/static/asistente.css`, loaded after `body.css`. Every
+  `--asis-*` value from the README's table, Main's ruling applied: `--asis-ink:#141311` light /
+  `#EDEBE6` dark (not Lotes' `#121212`), shadows `rgba(20,19,17,...)` (not the pack's
+  `rgba(18,18,18,...)`), one accent pair `--asis-accent:#F59E0B` / `--asis-accent-soft:#FBE9C6`.
+  `body.css` keeps no `asis-*` rule (verified: zero selector matches, only two
+  `var(--asis-pad/--asis-mr)` *consumers* in `main{}`, which `main` is entitled to read). The three
+  interaction utilities (`estado-foco`/`estado-toque`/`estado-enlace`, app_globals.css L466-650)
+  ported as plain classes `.asis-foco`/`.asis-toque`/`.asis-enlace` (Tailwind's `@utility` has no
+  plain-CSS equivalent); `estado-tarjeta` ported as `.asis-tarjeta` for a later example-card use
+  (none shipped this slice -- see "left out" below). The keyframes `asistente-pulso`/
+  `asistente-punto` (L325-370) copied verbatim.
+- **Launcher (ruling 3), copied.** 48x48, ink fill, `spark` icon 22px, `bottom:88px; right:16px;
+  z-index:4`, the pack's shadow, the 10px accent dot with a 2px ink ring. **Measured, not
+  guessed:** Body's tab bar (`body.css:86`) is 64px tall; the pack's 88px clears it plus 8px with
+  16px to spare, so no raise was needed (R1 is already satisfied). At >=1024px the launcher hides
+  (`display:none`) and the right-edge rail (`#asis-riel`, `.asis-riel-btn`, the vertical
+  "ASISTENTE" label) shows only while the panel is explicitly closed.
+- **Panel frame and docking (ruling 3), copied with one measured correction.** 1024px breakpoint
+  (already Body's own rail breakpoint, `body.css:93`); lado 400px, amplio 50vw, completo; the
+  400/480 dock rule (`ANCHO_PANEL_MINIMO`/`ANCHO_PAGINA_MINIMO`); the 6px drag strip with arrow
+  keys; the overlay rule when docking does not fit. **Deviation from the spec's own premise:** the
+  spec said "Body has no side nav yet ... `--asis-nav-ancho` (0 today)". Measured instead
+  (`body.css:93-101`): Body's left rail already exists, 220px wide from the SAME 1024px
+  breakpoint. `--asis-nav-ancho` is therefore set to `220px` at `>=1024px` now, not deferred to
+  BODY-SHELL-DUNA-1 -- the dock-rule and "completo" math would otherwise silently assume a rail
+  that is already there.
+- **Header, thread, composer, proposal card shell, history (rulings 4-7, 12), copied.** DOM order,
+  radii, paddings and type sizes transcribed from the README table and Hogar's own port. The user
+  bubble (`radius:12px 12px 4px 12px`), the label-row/no-bubble assistant turn, the always-mounted
+  polite live region with the three dots, the thread's pin-while-streaming / jump-to-start-of-
+  answer scroll behaviour, the composer's attach/field/mic/send order, the proposal card's 22px-
+  radius shell with the accent-then-ink dot. `formatoAsistente`'s markdown subset was already
+  present in Body's prior `assistant.js` (paragraphs, lists, `#` headings, bold/italic, tables) --
+  kept as-is, a faithful match already.
+- **Ruling 12's exact-parity amendment, built.** The size button is now ONE icon (chevron
+  right/left, swapped by toggling which of two inline SVGs carries `hidden` -- never
+  `innerHTML`/raw-HTML writing, which `AssistantJsSafetyTest` and the new
+  `AssistantJsMotionGuardTest` both assert against), its `aria-label` naming the NEXT size
+  ("Panel lateral"/"Panel ancho"/"Pantalla completa", both languages). The 1024px breakpoint and
+  480px dock rule replace Body's old 768px/no-dock-rule pair. "Completo" now leaves the nav rail
+  visible (`left:var(--asis-nav-ancho)`) instead of covering the whole window. `aria-modal` is set
+  by `assistente.js`'s own `cubre()` only while the panel genuinely covers the page, never a static
+  HTML attribute. "Historial" (GET/GET/DELETE `/asistente/conversaciones[/{id}]`, Hogar's shape,
+  person-scoped, hard delete) and the monthly counter (GET `/asistente/cuota`) are both built, not
+  left as `BODY-ASISTENTE-HISTORIAL-1` open follow-ups -- that ID named in the dispatch's own "what
+  to return" template is therefore ALREADY DONE by this slice, not open.
+- **Composer mic (ruling 12), copied.** Pedidos' own 20x20 stroke-1.5 path (idle) and the square
+  `rect` (recording), in the pack's 44px composer button; swapped the same hidden-toggle way as the
+  size chevron.
+- **Daily/monthly quota (ruling 12), ported from Hogar's `uso.py` at `8e16f47`.** The hidden daily
+  ceiling is now Lotes' and Hogar's own 40 requests a day (`DEFAULT_CONTEO_DIARIO`, was 200, the
+  unpriced-fallback-only figure); the count breaker now checks FIRST and ALWAYS, priced or not,
+  with the spend ceiling on top when priced -- Hogar's exact `verificar_tope` shape, which this
+  slice's own tests (`test_asistente_cuota.py::TopeDiarioEs40Test`) exercise directly. The 200/month
+  figure (`DEFAULT_CUOTA_MENSUAL`, `GET /asistente/cuota`, Lotes' names `preguntas_mes`/
+  `cuota_mensual`/`reinicia_en`) is information only and is never read inside `verificar_tope`
+  (asserted by `test_the_monthly_figure_itself_never_appears_in_a_refusal_path`).
+- **Icons (ruling 8), copied verbatim.** `x`/`left`/`right`/`camera`/`doc`/`spark` paths from
+  `lib_iconos.tsx`'s `RUTAS`, as Jinja macros in the new `body/templates/_asistente_iconos.html`.
+  CSP unchanged (no inline script, no inline style attribute) -- `test_seguridad.py` green
+  unmodified.
+- **Strings (ruling 9).** Every new key copied verbatim from `lib_asistente-copy.excerpts.ts` where
+  the pack names a generic frame string (`nueva`, `panelLateral`/`panelAncho`/`pantallaCompleta`,
+  `ajustarAnchoAsistente`, `tituloVacio`, `historial*`), with direct English translations; listed
+  in full in `customer_bytes`. **One deliberate stop, not an invention:** the pack's empty-state
+  BODY text (`cuerpoVacio`) names lotes/costos/pesajes/ventas -- Lotes domain words the pack's own
+  README section 3 says never to copy. Rather than invent a new Body-domain sentence outside this
+  approval's "frame strings are the pack's own (es) with direct en translations," the empty state
+  reuses Body's EXISTING `asistente.nota` string for its body text. No example cards are rendered:
+  ruling 6 says "Body's existing example prompts as the pack's example cards," and Body has none
+  (measured: no `ejemplo`/`preguntas_ejemplo` key anywhere in `body/i18n/*.json` or
+  `body/rutas/asistente.py`) -- naming three invented example questions would be new customer-
+  facing copy this approval does not cover, so the empty state ships with a title and body line
+  only, and the gap is named in `open_followups`.
+- **Left out, with reason.** The model picker (ruling 6, explicitly out of scope -- Body chooses
+  its provider in Ajustes). "Cómo lo hice" tool-step disclosure already existed in Body's prior
+  panel and is kept, unchanged. Example cards -- see above. `app_chrome.launchers.tsx` (the side-
+  nav "Asistente" row and phone-menu row) -- Body's nav rail does not yet carry a per-item icon
+  row the pack's shape expects; the existing `.tellbody` in-page opener and the new rail button
+  cover the same job today.
+
+**Strings, `es`/`en` (customer_bytes):** `asistente.nueva_corta` (Nueva/New),
+`asistente.tamano.panel_lateral` (Panel lateral/Side panel), `asistente.tamano.panel_ancho` (Panel
+ancho/Wide panel), `asistente.tamano.pantalla_completa` (Pantalla completa/Full screen),
+`asistente.ancho` (Ajustar el ancho del asistente/Adjust the assistant's width),
+`asistente.vacio.titulo` (Pregunta sobre tus datos/Ask about your data), `asistente.historial`
+(Historial/History), `asistente.historial_aria` (Historial de conversaciones/Conversation
+history), `asistente.historial_vacio`, `asistente.historial_abrir_fallo`,
+`asistente.historial_fallo`, `asistente.historial_descartar` (Descartar/Discard),
+`asistente.historial_si_descartar` (Sí, descartar/Yes, discard), `asistente.cuota.linea` ("{n} de
+{cuota} mensajes este mes"/"{n} of {cuota} messages this month"), `asistente.cuota.aviso`
+("Usaste tus {cuota} mensajes de este mes. Vuelve a cero el {fecha}."/"You used your {cuota}
+messages this month. Resets on {fecha}.").
+
+**Launcher clearance, measured:** tab bar 64px (`body.css:86`); the pack's `bottom:88px` clears it
+plus 24px (needed: +8px minimum), so the pack's own number is used unchanged.
+
+**Gate**, run with `scripts/gate_paralelo.py`, nine foreground groups, on this slice's final tree
+(`2ef835e`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **6993**.
+
+| grupo | corridas | wall-clock | rojo |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 395 | 472.88s | - |
+| 2/9 | 624 | 242.90s | `test_persona_fuga` |
+| 3/9 (holds `test_conexiones_cerradas`) | 778 | 270.96s | - |
+| 4/9 | 881 | 327.21s | `test_agente_registro` |
+| 5/9 | 746 | 259.56s | `test_estados_vacios`, `test_estados_vacios_hosted` |
+| 6/9 (holds `test_mock_r2_hoy`) | 830 | 262.97s | `test_paleta_restos` |
+| 7/9 (holds `test_seguridad`, `test_privacidad`) | 1055 | 302.00s | `test_web_entry` |
+| 8/9 (holds `test_asistente_aspecto`) | 832 | 244.84s | - |
+| 9/9 (holds `test_rendimiento`, `test_tap_44`, `test_guardia_parches`) | 852 | 244.96s | - |
+
+Sum: 395+624+778+881+746+830+1055+832+852 = **6993**, reconciled exactly against the discover
+count. Six tests red, in six files, every one OUTSIDE this slice's `touches` and every one a
+route-list or cross-file-value census this slice's own new routes/CSS move legitimately moved:
+
+1. `tests/test_persona_fuga.py::RouteSetUnchangedTest::test_discovered_get_routes_match_the_hand_list`
+   -- `EXPECTED_GET_PATHS` (a `sorted([...])` literal, line ~496) needs the three new paths added:
+   `"/asistente/conversaciones"`, `"/asistente/conversaciones/{conversacion_id}"`,
+   `"/asistente/cuota"`.
+2. `tests/test_agente_registro.py::RouteMappingTest::test_every_get_route_has_a_mapping_decision`
+   -- `ROUTE_TOOL` (dict, line ~23) needs three new entries, in this file's own `None`-with-comment
+   style (see its existing `"/asistente/conversacion/{conversacion_id}": None,  # ...`):
+   `"/asistente/cuota": None`, `"/asistente/conversaciones": None`,
+   `"/asistente/conversaciones/{conversacion_id}": None` -- none of the three is a tool, each is
+   the panel's own quota/history read.
+3. `tests/test_estados_vacios.py::EstadosVaciosTest::test_every_sparse_state_sweeps_clean` and
+   `tests/test_estados_vacios_hosted.py::HostedEstadosVaciosSweepTest::test_hosted_sweep_every_state_every_language`
+   -- both files duplicate `_SKIPPED_PARAM_ROUTES` (currently
+   `{"/asistente/conversacion/{conversacion_id}", "/asistente/adjunto/{mensaje_id}/{n}"}`); the new
+   plural route needs the SAME exclusion, for the SAME reason its singular sibling already has one
+   (a strict numeric lookup with no fixture id and no "pendiente" sentinel, so a sparse fixture's
+   placeholder id 404s honestly): add `"/asistente/conversaciones/{conversacion_id}"` to the set in
+   both files.
+4. `tests/test_paleta_restos.py::AsisBtnClearanceTest::test_padding_expression_is_built_from_the_real_button_and_bar_sizes`
+   -- reads `.asis-btn` and its phone-width `bottom:calc(...)` override from `body.css`, which this
+   slice moved entirely to `asistente.css` (ruling 2) AND changed from a tabs-height-driven calc to
+   the pack's own flat `bottom:88px` (no longer expressible as `calc(tabsHeight + gap + ...)`, since
+   88 already clears 64+8 with margin -- see "Launcher clearance, measured" above). This guard's
+   own cross-check (button height + gap + tabs height == `main`'s own phone-width padding reserve)
+   needs re-deriving against the new split: `.asis-btn`'s 48x48 and 88px bottom now live in
+   `asistente.css`; `.tabs`'s 64px height and `main{}`'s own `calc(52px + 16px + 64px + ...)`
+   padding reserve are unchanged in `body.css` (the 52px literal is a static fallback --
+   `assistant.js`'s `medirBoton()` overrides it with the real measured height via `--asis-pad` at
+   runtime, same mechanism as before this slice). The -M slice should either read `.asis-btn` from
+   `asistente.css` and replace the old equality with a clearance inequality (`88 >= tabsHeight + 8`),
+   or decide a different reconciliation.
+5. `tests/test_web_entry.py::RouteSetTest::test_route_set_is_unchanged_by_the_ayuda_move` -- a
+   `BEFORE` route-set snapshot (121 routes) needs its four new `(path, methods)` pairs added:
+   `("/asistente/cuota", ("GET",))`, `("/asistente/conversaciones", ("GET",))`,
+   `("/asistente/conversaciones/{conversacion_id}", ("GET",))`,
+   `("/asistente/conversaciones/{conversacion_id}", ("DELETE",))` -- 125 routes after.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. Not merged: this is lane 2 under ORCH-WORKTREE-LANES-1; an -M slice in lane 1 applies the
+five fixes above (none inside this slice's own `touches`) and merges.
+
+**Open follow-ups:** `BODY-ASISTENTE-MODELO-PICKER-1` (Lotes' model-picker look, explicitly out of
+scope per ruling 6 -- Body still chooses its provider in Ajustes). `BODY-ASISTENTE-EJEMPLOS-1`
+(Body has no example-question copy to put in the pack's example cards; the empty state ships
+title + body only until someone writes Body's own domain examples). `BODY-ASISTENTE-NAV-ICONOS-1`
+(the side-nav "Asistente" row's own icon treatment from `app_chrome.launchers.tsx`, deferred to
+whichever slice gives Body's rail per-item icons generally).
