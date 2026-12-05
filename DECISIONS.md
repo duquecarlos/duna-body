@@ -42851,3 +42851,75 @@ every test uses invented data.
 `main` untouched. `git status --porcelain` is empty on this branch's own tip.
 
 **Commits**: on `feat/body-musculo-detalle-1`. No merge commit -- BLOCKED, not merged.
+
+### BODY-MUSCULO-DETALLE-1-M -- landed (2026-12-05)
+
+Two-stage merge: `git switch -c merge/body-musculo-detalle-1 main` (`main` at
+`c2a7c2734ebc4bd2f02648fc160bfe8268d6974d`), then `git merge --no-ff feat/body-musculo-detalle-1`
+(merge commit `6b9c49a`). Only `DECISIONS.md` conflicted -- `main` had appended `BODY-HOGAR-DESPERTAR-1`
+through `BODY-HOGAR-PERIODO-1` at the same tail position the feature branch appended its own blocked
+entry to, since both branched from the same earlier tip (`f12b1d1`); resolved by keeping BOTH appended
+blocks, `main`'s first, every line exactly as written (`git diff f12b1d1..HEAD -- DECISIONS.md` shows
+only added lines, confirmed). `body/i18n/es.json`, `body/i18n/en.json`, `docs/DESIGN.md` and
+`tests/test_rendimiento.py` all auto-merged cleanly (`main` had not touched any of those files since the
+merge-base) -- both JSON files re-validated as parseable, no key dropped.
+
+**The three guard fixes (own commit `b9ea2f6`), exactly as the blocked branch's own entry named them:**
+1. `tests/test_persona_fuga.py` `EXPECTED_GET_PATHS`: added `"/cuerpo/musculo/{region}"` (sorted). Per-route
+   leak coverage: `region` is a fixed muscle key, not a person-owned id (every person has the same 19
+   regions), so there is no "other person's region" to 404-check -- the same shape as `/how/{day}` and
+   `/day/{day}` (also path params with no owner). Added an actual `GET /cuerpo/musculo/pecho` to
+   `_sweep_routes_as`, appending its text to the foreign-marker/figure check, so the route is genuinely
+   swept rather than merely counted.
+2. `tests/test_agente_registro.py` `ROUTE_TOOL`: added `"/cuerpo/musculo/{region}": None` with a one-line
+   comment, the same shape `"/garmin/estado-vivo"` already has.
+3. `tests/test_tendencias_arreglo.py` `CEILINGS["all"]`: re-measured `/trends` on this file's own rich
+   fixture on the merged tree -- `"7"` **37689**, `"30"` **82313**, `"90"` **189897**, `"all"` **35139**
+   bytes. `"7"`/`"30"`/`"90"` stay under their own ceilings (40700/83300/201600), unchanged per the
+   spec's own rule. `"all"` exceeded its old ceiling of 34800 (the figure's own always-rendered
+   `<dialog>`, shared by every screen that renders the figure, Trends included); raised to
+   `ceil(35139 * 1.1) = 38700`, rounded up to the nearest 100, this file's own stated margin rule.
+
+Targeted run before the full gate: `.venv/Scripts/python.exe -m unittest tests.test_persona_fuga
+tests.test_agente_registro tests.test_tendencias_arreglo` -- 66 tests, green.
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on the merge branch's final tree (the
+runner already on `main`). Discover count: `.venv/Scripts/python.exe -c "import unittest;print(unittest
+.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"` == **6983**. All nine groups
+green, each its own foreground call, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`, `test_musculo_detalle`) | 457 | 457.18s |
+| 2/9 (holds `test_persona_fuga`) | 668 | 259.42s |
+| 3/9 | 819 | 257.26s |
+| 4/9 (holds `test_garmin_host`) | 845 | 277.07s |
+| 5/9 (holds `test_hogar_feed`, `test_get_sin_escritura`, `test_estados_vacios`,
+`test_estados_vacios_hosted`) | 677 | 284.75s |
+| 6/9 (holds `test_mock_r2_hoy`) | 857 | 325.29s |
+| 7/9 (holds `test_agente_registro`, `test_tendencias_arreglo`, `test_privacidad`, `test_seguridad`,
+`test_web_entry`) | 1049 | 317.67s |
+| 8/9 | 780 | 226.06s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_i18n_paridad`) | 831 | 305.71s |
+
+Sum of the nine groups' `corridas`: 457+668+819+845+677+857+1049+780+831 = **6983**, reconciled exactly
+against the discover count above. Every group: every module green, no descuadre. Total wall-clock across
+the nine foreground calls: **2710.41s** (~45.2 min); no group overran the 600s foreground cap.
+
+**Customer bytes.** True -- the centred muscle detail pop-up itself (unchanged from the blocked branch's
+own build: `body/templates/_musculo_detalle.html`, the always-rendered `<dialog>` in
+`body/templates/_cuerpo_vista.html`, the es/en strings). This slice's own diff (the merge conflict
+resolution and the three guard fixes) added no new customer-facing byte beyond what the merged branch
+already carried.
+
+No health figure, password, token or secret is named anywhere in this entry, the commit, or the tests --
+every fixture id, day and marker is invented demo data (`tests/_isolate.py` first, as this file's whole
+header requires). No network reached.
+
+Merged `--no-ff` into `main` (approved by `ORCH-CARLOS-DELEGATES-TIER-1-1`: a read-only GET fragment, a
+centred dialog, a versioned stretch catalogue as data, es/en strings; no schema, no write, nothing leaves
+the PC; reversible; the three reds were census entries and one byte ceiling raised by its file's own
+rule, not product changes); branches `feat/body-musculo-detalle-1` and `merge/body-musculo-detalle-1`
+deleted; `main` left checked out.
+
+Merge sha: recorded in a new line below, per this file's append-only rule.
