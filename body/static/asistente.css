@@ -20,6 +20,13 @@
      wide from 1024px (the SAME breakpoint this file docks at), so it is set here, not deferred. */
   --asis-nav-ancho:0px;
   --asis-w:400px; --asis-mr:0px;
+  /* BODY-ASISTENTE-MOVIL-1: the panel must sit above every fixed/sticky piece of Body's own
+     chrome whenever it is open -- measured regression, Body's bottom tab bar (body.css .tabs,
+     z-index:10) sat ON TOP of the panel (z-index:5) on a phone, hiding the composer under it.
+     31 is the live app's own value before the Lotes pack port (805aee9). One named property so
+     the value lives in one place; .asis-btn (the launcher, z-index:4) is untouched -- it sits
+     above the tab bar already and is never raised. */
+  --asis-z-panel:31;
 }
 @media (prefers-color-scheme: dark){
   :root:not([data-theme="light"]){
@@ -114,7 +121,7 @@
 }
 
 /* ---- the panel frame: phone full screen below 1024, docked column from 1024 ------------------ */
-.asis-panel{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;height:100%;
+.asis-panel{position:fixed;inset:0;z-index:var(--asis-z-panel);display:flex;flex-direction:column;height:100%;
   background:var(--asis-surface);color:var(--asis-ink);font-size:15px}
 .asis-panel[hidden]{display:none}
 @media (min-width:1024px){
