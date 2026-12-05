@@ -42325,3 +42325,5 @@ BODY-VIVO-TEST-ARBOL-1 already carried; test tooling only -- `body/vivo.py` rema
 
 Merged `--no-ff` into `main`; branches `feat/body-vivo-test-arbol-1` and
 `feat/body-vivo-test-arbol-1-m` deleted; `main` left checked out.
+
+Merge sha: `251c9ae60a834b4acfe7acfa956804b8eb942a9c`.
