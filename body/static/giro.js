@@ -25,6 +25,21 @@
   /* BODY-GIRO-PERIODO-1 ruling 2: the three windows the control offers -- "7" reads the 7-day
      default blob (cuerpo3d-regiones), "30"/"90" read their own alternate off cuerpo3d-ventanas. */
   var PERIODOS = ["7", "30", "90"];
+  /* BODY-HISTORIA-ENTRENO-CALENDARIO-1 ruling 3: the calendar's own highlight hook --
+     `Giro.resaltar(card, regiones)` dims every muscle region but the chosen ones (their own state
+     colour kept, just darkened) and outlines the chosen ones with the SAME navy the objetivo/lesion
+     outline already uses (no new colour); `Giro.limpiar(card)` clears it. LADO_MUSCULO mirrors
+     anatomia.REGIONES' own front/back split (body/anatomia.py), so a selection made mostly of
+     back muscles rotates the figure to "espalda" instead of staying on whatever view was showing. */
+  var LADO_MUSCULO = {
+    pecho: "frente", hombros: "frente", biceps: "frente", cuadriceps: "frente", abdomen: "frente",
+    antebrazos: "frente", oblicuos: "frente", cuello: "frente", aductores: "frente", tibiales: "frente",
+    dorsales: "espalda", espalda_alta: "espalda", deltoides_post: "espalda", gluteos: "espalda",
+    isquios: "espalda", triceps: "espalda", lumbares: "espalda", trapecio: "espalda", gemelos: "espalda"
+  };
+  var VISTA_LADO = { frente: 0, espalda: 8 };
+  var RESALTE_DIM = 0.35;
+  var RESALTE_BORDE = [34, 40, 52];
 
   function mod(a, n) { return ((a % n) + n) % n; }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
@@ -155,6 +170,7 @@
     var capa = (botonCapaInicial && botonCapaInicial.dataset.capa) || CAPA_TINTADA;
     var cargadas = {}, etiquetas = {};
     var pos = 0, animando = null;
+    var resaltadas = null;  // null = no highlight active, else an array of region keys
 
     function listaDe(c) { return datos.rutasCapas[c] || []; }
 
@@ -316,8 +332,9 @@
       var esSistema = !!capasSistemaSet[capa];
       var tintar = esMuscle || esSistema;
       tinte.style.opacity = tintar ? "1" : "0";
+      var hayResalte = esMuscle && !!(resaltadas && resaltadas.length);
       escena.classList.toggle("con-meta", (esMuscle && (datos.objetivo.length > 0 || datos.lesion.length > 0)) ||
-        (esSistema && !!HALO_CAPAS[capa]));
+        hayResalte || (esSistema && !!HALO_CAPAS[capa]));
       if (leyenda) leyenda.hidden = !esMuscle;
       if (objetivoCaption) objetivoCaption.hidden = !esMuscle;
       if (detalle) detalle.hidden = !esMuscle;
@@ -370,6 +387,10 @@
         });
         var objetivo = REGION.map(function (r) { return !!r && !!objetivoSet[r]; });
         var lesion = REGION.map(function (r) { return !!r && !!lesionSet[r]; });
+        var resalteSet = {};
+        if (resaltadas && resaltadas.length) resaltadas.forEach(function (rr) { resalteSet[rr] = true; });
+        var resalteActivo = resaltadas && resaltadas.length;
+        var resalte = REGION.map(function (r) { return !!r && resalteActivo && !!resalteSet[r]; });
         var W = L.w;
         var p, n = L.a.length, r, c, x, y, lum, s, g, e, IM;
         for (p = 0; p < n; p++) {
@@ -403,6 +424,14 @@
               d[p * 4 + 1] = Math.min(255, Math.round(226 * g));
               d[p * 4 + 2] = Math.min(255, Math.round(218 * g));
             }
+          }
+          /* BODY-HISTORIA-ENTRENO-CALENDARIO-1 ruling 3: a region NOT in the current highlight
+             dims (its own state colour kept, just darker) -- never touches a pixel outside any
+             region (r === 0), and only while a highlight is actually active. */
+          if (resalteActivo && r && !resalteSet[REGION[r]]) {
+            d[p * 4] = Math.round(d[p * 4] * RESALTE_DIM);
+            d[p * 4 + 1] = Math.round(d[p * 4 + 1] * RESALTE_DIM);
+            d[p * 4 + 2] = Math.round(d[p * 4 + 2] * RESALTE_DIM);
           }
           /* ruling 0b fix 1: alpha comes from the layer frame's own alpha channel, never a
              hard-coded 255 -- outside the figure's own silhouette the frame is transparent, and
@@ -440,6 +469,9 @@
             } else if (objetivo[r2]) {
               if (objetivo[L.a[j2 - R]] && objetivo[L.a[j2 + R]] && objetivo[L.a[j2 - R * W]] && objetivo[L.a[j2 + R * W]]) continue;
               dm[j2 * 4] = 34; dm[j2 * 4 + 1] = 40; dm[j2 * 4 + 2] = 52; dm[j2 * 4 + 3] = 235;
+            } else if (resalte[r2]) {
+              if (resalte[L.a[j2 - R]] && resalte[L.a[j2 + R]] && resalte[L.a[j2 - R * W]] && resalte[L.a[j2 + R * W]]) continue;
+              dm[j2 * 4] = RESALTE_BORDE[0]; dm[j2 * 4 + 1] = RESALTE_BORDE[1]; dm[j2 * 4 + 2] = RESALTE_BORDE[2]; dm[j2 * 4 + 3] = 235;
             }
           }
         }
@@ -783,6 +815,29 @@
       });
     }
 
+    /* BODY-HISTORIA-ENTRENO-CALENDARIO-1 ruling 3: the calendar's own highlight hook, reached
+       through window.Giro.resaltar/limpiar below -- stored on `track` itself so those module-level
+       functions can find this card's own closure without a second registry. Rotates to the view
+       where most of the chosen regions sit (front/back, LADO_MUSCULO) only when the figure is not
+       already close to that side; never rotates on limpiar. */
+    track.__giroResaltar = function (regiones) {
+      resaltadas = (regiones && regiones.length) ? regiones : null;
+      if (resaltadas && capa === CAPA_TINTADA) {
+        var cuentaEspalda = 0;
+        resaltadas.forEach(function (r) { if (LADO_MUSCULO[r] === "espalda") cuentaEspalda++; });
+        var ladoObjetivo = cuentaEspalda > resaltadas.length / 2 ? "espalda" : "frente";
+        var destino = VISTA_LADO[ladoObjetivo];
+        var dist = mod(destino - pos, N);
+        dist = Math.min(dist, N - dist);
+        if (dist > 2) ir(cercano(destino));
+      }
+      if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
+    };
+    track.__giroLimpiar = function () {
+      resaltadas = null;
+      if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
+    };
+
     precargar(capa).then(function () {
       mostrar(0);
       if (cargando) cargando.hidden = true;
@@ -797,7 +852,16 @@
     actualizarCaptionPeriodo();
   }
 
-  window.Giro = { iniciar: iniciar };
+  function resaltar(card, regiones) {
+    var track = card && card.querySelector(".cuerpo3d-track");
+    if (track && track.__giroResaltar) track.__giroResaltar(regiones);
+  }
+  function limpiar(card) {
+    var track = card && card.querySelector(".cuerpo3d-track");
+    if (track && track.__giroLimpiar) track.__giroLimpiar();
+  }
+
+  window.Giro = { iniciar: iniciar, resaltar: resaltar, limpiar: limpiar };
   // BODY-GIRO-SOLO-3D-2: self-init, replacing giro-interruptor.js's own click-triggered call --
   // every `.cuerpo-card` the page holds gets its spin wired as soon as this script runs; `iniciar`
   // itself already no-ops a card with no `.cuerpo3d-track` (Turnos' own separate brain card).

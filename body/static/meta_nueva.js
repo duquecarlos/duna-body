@@ -10,3 +10,24 @@ function bodyMetricChange(){
 }
 document.getElementById('metric-select') && document.getElementById('metric-select').addEventListener('change', bodyMetricChange);
 bodyMetricChange();
+
+/* BODY-HISTORIA-ENTRENO-CALENDARIO-1 ruling 4: a block-length preset fills `deadline` from TODAY's
+   own Monday (a milestone always starts today, body/rutas/metas.py's goal_new_create) plus N weeks
+   minus one day -- horizonte's own week rule, mirrored here since the deadline field must update
+   the instant the person taps, with no round trip. The field stays editable after. */
+function bodyLunesDe(d){
+  var wd = (d.getDay() + 6) % 7;
+  var r = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  r.setDate(r.getDate() - wd);
+  return r;
+}
+function bodyPad2(n){ return (n < 10 ? '0' : '') + n; }
+function bodyIso(d){ return d.getFullYear() + '-' + bodyPad2(d.getMonth() + 1) + '-' + bodyPad2(d.getDate()); }
+document.querySelectorAll('.bloque-preset-btn').forEach(function(b){
+  b.addEventListener('click', function(){
+    var inicio = bodyLunesDe(new Date());
+    var fin = new Date(inicio.getFullYear(), inicio.getMonth(), inicio.getDate() + (+b.dataset.semanas) * 7 - 1);
+    var input = document.querySelector('input[name="deadline"]');
+    if (input) input.value = bodyIso(fin);
+  });
+});
