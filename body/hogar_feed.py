@@ -14,6 +14,7 @@ import json
 from datetime import date, datetime, timedelta
 
 from . import comidas, db, fechas, nutriente_objetivo
+from .despertar import _with_offset
 
 
 class MetricDesconocida(Exception):
@@ -233,6 +234,44 @@ def _metas(conn, person_id: int, dia: date, defs: dict[str, dict]) -> list[dict]
     return out
 
 
+def _hora_despertar(dt: datetime, zona: str) -> str:
+    """To the minute, with the person's own UTC offset attached via zoneinfo (ruling 3) --
+    `despertar._with_offset`'s own convention, reused here rather than duplicated: it only ever
+    replaces `dt`'s own `tzinfo`, never converts the wall-clock, so it already does the right
+    thing whether `dt` is naive (attaches `zona`'s offset at that moment) or already carries one
+    (its wall-clock is kept, the offset is just renormalised through `zona`)."""
+    return _with_offset(dt.replace(second=0, microsecond=0).isoformat(), zona, "seconds")
+
+
+def _despertar(conn, person_id: int, dia: date, zona: str) -> dict:
+    """GET /api/hogar/manana's own `despertar` key (BODY-HOGAR-DESPERTAR-1, Hogar's own peer
+    request 4 Dec: the day's real wake time, local ISO 8601 with offset, null when unknown, plus
+    its source). Precedence (ruling 2, read from body/despertar_real.py's own module docstring --
+    "dozing after Garmin's own sleep end is proposed as SLEEP" -- and confirmed in
+    body/agente/herramientas.py's `_corregir_despertar`, whose own docstring says plainly "'sueno'
+    extends sleep to `hora`"): the person's own confirmed 'sueno' correction for `dia` -- the
+    corrected end of sleep -- wins when one exists, `fuente` its own `origen`.
+    `db.guardar_despertar_correccion`'s own ON CONFLICT upsert keeps exactly one row per
+    (person_id, day, tipo), so there is never more than one to pick a "latest" from. Otherwise
+    `sleep_session.end_local` for `dia` (Garmin files a sleep under its own wake day), `fuente`
+    'reloj'. A 'levantado' correction is the get-up time, never used here. At most two
+    statements, both scoped to `person_id` and bounded to `dia` -- never
+    `despertar_real.estimar()`, which reads intraday samples and is far too heavy for this
+    route."""
+    dia_iso = dia.isoformat()
+    sueno = db.despertar_correcciones(conn, person_id, dia_iso).get("sueno")
+    if sueno is not None:
+        dt = datetime.combine(dia, datetime.strptime(sueno["hora_local"], "%H:%M").time())
+        return {"hora": _hora_despertar(dt, zona), "fuente": sueno["origen"]}
+    row = conn.execute(
+        "SELECT end_local FROM sleep_session WHERE person_id = ? AND day = ?",
+        (person_id, dia_iso),
+    ).fetchone()
+    if row is None or row["end_local"] is None:
+        return {"hora": None, "fuente": None}
+    return {"hora": _hora_despertar(datetime.fromisoformat(row["end_local"]), zona), "fuente": "reloj"}
+
+
 def manana(conn, person_id: int, dia: date, ahora: datetime) -> dict:
     """GET /api/hogar/manana's own shape, Hogar's draft (C:/Duna/hogar/dev-protocol/contracts/
     body-v1.md), ruling 2: `dia`'s figures, plan and the active horizon's current week.
@@ -241,9 +280,12 @@ def manana(conn, person_id: int, dia: date, ahora: datetime) -> dict:
     decide which `comidas.faltan` moments have already passed when `dia` is today.
     BODY-HOGAR-METAS-INGESTA-1 adds `metas`. BODY-HOGAR-PLAN-RANGO-1 adds `plan_bloque` -- `plan`
     itself is unchanged. BODY-HOGAR-PESAJE-HOY-1 adds `pesaje_hoy`, a yes/no for Hogar's draft
-    contract body-pesaje-v1, so Hogar can show a weigh-in line without reading the value."""
+    contract body-pesaje-v1, so Hogar can show a weigh-in line without reading the value.
+    BODY-HOGAR-DESPERTAR-1 adds `despertar`, the day's stored wake time and its source, for
+    Hogar's house snapshot (contract body-v1)."""
     defs = _metric_defs(conn)
     horizonte = _horizonte_actual(conn, person_id, dia)
+    zona = db.person(conn, person_id)["timezone"]
     return {
         "dia": dia.isoformat(),
         "figuras": _figuras(conn, person_id, dia, defs),
@@ -254,6 +296,7 @@ def manana(conn, person_id: int, dia: date, ahora: datetime) -> dict:
         "comidas": _comidas(conn, person_id, dia, ahora),
         "metas": _metas(conn, person_id, dia, defs),
         "pesaje_hoy": _registrado_en_dia(conn, person_id, PESAJE_METRICA, dia),
+        "despertar": _despertar(conn, person_id, dia, zona),
     }
 
 
