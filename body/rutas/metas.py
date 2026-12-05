@@ -792,7 +792,7 @@ def goal_new_form(request: Request, person_id: int = Depends(identity.current_pe
     return comun._render("goal_new.html", t=t, tab="goals", metrics=_goal_new_metrics(conn, t, defs, person_id, today),
                    areas=AREAS, directions=DIRECTIONS, has_household=bool(hh and len(hh.member_ids) > 1),
                    turnos=db.trabaja_turnos_si(conn, person_id), practica_prefill=practica_prefill,
-                   values=_goal_new_values(seed), errors={})
+                   values=_goal_new_values(seed), errors={}, bloque_semanas_preset=horizonte.BLOQUE_SEMANAS_PRESET)
 
 
 @router.post("/goals/new")
@@ -839,7 +839,7 @@ async def goal_new_create(request: Request, person_id: int = Depends(identity.cu
             "goal_new.html", t=t, tab="goals", metrics=_goal_new_metrics(conn, t, defs, person_id, today),
             areas=AREAS, directions=DIRECTIONS, has_household=bool(hh and len(hh.member_ids) > 1),
             turnos=db.trabaja_turnos_si(conn, person_id), practica_prefill=None,
-            values=_goal_new_values(f), errors=errors)
+            values=_goal_new_values(f), errors=errors, bloque_semanas_preset=horizonte.BLOQUE_SEMANAS_PRESET)
         resp.status_code = 400
         return resp
 

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% from "_cuerpo_vista.html" import cuerpo_vista with context %}
+{% block title %}{{ t('calendario.titulo') }} · {{ t('app.name') }}{% endblock %}
+{% block main %}
+<div class="top"><div><h1>{{ t('calendario.titulo') }}</h1></div></div>
+
+{{ cuerpo_vista(t, cuerpo, 'hoy-figura hoy-figura-compacta') }}
+
+<div class="seg mb-12">
+  {% for x in (7, 30, 90) %}
+  <a class="btn{% if dias == x %} on{% endif %}" href="/entreno/calendario?m={{ mes_iso }}&dias={{ x }}"
+     {% if dias == x %}aria-current="page"{% endif %}>{{ t('trends.r.' + x|string) }}</a>
+  {% endfor %}
+</div>
+
+<div class="top mt-0">
+  <a class="taplink" href="/entreno/calendario?m={{ mes_prev }}&dias={{ dias }}" aria-label="{{ t('calendario.mes_anterior') }}">‹</a>
+  <div><h2>{{ mes_label }}</h2>{% if conteo_linea %}<p class="sub mt-0">{{ conteo_linea }}</p>{% endif %}</div>
+  <a class="taplink" href="/entreno/calendario?m={{ mes_next }}&dias={{ dias }}" aria-label="{{ t('calendario.mes_siguiente') }}">›</a>
+</div>
+
+<div class="legend mb-6">
+  <span><i class="c-body"></i>{{ t('calendario.leyenda.fuerza') }}</span>
+  <span><i class="c-info"></i>{{ t('calendario.leyenda.cardio') }}</span>
+  <span><i class="leg-planeada"></i>{{ t('calendario.leyenda.planeada') }}</span>
+  <span><i class="c-night"></i>{{ t('calendario.leyenda.turno_noche') }}</span>
+</div>
+
+{% if sin_datos %}
+<div class="card empty">{{ t('calendario.sin_sesiones') }}</div>
+{% else %}
+<div class="cal-semana" aria-hidden="true">
+  {% for l in dias_letra %}<span>{{ l }}</span>{% endfor %}
+</div>
+<div class="cal-grid" role="group" aria-label="{{ mes_label }}">
+  {% for d in celdas %}
+  <button type="button" class="cal-d{% if not d.en_mes %} fuera{% endif %}{% if d.noche %} cal-noche{% endif %}"
+          data-day="{{ d.day }}" data-regiones="{{ d.regiones_union|join(',') }}"
+          aria-pressed="false" aria-label="{{ d.aria }}">
+    <span class="cal-d-num">{{ d.num }}</span>
+    {% if d.entradas %}
+    <span class="cifras">
+      {% for it in d.entradas %}
+      <span class="cal-sesion">
+        {% for dot in it.dots %}<i class="cal-dot{% if it.planeada %} planeada{% endif %}{% if it.familia == 'fuerza' %} fam-fuerza{% elif it.familia == 'cardio' %} fam-cardio{% endif %}" data-estado="{{ dot.estado }}"></i>{% endfor %}
+      </span>
+      {% endfor %}
+    </span>
+    {% endif %}
+  </button>
+  {% endfor %}
+</div>
+{% endif %}
+
+<div class="card cal-panel" id="cal-panel" aria-live="polite" hidden></div>
+
+<script type="application/json" id="cal-colores">{{ colores | tojson }}</script>
+<script src="{{ static_url('entreno_calendario.js') }}" defer></script>
+{% endblock %}

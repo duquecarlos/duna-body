@@ -342,6 +342,16 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     placement changes by `grid-column`, never CSS `order`, so a screen reader gets the same order the eye does.
     From an 880px content width the figure is the centre AND the widest of the three columns (sides 240-320px).*
 
+37. **A calendar item's own part carries that part's own state colour, and selecting it lights the part on the
+    main figure** (hub rule calendar-part-colour, posted 30 Nov; BODY-HISTORIA-ENTRENO-CALENDARIO-1, Carlos,
+    28/30 Nov, relayed by the desk: "4/8/12-week plan blocks, a calendar of sessions... Body mock build as
+    drawn and also connected with the 3d avatar and its colours"). *The training calendar's own month grid
+    shows each done or planned session's muscles as small dots in their current `giro.COLORES` state (the
+    same 7/30/90 scale and the same period control the figure itself uses, never a second one); a no-data
+    muscle draws as a muted dashed outline, never a new colour. Tapping a day opens its numbers in place and
+    lights exactly those muscles on the figure, dimming the rest, so the calendar and the body are always
+    reading the same state.*
+
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
 light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

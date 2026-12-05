@@ -214,6 +214,16 @@ client = TestClient(web.app, follow_redirects=False)
 # entry keeps carrying no comida_id key at all, same as tests/test_agente_leer_dia.py already
 # asserts). Measured 80 statements on this file's own fixture (both always run, finding nothing),
 # still under the ceiling of 81 -- unchanged.
+# BODY-HISTORIA-ENTRENO-CALENDARIO-1: /entreno/calendario and /entreno/calendario/dia/{day},
+# new with this slice. Measured on this file's own fixture (demo._seed(dias=30), the default
+# 30-day window, this month's own grid): /entreno/calendario measured 36 statements (one each for
+# activity/workout_set/plan/shift over the padded grid, three musculo.compute/compute_ventana
+# calls plus one construir_sistemas_texto read for the figure's own overlay -- "nervios" rides
+# along so the shared template's own system blobs are never an empty-dict leak, the same choice
+# body/rutas/turnos.py already made -- the rest the page's own nav/turnos/person reads),
+# ceil(36 * 1.3) = 47. /entreno/calendario/dia/{day} measured 12 (one activity read plus one
+# exercise_sets read per session that day, one plan-note read, one planned-sessions read),
+# ceil(12 * 1.3) = 16.
 _CEILINGS = {
     "/": 208,
     # BODY-AGENTE-USO-ADMIN-1: the admin plane's own GET, bearer-guarded outside the person session
@@ -260,6 +270,8 @@ _CEILINGS = {
     # with and without this slice's own code, ceiling unchanged. BODY-ENTRENO-VINCULO-2: raised to
     # 30 -- see the comment above this table for why.
     "/day/{day}/entreno/{source_id}": 156,
+    "/entreno/calendario": 47,
+    "/entreno/calendario/dia/{day}": 16,
     "/experiments/{experiment_id}": 27,
     "/garmin": 9,
     "/garmin/estado-vivo": 6,  # BODY-SYNC-VIVO-2: measured 4 (local mode's early 404, same path as

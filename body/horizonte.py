@@ -37,6 +37,11 @@ TIPOS_CARDIO = frozenset({
 FAMILIAS_CARDIO = frozenset({"basketball", "soccer"})
 MIN_CARDIO_S = 20 * 60  # a session shorter than this does not count toward sesiones_cardio
 
+# BODY-HISTORIA-ENTRENO-CALENDARIO-1 ruling 4: the three block-length presets goal_new.html offers
+# next to the deadline field -- each FILLS that field (start Monday + N weeks - 1 day, fechas.
+# lunes_de's own week rule), the field staying editable; no schema change, this names no table.
+BLOQUE_SEMANAS_PRESET: tuple[int, ...] = (4, 8, 12)
+
 SENTIDOS_CUENTA = ("al_menos", "como_maximo")
 SENTIDOS_HORA = ("antes_de", "despues_de")
 

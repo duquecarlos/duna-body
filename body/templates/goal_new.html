@@ -72,6 +72,13 @@
     <input type="date" name="deadline" class="field" required aria-label="{{ t('goals.field_deadline_metric') }}"
            value="{{ values.deadline }}"
            {% if errors.deadline %}aria-invalid="true" aria-describedby="deadline-error"{% endif %}>
+    {% if bloque_semanas_preset %}
+    <div class="seg mt-8 milestone-only">
+      {% for n in bloque_semanas_preset %}
+      <button type="button" class="btn bloque-preset-btn" data-semanas="{{ n }}">{{ t('goals.bloque_preset_semanas', n=n) }}</button>
+      {% endfor %}
+    </div>
+    {% endif %}
   </div>
 
   <fieldset class="milestone-only">

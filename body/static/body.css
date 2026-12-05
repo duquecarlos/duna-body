@@ -750,3 +750,29 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .cuerpo3d-ver-detalle{display:inline-flex;align-items:center;min-height:32px;margin-top:6px;padding:0 10px;
   border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);font:inherit;
   font-size:13px;cursor:pointer}
+
+/* BODY-HISTORIA-ENTRENO-CALENDARIO-1: the training calendar's own month grid and day panel.
+   `.cal-dot` colours come from JS (entreno_calendario.js, the SAME data-attribute-then-JS pattern
+   giro.js's own legend already uses for a state colour -- never a literal rgb() in server markup);
+   `.leg-planeada` and `.cal-noche` reuse existing tokens (--muted, --night), no new colour. */
+.cal-semana{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:11px;
+  color:var(--muted);margin-bottom:4px}
+.cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.cal-d{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;
+  justify-content:flex-start;gap:3px;min-height:52px;width:100%;padding:4px 2px;border-radius:7px;
+  border:1px solid var(--line);background:var(--card);cursor:pointer;font-family:inherit}
+.cal-d:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.cal-d.fuera{opacity:.35}
+.cal-d.on{border-color:var(--ink);border-width:2px}
+.cal-d.cal-noche{box-shadow:inset 0 -3px 0 0 var(--night)}
+.cal-d-num{font-size:12.5px;font-weight:600}
+.cal-d .cifras{display:flex;flex-wrap:wrap;gap:3px;justify-content:center}
+.cal-sesion{display:inline-flex;gap:1px}
+.cal-dot{width:7px;height:7px;border-radius:50%;background:var(--muted);border:1.5px solid transparent;
+  box-sizing:border-box}
+.cal-dot.sin-color{background:transparent;border-style:dashed;border-color:var(--muted)}
+.cal-dot.planeada{border-style:dashed}
+.cal-dot.fam-fuerza{border-color:var(--body)}
+.cal-dot.fam-cardio{border-color:var(--info)}
+.leg-planeada{background:transparent;border:1.5px dashed var(--muted)}
+.cal-panel{margin-top:10px}

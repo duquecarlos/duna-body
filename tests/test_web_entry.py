@@ -98,6 +98,8 @@ class RouteSetTest(unittest.TestCase):
         ("/day/{day}/despertar/deshacer", ("POST",)),  # BODY-DESPERTAR-REAL-7
         ("/day/{day}/despertar/propuestas/{propuesta_id}/aplicar", ("POST",)),  # BODY-DESPERTAR-REAL-7
         ("/day/{day}/despertar/propuestas/{propuesta_id}/descartar", ("POST",)),  # BODY-DESPERTAR-REAL-7
+        ("/entreno/calendario", ("GET",)),  # BODY-HISTORIA-ENTRENO-CALENDARIO-1
+        ("/entreno/calendario/dia/{day}", ("GET",)),  # BODY-HISTORIA-ENTRENO-CALENDARIO-1
         ("/experiments/{experiment_id}", ("GET",)),
         ("/experiments/{experiment_id}/close", ("POST",)),
         ("/experiments/{experiment_id}/day", ("POST",)),
