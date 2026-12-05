@@ -42092,3 +42092,112 @@ left checked out. No product byte, no customer-facing string, no schema changed 
 BODY-GATE-RAPIDO-1 already carried; test tooling only.
 
 Merge sha: `a682b789a958cd8ffa08f13b3b5fb8b0bcb09449`.
+
+## BODY-HOGAR-DESPERTAR-1
+
+Hogar's home brain answers Carlos's in-app chat with a house snapshot, read from `GET /api/hogar/manana`
+(contract body-v1). On 4 Dec it gave the PLANNED wake routine's time as his wake time, because the feed
+carried no wake time at all -- Hogar reads only the sleep figures. Hogar asked Body (peer message, 4 Dec)
+for the day's real wake time, local ISO 8601 with offset, null when unknown, plus its source, so it can
+copy the field name verbatim into its own `contracts/body-v1.md`. This slice adds exactly that one key to
+`hogar_feed.manana()` (tier 2, `ORCH-CARLOS-DELEGATES-TIER-1-1`: an additive key on an existing device-key
+route, read-only, the same `hogar:leer` scope and owner scope the route already carries).
+
+**The key, verbatim, for Hogar to copy:** `despertar`, always an object: `{"hora": <str | null>, "fuente":
+<"reloj" | "persona" | "asistente" | null>}`. `hora` is the moment sleep ended on `dia` (wake, not get-up),
+local wall-clock ISO 8601 WITH the person's own UTC offset, to the minute (`YYYY-MM-DDTHH:MM:00-05:00`).
+Both members null together when unknown.
+
+**Precedence, read from the code (ruling 2), not guessed:** `body/despertar_real.py`'s own module
+docstring says "dozing after Garmin's own sleep end is proposed as SLEEP", and
+`body/agente/herramientas.py`'s `_corregir_despertar` says plainly "'sueno' extends sleep to `hora`" --
+so a confirmed `despertar_correccion` row of `tipo = 'sueno'` for `dia` IS the person's own confirmed
+corrected end of sleep, and it wins when one exists, `fuente` its own `origen` ('persona' | 'asistente').
+Otherwise `sleep_session.end_local` for `dia` (Garmin files a sleep under its own wake day), `fuente`
+'reloj'. A `'levantado'` correction is the get-up time (`_corregir_despertar`'s own docstring: "'levantado'
+names the actual get-up time") and is never used here -- tested directly
+(`test_levantado_correction_alone_never_changes_hora`). On "the latest row wins" (the spec's own wording):
+`db.guardar_despertar_correccion`'s own `ON CONFLICT(person_id, day, tipo) DO UPDATE` keeps exactly ONE row
+per (person_id, day, tipo) -- there is structurally never more than one to pick a "latest" from, so this
+ruling holds trivially by the schema's own UNIQUE constraint, confirmed by
+`test_two_corrections_the_latest_wins` (two sequential `guardar_despertar_correccion` calls for the same
+tipo, the second's own values are what the key reports).
+
+**Deviation from the spec's own guess (worth recording):** ruling 3 named `body/despertar_real.py`'s
+`_sin_offset`, `body/intradia_horario.py` and `body/horizonte.py` as where an existing offset-handling
+helper might live. Measured: `_sin_offset` (imported from `body/experimentos.py`) does the OPPOSITE --
+it STRIPS an offset to a naive datetime -- and neither `intradia_horario.py` nor `horizonte.py` has any
+offset-attaching helper at all (`grep -n "offset|ZoneInfo"` on both: no matches in the latter, no attach
+helper in the former). The actual existing helper that attaches a person's own UTC offset via `zoneinfo`
+is `body/despertar.py`'s own `_with_offset` (written for `python -m body.despertar`'s wake-time file for
+Personal's desk) -- reused here (a new `_hora_despertar` wrapper in `hogar_feed.py` zeroes the seconds
+first, so the output always carries an explicit `:00`), rather than writing a second one, per the ruling's
+own intent ("reuse rather than writing a second one").
+
+**A fact the spec did not carry, found while building:** `despertar_correccion.hora_local` is stored as
+bare `"HH:MM"` (`hora_dt.strftime("%H:%M")`, `body/agente/herramientas.py`'s `_corregir_despertar`, and
+`body/demo.py`'s own seed writers) -- never a full ISO datetime, never an offset. `_despertar` combines it
+with `dia` (`datetime.combine`) before attaching the offset, the same way `body/rutas/hoy.py`'s own
+`_despertar_dia_ctx` already does when it renders a correction's own line.
+
+**Cost (ruling 6), measured on `tests/test_rendimiento.py`'s own fixture (`demo._seed(dias=30)`, the real
+device-key path, the sweep's own picked day -- which carries a 'levantado'-only correction, so this is the
+costlier branch: no 'sueno' row, both the `despertar_correccion` read and the `sleep_session` read run):
+**28 statements before this slice, 31 after** -- the shared `person`/timezone read (1) plus the
+`despertar` key's own two reads (`db.despertar_correcciones` always; `sleep_session` only when no 'sueno'
+correction exists for `dia`), confirming ruling 4's "at most two statements" for the key itself.
+`/api/hogar/manana`'s real-path ceiling in `tests/test_rendimiento.py`'s `_CEILINGS_REAL_PATH` raised from
+37 to **ceil(31 * 1.3) = 41**. `despertar_real.estimar()` is never called from this route -- it reads
+intraday heart-rate/stress samples and is far too heavy for a feed read (ruling 4's own "never
+`despertar_real.estimar()`").
+
+**Tests**, `tests/test_hogar_feed.py`'s new `DespertarTest` (invented data only): watch end only -> `hora`
+with offset, `fuente` 'reloj'; a confirmed 'sueno' correction wins over the watch, `fuente` its own origen;
+two sequential corrections for the same tipo -> the second (latest) wins; a 'levantado' correction alone
+never changes `hora`; no sleep row -> both null; a sleep filed under another day never leaks into `dia`; a
+naive stored time gets the person's own offset, proven under two different person timezones
+(`America/Bogota` -05:00 and `Europe/Madrid` +01:00 on the same test date, no DST edge either way); two
+people never mix; the route's own JSON carries `despertar` as an object with exactly `{hora, fuente}`. The
+one pre-existing test that enumerated every `manana()` key verbatim
+(`test_four_old_keys_unchanged_with_turnos_present`) is updated to include `despertar` -- the only change
+to an existing assertion; every other existing case in the file stayed untouched and green.
+
+**Gate**, chunked per this file's own protocol: `.venv/Scripts/python.exe -c "import unittest;print(unittest
+.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"` == **6914** (6904 before this
+slice's own +10 `DespertarTest` methods). Ran `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo
+k/9` for k = 1..9, each its own foreground call:
+
+| grupo | esperado=corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 349 | 661.17s |
+| 2/9 | 704 | 140.63s |
+| 3/9 | 763 | 148.76s |
+| 4/9 (holds `test_garmin_host`) | 905 | 252.84s |
+| 5/9 (holds `test_hogar_feed`) | 708 | 122.14s |
+| 6/9 | 849 | 176.58s |
+| 7/9 | 1049 | 205.17s |
+| 8/9 | 718 | 148.15s |
+| 9/9 (holds `test_rendimiento`) | 869 | 190.60s |
+
+Sum of the nine groups' `corridas`: 349+704+763+905+708+849+1049+718+869 = **6914**, reconciled exactly
+against the discover count above. Every group: `esperado=corridas`, every module green, no descuadre.
+Group 1 (holding `test_demo`) ran past the 600s foreground cap as expected, was moved to the background by
+the harness and was waited on (polled its own output file), never killed.
+
+**A known worktree bug fired mid-gate** (`BODY-VIVO-TEST-ARBOL-1`, not yet on `main`): after group 3's run,
+`git branch --show-current` printed empty and `git rev-parse HEAD` was `main`'s own tip
+(`cb5d995405735a296ecbd26c8fd92c47399c21dc`), not this branch's commit -- the worktree had been detached
+onto `main` by the suite. `git status --porcelain` was empty (nothing uncommitted was ever at risk; this
+slice's own work was already committed). Recovered with `git switch feat/body-hogar-despertar-1`; no
+checkout-HEAD or redo was needed since there was nothing uncommitted to lose. Checked
+`git branch --show-current` after every subsequent group; it stayed correct for groups 4-9.
+
+This is a lane-2 worktree slice (`ORCH-WORKTREE-LANES-1`): no merge is performed here. The commit above
+sits on `feat/body-hogar-despertar-1`, cut from `main`'s tip `cb5d995405735a296ecbd26c8fd92c47399c21dc`,
+for an `-M` slice to merge.
+
+No health figure, password, token or secret is named anywhere in this entry, the commit, or the tests --
+every fixture date, time and timezone is invented demo data (`tests/_isolate.py` first, as this file's
+whole header requires).
+
+Commit: `d4175781f424a68516c4dd060207537d0a321f4c`.
