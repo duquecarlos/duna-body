@@ -302,7 +302,12 @@ class TrendsWeightCeilingTest(unittest.TestCase):
     # (every capa_con_imagenes URL, every view) regardless of r -- "7" was the only range close
     # enough to its own ceiling to cross it. Measured 36991, ceil(36991 * 1.1) rounded up to the
     # nearest 100.
-    CEILINGS = {"7": 40700, "30": 83300, "90": 201600, "all": 34800}
+    # BODY-MUSCULO-DETALLE-1-M: the figure's own always-rendered <dialog> (ruling 4, shared by
+    # every screen that renders the figure, Trends included) pushed "all" from a measured
+    # 34907-ish to a re-measured 35139 bytes, over its old ceiling of 34800 -- raised to
+    # ceil(35139 * 1.1) = 38700, rounded up to the nearest 100. "7" (37689), "30" (82313) and "90"
+    # (189897) stay unchanged, still comfortably under their own ceilings.
+    CEILINGS = {"7": 40700, "30": 83300, "90": 201600, "all": 38700}
 
     def setUp(self):
         self.conn = _conn(self)

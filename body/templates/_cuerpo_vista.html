@@ -72,6 +72,16 @@
     <p class="cuerpo-caption giro-periodo-caption" aria-hidden="true"></p>
     <p class="cuerpo-caption cuerpo3d-detalle" aria-live="polite">{{ t('cuerpo.detalle3d.inicial') }}</p>
     {% if cuerpo.giro.objetivo %}<p class="cuerpo-caption giro-objetivo-caption">{{ t('cuerpo.giro.objetivo') }}</p>{% endif %}
+    {# BODY-MUSCULO-DETALLE-1 ruling 4: the centred pop-up a tapped muscle's "Ver detalle" control
+       opens -- always rendered, empty until giro.js fetches and injects the fragment
+       (body/templates/_musculo_detalle.html). Native <dialog>: Escape and focus-trap are the
+       browser's own showModal() behaviour, never reimplemented here. #}
+    <dialog class="musculo-dialog" aria-label="{{ t('musculo.detalle.aria') }}">
+      <button type="button" class="asis-icon-btn musculo-dialog-cerrar" aria-label="{{ t('musculo.detalle.cerrar') }}">
+        <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div class="musculo-dialog-cuerpo" aria-live="polite"></div>
+    </dialog>
   </div>
   {# Six flat blobs, never one nested object -- tests/test_estados_vacios.py's own leak sweep
      flags a bare "{{" "}}" "{}" "[]" literal anywhere in rendered HTML. `estados` always carries
@@ -118,6 +128,9 @@
      giro.js fills them in at every angle a continuous drag or an arrow-key step can reach, which
      no fixed per-frame array could cover. #}
   <script type="application/json" class="cuerpo3d-angulo-texto">{{ t('cuerpo.giro.vista.angulo') | tojson }}</script>
+  {# BODY-MUSCULO-DETALLE-1 ruling 5: the keyboard control's own label, a fixed non-empty string
+     (never bare "" / "[]" / "{}" -- test_estados_vacios.py's leak sweep). #}
+  <script type="application/json" class="cuerpo3d-ver-detalle-texto">{{ t('cuerpo.detalle3d.ver_detalle') | tojson }}</script>
   <script src="{{ static_url('giro.js') }}" defer></script>
   {% endif %}
   <p class="cuerpo-caption">{{ cuerpo.caption }}</p>

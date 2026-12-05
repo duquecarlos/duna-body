@@ -1,0 +1,39 @@
+<!-- BODY-MUSCULO-DETALLE-1: the muscle detail pop-up's own fragment -- fetched by body/static/
+     giro.js and injected into the always-rendered <dialog> in _cuerpo_vista.html. Plain HTML, no
+     base.html extends: this is never opened as a page of its own. -->
+<div class="musculo-detalle">
+  <div class="musculo-detalle-head">
+    <h1>{{ nombre }}</h1>
+    <span class="musculo-chip{% if not color %} musculo-chip-sin{% endif %}"
+          data-rgb="{{ color|join(',') if color else '' }}"><i class="musculo-chip-dot"></i>{{ estado_texto }}</span>
+  </div>
+  <p>{{ frase }}</p>
+
+  <h3>{{ t('musculo.detalle.historia_titulo') }}</h3>
+  {% if historia_svg %}
+  {{ historia_svg | safe }}
+  {% else %}
+  <p class="muted">{{ t('musculo.detalle.historia_vacia') }}</p>
+  {% endif %}
+
+  <h3>{{ t('musculo.detalle.ejercicios_titulo') }}</h3>
+  {% if ejercicios %}
+  <ul>
+    {% for e in ejercicios %}
+    <li>{{ t('musculo.ejercicio.' + e.clave) }} —
+      {% if e.ultima_vez_texto %}{{ t('musculo.detalle.ultima_vez', fecha=e.ultima_vez_texto) }}{% else %}{{ t('musculo.detalle.nunca') }}{% endif %}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="muted">{{ t('musculo.detalle.ejercicios_vacio') }}</p>
+  {% endif %}
+
+  <h3>{{ t('musculo.detalle.estiramientos_titulo') }}</h3>
+  <ul>
+    {% for clave in estiramientos %}
+    <li>{{ t('musculo.estiramiento.' + clave) }}</li>
+    {% endfor %}
+  </ul>
+
+  <p class="musculo-detalle-sugerencia">{{ sugerencia_texto }}</p>
+</div>

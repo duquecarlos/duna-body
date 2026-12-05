@@ -67,6 +67,8 @@ ROUTE_TOOL = {
     "/comida/productos/agregar": None,  # adds one draft line and redirects back, not a data screen
     "/comida/despensa/enviar": None,  # BODY-DESPENSA-ENVIO-1: a manual backlog page the person ticks by hand,
                                        # never something the assistant reads or triggers
+    "/cuerpo/musculo/{region}": None,  # BODY-MUSCULO-DETALLE-1: the figure's own tap-opened fragment,
+                                        # not a tool, the same shape as "/garmin/estado-vivo"
 }
 
 WRITER_NAMES = {

@@ -158,5 +158,24 @@ class ObjetivoRegionesTest(unittest.TestCase):
         self.assertEqual(anatomia.objetivo_regiones(["hombro"]), ["hombros"])
 
 
+class EstiramientosTest(unittest.TestCase):
+    """BODY-MUSCULO-DETALLE-1 ruling 2, version "estiramientos-v1": every one of REGIONES' 19
+    muscle keys has at least one stretch, 1-3 each, plain stable keys."""
+
+    def test_every_muscle_region_has_at_least_one_stretch(self):
+        for clave in REGIONES_CLAVES:
+            self.assertIn(clave, anatomia.ESTIRAMIENTOS, clave)
+            self.assertGreaterEqual(len(anatomia.ESTIRAMIENTOS[clave]), 1, clave)
+            self.assertLessEqual(len(anatomia.ESTIRAMIENTOS[clave]), 3, clave)
+
+    def test_no_region_key_outside_regiones(self):
+        for clave in anatomia.ESTIRAMIENTOS:
+            self.assertIn(clave, REGIONES_CLAVES, clave)
+
+    def test_every_key_is_unique_within_its_own_region(self):
+        for clave, estiramientos in anatomia.ESTIRAMIENTOS.items():
+            self.assertEqual(len(estiramientos), len(set(estiramientos)), clave)
+
+
 if __name__ == "__main__":
     unittest.main()
