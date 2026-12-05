@@ -201,5 +201,56 @@ class WidthAndAccessibilityTest(unittest.TestCase):
         self.assertIn("min-height:44px", block)
 
 
+# ---- 7. Body's own footer line (BODY-ENTRADA-LEMA-1 -- login-duna-v1 Amendment 1) ---------------
+
+class BodyTaglineTest(unittest.TestCase):
+    """The business default («El sistema operativo de tu negocio.» / «The operating system of
+    your business.») never reaches a Body page: the footer slot carries Body's own line, in both
+    languages, with no exclamation mark and no emoji."""
+
+    _BUSINESS_DEFAULT = {
+        "es": "El sistema operativo de tu negocio.",
+        "en": "The operating system of your business.",
+    }
+
+    @staticmethod
+    def _pie_text(html: str) -> str:
+        m = re.search(r'<p class="entrada-pie">(.*?)</p>', html, re.DOTALL)
+        assert m is not None, "no <p class=\"entrada-pie\"> in the rendered page"
+        return m.group(1)
+
+    def _assert_body_tagline(self, html: str, lang: str):
+        pie = self._pie_text(html)
+        self.assertNotIn(self._BUSINESS_DEFAULT[lang], pie)
+        self.assertNotIn("!", pie)
+        self.assertNotIn("¡", pie)
+        self.assertTrue(all(ord(ch) < 0x1F000 for ch in pie), f"emoji in tagline: {pie!r}")
+
+    def test_sin_acceso_carries_body_tagline_both_languages(self):
+        for lang in ("es", "en"):
+            t = T(lang)
+            html = comun.env.get_template("sin_acceso.html").render(
+                t=t, titulo=t("sin_acceso.title"), nombre=t("app.name"),
+                switcher_url="https://example.test/switch", logout_url="https://example.test/out")
+            self._assert_body_tagline(html, lang)
+
+    def test_acceso_rechazado_carries_body_tagline_both_languages(self):
+        for lang in ("es", "en"):
+            t = T(lang)
+            html = comun.env.get_template("acceso_rechazado.html").render(
+                t=t, titulo=t("acceso_rechazado.title"), nombre=t("app.name"))
+            self._assert_body_tagline(html, lang)
+
+    def test_cuenta_down_page_carries_body_tagline_both_languages(self):
+        for lang in ("es", "en"):
+            t = T(lang)
+            html = sesion._CUENTA_DOWN_TEMPLATE.render(t=t, titulo=t("app.name"), nombre="")
+            self._assert_body_tagline(html, lang)
+
+    def test_cuenta_down_page_default_lang_also_carries_body_tagline(self):
+        html = sesion._cuenta_down_page().body.decode()
+        self._assert_body_tagline(html, "es")
+
+
 if __name__ == "__main__":
     unittest.main()
