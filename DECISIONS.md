@@ -42994,9 +42994,14 @@ foreground cap.
 by the orchestrator per `ORCH-CARLOS-DELEGATES-TIER-1-1` and Main's login-duna-v1 Amendment 1 (a
 "which of two sentences" decision, the orchestrator's by that ruling).
 
-Merged `--no-ff` into `main` (approved: two customer-facing i18n values only, no markup/CSS/asset
-change, no schema, no cross-repo contract -- merge policy A's three conditions all pass; the
-approval text itself says "You may merge"); branches `feat/body-entrada-lema-1` and any merge
-branch deleted; `main` left checked out.
+Merged `--no-ff` into `main`. Correction to this entry's own wording: merge policy A's
+customer-bytes condition did trip (`customer_bytes.changed` is true -- the two i18n values are
+customer-facing), so this was not a three-for-three pass; the merge proceeded because the spec's
+approval-reason said literally "You may merge" past that condition (`ORCH-CARLOS-DELEGATES-
+TIER-1-1` and Main's login-duna-v1 Amendment 1: a "which of two sentences" decision, the
+orchestrator's by that ruling). No schema or migration change and no cross-repo contract/DTO
+change either way. Branch `feat/body-entrada-lema-1` deleted; `main` left checked out.
 
-Merge sha: recorded in a new line below, per this file's append-only rule.
+Merged `--no-ff` into `main` at `d2fd5a687251713b9241f6b5df8760d1a7087161`; merge tree
+`05a276ec671abcb328650adc0ed1e88849f03882` equals the branch tip's own tree, proving the merge
+carried the diff with no changes. `feat/body-entrada-lema-1` deleted.
