@@ -43506,3 +43506,7 @@ string, route or data change; reversible. You may merge."
 Merged `--no-ff` into `main`; `feat/body-asistente-movil-1` deleted; `main` left checked out.
 
 Merge sha: recorded in a new line below, per this file's append-only rule.
+
+Merged `--no-ff` into `main` at `f916e79a32f3ef4157b487ca6f2033712f78c92f`; merge tree
+`ac3752b7fb3a8253d200468a02613079adcc9e75` equals the branch tip's own tree, proving the merge
+carried the diff with no changes. `feat/body-asistente-movil-1` deleted.
