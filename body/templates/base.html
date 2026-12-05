@@ -211,7 +211,7 @@
   <form id="asis-form" class="asis-form">
     <div class="asis-fila">
       <input type="file" id="asis-adjuntar-input" class="hidden" accept="image/*" multiple>
-      <button type="button" id="asis-adjuntar" class="asis-icon-btn asis-adjuntar asis-foco asis-toque"
+      <button type="button" id="asis-adjuntar" class="asis-adjuntar asis-foco asis-toque"
               aria-label="{{ t('asistente.adjuntar_imagen') }}">
         {{ asis_icon.icono_camera(18) }}
       </button>
@@ -219,11 +219,11 @@
                 placeholder="{{ t('asistente.placeholder') }}"></textarea>
       <span class="asis-cronometro" id="asis-cronometro" hidden></span>
       {% if voz_configurada() %}
-      <button type="button" id="asis-voz" class="asis-icon-btn asis-voz asis-foco asis-toque" aria-label="{{ t('asistente.voz.dictar') }}">
+      <button type="button" id="asis-voz" class="asis-voz asis-foco asis-toque" aria-label="{{ t('asistente.voz.dictar') }}">
         {{ asis_icon.icono_mic(20) }}
       </button>
       {% endif %}
-      <button type="submit" class="asis-icon-btn asis-enviar asis-foco asis-toque" aria-label="{{ t('asistente.enviar') }}" aria-disabled="true">
+      <button type="submit" class="asis-enviar asis-foco asis-toque" aria-label="{{ t('asistente.enviar') }}" aria-disabled="true">
         <span aria-hidden="true">↑</span>
       </button>
     </div>

@@ -2,7 +2,7 @@
    hand-written JS, no build step. Talks to POST /asistente/preguntar and reads its text/event-stream
    body with a ReadableStream reader (not EventSource -- it cannot POST). The model's answer is never
    written as raw markup: every answer is built as DOM nodes via textContent, and this file never
-   assigns innerHTML or calls eval (tests/test_asistente_panel.py's AssistantJsSafetyTest). */
+   assigns raw HTML to an element or calls eval (tests/test_asistente_panel.py's AssistantJsSafetyTest). */
 (function () {
   "use strict";
 
@@ -1012,7 +1012,7 @@
   // ---- voice in (BODY-AGENTE-VOZ-1): record, stop, transcribe server-side, land in #asis-input
   // for the person to edit -- NEVER sent on its own. The mic glyph is Pedidos' own path (ruling
   // 12); recording swaps to the square glyph by toggling which SVG carries `hidden`, never by
-  // writing innerHTML. ----------------------------------------------------------------------------
+  // writing raw HTML. ------------------------------------------------------------------------------
   var MAX_GRABACION_MS = 2 * 60 * 1000;
   var grabando = false;
   var mediaRecorder = null;
