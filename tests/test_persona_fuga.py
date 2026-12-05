@@ -513,6 +513,7 @@ EXPECTED_GET_PATHS = sorted([
     "/comida/productos", "/comida/productos/agregar",  # BODY-COMIDA-PRODUCTO-1 ruling 4
     "/comida/despensa/enviar",  # BODY-DESPENSA-ENVIO-1 ruling 7
     "/cuerpo/musculo/{region}",  # BODY-MUSCULO-DETALLE-1: the figure's own tap-opened fragment
+    "/entreno/calendario", "/entreno/calendario/dia/{day}",  # BODY-HISTORIA-ENTRENO-CALENDARIO-1
 ])
 
 # Routes that need no identity-scoped id substitution and are safe to call plainly.
@@ -523,6 +524,7 @@ PLAIN_GET_ROUTES = [
     "/sw.js", "/login", "/login/cuenta/start", "/login/cuenta/callback",
     "/trends", "/shifts", "/shifts/como", "/shifts/patron",
     "/comida/productos", "/comida/despensa/enviar",
+    "/entreno/calendario",
 ]
 
 READ_TOOLS = ["leer_hoy", "leer_dia", "leer_como_calculo", "leer_tendencias", "leer_historia",
@@ -582,6 +584,10 @@ class _BaseFugaTest(unittest.TestCase):
             r = client.get(f"/day/{day}")
             n += 1
             self.assertEqual(r.status_code, 200, f"{viewer_tag} GET /day/{day}")
+            texts.append(r.text)
+            r = client.get(f"/entreno/calendario/dia/{day}")
+            n += 1
+            self.assertEqual(r.status_code, 200, f"{viewer_tag} GET /entreno/calendario/dia/{day}")
             texts.append(r.text)
 
         # BODY-MUSCULO-DETALLE-1: `region` is a fixed muscle key, not a person-owned id (every

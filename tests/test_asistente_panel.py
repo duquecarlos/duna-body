@@ -24,6 +24,8 @@ from body.rutas import asistente, comun
 _NO_BASE_PAGE = {
     "/sw.js", "/healthz", "/login", "/login/cuenta/start", "/login/cuenta/callback",
     "/privacidad/consentimiento", "/privacidad/exportar", "/api/vida/semana",
+    "/entreno/calendario/dia/{day}",  # BODY-HISTORIA-ENTRENO-CALENDARIO-1: a fragment swapped into
+                                       # a page that already carries the assistant
 }
 
 _PROVIDER_ENV_VARS = ("BODY_AGENTE_PROVEEDOR", "BODY_AGENTE_MODELO", "BODY_AGENTE_ANTHROPIC_API_KEY",

@@ -43594,3 +43594,259 @@ Merge sha: recorded in a new line below, per this file's append-only rule.
 Merged `--no-ff` into `main` at `f605598eb44f33cbe01993140a46acca51e8c2cd`; merge tree
 `e1dbc6c7a2e4dd733f332076adbb4fbd3440b085` equals the branch tip's own tree, proving the merge
 carried the diff with no changes. `feat/body-hoy-avatar-centro-2` deleted.
+
+## BODY-HISTORIA-ENTRENO-CALENDARIO-1 -- the training calendar, connected to the 3D avatar (2026-12-05)
+
+Carlos, 28 Nov (surface, DECISIONS.md ~3297-3301): "4/8/12-week plan blocks, a calendar of sessions
+with their numbers, weekly volume per muscle against the block target..." Carlos, 30 Nov, relayed by
+the desk, on the calendar mock: "Body mock build as drawn and also connected with the 3d avatar and
+its colours." Hub rule `calendar-part-colour` (posted 30 Nov): "A calendar or list item that is about
+a part of something carries that part's own state colour, and selecting it highlights the part on the
+main figure or map. One colour scale everywhere, the same period control."
+
+Lane 2 (worktree), branch `feat/body-historia-entreno-calendario-1`, cut from `main` at
+`805aee9cc31ab3e72a92b2339d4b7f53052ee209`. Does NOT merge -- an -M slice in lane 1 merges it.
+
+**THE DRAWING.** `research/entreno-bloque-mock/mock.html`/`mock.css`/`mock.js` (dev-protocol) sit
+outside this lane's one allowed working directory (`C:\Duna\body\.lanes\body-app-2`) and could not
+be read by the Read tool or by `cat` -- both refused with "allowed working directories for this
+session" errors, a sandbox boundary, not a missing grant. Built from the spec's own prose description
+of screen 2 instead (the count line, ‹ › month arrows, Monday-first grid, the four-item legend, the
+day panel's figures), translated into body.css's existing tokens rather than copying `.cal-d`/
+`.cifras` byte for byte from an unreadable file.
+
+**`body/entreno_calendario.py`** (new, pure): `mes(conn, person_id, anio, mes_n, dias_ventana, *,
+hoy=None)` and `dia(conn, person_id, day)`. Deviation from the spec's literal signature: both take an
+explicit `hoy` (default `date.today()`) rather than reading the clock -- this module has no
+`comun._today_local` (a web-layer helper needing the person's timezone), and "never today specially"
+is the codebase's own rule for a pure data module; the route passes the person's own local today.
+Bounded reads for `mes()`: one statement each for `activity`, `workout_set` (over the month's own
+activity ids, `musculo.series_por_dia`'s own pattern), `plan` and `shift`, plus ONE
+`musculo.compute_ventana` call for the whole month's region states -- never per day, never per
+session. A done `plan` row (status='done', `ejercicios_json` not null) is folded into the day's own
+"done" sessions only when that day carries no watch/manual activity at all (ruling 2's "linked once,
+never twice" -- there is no column linking a specific plan row to a specific activity row, so this is
+a day-level match, not a session-level one; recorded as a judgement call, not a literal reading).
+Night flag: the `shift` table's own `kind = 'night'`, first row per day wins -- the same resolution
+rule `body/contexto_dia.py`'s private `_dia_kind_por_dia` already uses, inlined here since that
+helper is not exported for reuse outside its own module.
+
+**The route** (`body/rutas/entreno_calendario.py`): `GET /entreno/calendario?m=YYYY-MM&dias=7|30|90`
+(default: this local month, 30) and `GET /entreno/calendario/dia/{day}` for the day panel. **Day-panel
+choice, as measured, not guessed: a fragment route**, not a pre-rendered-and-hidden page -- the full
+month page (42 cells, the avatar's own JSON blobs) already measures 28,010 bytes on a 90-day demo
+fixture; pre-rendering every day's own panel on top of that was rejected without even measuring
+further. The fragment itself is built as a plain, `html.escape`d Python string (`_panel_dia_html`),
+never a Jinja macro reached across `{% extends %}` via `.module` -- this codebase's own templates
+only ever call a sibling top-level macro from WITHIN the same file's own block (`history.html`'s
+`month_row`), never from outside through `tmpl.module`, so the untested path was avoided rather than
+risked. `_cuerpo_ctx` restricts `capas_ids` to `["giro", "nervios"]` (not `["giro"]` alone): a
+muscle-only `capas_ids` left `comun.giro_ctx_base`'s own system blobs (`rutas_mascaras_sistema`,
+`sistemas_nivel`/`lectura`) at their all-empty fallback `{}` -- a literal `{}` leak
+`tests/test_estados_vacios.py`'s own sweep catches -- so "nervios" rides along exactly the way
+`body/rutas/turnos.py` already carries it, for the same reason, and `construir_sistemas_texto` is
+called for real.
+
+**`body/static/giro.js`**: `Giro.resaltar(card, regiones)` / `Giro.limpiar(card)`, stored per-card on
+`track.__giroResaltar`/`__giroLimpiar` (module-level `resaltar`/`limpiar` look the track up through
+`card.querySelector(".cuerpo3d-track")`). `resaltar` dims every muscle pixel outside the chosen set by
+a fixed `RESALTE_DIM` (0.35) factor (state colour kept, just darker) and outlines the chosen ones on
+the meta canvas with the SAME navy (`[34, 40, 52]`) the `objetivo` outline already uses -- no new
+colour. It rotates to front/back (`LADO_MUSCULO`, mirroring `anatomia.REGIONES`' own front/back split)
+only when the figure is not already within 2 frames of that side; `limpiar` never rotates. The
+existing `con-meta` toggle's own literal substring
+`(esMuscle && (datos.objetivo.length > 0 || datos.lesion.length > 0))`, which
+`tests/test_giro.py::LesionOutlineTest.test_outline_canvas_shown_when_only_lesion_is_present` pins
+byte for byte, is kept intact as its own sub-expression; the new highlight condition is OR'd in
+separately (`hayResalte`), found only after that test went red and was read, not guessed in advance.
+
+**4/8/12-week presets** (`body/horizonte.py`'s `BLOQUE_SEMANAS_PRESET = (4, 8, 12)`, wired through
+`body/rutas/metas.py` into both `goal_new_form` and `goal_new_create`'s render calls): three buttons
+in `goal_new.html`'s milestone-only deadline card, filled client-side by
+`body/static/meta_nueva.js`'s `bodyPresetSemanas` (today's own Monday + N weeks - 1 day, no round
+trip) -- the deadline field stays editable after. `tests/test_entreno_calendario.py`'s own
+`BloqueSemanasPresetTest` pins the Python-side arithmetic (including a December-to-February
+crossing) and statically checks the JS carries the same formula and the template carries the buttons
+-- the JS itself is never executed by this suite, the same limitation `tests/test_giro.py` already
+lives with for `giro.js`.
+
+**Demo** (`body/demo.py`): ruling 6 asked for a month with strength, cardio, planned sessions and
+night shifts in the demo. Measured directly (`entreno_calendario.mes()` against
+`demo._seed(dias=90, today=2026-12-05)`'s own output) rather than assumed: the CURRENT month already
+carries 3 strength sessions, 2 cardio, 3 planned and 2 night-shift days, from machinery already in
+`demo.py` before this slice (`_day_activity`'s own 30%-per-day draw across ~30 days of the month, the
+`_CYCLE` shift rotation's own "night" entry, `_seed_plan_hoy`'s accepted session and
+`_seed_plan_horizonte`'s two plan rows). **No change made to `body/demo.py`** -- ruling 6 was already
+satisfied, and perturbing `_seed`'s own RNG draw order for no behavioural gain would only have cost
+`tests/test_demo.py`'s pinned checksums for nothing.
+
+**Links**: `/history`'s training card ("Ver el calendario de entrenamiento ›") and `goal.html`'s own
+`.bloque-semanas` area (same link text), both one line under the existing block's own legend.
+
+**i18n**: `calendario.*` (18 keys), `history.training_calendar_link`, `goals.plan.calendario_link`,
+`goals.bloque_preset_semanas`, es and en, appended at the end of both catalogues.
+`calendario.figura_caption`'s first draft ("...en el color de su estado") tripped
+`tests/test_registro_tu.py`'s third-person sweep (`su` addressed to the reader, not in that file's
+own allow-list, which this slice does not touch) -- reworded to avoid the word entirely rather than
+add an entry there.
+
+**docs/DESIGN.md**: rule 37, the hub rule as a design rule, placed after rule 36 and before "## Look".
+
+**tests/test_entreno_calendario.py** (new, 30 tests): grid padding (Monday-first, a multiple of 7,
+padding days carry no sessions); done-vs-planned-vs-linked (an activity plus a same-day done plan row
+counts once; a done plan row with no activity is its own card; proposed/accepted rows are planned;
+skipped rows never appear); the night flag; regions from a strength session's sets and from a planned
+session's `ejercicios_json`, each matching one month-wide `musculo.compute_ventana` read; counts
+scoped to in-month days only; the day panel's duration/sets/volume/avg-hr/honest training-effect gap
+and its `nota_sesion`; the route (200, another person's session never leaks, no write, the honest
+empty-month state); month-arrow rollover across a year boundary; the block presets; and static checks
+on `giro.js`'s highlight hook (mirroring `tests/test_giro.py`'s own convention of pinning client
+script behaviour as source text, never by running it).
+
+**Census updates** (both measured, not guessed): `tests/test_rendimiento.py` -- `/entreno/calendario`
+measured 36 statements (one each for the four bulk reads, three `musculo.compute`/`compute_ventana`
+calls, one `construir_sistemas_texto` read, the rest nav/turnos/person), ceiling `ceil(36 * 1.3) =
+47`; `/entreno/calendario/dia/{day}` measured 12, ceiling `ceil(12 * 1.3) = 16`; both well under
+`_MAX_CONNECTIONS = 2`. `tests/test_web_entry.py`'s `RouteSetTest.BEFORE` gained both paths.
+`tests/test_get_sin_escritura.py` and `tests/test_estados_vacios[_hosted].py` needed NO edits at all
+once the fragment route's own parameter was named `{day}` (not `{dia_iso}`) -- every one of those
+sweeps already substitutes a real value for any `{day}` placeholder from each fixture's own `ids`/
+`days` list, the same way `/day/{day}` and `/how/{day}` already work; naming it `{dia_iso}` first
+produced a `KeyError`/404 in three separate files before this was read and fixed by renaming the
+parameter, not by editing any of those three files.
+
+**Route-list guards deliberately NOT in `touches` -- left RED, named here exactly for the lane-1 -M
+slice to apply (the whole gate ran to completion regardless; these are the only three failures across
+all 7,017 tests, all three outside this slice's own `touches`):**
+
+1. `tests/test_persona_fuga.py` -- `EXPECTED_GET_PATHS` (the `sorted([...])` list literal, ~line 496)
+   needs `"/entreno/calendario", "/entreno/calendario/dia/{day}",` added anywhere in the list (it is
+   re-sorted at module load, so position inside the literal does not matter). `PLAIN_GET_ROUTES`
+   (~line 517) needs `"/entreno/calendario"` added (it takes no identity-scoped id, the same shape as
+   `/history`/`/trends`). `_sweep_routes_as` (~line 575-583, the `for day in (DAYS[-1], DAYS[-2]):`
+   loop that already calls `/how/{day}` and `/day/{day}`) needs one more call added inside that same
+   loop:
+   ```python
+   r = client.get(f"/entreno/calendario/dia/{day}")
+   n += 1
+   self.assertEqual(r.status_code, 200, f"{viewer_tag} GET /entreno/calendario/dia/{day}")
+   texts.append(r.text)
+   ```
+   `day` is not a person-owned id (every person's calendar reads the same calendar date), so there is
+   no cross-person 404 to check -- the same reasoning this file's own comment already gives for
+   `/cuerpo/musculo/{region}`.
+2. `tests/test_agente_registro.py` -- `ROUTE_TOOL` (~line 23) needs two entries, both `None` (the
+   same shape as `"/cuerpo/musculo/{region}": None` at ~line 70 -- a UI-only fragment over data the
+   assistant already reads through `leer_historia`/`leer_dia`/`leer_entreno`, not a tool of its own):
+   `"/entreno/calendario": None` and `"/entreno/calendario/dia/{day}": None`.
+3. `tests/test_asistente_panel.py` -- found only by running the whole gate, not named in this slice's
+   spec. `_NO_BASE_PAGE` (~line 24-27) needs `"/entreno/calendario/dia/{day}"` added: the fragment
+   legitimately carries no assistant button (it is swapped into a page that already has one), the
+   same reason `/sw.js`/`/healthz`/the sign-in routes are already in that set. (`/cuerpo/musculo/
+   {region}`'s own fragment escapes this same sweep only by accident -- its `{region}` param is never
+   substituted by this file's own generic `_fill`, so it 404s with a non-HTML body and is skipped by
+   the content-type check at line 100, never by a deliberate exemption. Naming the new route's own
+   param `{day}` -- needed for the THREE census files above -- means it IS substituted here and so
+   IS reached, legitimately failing a real check this file never had to make before.)
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on this slice's final tree (branch tip
+`2514841367214aa9c913e7a77e5b29f565a14812`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7017**. All nine groups run, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | red (outside this slice's touches) |
+|---|---|---|---|
+| 1/9 (holds `test_demo`, 477.09s alone) | 386 | 477.13s | `test_agente_registro` |
+| 2/9 | 675 | 247.00s | `test_persona_fuga` |
+| 3/9 | 779 | 201.21s | -- |
+| 4/9 (holds `test_garmin_host`) | 994 | 270.14s | -- (`test_asistente_panel` fixed before this run) |
+| 5/9 | 714 | 223.89s | -- (`test_registro_tu` fixed before this run) |
+| 6/9 | 841 | 255.04s | -- |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1036 | 265.94s | -- |
+| 8/9 | 719 | 191.96s | -- |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_giro`) | 873 | 207.70s | -- |
+
+Sum of the nine groups' `corridas`: 386+675+779+994+714+841+1036+719+873 = **7017**, reconciled
+exactly against the discover count above. No group overran the 600s foreground cap. Three red
+entries, all three route-list/tool-mapping census guards outside this slice's own `touches` (named
+exactly, above); the `test_asistente_panel` and `test_registro_tu` failures that this slice's own
+code first tripped were read and fixed (the `<h1>` fragment heading and the caption's wording) before
+this final run, so neither appears red here.
+
+**Customer bytes.** None -- every byte a signed-in person reads (the calendar screen, its day panel,
+the two new links, the three preset buttons) is new UI for an approved screen
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`'s own approval-reason: "one new read-only GET route and template
+over rows Body already stores... block-length presets that only fill the existing deadline field,
+es/en strings"), not a change to an existing customer-facing string. No schema or migration change.
+No cross-repo contract or DTO change. Merge policy A's three conditions all pass on the actual diff.
+
+Does NOT merge (lane 2). Committed on `feat/body-historia-entreno-calendario-1`:
+`2249b64808e43b7d207901796958238d160d6092` (the slice), `f9ae357da731349e8ac3d76e6ef95f0cadbf15c3`
+(the `<h1>` fix), `2514841367214aa9c913e7a77e5b29f565a14812` (the wording fix). Stops COMPLETE; an
+-M slice in lane 1 merges it and applies the three guard entries named above.
+
+### BODY-HISTORIA-ENTRENO-CALENDARIO-1-M -- landed (2026-12-05)
+
+Lane-1 merge of the above. `merge/body-historia-entreno-calendario-1` cut from `main` at
+`8f66631b64fe1c2213acef2595e3ab7aa47d75f3` (merge-base with the feature branch:
+`805aee9cc31ab3e72a92b2339d4b7f53052ee209`, main's own tip since the cut carrying
+BODY-ASISTENTE-ASPECTO-LOTES-1-M, BODY-HOY-AVATAR-CENTRO-1-M, BODY-ASISTENTE-MOVIL-1 and
+BODY-HOY-AVATAR-CENTRO-2-M). `git merge --no-ff feat/body-historia-entreno-calendario-1` conflicted
+on DECISIONS.md only (both appended blocks kept, main's first, every line exactly as written -- the
+merge-base diff shows only added lines). Every other shared-registry file in `touches`
+(body/i18n/en.json, body/i18n/es.json, body/static/body.css, docs/DESIGN.md, tests/test_rendimiento.py,
+tests/test_web_entry.py) auto-merged with no conflict; checked directly: both sides' i18n keys present
+(`calendario.*`, `history.training_calendar_link`, `goals.plan.calendario_link`,
+`goals.bloque_preset_semanas` alongside main's own additions), both JSON files still parse, body.css
+carries both the calendar's `.cal-d`/`.cal-dot` rules and main's own `.hoy-top`/`--hoy-panel-*` rules
+(the assistant panel's own z-index rules live in `body/static/asistente.css`, outside this merge's
+`touches` and untouched by it), docs/DESIGN.md carries rule 37 (`calendar-part-colour`) with no
+renumbering collision.
+
+**Link text check.** `history.training_calendar_link` / `goals.plan.calendario_link` in both es.json
+and en.json read "... ›" -- U+203A (SINGLE RIGHT-POINTING ANGLE QUOTATION MARK), a real character, not
+U+FFFD or mojibake. Matches the codebase's own existing "Ver X ›"/"See X ›" convention for
+open/view-style links (`sync.connect_watch`, `checkin_hoy.ver_sesion`, `calendario.panel.abrir`,
+`trends.chart_open_day`), as distinct from the "... →" (U+2192) convention used for "see more"-style
+links elsewhere (`today.see_day`, `trends.history_link`). No fix needed.
+
+**The three guard fixes**, one commit (`35fe73b7365d6e4a0cf967a88fecfd8b374452de`) on top of the merge
+commit, exactly as the branch's own ledger entry named them:
+1. `tests/test_persona_fuga.py`: `"/entreno/calendario", "/entreno/calendario/dia/{day}",` added to
+   `EXPECTED_GET_PATHS`; `"/entreno/calendario"` added to `PLAIN_GET_ROUTES`; inside the existing
+   per-day loop (`for day in (DAYS[-1], DAYS[-2]):`), a GET of `/entreno/calendario/dia/{day}` added
+   right after the existing `/day/{day}` call, same shape (`n += 1`, 200 assertion, `texts.append`).
+2. `tests/test_agente_registro.py`: `ROUTE_TOOL` gained `"/entreno/calendario": None` and
+   `"/entreno/calendario/dia/{day}": None`, same shape as `"/cuerpo/musculo/{region}": None`.
+3. `tests/test_asistente_panel.py`: `_NO_BASE_PAGE` gained `"/entreno/calendario/dia/{day}"`.
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on this merge branch's final tree
+(after the guard-fix commit). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7091**. All nine groups run, each its own foreground call:
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`, 419.98s alone) | 512 | 420.00s |
+| 2/9 (holds `test_persona_fuga`) | 716 | 148.10s |
+| 3/9 (holds `test_agente_registro`) | 780 | 157.08s |
+| 4/9 (holds `test_garmin_host`) | 861 | 256.14s |
+| 5/9 (holds `test_entreno_calendario`) | 742 | 200.69s |
+| 6/9 (holds `test_i18n_paridad`) | 850 | 268.08s |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1034 | 242.85s |
+| 8/9 (holds `test_asistente_panel`) | 715 | 200.25s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_giro`) | 881 | 229.15s |
+
+Sum of the nine groups' `corridas`: 512+716+780+861+742+850+1034+715+881 = **7091**, reconciled
+exactly against the discover count above. No group overran the 600s foreground cap. All nine groups
+green, including the three modules the guard-fix commit touched. Total wall-clock across the nine
+foreground calls: 2122.34s.
+
+**Customer bytes.** None by this -M slice's own diff -- the guard-fix commit touches only test
+census lists, and the merge itself carries forward the lane-2 branch's own "no customer bytes" claim
+for the calendar screen unchanged (re-affirmed above after the merge: no schema or migration change,
+no cross-repo contract or DTO change; the new screen is itself new UI for an approved surface, not a
+change to an existing customer-facing string). Merge policy A's three conditions pass.
+
+Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only rule.
