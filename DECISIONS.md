@@ -42928,3 +42928,75 @@ Merged `--no-ff` into `main` at `c3a30e9fc36dd2c84d27fdc8eabbdbdd92386619`; merg
 `d5aede991241370df67277407517c73f6ce1fb2d` equals the branch tip's own tree, proving the merge
 carried the diff with no changes. `feat/body-musculo-detalle-1` and `merge/body-musculo-detalle-1`
 deleted.
+
+## BODY-ENTRADA-LEMA-1 -- Body's own footer line in the pre-sign-in shell (2026-12-05)
+
+BODY-ENTRADA-DUNA-1 (live since `1ff1b36`) copied Tienda's footer line byte for byte into Body's
+pre-sign-in shell: `entrada.tagline` = "El sistema operativo de tu negocio." / "The operating
+system of your business." -- a business sentence, in a personal health app. Main ruled on 5 Dec
+2026 (`C:\Duna\dev-protocol\contracts\login-duna-v1.md`, Amendment 1, reversible): the footer is a
+per-product slot. A business product keeps the shared default; a personal product (Body, Lugares,
+Hogar, Finanzas Personal) sets its own one-line tagline in the same slot, same size and tone,
+through its own i18n, in every language it ships -- short, no exclamation marks, no emoji.
+
+Changed only `entrada.tagline`'s value, in both `body/i18n/es.json` and `body/i18n/en.json` (key
+and position unchanged):
+- es: "Entiende cómo responde tu cuerpo, día a día."
+- en: "Understand how your body responds, day by day."
+
+Wording: Body's whole point (`CLAUDE.md`'s opening section) is reading how the body responds --
+to shifts, training and recovery -- over days, from Garmin's own metrics. The line says exactly
+that, in the same plain, factual register as the rest of the shell, with no claim this app cannot
+back (no "optimise", no "track everything") and no borrowed business language.
+
+Nothing else in the shell changed: `entrada_duna.html` keeps the same element and class
+(`<p class="entrada-pie">{{ t('entrada.tagline') }}</p>`), no markup, no CSS, no asset touched.
+
+`docs/DESIGN.md`'s pre-sign-in-shell paragraph now says the footer is a per-product slot (Main's
+Amendment 1) and names Body's own reasoning, so a later slice does not copy the business line back
+in by habit.
+
+`tests/test_entrada_duna.py` gained one new class, `BodyTaglineTest` (4 tests): for both languages,
+the rendered `sin_acceso.html`, `acceso_rechazado.html` and the Cuenta-down page's
+`<p class="entrada-pie">` never carries the business default, and has no `!`, `¡` or emoji (no
+code point >= U+1F000). All other tests in the module (17) stayed untouched and green.
+
+No health figure, password, token or secret in this entry, the commit, or the tests. No network
+reached.
+
+Targeted run before the full gate: `.venv/Scripts/python.exe -m unittest tests.test_entrada_duna`
+-- 21 tests, green (17 pre-existing + 4 new).
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on this slice's final tree. Discover
+count: `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover
+('tests', top_level_dir='.').countTestCases())"` == **6987** (6983 on the prior ledger entry's
+tree + 4 new tests in this slice). All nine groups green, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 457 | 518.43s |
+| 2/9 | 668 | 192.09s |
+| 3/9 | 819 | 185.70s |
+| 4/9 (holds `test_garmin_host`) | 845 | 244.70s |
+| 5/9 (holds `test_hogar_feed`) | 677 | 181.63s |
+| 6/9 (holds `test_mock_r2_hoy`) | 857 | 232.00s |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1049 | 255.32s |
+| 8/9 (holds `test_entrada_duna`) | 784 | 285.05s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_i18n_paridad`) | 831 | 216.72s |
+
+Sum of the nine groups' `corridas`: 457+668+819+845+677+857+1049+784+831 = **6987**, reconciled
+exactly against the discover count above. Every group: every module green, no descuadre. Total
+wall-clock across the nine foreground calls: **2311.64s** (~38.5 min); no group overran the 600s
+foreground cap.
+
+**Customer bytes.** True -- the two i18n values (`entrada.tagline`, es and en), the wording chosen
+by the orchestrator per `ORCH-CARLOS-DELEGATES-TIER-1-1` and Main's login-duna-v1 Amendment 1 (a
+"which of two sentences" decision, the orchestrator's by that ruling).
+
+Merged `--no-ff` into `main` (approved: two customer-facing i18n values only, no markup/CSS/asset
+change, no schema, no cross-repo contract -- merge policy A's three conditions all pass; the
+approval text itself says "You may merge"); branches `feat/body-entrada-lema-1` and any merge
+branch deleted; `main` left checked out.
+
+Merge sha: recorded in a new line below, per this file's append-only rule.
