@@ -47,20 +47,23 @@ def _seed_demo(case: unittest.TestCase, name: str, idioma: str = "es", today: da
 
 
 class BoardOrderTest(unittest.TestCase):
-    """Ruling 1 (BODY-MOCK-R2-HOY-1), order REPLACED by BODY-HOY-ESCRITORIO-1 ruling 2: score hero
-    (synced time inline), The day ahead, THEN the body view, inline "Tell Body" row, Body noticed,
-    tiles, eating window, Night week ahead -- in that order, on a person whose own data makes every
-    optional section present (the demo person). BODY-MOCK-R2-HOY-1's own figure-first order put
-    `cuerpo-vista` before the score hero; on the phone the figure filled the screen at full size and
-    showed nothing useful on its own (Carlos's own words, relayed through the desk), so ruling 2
-    moved it after the day's own data instead -- from 768px the two sit side by side in `.hoy-top`,
-    and on the phone the figure still comes third in plain DOM order, never first."""
+    """Ruling 1 (BODY-MOCK-R2-HOY-1), order replaced by BODY-HOY-ESCRITORIO-1 ruling 2, replaced
+    again by BODY-HOY-AVATAR-CENTRO-1 ruling 2 (Carlos 2 Dec, relayed by the desk: "on Today the
+    avatar is centred as the main thing"): the body view THEN score hero (synced time inline), The
+    day ahead, inline "Tell Body" row, Body noticed, tiles, eating window, Night week ahead -- in
+    that order, on a person whose own data makes every optional section present (the demo person).
+    BODY-HOY-ESCRITORIO-1's own order put `cuerpo-vista` after the day's own data, reasoning the
+    figure filled the screen at full size and showed nothing useful on its own; since
+    BODY-GIRO-IMAGENES-1 it carries the painted muscle state, so Carlos's later words move it back
+    to first -- moved in this test: the "cuerpo-vista" mark, from after "El día por delante"/"The
+    day ahead" to before "card est"/"Body actualizó"/"Body updated", first in plain DOM order on
+    the phone, never third."""
 
     def test_order_es(self):
         _seed_demo(self, "orden_es.db", "es")
         page = TestClient(web.app, follow_redirects=False).get("/").text
-        marks = ['class="card est"', "Body actualizó", "El día por delante",
-                 "cuerpo-vista", 'class="tellbody', "Body lo notó",
+        marks = ["cuerpo-vista", 'class="card est hoy-listo"', "Body actualizó", "El día por delante",
+                 'class="tellbody', "Body lo notó",
                  'class="grid2', "Ventana de comida", "Semana nocturna por delante"]
         positions = [page.index(m) for m in marks]
         self.assertEqual(positions, sorted(positions), f"board order broken: {marks}")
@@ -68,19 +71,19 @@ class BoardOrderTest(unittest.TestCase):
     def test_order_en(self):
         _seed_demo(self, "orden_en.db", "en")
         page = TestClient(web.app, follow_redirects=False).get("/").text
-        marks = ['class="card est"', "Body updated", "The day ahead",
-                 "cuerpo-vista", 'class="tellbody', "Body noticed",
+        marks = ["cuerpo-vista", 'class="card est hoy-listo"', "Body updated", "The day ahead",
+                 'class="tellbody', "Body noticed",
                  'class="grid2', "Eating window", "Night week ahead"]
         positions = [page.index(m) for m in marks]
         self.assertEqual(positions, sorted(positions), f"board order broken: {marks}")
 
     def test_synced_time_is_inside_score_hero_not_a_separate_meta_block(self):
         """The old top `.meta` block is gone -- the synced line now lives inside the score hero
-        `<a class="card est">`, after the reading paragraph."""
+        `<a class="card est hoy-listo">`, after the reading paragraph."""
         _seed_demo(self, "orden_meta.db", "es")
         page = TestClient(web.app, follow_redirects=False).get("/").text
         self.assertNotIn('<div class="meta">', page)
-        hero_start = page.index('class="card est"')
+        hero_start = page.index('class="card est hoy-listo"')
         hero_end = page.index("</a>", hero_start)
         self.assertIn("Body actualizó", page[hero_start:hero_end])
 

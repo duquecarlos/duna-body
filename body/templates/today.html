@@ -59,9 +59,10 @@
 </div>
 {% endif %}
 
+<div class="hoy-top-caja">
 <div class="hoy-top">
-<div class="hoy-top-left">
-<a class="card est" href="/how/{{ day }}">
+{{ cuerpo_vista(t, cuerpo, 'hoy-figura') }}
+<a class="card est hoy-listo" href="/how/{{ day }}">
   <div class="q">{{ t('today.ready_q') }}</div>
   {% if r.score is not none %}
   <div class="row items-end">
@@ -109,7 +110,7 @@
 {% endif %}
 
 {% if vence %}
-<div class="card">
+<div class="card hoy-vence">
   <div class="q">{{ vence.titulo }}</div>
   <ul class="plan mt-6">
   {% for l in vence.lineas %}
@@ -123,9 +124,9 @@
 </div>
 {% endif %}
 
-{% if primeros_pasos %}{{ primeros_pasos_card(t, primeros_pasos) }}{% endif %}
+{% if primeros_pasos %}<div class="hoy-primeros-pasos">{{ primeros_pasos_card(t, primeros_pasos) }}</div>{% endif %}
 
-<div class="card">
+<div class="card hoy-dia">
   <div class="q">{{ t('today.plan_title') }}</div>
   {% if dia_por_delante %}
   <ul class="plan mt-6">
@@ -182,7 +183,7 @@
 </div>
 
 {% if plan_semana %}
-<div class="card">
+<div class="card hoy-plan-semana">
   <div class="q">{{ t('today.plan_semana.titulo') }}</div>
   <ul class="plan mt-6">
   {% for b in plan_semana.bloques %}
@@ -205,8 +206,6 @@
 </div>
 {% endif %}
 </div>
-
-{{ cuerpo_vista(t, cuerpo, 'hoy-figura') }}
 </div>
 
 <div class="hoy-abajo">
