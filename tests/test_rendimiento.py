@@ -238,6 +238,10 @@ _CEILINGS = {
     "/api/hogar/turnos": 3,
     "/api/vida/semana": 3,
     "/asistente/conversacion/{conversacion_id}": 17,
+    # BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 12: measured 11/9/15, ceil(measured * 1.3) = 15/12/20.
+    "/asistente/cuota": 15,
+    "/asistente/conversaciones": 12,
+    "/asistente/conversaciones/{conversacion_id}": 20,
     # BODY-AGENTE-ADJUNTOS-1: comun._ctx's own person lookup plus the message row SELECT --
     # measured 9, ceil(9 * 1.3) = 12.
     "/asistente/adjunto/{mensaje_id}/{n}": 12,
