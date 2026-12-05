@@ -21,15 +21,15 @@ from . import comun
 router = APIRouter()
 
 _CUENTA_DOWN_TEMPLATE = comun.env.from_string(
-    '{% extends "base.html" %}{% block main %}'
-    '<div class="top"><div><h1>{{ t("app.name") }}</h1></div></div>'
-    '<div class="card"><p class="read">{{ t("cuenta.down") }}</p></div>'
+    '{% extends "entrada_duna.html" %}{% block contenido %}'
+    '<p class="read">{{ t("cuenta.down") }}</p>'
     "{% endblock %}"
 )
 
 
 def _cuenta_down_page() -> HTMLResponse:
-    return HTMLResponse(_CUENTA_DOWN_TEMPLATE.render(t=T(DEFAULT_LANG), tab=None))
+    t = T(DEFAULT_LANG)
+    return HTMLResponse(_CUENTA_DOWN_TEMPLATE.render(t=t, titulo=t("app.name"), nombre=""))
 
 
 @router.get("/login")
@@ -63,7 +63,9 @@ def login_callback(request: Request):
             result = cuenta.handle_callback(conn, request.cookies.get(cuenta.FLUJO_COOKIE),
                                             dict(request.query_params), pick_lang(request.headers.get("accept-language")))
         except cuenta.FlowRefused:
-            return HTMLResponse(comun.env.get_template("acceso_rechazado.html").render(t=T(DEFAULT_LANG)),
+            t = T(DEFAULT_LANG)
+            return HTMLResponse(comun.env.get_template("acceso_rechazado.html").render(
+                                t=t, titulo=t("acceso_rechazado.title"), nombre=t("app.name")),
                                 status_code=400)
         except cuenta.CuentaUnavailable:
             return _cuenta_down_page()
@@ -71,7 +73,8 @@ def login_callback(request: Request):
             return RedirectResponse(f"/login?return_to={quote(result.return_to or '/', safe='')}",
                                     status_code=303)
         if result.kind == "sin_acceso":
-            return comun._render("sin_acceso.html", t=T(DEFAULT_LANG),
+            t = T(DEFAULT_LANG)
+            return comun._render("sin_acceso.html", t=t, titulo=t("sin_acceso.title"), nombre=t("app.name"),
                            switcher_url=cuenta.SWITCHER_URL, logout_url=cuenta.logout_url(None))
         resp = RedirectResponse(result.return_to or "/", status_code=303)
         cuenta.set_session_cookie(resp, result.session_token)

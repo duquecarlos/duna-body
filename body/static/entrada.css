@@ -1,0 +1,87 @@
+/* BODY-ENTRADA-DUNA-1: Duna's shared pre-sign-in door (login-duna-v1), translated byte-for-byte
+   from Tienda's PreAuthShell.tsx + DuneLines.tsx (tienda-de352073) and the admin tokens block
+   (app/globals.css L1430-1560). Loaded only by body/templates/entrada_duna.html -- body.css stays
+   untouched, and Body's own look starts after sign-in (docs/DESIGN.md). */
+
+/* Space Grotesk, self-hosted -- same two-subset pattern as Hanken Grotesk above in body.css
+   (BODY-FUENTES-PROPIAS-1), same latin/latin-ext unicode ranges (the well-known Google Fonts
+   values, shared across sans-serif families). Weight range 300-700, the source's own
+   (app/(admin)/fonts.ts: `weight: "300 700"`). Only entrada_duna.html's <h1> uses this family --
+   body text and buttons stay Hanken Grotesk, Body's own font (ruling 2). */
+@font-face{
+  font-family:"Space Grotesk";font-style:normal;font-weight:300 700;font-display:swap;
+  src:url(/static/fonts/space-grotesk/space-grotesk-latin-wght-normal.woff2) format("woff2");
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+2074,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+@font-face{
+  font-family:"Space Grotesk";font-style:normal;font-weight:300 700;font-display:swap;
+  src:url(/static/fonts/space-grotesk/space-grotesk-latin-ext-wght-normal.woff2) format("woff2");
+  unicode-range:U+0100-02AF,U+0304,U+0308,U+0329,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20CF,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+/* The shell (PreAuthShell.tsx): `relative flex min-h-screen flex-col items-center justify-center
+   overflow-hidden bg-background px-4 py-10 dark:bg-[#1B1712]`. Background is the measured light
+   value (README: "#F7F6F2"); dark is the owner's own literal #1B1712 -- Main's correction point 5. */
+.entrada-shell{position:relative;display:flex;min-height:100vh;flex-direction:column;align-items:center;
+  justify-content:center;overflow:hidden;background:#F7F6F2;padding:40px 16px;box-sizing:border-box}
+:root[data-theme="dark"] .entrada-shell{background:#1B1712}
+
+/* DuneLines.tsx: `position:absolute;left:0;right:0;bottom:0;width:100%;height:235px` (HEIGHT=235,
+   TOP=845) -- full width behind the BOTTOM of the page, behind the card (Main's correction point
+   1), never a block above it. `z-0`: behind the card (z-index 0 vs the card's 1). */
+.entrada-lineas{position:absolute;left:0;right:0;bottom:0;width:100%;height:235px;pointer-events:none;z-index:0}
+/* duna.css (PANEL-LOGIN-CENTRADO-Y-CLARO-1): in LIGHT mode the 11 neutral lines (i>=4, DOM
+   nth-child(n+5)) recolour from the owner's cream #A69D8E to ink -- the cream reads poorly on a
+   light background. Body's own --ink token (body.css) is the same role duna.css's --duna-ink
+   plays; ruling 5 -- dark mode uses the mechanism Body already has, never a second one. */
+:root:not([data-theme="dark"]) .entrada-lineas path:nth-child(n+5){stroke:var(--ink)}
+
+/* The card: `w-full max-w-sm rounded-2xl border border-border bg-card p-8 shadow-sm sm:p-10`.
+   max-w-sm = 384px, rounded-2xl = 16px, shadow-sm = 0 1px 3px rgba(0,0,0,.1) -- README's measured
+   values. p-8/sm:p-10 = 32px below 640px, 40px at and above it. Light card bg #FFFFFF (`bg-card`'s
+   un-themed default, shadcn's `--card: 0 0% 100%`); dark and the border tokens are the admin
+   tokens block's own hsl() triples, written as CSS hsl() so no manual conversion risks a near
+   number. */
+.entrada-card{position:relative;z-index:1;box-sizing:border-box;width:100%;max-width:384px;
+  border-radius:16px;background:#FFFFFF;border:1px solid hsl(40 32% 87%);
+  box-shadow:0 1px 3px rgba(0,0,0,.1);padding:32px}
+:root[data-theme="dark"] .entrada-card{background:hsl(0 0% 14.9%);border-color:hsl(0 0% 25.1%)}
+@media (min-width:640px){.entrada-card{padding:40px}}
+
+/* `mb-9 flex flex-col items-center text-center` (36px below the logo+title block). */
+.entrada-cabeza{margin-bottom:36px;display:flex;flex-direction:column;align-items:center;text-align:center}
+/* `h-7 w-auto object-contain` (28px tall); `dark:hidden` / `hidden dark:block`, mirrored on
+   data-theme, the mechanism Body already has (tema.js). */
+.entrada-logo{height:28px;width:auto}
+.entrada-logo-oscuro{display:none}
+:root[data-theme="dark"] .entrada-logo{display:none}
+:root[data-theme="dark"] .entrada-logo-oscuro{display:block}
+
+/* `mt-8 text-[22px] font-semibold leading-tight tracking-tight text-foreground` -- the one element
+   that is Space Grotesk (Main's correction point 3); `--foreground` tokens, written as hsl(). */
+.entrada-titulo{margin:32px 0 0;font-family:"Space Grotesk","Hanken Grotesk",system-ui,sans-serif;
+  font-size:22px;font-weight:600;line-height:1.25;letter-spacing:-0.01em;color:hsl(33 20% 9%)}
+:root[data-theme="dark"] .entrada-titulo{color:hsl(0 0% 89.8%)}
+/* `mt-1.5 text-sm text-muted-foreground` ("Panel de {nombre}" in the source -- here the bare
+   subtitle slot, ruling 1). */
+.entrada-subtitulo{margin:6px 0 0;font-size:14px;color:hsl(41 9% 34%)}
+:root[data-theme="dark"] .entrada-subtitulo{color:hsl(0 0% 63.9%)}
+
+/* PREAUTH_BOTON / PREAUTH_BOTON_OUTLINE (components/admin/PreAuthShell.tsx): `w-full rounded-lg
+   py-2.5 text-sm font-semibold`, min-height:44px added on top (ruling 8 -- every control a 44px
+   target; py-2.5 alone falls just short of 44px). `--primary`/`--primary-foreground` and
+   `border-input`/`bg-background`/`text-foreground` are the admin tokens block's own hsl() triples;
+   ruling 2 point 4 -- the primary button is Tienda's --primary token, not Body's accent. */
+.entrada-boton,.entrada-boton-outline{display:flex;width:100%;box-sizing:border-box;min-height:44px;
+  align-items:center;justify-content:center;gap:8px;border-radius:8px;padding:10px 16px;
+  font-family:"Hanken Grotesk",system-ui,sans-serif;font-size:14px;font-weight:600;text-decoration:none}
+.entrada-boton{background:hsl(33 22% 12%);color:hsl(38 44% 96%)}
+:root[data-theme="dark"] .entrada-boton{background:hsl(40 22% 90%);color:hsl(0 0% 9%)}
+.entrada-boton-outline{background:#F7F6F2;color:hsl(33 20% 9%);border:1px solid hsl(40 32% 87%)}
+:root[data-theme="dark"] .entrada-boton-outline{background:hsl(0 0% 14.9%);color:hsl(0 0% 89.8%);border-color:hsl(0 0% 25.1%)}
+
+/* PreAuthShell.tsx's own footer: `mt-8 border-t border-border pt-5 text-center text-xs
+   text-muted-foreground` -- the hairline + tagline (Main's correction point 7). */
+.entrada-pie{margin:32px 0 0;padding-top:20px;border-top:1px solid hsl(40 32% 87%);
+  text-align:center;font-size:12px;color:hsl(41 9% 34%)}
+:root[data-theme="dark"] .entrada-pie{border-top-color:hsl(0 0% 25.1%);color:hsl(0 0% 63.9%)}
