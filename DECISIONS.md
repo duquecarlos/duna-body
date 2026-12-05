@@ -41971,3 +41971,73 @@ Merged `--no-ff` into `main`; branch `feat/body-series-reemparejar-1` deleted; `
 checked out.
 
 Merge sha: `2e697170b61aff5e0cb0509f86e477ede1b77ad8`.
+
+## BODY-VIVO-TEST-ARBOL-1 -- tests stopped refreshing the tree that runs them (lane 2, not merged)
+
+Surface: body-app's own test suite moved a REAL working tree. On 4 Dec a lane-2 worker
+(BODY-TEST-DEMO-RAPIDO-1) committed on its branch in a git worktree, ran the whole gate, and found
+its worktree's HEAD DETACHED AT main's tip with no checkout of its own.
+
+**Cause, read from the code.** `body/vivo.py`'s `main()` calls `refrescar(arbol_vivo())` BEFORE it
+looks at the task name (`vivo = arbol_vivo(); ... resultado = refrescar(vivo)`, then only after
+that does it check `tarea in TAREAS`), and `arbol_vivo()` returns `Path(__file__).resolve()
+.parents[1]` -- the tree the running process lives in. `refrescar()` refuses on the repository's
+own MAIN working tree (`git-dir == git-common-dir`, `sin_cambio:no_es_arbol_vivo`), so nobody
+noticed there; but in a CLEAN LINKED WORKTREE -- every lane-2 worker's tree -- `git-dir !=
+git-common-dir`, so if the tree happens to be clean it runs `git checkout --detach main` on the
+worker's own tree. Production behaviour is correct (every scheduled task's launcher is supposed to
+refresh the tree it runs from, per BODY-LIVE-CHECKOUT-1's own docstring); the defect is tests
+calling `vivo.main(...)`/`vivo.refrescar(...)` without isolating themselves from the tree running
+them. `body/vivo.py` is unchanged by this slice.
+
+**Census** (every `vivo.main(`/`vivo.refrescar(` call in `tests/`, and every `body.vivo` run via
+subprocess/runpy): grepped the whole `tests/` tree for `vivo.main(`, `vivo.refrescar(`, `body.vivo`
+and `runpy.run_module`. Every real call site is in `tests/test_vivo.py`; the other six files this
+slice's `touches` named (`test_env_local_1.py`, `test_momentos_pull.py`, `test_pc_cliente.py`,
+`test_shift_import.py`, `test_installer.py`, `test_errores_texto.py`) only assert PowerShell-script
+or docstring TEXT that mentions "body.vivo" -- none of them calls `vivo.main`/`vivo.refrescar`, so
+none needed a change. Within `test_vivo.py`, every `vivo.main(` call already patches
+`vivo.arbol_vivo` or `vivo.refrescar` to a throwaway fixture, or uses an argv `main()` itself never
+refreshes for (`["--tareas"]`, `[]`) -- confirmed by reading `main()`: both return before
+`arbol_vivo()`/`refrescar()` are reached -- EXCEPT ONE: `MainTest.test_tarea_fuera_del_allowlist_
+sale_con_2` (line 297-299 before this fix) called `vivo.main(["no-existe"])` with no patch at all,
+reaching the real `arbol_vivo()` and, on a clean linked worktree, `refrescar()`'s real checkout.
+
+**Fix.** Patched `vivo.arbol_vivo` to `self.live` (the class's own throwaway fixture worktree,
+already used by every neighboring test in `MainTest`) for that one test. No assertion or test name
+changed; the test still asserts `vivo.main(["no-existe"]) == 2`.
+
+**Guard**: new `tests/test_vivo_arbol_real.py` (imports `tests/_isolate.py` first). Two checks:
+(1) records the running tree's `git rev-parse HEAD` and `git symbolic-ref -q HEAD` (via `git -C
+<repo root>`), runs `tests.test_vivo` in-process with a `unittest` runner, and asserts both values
+are unchanged afterwards -- this is the exact proof this slice's own worktree never moved; (2) a
+static census test that walks the AST of every `tests/test_*.py` module, flags any `vivo.main(`
+call not inside a `with` that `patch.object`s `vivo.arbol_vivo`/`vivo.refrescar`, and is not one of
+the two argv shapes `main()` never refreshes for, and fails with that call's file:line -- so a new
+unpatched call is caught before it ever runs, not after it moves a worktree.
+
+**Before/after proof, this lane-2 worktree (`feat/body-vivo-test-arbol-1`), around both the
+targeted run and the full chunked gate**: `git branch --show-current` printed
+`feat/body-vivo-test-arbol-1` and `git rev-parse HEAD` printed `856236e91fdba5b7415376ee4f92adefe
+67f1908` before the targeted run (`tests.test_vivo tests.test_vivo_arbol_real`, 54 tests, OK) and
+both were unchanged after it; the same branch and HEAD held before the full 9-group chunked gate
+and after it (`git status --porcelain` empty throughout). `arbol_vivo()`'s own census guard test
+(`test_correr_los_modulos_censados_no_mueve_el_arbol_propio`) additionally asserts this in-process
+for every future run of the suite, not just this one.
+
+**Gate**: `scripts/gate_paralelo.py` (copied unchanged from `main:scripts/gate_paralelo.py`,
+`feat/body-gate-rapido-1` no longer existing) run as `.venv/Scripts/python.exe
+scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each one foreground call from the worktree
+root. All nine groups green: 868, 877, 596, 641, 905, 699, 820, 759, 731 tests respectively, sum
+6896, matching the whole-suite `unittest.defaultTestLoader.discover('tests', top_level_dir='.')
+.countTestCases()` of 6896 exactly. No chunk needed splitting further; group 2/9 ran past the 600s
+foreground cap and was backgrounded by the harness (not by this worker), observed to completion by
+polling its own output artifact, and still returned green (877/877, exit code 0) before this
+worker moved on.
+
+**Lane 2: not merged.** Committed on `feat/body-vivo-test-arbol-1` (sha `856236e91fdba5b7415376ee
+4f92adefe67f1908`); this worker does not merge under ORCH-WORKTREE-LANES-1. No schema, no
+customer-facing byte, no cross-repo contract -- `body/vivo.py` itself is untouched, and every
+change is to test files plus this ledger entry.
+
+Open follow-ups: none coined by this slice.
