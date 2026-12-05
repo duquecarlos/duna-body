@@ -1,3 +1,4 @@
+{% import "_asistente_iconos.html" as asis_icon %}
 {% macro hoy_turno_card(t, turno, proposed_count) %}
 <div class="shift{% if turno.clase %} {{ turno.clase }}{% endif %}">
 {% if proposed_count > 1 %}
@@ -60,6 +61,7 @@
 <link rel="preload" href="/static/fonts/hanken-grotesk/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{ static_url('paleta-personal.css') }}">
 <link rel="stylesheet" href="{{ static_url('body.css') }}">
+<link rel="stylesheet" href="{{ static_url('asistente.css') }}">
 <link rel="manifest" href="{{ static_url('manifest.webmanifest') }}">
 <link rel="icon" href="{{ static_url('icon.svg') }}" type="image/svg+xml">
 </head>
@@ -130,6 +132,11 @@
   'muy_grande': t('asistente.imagen.muy_grande'),
   'maximo': t('asistente.imagen.max'),
 } %}
+{% set asis_tamano = {
+  'panel_lateral': t('asistente.tamano.panel_lateral'),
+  'panel_ancho': t('asistente.tamano.panel_ancho'),
+  'pantalla_completa': t('asistente.tamano.pantalla_completa'),
+} %}
 {% set asis_i18n = {
   'abrir': t('asistente.abrir'),
   'titulo': t('asistente.titulo'),
@@ -137,7 +144,19 @@
   'nota': t('asistente.nota'),
   'cerrar': t('asistente.cerrar'),
   'nueva': t('asistente.nueva'),
-  'tamano': t('asistente.tamano'),
+  'nueva_corta': t('asistente.nueva_corta'),
+  'tamano': asis_tamano,
+  'ancho': t('asistente.ancho'),
+  'vacio_titulo': t('asistente.vacio.titulo'),
+  'historial': t('asistente.historial'),
+  'historial_aria': t('asistente.historial_aria'),
+  'historial_vacio': t('asistente.historial_vacio'),
+  'historial_abrir_fallo': t('asistente.historial_abrir_fallo'),
+  'historial_fallo': t('asistente.historial_fallo'),
+  'historial_descartar': t('asistente.historial_descartar'),
+  'historial_si_descartar': t('asistente.historial_si_descartar'),
+  'cuota_linea': t('asistente.cuota.linea'),
+  'cuota_aviso': t('asistente.cuota.aviso'),
   'enviar': t('asistente.enviar'),
   'pensando': t('agente.pensando'),
   'como': t('asistente.como'),
@@ -149,51 +168,73 @@
 } %}
 <button id="asis-btn" class="asis-btn" type="button" aria-label="{{ t('asistente.abrir') }}"
         aria-haspopup="dialog" aria-controls="asis-panel" aria-expanded="false">
-  <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true">
-    <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 1 1 17 0z"/>
-  </svg>
+  {{ asis_icon.icono_spark(22) }}
   <span class="asis-dot" hidden aria-hidden="true"></span>
 </button>
-<div id="asis-panel" class="asis-panel" hidden role="dialog" aria-modal="true" aria-label="{{ t('asistente.titulo') }}">
-  <div id="asis-resize" class="asis-resize" hidden aria-hidden="true"></div>
+<div id="asis-riel" class="asis-riel" hidden>
+  <button type="button" id="asis-riel-btn" class="asis-riel-btn asis-foco asis-toque" aria-label="{{ t('asistente.abrir') }}">
+    <span class="asis-riel-punto" aria-hidden="true"></span>
+  </button>
+  <p class="asis-riel-etiqueta">{{ t('asistente.titulo') }}</p>
+</div>
+<div id="asis-panel" class="asis-panel" hidden role="dialog" aria-label="{{ t('asistente.titulo') }}" data-tamano="lado">
+  <div id="asis-resize" class="asis-resize" hidden role="separator" aria-orientation="vertical" tabindex="0"
+       aria-label="{{ t('asistente.ancho') }}"></div>
   <header class="asis-head">
-    <strong>{{ t('asistente.titulo') }}</strong>
-    <div class="asis-head-actions">
-      <button type="button" id="asis-size" class="asis-icon-btn" aria-label="{{ t('asistente.tamano') }}" hidden>□</button>
-      <button type="button" id="asis-nueva" class="asis-icon-btn" aria-label="{{ t('asistente.nueva') }}">
-        <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-      </button>
-      <button type="button" id="asis-cerrar" class="asis-icon-btn" aria-label="{{ t('asistente.cerrar') }}">
-        <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
-      </button>
+    <div class="asis-head-fila">
+      <p class="asis-eyebrow">{{ t('asistente.titulo') }}</p>
+      <div class="asis-head-actions">
+        <button type="button" id="asis-size" class="asis-icon-btn asis-size-btn asis-foco asis-toque"
+                aria-label="{{ t('asistente.tamano.panel_ancho') }}" hidden>
+          <span id="asis-size-icono-right">{{ asis_icon.icono_right(20) }}</span>
+          <span id="asis-size-icono-left" hidden>{{ asis_icon.icono_left(20) }}</span>
+        </button>
+        <button type="button" id="asis-nueva" class="asis-texto-btn asis-foco asis-toque"
+                aria-label="{{ t('asistente.nueva') }}" disabled>{{ t('asistente.nueva_corta') }}</button>
+        <button type="button" id="asis-historial" class="asis-texto-btn asis-foco asis-toque" aria-pressed="false"
+                aria-controls="asis-vista-historial" aria-label="{{ t('asistente.historial_aria') }}" hidden>{{ t('asistente.historial') }}</button>
+        <button type="button" id="asis-cerrar" class="asis-icon-btn asis-foco asis-toque" aria-label="{{ t('asistente.cerrar') }}">
+          {{ asis_icon.icono_x(20) }}
+        </button>
+      </div>
+    </div>
+    <div id="asis-cuota" class="asis-cuota" hidden>
+      <div class="asis-cuota-pista" role="meter" aria-valuemin="0"><div class="asis-cuota-relleno"></div></div>
+      <p class="asis-cuota-linea" aria-hidden="true"></p>
+      <p class="asis-cuota-linea asis-cuota-aviso" hidden></p>
     </div>
   </header>
-  <div id="asis-mensajes" class="asis-mensajes"></div>
+  <div id="asis-mensajes" class="asis-mensajes"><div id="asis-vivo" class="asis-vivo" aria-live="polite"></div></div>
+  <section id="asis-vista-historial" class="asis-historial" hidden aria-label="{{ t('asistente.historial_aria') }}"></section>
   <div id="asis-adjuntos" class="asis-adjuntos" hidden></div>
   <p class="asis-adjuntos-estado hidden" id="asis-adjuntos-estado" role="status" aria-live="polite"></p>
   <form id="asis-form" class="asis-form">
-    <input type="file" id="asis-adjuntar-input" class="hidden" accept="image/*" multiple>
-    <button type="button" id="asis-adjuntar" class="asis-icon-btn" aria-label="{{ t('asistente.adjuntar_imagen') }}">
-      <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M21.4 11.1l-8.9 8.9a5 5 0 0 1-7.1-7.1l9.2-9.2a3.5 3.5 0 0 1 5 5l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.1-8.1"/></svg>
-    </button>
-    <textarea id="asis-input" class="field" rows="1" maxlength="2000"
-              placeholder="{{ t('asistente.placeholder') }}"></textarea>
+    <div class="asis-fila">
+      <input type="file" id="asis-adjuntar-input" class="hidden" accept="image/*" multiple>
+      <button type="button" id="asis-adjuntar" class="asis-icon-btn asis-adjuntar asis-foco asis-toque"
+              aria-label="{{ t('asistente.adjuntar_imagen') }}">
+        {{ asis_icon.icono_camera(18) }}
+      </button>
+      <textarea id="asis-input" rows="1" maxlength="2000" aria-label="{{ t('asistente.placeholder') }}"
+                placeholder="{{ t('asistente.placeholder') }}"></textarea>
+      <span class="asis-cronometro" id="asis-cronometro" hidden></span>
+      {% if voz_configurada() %}
+      <button type="button" id="asis-voz" class="asis-icon-btn asis-voz asis-foco asis-toque" aria-label="{{ t('asistente.voz.dictar') }}">
+        {{ asis_icon.icono_mic(20) }}
+      </button>
+      {% endif %}
+      <button type="submit" class="asis-icon-btn asis-enviar asis-foco asis-toque" aria-label="{{ t('asistente.enviar') }}" aria-disabled="true">
+        <span aria-hidden="true">↑</span>
+      </button>
+    </div>
     {% if voz_configurada() %}
-    <button type="button" id="asis-voz" class="asis-icon-btn" aria-label="{{ t('asistente.voz.dictar') }}">
-      <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3z"/><path d="M19 11a7 7 0 0 1-14 0M12 18v3"/></svg>
-    </button>
+    <p class="asis-voz-estado" id="asis-voz-estado" hidden></p>
+    {% if voz_nota_gemini() %}
+    <p class="asis-voz-nota">{{ t('asistente.voz.nota_gemini') }}</p>
     {% endif %}
-    <button type="submit" class="asis-icon-btn asis-enviar" aria-label="{{ t('asistente.enviar') }}">
-      <svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
-    </button>
+    {% endif %}
+    <p class="asis-nota">{{ t('asistente.nota') }}</p>
   </form>
-  {% if voz_configurada() %}
-  <p class="asis-voz-estado" id="asis-voz-estado" hidden></p>
-  {% if voz_nota_gemini() %}
-  <p class="asis-voz-nota">{{ t('asistente.voz.nota_gemini') }}</p>
-  {% endif %}
-  {% endif %}
-  <p class="asis-nota">{{ t('asistente.nota') }}</p>
 </div>
 <script id="asis-i18n" type="application/json">{{ asis_i18n | tojson }}</script>
 <script src="{{ static_url('imagen_reducir.js') }}" defer></script>

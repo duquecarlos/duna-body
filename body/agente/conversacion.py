@@ -157,3 +157,88 @@ def turnos_visibles(conn: sqlite3.Connection, conversacion_id: int, person_id: i
             actual["texto"] += "".join(textos)
         actual["pasos"] += pasos_n
     return turnos
+
+
+# ---- BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 12 (HOGAR-ASISTENTE-HISTORIAL-1): «Historial», Lotes'
+# own GET/GET/DELETE /agente/conversaciones shape, ported through Hogar's conversacion.py. --------
+
+LIMITE_HISTORIAL = 50  # Lotes' own figure: the newest 50
+LARGO_TITULO = 80  # Lotes' LARGO_CONVERSACION_TITULO
+
+
+def recortar_titulo(texto: str) -> str:
+    """Lotes' `_recortar_titulo`: the first question, cut at 80 characters on the last space at or
+    before the limit; one word longer than that is cut hard."""
+    texto = " ".join(texto.split())
+    if len(texto) <= LARGO_TITULO:
+        return texto
+    corte = texto.rfind(" ", 0, LARGO_TITULO + 1)
+    return texto[:LARGO_TITULO] if corte <= 0 else texto[:corte]
+
+
+def _titulo(guardado: str | None, primera_json: str | None) -> str | None:
+    """The stored `titulo` when there is one (Body's chat never writes it today), else the first
+    question cut short, computed on read and never stored; None when neither exists."""
+    if guardado:
+        return guardado
+    if not primera_json:
+        return None
+    try:
+        textos = [b["texto"] for b in json.loads(primera_json) if b.get("tipo") == "texto" and b.get("texto")]
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return None
+    return recortar_titulo("".join(textos)) or None
+
+
+def listar(conn: sqlite3.Connection, person_id: int, limite: int = LIMITE_HISTORIAL) -> list[dict]:
+    """This person's own conversations, newest activity first (ties: newest id), the newest
+    `limite`. Each `{"id", "titulo", "creada_en", "actualizada_en"}`. A conversation with no stored
+    message (a question that failed before any answer) is not listed: there is nothing to reopen."""
+    rows = conn.execute(
+        "SELECT c.id, c.titulo, c.creada_en, MAX(m.creado_en) AS actualizada_en, "
+        "  (SELECT p.contenido_json FROM mensaje_agente p WHERE p.conversacion_id = c.id AND p.person_id = c.person_id "
+        "   AND p.rol = 'usuario' ORDER BY p.id LIMIT 1) AS primera "
+        "FROM conversacion_agente c JOIN mensaje_agente m ON m.conversacion_id = c.id AND m.person_id = c.person_id "
+        "WHERE c.person_id = ? GROUP BY c.id ORDER BY actualizada_en DESC, c.id DESC LIMIT ?",
+        (person_id, limite),
+    ).fetchall()
+    return [{"id": r["id"], "titulo": _titulo(r["titulo"], r["primera"]), "creada_en": r["creada_en"],
+             "actualizada_en": r["actualizada_en"]} for r in rows]
+
+
+def resumen(conn: sqlite3.Connection, conversacion_id: int, person_id: int) -> dict:
+    """One conversation's own `{"id", "titulo", "creada_en", "actualizada_en"}` (`actualizada_en`
+    falls back to `creada_en` when nothing is stored yet). Raises `ConversacionAjena` for another
+    person's id or an unknown one."""
+    verificar_propiedad(conn, conversacion_id, person_id)
+    r = conn.execute(
+        "SELECT c.id, c.titulo, c.creada_en, "
+        "  (SELECT MAX(m.creado_en) FROM mensaje_agente m WHERE m.conversacion_id = c.id AND m.person_id = c.person_id) "
+        "  AS ultima, "
+        "  (SELECT p.contenido_json FROM mensaje_agente p WHERE p.conversacion_id = c.id AND p.person_id = c.person_id "
+        "   AND p.rol = 'usuario' ORDER BY p.id LIMIT 1) AS primera "
+        "FROM conversacion_agente c WHERE c.id = ? AND c.person_id = ?",
+        (conversacion_id, person_id),
+    ).fetchone()
+    return {"id": r["id"], "titulo": _titulo(r["titulo"], r["primera"]), "creada_en": r["creada_en"],
+            "actualizada_en": r["ultima"] or r["creada_en"]}
+
+
+def eliminar(conn: sqlite3.Connection, conversacion_id: int, person_id: int) -> bool:
+    """A HARD delete (Lotes' own `ConversacionStore.eliminar`): the conversation, every stored
+    message and every proposal card of it, in one transaction. Usage rows (`uso_agente`) carry no
+    conversation and stay, so a deleted conversation never gives questions back to the month or the
+    day. False for another person's id or an unknown one (the route answers both with the same
+    404)."""
+    try:
+        verificar_propiedad(conn, conversacion_id, person_id)
+    except ConversacionAjena:
+        return False
+    with conn:
+        conn.execute("DELETE FROM mensaje_agente WHERE conversacion_id = ? AND person_id = ?",
+                     (conversacion_id, person_id))
+        conn.execute("DELETE FROM propuesta_agente WHERE conversacion_id = ? AND person_id = ?",
+                     (conversacion_id, person_id))
+        conn.execute("DELETE FROM conversacion_agente WHERE id = ? AND person_id = ?",
+                     (conversacion_id, person_id))
+    return True
