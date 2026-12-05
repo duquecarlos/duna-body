@@ -510,6 +510,7 @@ EXPECTED_GET_PATHS = sorted([
     "/asistente/adjunto/{mensaje_id}/{n}",  # BODY-AGENTE-ADJUNTOS-1
     "/comida/productos", "/comida/productos/agregar",  # BODY-COMIDA-PRODUCTO-1 ruling 4
     "/comida/despensa/enviar",  # BODY-DESPENSA-ENVIO-1 ruling 7
+    "/cuerpo/musculo/{region}",  # BODY-MUSCULO-DETALLE-1: the figure's own tap-opened fragment
 ])
 
 # Routes that need no identity-scoped id substitution and are safe to call plainly.
@@ -580,6 +581,15 @@ class _BaseFugaTest(unittest.TestCase):
             n += 1
             self.assertEqual(r.status_code, 200, f"{viewer_tag} GET /day/{day}")
             texts.append(r.text)
+
+        # BODY-MUSCULO-DETALLE-1: `region` is a fixed muscle key, not a person-owned id (every
+        # person has the same 19 regions), so there is no "other person's region" to 404-check --
+        # the same shape as /how/{day} and /day/{day} above. Requested here so the fragment's own
+        # text is actually swept for the OTHER person's markers/figures below.
+        r = client.get("/cuerpo/musculo/pecho")
+        n += 1
+        self.assertEqual(r.status_code, 200, f"{viewer_tag} GET /cuerpo/musculo/pecho")
+        texts.append(r.text)
 
         # BODY-ENTRENO-VISTA-SESION-1 ruling 1: own day/source_id renders; the other person's own
         # source_id, and a day this viewer has no activity under at all, both 404.
