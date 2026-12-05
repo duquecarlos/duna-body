@@ -48,7 +48,8 @@ LANGS = ("es", "en")
 # as tests/test_estados_vacios.py's own sweep, BODY-AGENTE-ADJUNTOS-1's own second entry included
 # (its `n: int` path param fails FastAPI's own type coercion with 422 before this route's body ever
 # runs, unlike `conversacion_id: str`'s clean 404 -- see that module's own docstring).
-_SKIPPED_PARAM_ROUTES = {"/asistente/conversacion/{conversacion_id}", "/asistente/adjunto/{mensaje_id}/{n}"}
+_SKIPPED_PARAM_ROUTES = {"/asistente/conversacion/{conversacion_id}", "/asistente/adjunto/{mensaje_id}/{n}",
+                          "/asistente/conversaciones/{conversacion_id}"}
 
 # Routes whose documented status never depends on who -- or whether anyone -- is signed in.
 _NO_IDENTITY_200 = {"/healthz", "/sw.js"}

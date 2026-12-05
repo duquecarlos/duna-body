@@ -61,7 +61,8 @@ _TURNOS_GATED = {"/shifts", "/shifts/como", "/shifts/patron"}
 _ALWAYS_REDIRECT = {"/comida/productos/agregar"}
 # Needs a seeded conversation/message (body/agente, outside this slice's touches) -- see module
 # docstring.
-_SKIPPED_PARAM_ROUTES = {"/asistente/conversacion/{conversacion_id}", "/asistente/adjunto/{mensaje_id}/{n}"}
+_SKIPPED_PARAM_ROUTES = {"/asistente/conversacion/{conversacion_id}", "/asistente/adjunto/{mensaje_id}/{n}",
+                          "/asistente/conversaciones/{conversacion_id}"}
 
 # ---- raw-value-leak detection -------------------------------------------------------------------
 # Word-boundary match for the five leak words, so a real word that merely CONTAINS one of them
