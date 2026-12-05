@@ -1667,6 +1667,7 @@
   "asistente.propuesta.entreno_unir": "Join into one session: {reloj} and {manual}",
   "asistente.propuesta.corregir_entreno_resumen": "Correct set {orden} on {dia}: {cambios}",
   "asistente.propuesta.error_render": "This proposal couldn't be shown.",
+  "entrada.tagline": "The operating system of your business.",
   "entreno.titulo_por_defecto": "Training",
   "entreno.categoria.pierna": "leg",
   "entreno.categoria.gluteo": "glute",

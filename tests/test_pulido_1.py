@@ -200,8 +200,10 @@ class PersonScopeTest(unittest.TestCase):
 
 
 class TapTargetsTest(unittest.TestCase):
-    """Decision 4: .asis-icon-btn is a 44px target; the three hoy_turno_card links, Ayuda's recorrido
-    links and sin_acceso.html's links carry the shared taplink class."""
+    """Decision 4: .asis-icon-btn is a 44px target; the three hoy_turno_card links and Ayuda's
+    recorrido links carry the shared taplink class. sin_acceso.html's own links moved to the Duna
+    pre-sign-in shell's own button classes (BODY-ENTRADA-DUNA-1, ruling 3) -- entrada.css declares
+    min-height:44px for both directly."""
 
     def test_asis_icon_btn_declares_44px_min_sizes(self):
         css = Path("body/static/body.css").read_text(encoding="utf-8")
@@ -222,9 +224,15 @@ class TapTargetsTest(unittest.TestCase):
         html = Path("body/templates/ayuda.html").read_text(encoding="utf-8")
         self.assertIn('<a class="taplink" href="{{ tarea.pantalla_link }}">', html)
 
-    def test_sin_acceso_links_carry_taplink(self):
+    def test_sin_acceso_links_carry_entrada_boton_classes(self):
         html = Path("body/templates/sin_acceso.html").read_text(encoding="utf-8")
-        self.assertEqual(html.count('class="taplink"'), 2)
+        self.assertIn('class="entrada-boton"', html)
+        self.assertIn('class="entrada-boton-outline"', html)
+
+    def test_entrada_boton_classes_declare_44px_min_height(self):
+        css = Path("body/static/entrada.css").read_text(encoding="utf-8")
+        block = css.split(".entrada-boton,.entrada-boton-outline{", 1)[1].split("}", 1)[0]
+        self.assertIn("min-height:44px", block)
 
 
 class TendenciasRangeContainsDayTest(unittest.TestCase):

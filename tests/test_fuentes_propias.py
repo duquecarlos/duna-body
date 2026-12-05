@@ -2,6 +2,11 @@
 the same files Duna's console commits (ADMIN-FUENTES-LOCALES-1) -- no page loads anything from
 fonts.googleapis.com or fonts.gstatic.com any more, and the served policy carries no https: origin
 in style-src or font-src.
+
+BODY-ENTRADA-DUNA-1 ruling 6 extends this census to Space Grotesk, self-hosted the same way from
+body/static/fonts/space-grotesk/ -- the pre-sign-in shell's own <h1> family, copied byte-for-byte
+from Main's dev-protocol pack login-duna-v1 (c369b120) and verified by sha256 before being written
+(see DECISIONS.md).
 """
 from __future__ import annotations
 
@@ -34,6 +39,16 @@ _FONT_FILES = {
         "768af2923e0ab1549f1dfba0a5c8ea749c4c01f01d8e77ffaf7fcd12f57a0a24",
 }
 
+# BODY-ENTRADA-DUNA-1 ruling 6: the two Space Grotesk subsets, sha256 as pinned by the spec and
+# verified against Main's dev-protocol pack login-duna-v1 (c369b120) before being written.
+_SPACE_GROTESK_FILES = {
+    "space-grotesk-latin-wght-normal.woff2":
+        "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d",
+    "space-grotesk-latin-ext-wght-normal.woff2":
+        "952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166",
+}
+_SPACE_GROTESK_LICENSE_SHA256 = "18a4de52385f6b988782639d5d0cc1326e5a8c2de9a7f01d7b20d9aedcc60943"
+
 # BODY-FUENTE-CACHE-1: every file under body/static/fonts/ (relative to that directory), the same
 # three hashes already pinned above and in LicenseShipsBesideFontsTest -- gathered here once so
 # EveryFontFileIsPinnedTest can prove the set on disk is exactly this set, no more and no fewer.
@@ -44,6 +59,12 @@ _FUENTES_DIR_FILES = {
         "768af2923e0ab1549f1dfba0a5c8ea749c4c01f01d8e77ffaf7fcd12f57a0a24",
     "hanken-grotesk/LICENSE":
         "ef8780a5a0864714268dd7b6e00de9b39605a1dd61650ed2fa0af9b79b857967",
+    "space-grotesk/space-grotesk-latin-wght-normal.woff2":
+        "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d",
+    "space-grotesk/space-grotesk-latin-ext-wght-normal.woff2":
+        "952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166",
+    "space-grotesk/LICENSE":
+        "18a4de52385f6b988782639d5d0cc1326e5a8c2de9a7f01d7b20d9aedcc60943",
 }
 
 _THIRD_PARTY_RE = re.compile(r"fonts\.googleapis\.com|fonts\.gstatic\.com")
@@ -60,6 +81,12 @@ _TRACKED_FILES = {
         "768af2923e0ab1549f1dfba0a5c8ea749c4c01f01d8e77ffaf7fcd12f57a0a24",
     "body/static/fonts/hanken-grotesk/LICENSE":
         "ef8780a5a0864714268dd7b6e00de9b39605a1dd61650ed2fa0af9b79b857967",
+    "body/static/fonts/space-grotesk/space-grotesk-latin-wght-normal.woff2":
+        "0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d",
+    "body/static/fonts/space-grotesk/space-grotesk-latin-ext-wght-normal.woff2":
+        "952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166",
+    "body/static/fonts/space-grotesk/LICENSE":
+        "18a4de52385f6b988782639d5d0cc1326e5a8c2de9a7f01d7b20d9aedcc60943",
 }
 
 
@@ -87,6 +114,22 @@ class FontFilesServedTest(_FuentesTestCase):
             self.assertEqual(hashlib.sha256(r.content).hexdigest(), expected_sha256, name)
             checked += 1
         self.assertEqual(checked, len(_FONT_FILES))
+
+
+class SpaceGroteskFilesServedTest(_FuentesTestCase):
+    """Guard (a) extended (BODY-ENTRADA-DUNA-1): each Space Grotesk subset is served as
+    font/woff2, byte-identical to the copy on disk."""
+
+    def test_each_font_file_served_correctly(self):
+        self.assertGreater(len(_SPACE_GROTESK_FILES), 0)
+        checked = 0
+        for name, expected_sha256 in _SPACE_GROTESK_FILES.items():
+            r = self.client.get(f"/static/fonts/space-grotesk/{name}")
+            self.assertEqual(r.status_code, 200, name)
+            self.assertEqual(r.headers.get("content-type"), "font/woff2", name)
+            self.assertEqual(hashlib.sha256(r.content).hexdigest(), expected_sha256, name)
+            checked += 1
+        self.assertEqual(checked, len(_SPACE_GROTESK_FILES))
 
 
 class NoThirdPartyFontOriginTest(unittest.TestCase):
@@ -156,6 +199,17 @@ class LicenseShipsBesideFontsTest(unittest.TestCase):
             hashlib.sha256(license_path.read_bytes()).hexdigest(),
             "ef8780a5a0864714268dd7b6e00de9b39605a1dd61650ed2fa0af9b79b857967",
         )
+
+
+class SpaceGroteskLicenseShipsBesideFontsTest(unittest.TestCase):
+    """Guard (e) extended (BODY-ENTRADA-DUNA-1): the OFL licence ships beside the Space Grotesk
+    files it covers."""
+
+    def test_license_file_present(self):
+        license_path = FONTS_DIR.parent / "space-grotesk" / "LICENSE"
+        self.assertTrue(license_path.is_file())
+        self.assertEqual(hashlib.sha256(license_path.read_bytes()).hexdigest(),
+                          _SPACE_GROTESK_LICENSE_SHA256)
 
 
 class EveryFontFileIsPinnedTest(unittest.TestCase):

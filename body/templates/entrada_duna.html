@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="{{ t.lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="same-origin">
+<meta name="theme-color" content="#F2EADD">
+<meta name="theme-color" content="#1B1815" media="(prefers-color-scheme: dark)">
+<title>{% block title %}{{ titulo }}{% if nombre %} · {{ t('app.name') }}{% endif %}{% endblock %}</title>
+<script src="{{ static_url('tema.js') }}"></script>
+<link rel="preload" href="/static/fonts/hanken-grotesk/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/space-grotesk/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ static_url('paleta-personal.css') }}">
+<link rel="stylesheet" href="{{ static_url('body.css') }}">
+<link rel="stylesheet" href="{{ static_url('entrada.css') }}">
+<link rel="icon" href="{{ static_url('icon.svg') }}" type="image/svg+xml">
+</head>
+<body>
+<div class="entrada-shell">
+<svg class="entrada-lineas" aria-hidden="true" focusable="false">
+{% for i in range(15) %}
+<path fill="none" stroke="{{ '#F59E0B' if i < 4 else '#A69D8E' }}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" opacity="{{ ((0.5 if i < 4 else 0.22) * (1 - (i / 15) * 0.6)) | round(4) }}"></path>
+{% endfor %}
+</svg>
+<div class="entrada-card">
+  <div class="entrada-cabeza">
+    <img class="entrada-logo" src="{{ static_url('brand/duna-logo-horizontal-v1.svg') }}" alt="Duna">
+    <img class="entrada-logo entrada-logo-oscuro" src="{{ static_url('brand/duna-logo-horizontal-negative-v1.svg') }}" alt="Duna">
+    <h1 class="entrada-titulo">{{ titulo }}</h1>
+    {% if nombre %}<p class="entrada-subtitulo">{{ nombre }}</p>{% endif %}
+  </div>
+  {% block contenido %}{% endblock %}
+  <p class="entrada-pie">{{ t('entrada.tagline') }}</p>
+</div>
+</div>
+<script src="{{ static_url('entrada.js') }}" defer></script>
+</body>
+</html>

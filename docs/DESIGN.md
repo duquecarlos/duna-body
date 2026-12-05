@@ -340,6 +340,11 @@ products (Lotes, Pedidos, ...) keep their own work-product table (diseno-unifica
 import this file: the personal apps -- Body and Hogar -- share Duna's skeleton (type, components, motion,
 assistant) with this warmer palette instead, never the business table.
 
+**The Duna door (BODY-ENTRADA-DUNA-1, Carlos 1 Dec 2026).** The three screens a person sees before sign-in --
+`sin_acceso.html`, `acceso_rechazado.html` and the Cuenta-is-down page -- render Duna's shared pre-sign-in shell
+(`docs/contracts` login-duna-v1, Tienda's exact design): the animated dune band, the horizontal D·DUNA mark and the
+tagline. Body's own look starts after sign-in.
+
 ## Round process (how Carlos designs)
 Mock with realistic demo data → his notes → Se mantiene / Cambia / Nuevo list → build → he tests on his phone →
 follow-ups become rules here → transferable ones go to the hub.

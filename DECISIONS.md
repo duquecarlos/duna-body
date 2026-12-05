@@ -42479,4 +42479,105 @@ No health figure, password, token or secret is named anywhere in this entry, the
 Merged `--no-ff` into `main`; branches `feat/body-hogar-despertar-1-m` and `feat/body-hogar-despertar-1`
 deleted; `main` left checked out.
 
+### BODY-ENTRADA-DUNA-1 -- built (2026-12-04)
+
+Carlos's login-duna-v1: Body's three pre-sign-in pages (the Duna door, "no access to this
+household" and "access refused") rebuilt inside Tienda's exact pre-auth shell, so Duna's sign-in
+experience looks the same whichever product shows it. The shell is Tienda's `PreAuthShell` /
+`DuneLines` component, carried into this repo from Main's pack `login-duna-v1` (`c369b120`) and
+reimplemented as a Jinja base template, `body/templates/entrada_duna.html`: the dune-lines SVG
+backdrop, the Duna wordmark (light and dark), the card, and the shared tagline, with
+`body/static/entrada.css` and `body/static/entrada.js` holding its look and motion.
+`body/templates/sin_acceso.html` and `body/templates/acceso_rechazado.html` now
+`{% extends "entrada_duna.html" %}` instead of carrying their own copy of the shell.
+`body/rutas/sesion.py` and the `es`/`en` i18n strings were updated to match, and `docs/DESIGN.md`
+gained the shell's own paragraph.
+
+**Assets, byte-copied from Main's pack and sha256-verified on this tree:**
+Space Grotesk (`body/static/fonts/space-grotesk/`, with its `LICENSE`) --
+`space-grotesk-latin-wght-normal.woff2`
+(`0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d`),
+`space-grotesk-latin-ext-wght-normal.woff2`
+(`952dddb45d2f96f71cbf3b7f510b24379afc3c89ea02fcf89d377b45d62c0166`); the two Duna logo SVGs,
+`body/static/brand/duna-logo-horizontal-v1.svg`
+(`a1c4413fa1aceb4dac32b2c262d29da80d31576432f943122e8dfc5a9d3088cd`) and
+`body/static/brand/duna-logo-horizontal-negative-v1.svg`
+(`d329199439ef7c740fd67d716925d8b537d530810c26949b2fb75d153555a2e0`).
+
+Built as two commits on `feat/body-entrada-duna-1` from base `cb5d995405735a296ecbd26c8fd92c47399c21dc`:
+`44bd69c280ab1e49bd59e110d1539290ceff6ac0` (the font and the two logos) and
+`b4bdebd8f349eb8ed1883828b3908e771a66922d` (the shell itself, the two consolidated pages,
+`body/rutas/sesion.py`, the i18n strings, `docs/DESIGN.md`, and the new
+`tests/test_entrada_duna.py` and `tests/test_fuentes_propias.py`).
+
+**Path deviation:** the pack was read from `../../../dev-protocol` -- Main's own tree -- rather
+than `../../dev-protocol`, because from this lane-2 worker's worktree the latter path resolves
+into Body's own fork of `dev-protocol`, not Main's.
+
+**Red:** the branch stopped `GATE_RED` at 6923 of 6924 --
+`tests/test_paleta_compartida.py::TemplatesLinkPaletaFirstTest::test_every_body_css_link_is_preceded_by_the_palette_link`
+(~line 199), which required at least 5 templates to contain the literal `static_url('body.css')`.
+Consolidating `sin_acceso.html` and `acceso_rechazado.html` into the shared shell moved their own
+copy of that link into `entrada_duna.html` alone (5 - 2 + 1 = 4 templates containing it directly):
+the product was right, the test counted the wrong thing. No ledger entry was committed on
+`feat/body-entrada-duna-1` itself; this lane-1 slice (`BODY-ENTRADA-DUNA-1-M`) writes both entries
+and merges.
+
+### BODY-ENTRADA-DUNA-1-M -- landed (2026-12-05)
+
+Two-stage merge, no conflicts: `git switch -c merge/body-entrada-duna-1 main` (`main` at
+`d2b5e6d686c4b4ab648a867ddc05f189da9beff8`), then `git merge --no-ff feat/body-entrada-duna-1`
+(merge commit `ae97b2e452aa3bc695ec3cb92e261087d7cc3412`). `DECISIONS.md`, `body/i18n/es.json`,
+`body/i18n/en.json` and `docs/DESIGN.md` all merged cleanly with the `ort` strategy -- `main` had
+not touched any of those files since the merge-base (`cb5d995405735a296ecbd26c8fd92c47399c21dc`;
+`git log cb5d995..main` shows only the two `BODY-TEST-DEMO-RAPIDO-1-M`-family and
+`BODY-HOGAR-DESPERTAR-1-M` commits, none of which touch these paths), so there was nothing of
+either side's to reconcile by hand. No statement-ceiling test in `touches` needed a re-measure for
+the same reason.
+
+**The test fix, its own commit (`13b9ac8`) on the merge branch:**
+`TemplatesLinkPaletaFirstTest` kept its subject -- every page that renders `body.css` links the
+palette first -- but now counts a page as covered two ways: directly, by containing both links in
+that order in its own text (the original per-file pairing check, unchanged, run once per template
+that contains the link); or transitively, by `{% extends %}`, resolved through one or more levels,
+reaching a template that does. `checked` now counts every template covered either way, and the
+floor stays `checked >= 5`. On the merged tree: 4 templates link `body.css` directly
+(`entrada_duna.html`, `base.html`, `consentimiento.html`, `origen_rechazado.html`); `sin_acceso.html`
+and `acceso_rechazado.html` are covered through `entrada_duna.html`, and the 22 templates that
+`{% extends "base.html" %}` are covered through it -- 28 covered in all, well over the floor. A
+second assertion, `test_sin_acceso_and_acceso_rechazado_are_covered_through_entrada_duna`, names
+`sin_acceso.html` and `acceso_rechazado.html` explicitly and asserts `entrada_duna.html` is in
+their `{% extends %}` chain and still renders `body.css` directly, so a future consolidation that
+silently drops one of these two pages from the chain fails loudly rather than just changing a
+count. `.venv/Scripts/python.exe -m unittest tests.test_paleta_compartida`: 10 tests, green.
+
+**Gate**, on the merge branch's final tree, run with `scripts/gate_paralelo.py` (the runner already
+on `main`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **6937**. All nine groups green:
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 377 | 361.78s |
+| 2/9 | 694 | 136.20s |
+| 3/9 (holds `test_paleta_compartida`) | 732 | 148.63s |
+| 4/9 (holds `test_garmin_host`) | 898 | 246.22s |
+| 5/9 (holds `test_fuentes_propias`) | 771 | 151.54s |
+| 6/9 (holds `test_pulido_1`, `test_mock_r2_hoy`) | 846 | 189.99s |
+| 7/9 (holds `test_seguridad`, `test_ancho_completo`, `test_privacidad`) | 1062 | 186.87s |
+| 8/9 (holds `test_entrada_duna`) | 724 | 154.41s |
+| 9/9 (holds `test_rendimiento`, `test_rendimiento_red`, `test_web_entry`) | 833 | 112.03s |
+
+Sum of the nine groups' `corridas`: 377+694+732+898+771+846+1062+724+833 = **6937**, reconciled
+exactly against the discover count above. Every group: `esperado=corridas`, every module green,
+no descuadre. Total wall-clock across the nine foreground calls: 1687.67s. No group overran the
+600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, the commit, or the
+tests.
+
+Merged `--no-ff` into `main` (approved by `ORCH-CARLOS-DELEGATES-TIER-1-1`: customer-facing
+pre-sign-in pages, reversible, no schema, nothing leaves the PC); branches
+`feat/body-entrada-duna-1` and `merge/body-entrada-duna-1` deleted; `main` left checked out.
+
 Merge sha: `e360a2f77e28ee60f23985356ab24975feccd55b`.

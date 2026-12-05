@@ -176,27 +176,65 @@ class PaletaFileShapeTest(unittest.TestCase):
                                  f"unexpected property {prop!r} in the palette file")
 
 
+def _extends_target(text: str):
+    m = re.search(r'\{%-?\s*extends\s+"([^"]+)"\s*-?%\}', text)
+    return m.group(1) if m else None
+
+
 class TemplatesLinkPaletaFirstTest(unittest.TestCase):
-    """(iv): every page that links body.css links paleta-personal.css immediately before it."""
+    """(iv): every page that renders body.css links paleta-personal.css first -- either because
+    the template itself links both, in order, or because it `{% extends %}` (through one or
+    more levels) a template that does."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.texts = {p.name: p.read_text(encoding="utf-8") for p in TEMPLATES_DIR.glob("*.html")}
+
+    def _ancestor_chain(self, name):
+        """[name, parent, grandparent, ...] following `{% extends %}` up to the root."""
+        chain = [name]
+        seen = {name}
+        current = name
+        while True:
+            parent = _extends_target(self.texts[current])
+            if parent is None or parent not in self.texts or parent in seen:
+                break
+            chain.append(parent)
+            seen.add(parent)
+            current = parent
+        return chain
 
     def test_every_body_css_link_is_preceded_by_the_palette_link(self):
         paleta_link = "static_url('paleta-personal.css')"
         body_link = "static_url('body.css')"
-        checked = 0
-        for path in sorted(TEMPLATES_DIR.glob("*.html")):
-            text = path.read_text(encoding="utf-8")
+        direct = set()
+        for name, text in self.texts.items():
             if body_link not in text:
                 continue
-            checked += 1
+            direct.add(name)
             body_tag_start = text.rindex("<link", 0, text.index(body_link))
             paleta_pos = text.rfind(paleta_link, 0, body_tag_start)
-            self.assertNotEqual(paleta_pos, -1, f"{path.name} links body.css with no palette link before it")
+            self.assertNotEqual(paleta_pos, -1, f"{name} links body.css with no palette link before it")
             paleta_tag_end = text.index(">", paleta_pos) + 1
             between = text[paleta_tag_end:body_tag_start]
             self.assertEqual(between.strip(), "",
-                              f"{path.name} has something other than whitespace between the palette "
+                              f"{name} has something other than whitespace between the palette "
                               f"link and body.css's: {between!r}")
+
+        checked = 0
+        for name in self.texts:
+            if any(ancestor in direct for ancestor in self._ancestor_chain(name)):
+                checked += 1
         self.assertGreaterEqual(checked, 5, "fewer pages link body.css than expected")
+
+    def test_sin_acceso_and_acceso_rechazado_are_covered_through_entrada_duna(self):
+        """A future consolidation that drops a page from the chain must not pass silently."""
+        for name in ("sin_acceso.html", "acceso_rechazado.html"):
+            chain = self._ancestor_chain(name)
+            self.assertIn("entrada_duna.html", chain,
+                          f"{name} no longer extends entrada_duna.html, directly or transitively")
+        self.assertIn("static_url('body.css')", self.texts["entrada_duna.html"],
+                       "entrada_duna.html no longer renders body.css directly")
 
 
 class TemaJsStatesBothThemesTest(unittest.TestCase):
