@@ -42928,3 +42928,84 @@ Merged `--no-ff` into `main` at `c3a30e9fc36dd2c84d27fdc8eabbdbdd92386619`; merg
 `d5aede991241370df67277407517c73f6ce1fb2d` equals the branch tip's own tree, proving the merge
 carried the diff with no changes. `feat/body-musculo-detalle-1` and `merge/body-musculo-detalle-1`
 deleted.
+
+## BODY-HOY-AVATAR-CENTRO-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, not merged
+
+Carlos, 2 Dec morning, relayed by the desk (ledger `BODY-RONDA-2026-12-02` A4): "on Today the avatar
+is centred as the main thing." This **supersedes BODY-HOY-ESCRITORIO-1 ruling 2** ("phone keeps plain
+DOM order ... THEN the figure -- Carlos's own words: the figure filling the screen first showed
+nothing useful"). That ruling held when the figure was an unpainted silhouette; since
+BODY-GIRO-IMAGENES-1 (67eecd9) it carries the painted muscle state, so it is no longer "nothing
+useful" and Carlos's later words now decide.
+
+New order per width, measured from this branch's own rendered output:
+- **Phone (<768px):** header, shift card, notices (unchanged), THEN the figure (still capped at
+  60svh, unchanged), THEN the readiness card, then check-in, due items, first steps, "El día por
+  delante" and the weekly plan in their existing relative order, then `.hoy-abajo` (unchanged).
+- **Tablet (768-1023px):** two columns -- the figure first/wider (`minmax(320px,1fr)`), everything
+  else (readiness, check-in, due items, first steps, day ahead, weekly plan) stacked in the second,
+  narrower column (`clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max))`).
+- **Desktop (>=1024px):** three columns -- left = readiness + "El día por delante"; CENTRE = the
+  figure, the widest column, never below 320px wide, height cap unchanged (min(78vh,720px)); right =
+  check-in, due items, first steps, weekly plan. Keyed on a CONTAINER query (`@container
+  (min-width:1024px)` against `.hoy-top-caja`, a new `container-type:inline-size` wrapper), not the
+  viewport, per ruling 4 (the rail note BODY-ASISTENTE-ASPECTO-LOTES-1 carries) -- a docked assistant
+  rail that narrows this container, without narrowing the viewport, falls back to the tablet rule.
+
+One DOM order throughout (figure, readiness, check-in, due items, first steps, day ahead, weekly
+plan); placement per breakpoint is `grid-column` alone with `grid-auto-flow:dense` (so a rail's own
+item order never gaps when the other rail/figure sits in a different column) -- never CSS `order`,
+so a screen reader gets the same order the eye does (ruling 5). `.hoy-top-left` is gone -- every
+card is now a direct `.hoy-top` child so `grid-column` can place it; `--hoy-figura-min/max/parte`
+renamed to `--hoy-panel-min/max/parte` now that they size the rail columns, not the figure. The
+body.css comment above the old grid (BODY-HOY-ESCRITORIO-1 rulings 1-2) was rewritten to record the
+supersession in place, per ruling 1. `docs/DESIGN.md` gained rule 37 recording the figure's new
+centrality on Today, per ruling 7.
+
+Tests moved (old assertion -> new), per ruling 6:
+- `tests/test_hoy_escritorio.py` `HoyTopBlockMarkupTest.test_hoy_top_grid_classes_present`: dropped
+  `class="hoy-top-left"`, added `class="hoy-top-caja"`, `hoy-listo`, `class="card hoy-dia"`.
+- `tests/test_hoy_escritorio.py` `HoyTopBlockCssTest.test_custom_properties_defined`:
+  `--hoy-figura-min/max/parte` -> `--hoy-panel-min/max/parte`.
+- `tests/test_hoy_escritorio.py` `HoyTopBlockCssTest.test_hoy_top_grid_uses_the_named_properties_not_magic_numbers`:
+  `grid-template-columns:minmax(0,1fr)clamp(...)` -> `minmax(320px,1fr)clamp(var(--hoy-panel-*))`.
+- `tests/test_mock_r2_hoy.py` `BoardOrderTest.test_order_es`/`test_order_en`: the `cuerpo-vista` mark
+  moved from after "El día por delante"/"The day ahead" to first, before `class="card est"`.
+- `tests/test_mock_r2_hoy.py` (4 occurrences) and `tests/test_ancho_completo.py`
+  `HoyPhoneOrderHeroFirstTest`: literal `class="card est"` -> `class="card est hoy-listo"`.
+- `tests/test_paleta_compartida.py` `LIGHT_BODY_ONLY`: `--hoy-figura-min/max/parte` ->
+  `--hoy-panel-min/max/parte`.
+
+New: `tests/test_hoy_avatar_centro.py` (13 tests) -- the phone DOM order with two different
+fixtures (the demo person, and a minimal person whose own check-in and first-steps cards are both
+open, which the demo fixture never reaches since both are already answered there), the tablet/
+desktop grid and `@container` text, the dense auto-flow, the absence of CSS `order` inside this
+block, and the figure's own caps (60svh phone, 720px desktop) unchanged.
+
+No route, data, string meaning or schema change; reversible. Carlos's own words quoted above bound
+this approval (`ORCH-CARLOS-DELEGATES-TIER-1-1`); the orchestrator approved these bytes for build,
+not merge -- this slice runs in lane 2 and does not merge. `body.css`, `docs/DESIGN.md` and several
+touched test files are shared-registry files another lane may append to concurrently; every change
+here is its own self-contained block/entry, nothing reordered or rewritten.
+
+**Gate:** `scripts/gate_paralelo.py`, 9 foreground groups, on this branch's own final tree.
+Discover count: 6996. Group sums: 1/9=369 (holds `test_demo`, 481.99s), 2/9=675 (190.93s),
+3/9=779 (173.59s), 4/9=994 (holds `test_garmin_host`, 264.48s), 5/9=714 (283.71s),
+6/9=841 (holds `test_mock_r2_hoy`, 278.96s), 7/9=1036 (335.72s), 8/9=715 (249.42s),
+9/9=873 (holds `test_rendimiento`, `test_guardia_parches`, 296.31s). Sum: 369+675+779+994+714+841
++1036+715+873 = **6996**, reconciled exactly against the discover count. Every group green, no red,
+no module split across groups. Total wall-clock across the nine foreground calls: ~2369s (~39.5
+min); no group overran the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, the commits, or the
+tests -- every fixture id, day and marker is invented demo data (`tests/_isolate.py` first, as every
+new test module's own header requires). No network reached; no push, no fetch.
+
+**Customer bytes.** True -- Today's own visible layout (block order on the phone, the tablet/desktop
+grid placement of the readiness card, the figure, check-in, due items, first steps, the day ahead and
+the weekly plan). Approved for build under `ORCH-CARLOS-DELEGATES-TIER-1-1`, Carlos's own words
+quoted above; not merged from lane 2 -- an -M slice in lane 1 merges this branch.
+
+Branch `feat/body-hoy-avatar-centro-1`, not merged. Commits: `62c36db570a02110dd28b99a72349d2c65a5200e`
+("centre the Today figure, phone-first, superseding ESCRITORIO-1 ruling 2") and
+`dab7b9f72d321f01f591c6f137f856a8bfe3ba6f` ("fix the two other tests the renamed token/class broke").
