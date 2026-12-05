@@ -42685,3 +42685,7 @@ exactly against the discover count above. Every group: `esperado=corridas`, ever
 descuadre. No group overran the 600s foreground cap.
 
 Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-hogar-periodo-1` deleted.
+
+Merged `--no-ff` into `main` at `aaf7efac7fda3233c96184dbc425e75f676cded2`; merge tree
+`4974f27311ea612d0ee243c3718b2213c19aae03` equals the branch tip's own tree, proving the merge
+carried the diff with no changes. `feat/body-hogar-periodo-1` deleted.
