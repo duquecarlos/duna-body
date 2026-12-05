@@ -130,7 +130,7 @@ def entreno_calendario_view(m: str | None = None, dias: int = 30,
 def _panel_dia_html(t: T, day: str, datos: dict) -> str:
     d = date.fromisoformat(day)
     partes = [
-        '<div class="top mt-0"><div><h2>', html.escape(t.long_date(d)), '</h2></div>',
+        '<div class="top mt-0"><div><h1>', html.escape(t.long_date(d)), '</h1></div>',
         '<button type="button" class="asis-icon-btn cal-panel-cerrar" aria-label="',
         html.escape(t("calendario.cerrar")),
         '"><svg viewBox="0 0 24 24" width="18" height="18" stroke="currentColor" fill="none" '
