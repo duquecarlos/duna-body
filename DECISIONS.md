@@ -42580,4 +42580,6 @@ Merged `--no-ff` into `main` (approved by `ORCH-CARLOS-DELEGATES-TIER-1-1`: cust
 pre-sign-in pages, reversible, no schema, nothing leaves the PC); branches
 `feat/body-entrada-duna-1` and `merge/body-entrada-duna-1` deleted; `main` left checked out.
 
+Merge sha on `main`: `26374c9172a126d8760800b08221b947e46faa7d`.
+
 Merge sha: `e360a2f77e28ee60f23985356ab24975feccd55b`.
