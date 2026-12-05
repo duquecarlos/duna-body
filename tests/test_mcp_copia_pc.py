@@ -64,14 +64,14 @@ class InitializeTest(_McpTestCase):
         r = respuestas[0]["result"]
         self.assertEqual(r["serverInfo"]["title"], _TITULO_ES)
         self.assertEqual(r["instructions"],
-                          "Body en este PC (no el servidor) -- datos del reloj hasta 12 nov 2026")
+                          "Body en este PC (no el servidor) — datos del reloj hasta 12 nov 2026")
         # SERVER_INFO's own existing fields are untouched by the widening.
         self.assertEqual(r["serverInfo"]["name"], "body-local")
 
     def test_instructions_say_no_watch_data_for_a_fresh_home(self):
         _, respuestas = self._ejecutar([{"jsonrpc": "2.0", "id": 1, "method": "initialize"}])
         r = respuestas[0]["result"]
-        self.assertEqual(r["instructions"], "Body en este PC (no el servidor) -- sin datos del reloj")
+        self.assertEqual(r["instructions"], "Body en este PC (no el servidor) — sin datos del reloj")
         self.assertEqual(r["serverInfo"]["title"], _TITULO_ES)
 
     def test_instructions_in_english(self):
@@ -81,7 +81,7 @@ class InitializeTest(_McpTestCase):
         _, respuestas = self._ejecutar([{"jsonrpc": "2.0", "id": 1, "method": "initialize"}])
         r = respuestas[0]["result"]
         self.assertEqual(r["serverInfo"]["title"], _TITULO_EN)
-        self.assertEqual(r["instructions"], "Body on this PC (not the server) -- watch data up to 12 Nov 2026")
+        self.assertEqual(r["instructions"], "Body on this PC (not the server) — watch data up to 12 Nov 2026")
 
 
 class ReadToolResultTest(_McpTestCase):
@@ -94,7 +94,7 @@ class ReadToolResultTest(_McpTestCase):
         contenido = respuestas[0]["result"]["content"]
         self.assertEqual(len(contenido), 2)
         self.assertEqual(contenido[0]["text"],
-                          "Body en este PC (no el servidor) -- datos del reloj hasta 9 nov 2026")
+                          "Body en este PC (no el servidor) — datos del reloj hasta 9 nov 2026")
         salida = json.loads(contenido[-1]["text"])
         self.assertIn("nivel_datos", salida)
 
@@ -105,7 +105,7 @@ class ReadToolResultTest(_McpTestCase):
         ])
         contenido = respuestas[0]["result"]["content"]
         self.assertEqual(len(contenido), 2)
-        self.assertEqual(contenido[0]["text"], "Body en este PC (no el servidor) -- sin datos del reloj")
+        self.assertEqual(contenido[0]["text"], "Body en este PC (no el servidor) — sin datos del reloj")
 
 
 class ProposalAndApplyResultTest(_McpTestCase):
@@ -119,7 +119,7 @@ class ProposalAndApplyResultTest(_McpTestCase):
         contenido = respuestas[0]["result"]["content"]
         self.assertEqual(len(contenido), 3)
         self.assertEqual(contenido[0]["text"],
-                          "Body en este PC (no el servidor) -- datos del reloj hasta 9 nov 2026")
+                          "Body en este PC (no el servidor) — datos del reloj hasta 9 nov 2026")
         self.assertIn("Hoy", contenido[1]["text"])
         salida = json.loads(contenido[-1]["text"])
         self.assertIn("propuesta_id", salida)
@@ -140,7 +140,7 @@ class ProposalAndApplyResultTest(_McpTestCase):
         ])
         contenido = respuestas2[0]["result"]["content"]
         self.assertEqual(contenido[0]["text"],
-                          "Body en este PC (no el servidor) -- datos del reloj hasta 9 nov 2026")
+                          "Body en este PC (no el servidor) — datos del reloj hasta 9 nov 2026")
         salida = json.loads(contenido[-1]["text"])
         self.assertEqual(salida["estado"], "aplicada")
 
@@ -158,7 +158,7 @@ class ProposalAndApplyResultTest(_McpTestCase):
              "params": {"name": mcp.NOMBRE_DESCARTAR, "arguments": {"propuesta_id": pid}}},
         ])
         contenido = respuestas2[0]["result"]["content"]
-        self.assertEqual(contenido[0]["text"], "Body en este PC (no el servidor) -- sin datos del reloj")
+        self.assertEqual(contenido[0]["text"], "Body en este PC (no el servidor) — sin datos del reloj")
 
 
 class RefusalAndErrorResultTest(_McpTestCase):
@@ -171,7 +171,7 @@ class RefusalAndErrorResultTest(_McpTestCase):
         r = respuestas[0]["result"]
         self.assertTrue(r["isError"])
         self.assertEqual(r["content"][0]["text"],
-                          "Body en este PC (no el servidor) -- datos del reloj hasta 9 nov 2026")
+                          "Body en este PC (no el servidor) — datos del reloj hasta 9 nov 2026")
         self.assertEqual(len(r["content"]), 2)
 
     def test_a_cap_refusal_begins_with_the_line(self):
@@ -184,7 +184,7 @@ class RefusalAndErrorResultTest(_McpTestCase):
         _, respuestas = self._ejecutar(mensajes)
         r = respuestas[tope]["result"]
         self.assertTrue(r["isError"])
-        self.assertEqual(r["content"][0]["text"], "Body en este PC (no el servidor) -- sin datos del reloj")
+        self.assertEqual(r["content"][0]["text"], "Body en este PC (no el servidor) — sin datos del reloj")
         self.assertIn("min", r["content"][-1]["text"])
 
     def test_an_internal_error_result_begins_with_the_line(self):
@@ -199,7 +199,7 @@ class RefusalAndErrorResultTest(_McpTestCase):
             ])
         r = respuestas[0]["result"]
         self.assertTrue(r["isError"])
-        self.assertEqual(r["content"][0]["text"], "Body en este PC (no el servidor) -- sin datos del reloj")
+        self.assertEqual(r["content"][0]["text"], "Body en este PC (no el servidor) — sin datos del reloj")
         self.assertEqual(len(r["content"]), 2)
 
 

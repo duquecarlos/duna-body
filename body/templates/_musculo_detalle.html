@@ -3,7 +3,7 @@
      base.html extends: this is never opened as a page of its own. -->
 <div class="musculo-detalle">
   <div class="musculo-detalle-head">
-    <h1>{{ nombre }}</h1>
+    <h1>{{ nombre[:1]|upper }}{{ nombre[1:] }}</h1>
     <span class="musculo-chip{% if not color %} musculo-chip-sin{% endif %}"
           data-rgb="{{ color|join(',') if color else '' }}"><i class="musculo-chip-dot"></i>{{ estado_texto }}</span>
   </div>
