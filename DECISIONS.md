@@ -43850,3 +43850,8 @@ no cross-repo contract or DTO change; the new screen is itself new UI for an app
 change to an existing customer-facing string). Merge policy A's three conditions pass.
 
 Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only rule.
+
+Merged `--no-ff` into `main` at `0dc160cd58e322943de273a3438ce5103b6062fd`; merge tree
+`c2ce6b79c1c98260c28631535aace7b3161a78f1` equals the merge branch's own tip tree, proving the merge
+carried the diff with no changes. `feat/body-historia-entreno-calendario-1` and
+`merge/body-historia-entreno-calendario-1` deleted; `main` left checked out.
