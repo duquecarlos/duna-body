@@ -43372,3 +43372,60 @@ quoted above; not merged from lane 2 -- an -M slice in lane 1 merges this branch
 Branch `feat/body-hoy-avatar-centro-1`, not merged. Commits: `62c36db570a02110dd28b99a72349d2c65a5200e`
 ("centre the Today figure, phone-first, superseding ESCRITORIO-1 ruling 2") and
 `dab7b9f72d321f01f591c6f137f856a8bfe3ba6f` ("fix the two other tests the renamed token/class broke").
+
+### BODY-HOY-AVATAR-CENTRO-1-M -- landed (2026-12-05)
+
+Lane-1 merge of `feat/body-hoy-avatar-centro-1` (tip `19bc2baf49884da12965e42f490fd4a188553e73`, cut
+from `main` at `c64bdd80f577909052fd35a923127ed07eb3d959`) into `main`, approved by
+`ORCH-CARLOS-DELEGATES-TIER-1-1` ("You may merge" -- block order and grid of one existing screen,
+Carlos's own later words superseding BODY-HOY-ESCRITORIO-1 ruling 2; no route, data, string meaning
+or schema change; reversible).
+
+**Two-stage merge.** Branched `merge/body-hoy-avatar-centro-1` from `main` at `9b0e7fc` (`main` had
+moved since the feature branch's own cut: `BODY-ENTRADA-LEMA-1`/`BODY-ENTRADA-LEMA-1-M` and
+`BODY-ASISTENTE-ASPECTO-LOTES-1`/`BODY-ASISTENTE-ASPECTO-LOTES-1-M` both landed in between).
+`git merge --no-ff feat/body-hoy-avatar-centro-1` conflicted in exactly one file, `DECISIONS.md` --
+resolved by keeping both appended blocks, main's first, with no line removed from either side
+(`git diff <merge-base> -- DECISIONS.md` shows only additions). Every other touched file
+(`body/static/body.css`, `docs/DESIGN.md`, `tests/test_ancho_completo.py`,
+`tests/test_hoy_escritorio.py`, `tests/test_mock_r2_hoy.py`, `tests/test_paleta_compartida.py`, and
+the new `tests/test_hoy_avatar_centro.py`) auto-merged cleanly with no conflict -- main had not
+touched any of them since the feature branch's own cut, so both sides' content carried through
+whole. `docs/DESIGN.md`'s new rule 37 (this slice's own) sits after main's own rule 36 with no
+number collision.
+
+**Gate**, run with `scripts/gate_paralelo.py`, nine foreground groups, on this merge's final tree.
+Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7056**.
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 408 | 557.46s |
+| 2/9 | 642 | 213.91s |
+| 3/9 | 836 | 246.04s |
+| 4/9 (holds `test_garmin_host`) | 916 | 296.54s |
+| 5/9 (holds `test_hoy_avatar_centro`) | 718 | 347.99s |
+| 6/9 (holds `test_mock_r2_hoy`) | 827 | 324.93s |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1066 | 362.61s |
+| 8/9 | 798 | 222.56s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 845 | 251.03s |
+
+Sum: 408+642+836+916+718+827+1066+798+845 = **7056**, reconciled exactly against the discover
+count, every group green, no module split across groups. Total wall-clock across the nine
+foreground calls: **2823.07s** (~47.1 min); no group overran the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- Today's own visible layout (block order on the phone, the tablet/desktop
+grid placement of the readiness card, the figure, check-in, due items, first steps, the day ahead
+and the weekly plan), as already described in the branch's own entry above. The merge itself added
+no new customer-facing byte beyond what the merged branch already carried.
+
+Merged `--no-ff` into `main` (approved by `ORCH-CARLOS-DELEGATES-TIER-1-1`: block order and grid of
+one existing screen, Carlos's own later words superseding BODY-HOY-ESCRITORIO-1 ruling 2; no route,
+data, string meaning or schema change; reversible); branches `feat/body-hoy-avatar-centro-1` and
+`merge/body-hoy-avatar-centro-1` deleted; `main` left checked out.
+
+Merge sha: recorded in a new line below, per this file's append-only rule.
