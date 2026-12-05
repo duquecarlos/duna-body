@@ -324,6 +324,15 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     (BODY-PARTIDO-1 rule 6) stays exactly as it is for every non-strength session; this is an additional card,
     never a replacement.*
 
+36. **A muscle on the figure opens its own detail, never the figure's own caption alone**
+    (BODY-MUSCULO-DETALLE-1, Carlos 2 Dec morning, relayed by the desk: "tap a muscle on the figure and a
+    centred pop-up shows its load, its history and recommendations"). *A centred `<dialog>`, opened by the
+    existing tap: the region's load this week against its own base or plan target, its last 8 weeks as a small
+    bar chart, the exercises that train it with the person's own last time doing each, a short stretch list,
+    and one suggestion sentence drawn from a closed set of codes (never a dose, never advice framed as
+    medical -- rules 4, 5, 12 above). Every figure is the person's own numbers; an honest empty state, never a
+    bare chart or an invented exercise, when a muscle has none yet.*
+
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
 light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

@@ -79,6 +79,7 @@
       rutasMascarasSistema: leerJson(card, "cuerpo3d-rutas-mascaras-sistema") || {},
       rutasImagenesEstado: leerJson(card, "cuerpo3d-rutas-imagenes-estado") || {},
       anguloTexto: leerJson(card, "cuerpo3d-angulo-texto") || "{vista}",
+      verDetalleTexto: leerJson(card, "cuerpo3d-ver-detalle-texto") || "Ver detalle",
       ventanas: { "30": leerJson(card, "cuerpo3d-ventana-30") || {}, "90": leerJson(card, "cuerpo3d-ventana-90") || {} },
       periodoCaption: leerJson(card, "cuerpo3d-periodo-caption") || "",
       sistemaNivel: leerJson(card, "cuerpo3d-sistemas-nivel") || {},
@@ -129,6 +130,9 @@
     var objetivoCaption = track.querySelector(".giro-objetivo-caption");
     var periodoSeg = track.querySelector(".giro-periodo-seg");
     var periodoCaption = track.querySelector(".giro-periodo-caption");
+    var dialogo = track.querySelector(".musculo-dialog");
+    var dialogoCuerpo = dialogo ? dialogo.querySelector(".musculo-dialog-cuerpo") : null;
+    var dialogoCerrar = track.querySelector(".musculo-dialog-cerrar");
     var botonesCapa = track.querySelectorAll(".giro-capa-btn");
     var botonesVista = track.querySelectorAll("[data-ir]");
     var botonesPeriodo = track.querySelectorAll("[data-periodo]");
@@ -701,6 +705,38 @@
       }
     }
 
+    /* BODY-MUSCULO-DETALLE-1 ruling 5: one fetch per tap, cancelled (AbortController) and
+       superseded (the `pedido !== controlador` check) if a newer tap arrives before this one
+       resolves -- never two fragments racing to fill the same dialog. */
+    var pedidoDetalle = null;
+    function abrirDetalle(clave) {
+      if (!dialogo || !dialogoCuerpo) return;
+      if (pedidoDetalle && pedidoDetalle.abort) pedidoDetalle.abort();
+      var controlador = window.AbortController ? new AbortController() : null;
+      pedidoDetalle = controlador;
+      var url = "/cuerpo/musculo/" + encodeURIComponent(clave) + "?dias=" + encodeURIComponent(periodo);
+      fetch(url, { credentials: "same-origin", signal: controlador ? controlador.signal : undefined })
+        .then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (html) {
+          if (pedidoDetalle !== controlador) return;
+          pedidoDetalle = null;
+          if (html === null) return;
+          dialogoCuerpo.innerHTML = html;
+          var chip = dialogoCuerpo.querySelector(".musculo-chip");
+          var punto = chip ? chip.querySelector(".musculo-chip-dot") : null;
+          var rgb = chip ? chip.getAttribute("data-rgb") : "";
+          if (punto && rgb) punto.style.background = "rgb(" + rgb + ")";
+          if (typeof dialogo.showModal === "function") dialogo.showModal();
+        })
+        .catch(function () { pedidoDetalle = null; });
+    }
+    if (dialogoCerrar && dialogo) {
+      dialogoCerrar.addEventListener("click", function () { dialogo.close(); });
+    }
+    if (dialogo) {
+      dialogo.addEventListener("close", function () { escena.focus(); });
+    }
+
     function tocar(cx, cy) {
       if (capa !== CAPA_TINTADA) return;
       var k = mod(Math.round(pos), N);
@@ -729,11 +765,21 @@
         var estado = estadosActuales()[clave];
         var nombre = datos.nombres[clave] || clave;
         var textoEstado = estado ? (datos.estadosTexto[estado] || estado) : "";
-        detalle.textContent = nombre + " — " + textoEstado;
+        detalle.textContent = "";
+        detalle.appendChild(document.createTextNode(nombre + " — " + textoEstado));
         if (lesionSet[clave]) {
           detalle.appendChild(document.createElement("br"));
           detalle.appendChild(document.createTextNode(datos.lesionDetalle));
         }
+        /* Ruling 5: the caption's own keyboard control, once a region is chosen -- a native
+           <button>, focusable, Enter/Space already open the same dialog through its click event. */
+        detalle.appendChild(document.createElement("br"));
+        var botonDetalle = document.createElement("button");
+        botonDetalle.type = "button";
+        botonDetalle.className = "cuerpo3d-ver-detalle";
+        botonDetalle.textContent = datos.verDetalleTexto;
+        botonDetalle.addEventListener("click", function () { abrirDetalle(clave); });
+        detalle.appendChild(botonDetalle);
       });
     }
 

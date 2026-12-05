@@ -92,7 +92,8 @@ def _seed(conn) -> dict:
         "SELECT id FROM practica WHERE person_id = 1 ORDER BY id LIMIT 1").fetchone()[0]
     conn.commit()
     return {"goal_id": goal_id, "day": day, "conversacion_id": conversacion_id, "experiment_id": experiment_id,
-            "source_id": source_id, "practica_id": practica_id, "mensaje_id": mensaje_id, "n": 0}
+            "source_id": source_id, "practica_id": practica_id, "mensaje_id": mensaje_id, "n": 0,
+            "region": "pecho"}  # BODY-MUSCULO-DETALLE-1: always a valid muscle region
 
 
 def _dump(conn) -> dict:

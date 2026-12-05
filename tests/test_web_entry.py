@@ -77,6 +77,7 @@ class RouteSetTest(unittest.TestCase):
         ("/comida/despensa/sincronizar", ("POST",)),  # BODY-DESPENSA-LECTOR-1
         ("/comida/despensa/enviar", ("GET",)),  # BODY-DESPENSA-ENVIO-1
         ("/comida/despensa/enviar", ("POST",)),  # BODY-DESPENSA-ENVIO-1
+        ("/cuerpo/musculo/{region}", ("GET",)),  # BODY-MUSCULO-DETALLE-1
         ("/day/{day}", ("GET",)),
         ("/day/{day}/entreno/{source_id}", ("GET",)),  # BODY-ENTRENO-VISTA-SESION-1
         ("/day/{day}/noche-inusual/visto", ("POST",)),  # BODY-NOCHE-INUSUAL-1
