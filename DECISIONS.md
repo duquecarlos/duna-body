@@ -43429,3 +43429,8 @@ data, string meaning or schema change; reversible); branches `feat/body-hoy-avat
 `merge/body-hoy-avatar-centro-1` deleted; `main` left checked out.
 
 Merge sha: recorded in a new line below, per this file's append-only rule.
+
+Merged `--no-ff` into `main` at `f668fffea499401eeacce4a48660dd62ed35a5f7`; merge tree
+`bf5446135dc7d94ba2b9c90d78cda7785948850b` equals the branch tip's own tree, proving the merge
+carried the diff with no changes. `feat/body-hoy-avatar-centro-1` and `merge/body-hoy-avatar-centro-1`
+deleted.
