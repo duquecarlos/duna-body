@@ -180,7 +180,7 @@ class MananaTest(unittest.TestCase):
         self.assertIsNone(out["horizonte"])
         self.assertEqual(set(out.keys()),
                           {"dia", "figuras", "plan", "plan_bloque", "horizonte", "turnos", "comidas", "metas",
-                           "pesaje_hoy", "despertar"})
+                           "pesaje_hoy", "despertar", "periodos"})
 
 
 # ---- hogar_feed.manana's `pesaje_hoy` key (BODY-HOGAR-PESAJE-HOY-1) -----------------------------
@@ -323,6 +323,98 @@ class DespertarTest(unittest.TestCase):
         r = client.get("/api/hogar/manana?dia=2026-11-15", headers={"Authorization": f"Bearer {key}"})
         self.assertEqual(r.status_code, 200)
         self.assertEqual(set(r.json()["despertar"].keys()), {"hora", "fuente"})
+
+
+# ---- hogar_feed.manana's `periodos` key (BODY-HOGAR-PERIODO-1) ---------------------------------
+
+class PeriodosTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = _reset_db(self, "periodos.db")
+
+    def test_empty_list_when_none(self):
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["periodos"], [])
+
+    def test_open_period_since_an_earlier_day_hasta_null(self):
+        db.crear_periodo(self.conn, 1, "malestar", "2026-11-10")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["periodos"], [
+            {"tipo": "malestar", "desde": "2026-11-10", "hasta": None},
+        ])
+
+    def test_closed_period_ending_exactly_on_dia_is_included(self):
+        db.crear_periodo(self.conn, 1, "malestar", "2026-11-10", "2026-11-15")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["periodos"], [
+            {"tipo": "malestar", "desde": "2026-11-10", "hasta": "2026-11-15"},
+        ])
+
+    def test_closed_period_ending_the_day_before_is_excluded(self):
+        db.crear_periodo(self.conn, 1, "malestar", "2026-11-05", "2026-11-14")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["periodos"], [])
+
+    def test_period_starting_the_day_after_is_excluded(self):
+        db.crear_periodo(self.conn, 1, "viaje", "2026-11-16")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["periodos"], [])
+
+    def test_two_overlapping_kinds_both_present_in_sort_order(self):
+        db.crear_periodo(self.conn, 1, "lesion", "2026-11-12")
+        db.crear_periodo(self.conn, 1, "malestar", "2026-11-14")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["periodos"], [
+            {"tipo": "malestar", "desde": "2026-11-14", "hasta": None},
+            {"tipo": "lesion", "desde": "2026-11-12", "hasta": None},
+        ])
+
+    def test_same_kind_ordered_by_start_day_descending(self):
+        db.crear_periodo(self.conn, 1, "viaje", "2026-11-10")
+        db.crear_periodo(self.conn, 1, "viaje", "2026-11-13")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual([p["desde"] for p in out["periodos"]], ["2026-11-13", "2026-11-10"])
+
+    def test_note_and_zonas_never_appear(self):
+        db.crear_periodo(self.conn, 1, "lesion", "2026-11-10", note="ZZ-NOTA-PRIVADA",
+                          zonas=["hombro"])
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["periodos"], [
+            {"tipo": "lesion", "desde": "2026-11-10", "hasta": None},
+        ])
+        for p in out["periodos"]:
+            self.assertEqual(set(p.keys()), {"tipo", "desde", "hasta"})
+        self.assertNotIn("ZZ-NOTA-PRIVADA", json.dumps(out["periodos"]))
+
+    def test_two_people_never_mix(self):
+        self.conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'B')")
+        db.crear_periodo(self.conn, 1, "malestar", "2026-11-10")
+        db.crear_periodo(self.conn, 2, "viaje", "2026-11-10")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["periodos"], [
+            {"tipo": "malestar", "desde": "2026-11-10", "hasta": None},
+        ])
+
+    def test_route_json_carries_periodos_as_a_list(self):
+        db.crear_periodo(self.conn, 1, "malestar", "2026-11-10")
+        self.conn.commit()
+        key = dispositivo.crear(self.conn, 1, "PC", {"hogar:leer"})
+        patcher_env = mock.patch.dict(os.environ, {cuenta.ISSUER_ENV: "https://fake-cuenta.test"})
+        patcher_env.start()
+        self.addCleanup(patcher_env.stop)
+        client = TestClient(web.app, follow_redirects=False)
+        r = client.get("/api/hogar/manana?dia=2026-11-15", headers={"Authorization": f"Bearer {key}"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["periodos"], [
+            {"tipo": "malestar", "desde": "2026-11-10", "hasta": None},
+        ])
 
 
 # ---- hogar_feed.manana's `plan_bloque` key (BODY-HOGAR-PLAN-RANGO-1) ----------------------------

@@ -272,6 +272,30 @@ def _despertar(conn, person_id: int, dia: date, zona: str) -> dict:
     return {"hora": _hora_despertar(datetime.fromisoformat(row["end_local"]), zona), "fuente": "reloj"}
 
 
+def _periodos(conn, person_id: int, dia: date) -> list[dict]:
+    """GET /api/hogar/manana's own `periodos` key (BODY-HOGAR-PERIODO-1, Hogar's peer request 5
+    Dec: the person's marked periods active on `dia`, so Hogar's house snapshot stops showing the
+    planned training and the usual day while the person is ill). A LIST, `[]` when none (ruling 1 --
+    periods overlap, e.g. ill while travelling, and Hogar must never see one and miss the other),
+    of every `period` row with `start_day <= dia` and (`end_day IS NULL` or `end_day >= dia`),
+    ordered by `period_kind.sort_order` then `start_day` descending. Each item is exactly `tipo`
+    (the stored `kind` key verbatim, so a kind added later as a period_kind row reaches Hogar with
+    no code change), `desde` and `hasta` (null while the period is open) -- never `note` (the
+    person's own words) or `zonas` (which body part an injury limits), the schema's own privacy
+    line on both (ruling 2). One statement, scoped to `person_id`, bounded to `dia`, joining
+    period_kind for the order."""
+    dia_iso = dia.isoformat()
+    rows = conn.execute(
+        "SELECT period.kind, period.start_day, period.end_day FROM period "
+        "JOIN period_kind ON period_kind.key = period.kind "
+        "WHERE period.person_id = ? AND period.start_day <= ? "
+        "AND (period.end_day IS NULL OR period.end_day >= ?) "
+        "ORDER BY period_kind.sort_order, period.start_day DESC",
+        (person_id, dia_iso, dia_iso),
+    ).fetchall()
+    return [{"tipo": r["kind"], "desde": r["start_day"], "hasta": r["end_day"]} for r in rows]
+
+
 def manana(conn, person_id: int, dia: date, ahora: datetime) -> dict:
     """GET /api/hogar/manana's own shape, Hogar's draft (C:/Duna/hogar/dev-protocol/contracts/
     body-v1.md), ruling 2: `dia`'s figures, plan and the active horizon's current week.
@@ -282,7 +306,9 @@ def manana(conn, person_id: int, dia: date, ahora: datetime) -> dict:
     itself is unchanged. BODY-HOGAR-PESAJE-HOY-1 adds `pesaje_hoy`, a yes/no for Hogar's draft
     contract body-pesaje-v1, so Hogar can show a weigh-in line without reading the value.
     BODY-HOGAR-DESPERTAR-1 adds `despertar`, the day's stored wake time and its source, for
-    Hogar's house snapshot (contract body-v1)."""
+    Hogar's house snapshot (contract body-v1). BODY-HOGAR-PERIODO-1 adds `periodos`, the person's
+    marked periods active on the day (kind and dates only), for Hogar's house snapshot (contract
+    body-v1)."""
     defs = _metric_defs(conn)
     horizonte = _horizonte_actual(conn, person_id, dia)
     zona = db.person(conn, person_id)["timezone"]
@@ -297,6 +323,7 @@ def manana(conn, person_id: int, dia: date, ahora: datetime) -> dict:
         "metas": _metas(conn, person_id, dia, defs),
         "pesaje_hoy": _registrado_en_dia(conn, person_id, PESAJE_METRICA, dia),
         "despertar": _despertar(conn, person_id, dia, zona),
+        "periodos": _periodos(conn, person_id, dia),
     }
 
 

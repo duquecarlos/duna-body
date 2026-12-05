@@ -42583,3 +42583,105 @@ pre-sign-in pages, reversible, no schema, nothing leaves the PC); branches
 Merge sha on `main`: `26374c9172a126d8760800b08221b947e46faa7d`.
 
 Merge sha: `e360a2f77e28ee60f23985356ab24975feccd55b`.
+
+## BODY-HOGAR-PERIODO-1
+
+Hogar asked Body (peer message, 5 Dec) for the person's active marked period on `dia`, so its house
+snapshot stops showing the planned training and the usual day while the person is ill. Body stores
+these as `period` rows (`body/db.py`, the `period`/`period_kind` tables): `kind` -> `period_kind`,
+`start_day`, `end_day` NULL = still open, `note` = the person's own words ("never printed, logged or
+exported off the PC"), `zonas` = limited body parts. This slice adds one key to `hogar_feed.manana()`
+carrying the periods active on `dia` (tier 2, `ORCH-CARLOS-DELEGATES-TIER-1-1`: one additive,
+read-only key on an existing device-key route, the same `hogar:leer` scope and owner scope the route
+already carries -- "You may merge").
+
+**The key, verbatim, for Hogar to copy into `contracts/body-v1.md`:** `periodos`, always a LIST
+(never `null`), `[]` when none. A list, not one object, because periods overlap (ill while
+travelling) and Hogar must never see one and miss the other. Each item is exactly `{"tipo": <the
+stored period_kind key, verbatim -- e.g. "malestar" | "viaje" | "lesion" | "molestia">, "desde":
+"YYYY-MM-DD", "hasta": "YYYY-MM-DD" | null}` -- `hasta` null while the period is open. `tipo` is the
+stored key as-is, so a kind added later as a plain `period_kind` row reaches Hogar with no code
+change on either side. Ordered by `period_kind.sort_order`, then `start_day` descending.
+
+**Never shared.** `note` (the person's own words) and `zonas` (which body part an injury limits) are
+never read into the key at all -- the SELECT names only `kind`, `start_day`, `end_day`. `id`,
+`sigue_preguntado_en` and the timestamps are likewise absent. `PeriodosTest.test_note_and_zonas_
+never_appear` seeds a period carrying both a note and a `zonas` list and pins that every item's own
+key set is exactly `{tipo, desde, hasta}` and that the note string never appears anywhere in the
+serialized list.
+
+**One statement, scoped and bounded (ruling 3).** `db.periodos` (db.py ~5196) answers overlap with
+[desde, hasta] but reads through a per-connection cache keyed only by `person_id` and exposes no
+`sort_order` column -- `db.py` is outside this slice's `touches`, so rather than widen that function
+this slice adds one small query directly in `hogar_feed.py`: `SELECT period.kind, period.start_day,
+period.end_day FROM period JOIN period_kind ON period_kind.key = period.kind WHERE period.person_id
+= ? AND period.start_day <= ? AND (period.end_day IS NULL OR period.end_day >= ?) ORDER BY
+period_kind.sort_order, period.start_day DESC`, bound to `(person_id, dia_iso, dia_iso)` -- one
+statement, every time, regardless of row count.
+
+**Tests added**, `tests/test_hogar_feed.py`'s new `PeriodosTest` (invented data only): `[]` when
+none; an open period since an earlier day -> one entry, `hasta` null; a closed period ending exactly
+on `dia` included, one ending the day before excluded, one starting the day after excluded; two
+overlapping kinds (lesion + malestar) -> both, in `period_kind.sort_order` (malestar before lesion,
+matching `db.PERIOD_KINDS`' own seeded order 0/1/2/3 for malestar/viaje/lesion/molestia); two open
+periods of the same kind -> ordered by `start_day` descending; note and zonas never appear (above);
+two people never mix; the route's own JSON carries `periodos` as a list with the same shape.
+`test_four_old_keys_unchanged_with_turnos_present`'s own full-key-set assertion is extended to
+include `periodos` -- the only change to an existing assertion; every other existing case in the
+file stayed untouched and green. `manana()`'s docstring gained one sentence naming this slice's own
+addition.
+
+**Cost (ruling 5), measured on `tests/test_rendimiento.py`'s own fixture** (`demo._seed`, hosted
+mode, the real device-key path through `GET /api/hogar/manana`): **31 statements before this slice,
+32 after** -- exactly the new key's own one statement, confirming the design above. The route's own
+real-path ceiling, `tests/test_rendimiento.py`'s `_CEILINGS_REAL_PATH["/api/hogar/manana"]`, raised
+from **41** to **ceil(32 * 1.3) = 42**, the file's own margin rule, numbers in its own comment.
+`RouteCostRealPathTest.test_device_key_routes_on_their_real_path` stayed green (32 sat inside the
+old ceiling of 41 too; the ceiling was still recomputed per this file's own convention of tracking
+the measured figure exactly). The no-auth-header sweep ceiling (`_CEILINGS["/api/hogar/manana"]` = 3,
+a 401/404 before any query) is unaffected.
+
+**`tests/test_persona_fuga.py` needed no change.** `/api/hogar/manana` is already in
+`EXPECTED_GET_PATHS`/`PLAIN_GET_ROUTES`'s sibling list and already swept both ways in
+`UnlinkedSweepTest`; its fixture already seeds a `period` row per person
+(`db.crear_periodo(conn, person_id, "malestar", DAYS[-1], DAYS[-1], f"ZZ{tag}-PERIODO")`, from
+BODY-PERIODO-1) with a note marker, and the sweep's own foreign-marker check already asserts that
+marker never appears in any swept route's text -- true before this slice (the route never read
+`period` at all) and still true after it, since `periodos`' own shape structurally excludes `note`.
+No table census change was needed either: `period` already has its own row in `_seed_person` and its
+own census entry from BODY-PERIODO-1; this slice adds a second reader of an already-covered table,
+not a new table. `.venv/Scripts/python.exe -m unittest tests.test_persona_fuga`: 16 tests, green,
+unmodified.
+
+**Customer bytes.** None. The response gains one JSON list key; no user-facing string, no i18n key,
+no template change -- the three merge-policy-A conditions all pass (no schema/migration, no
+customer-facing bytes, no cross-repo DTO change in this repository's own code; the shape itself is
+exactly what Hogar asked for, for Hogar to copy verbatim).
+
+No health figure, password, token or secret is named anywhere in this entry, the commit, or the
+tests -- every fixture day, kind and note string is invented demo data
+(`tests/_isolate.py` first, as this file's whole header requires).
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on the final branch tree. Discover
+count: `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover
+('tests', top_level_dir='.').countTestCases())"` == **6947** (6937 before this slice's own +10
+`PeriodosTest` methods). All nine groups green, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | esperado=corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 377 | 501.29s |
+| 2/9 (holds `test_persona_fuga`) | 694 | 197.18s |
+| 3/9 | 732 | 238.35s |
+| 4/9 (holds `test_garmin_host`) | 898 | 261.79s |
+| 5/9 (holds `test_hogar_feed`) | 781 | 225.15s |
+| 6/9 (holds `test_mock_r2_hoy`) | 846 | 262.57s |
+| 7/9 (holds `test_privacidad`) | 1062 | 266.61s |
+| 8/9 | 724 | 257.22s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 833 | 230.19s |
+
+Sum of the nine groups' `corridas`: 377+694+732+898+781+846+1062+724+833 = **6947**, reconciled
+exactly against the discover count above. Every group: `esperado=corridas`, every module green, no
+descuadre. No group overran the 600s foreground cap.
+
+Merged `--no-ff` into `main`; merge sha recorded below. Branch `feat/body-hogar-periodo-1` deleted.
