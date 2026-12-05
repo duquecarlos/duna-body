@@ -43510,3 +43510,59 @@ Merge sha: recorded in a new line below, per this file's append-only rule.
 Merged `--no-ff` into `main` at `f916e79a32f3ef4157b487ca6f2033712f78c92f`; merge tree
 `ac3752b7fb3a8253d200468a02613079adcc9e75` equals the branch tip's own tree, proving the merge
 carried the diff with no changes. `feat/body-asistente-movil-1` deleted.
+
+## BODY-GIRO-VENTANAS-COLOR-2
+
+The desk, 2 Dec, judging BODY-GIRO-VENTANAS-COLOR-1 live on Carlos's own data, where the 30-day
+and 90-day figures looked the same: "Please confirm with one test that the two windows can differ
+(a muscle trained only 31-90 days ago reads differently), so we know the 90 isn't silently reusing
+the 30."
+
+Two tests added to `tests/test_giro_ventanas_color.py`, both invented data, no network:
+
+* `DosVentanasDifierenTest` (unit, `musculo.compute_ventana`): a person trains "pecho" every day
+  of a 180-day span, and "hombros" (via the `hombro` categoria) only on the days 31-90 before the
+  anchor (d-90 through d-31), never in the last 30 days. Measured: at 30 days "hombros" has zero
+  sets in the window (`series_7d == 0.0`) while "pecho" does, so "hombros" reads `subentrenado`;
+  at 90 days "hombros" DOES have sets in the window (its own days 31-89 reach into the 90-day
+  window, `series_7d == 4.588...`) and reads `sobrecargado` against its own chronic-span base
+  (`base_semanal == 2.333...`) -- a different state from the 30-day one.
+* `DosVentanasDifierenEnPaginaTest` (page, through Hoy): the same setup, read through
+  `TestClient.get("/")` the way `tests/test_avatar3d.py`'s own `PeriodoControlTest` already reads
+  the blobs -- the `cuerpo3d-ventana-30` and `cuerpo3d-ventana-90` JSON blobs carry different
+  `hombros` entries (`subentrenado` vs `sobrecargado`), each matching `musculo.compute_ventana`'s
+  own output for that window byte for byte.
+
+Both tests are GREEN with no change to `body/musculo.py`, `body/giro.py` or `body/rutas/hoy.py`:
+musculo-ventana-v3 already builds `ventana_start`/`span_start` from its own `dias` parameter
+(`compute_ventana`, body/musculo.py), so the 90-day window was never silently reusing the 30-day
+one. That is the answer the desk asked for -- no reuse bug exists to fix.
+
+Gate: `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each a
+foreground call. Discover count (`.venv/Scripts/python.exe -c "import
+unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`)
+== **7061** (7059 before this slice + 2 new tests).
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 408 | 493.72s |
+| 2/9 | 642 | 248.56s |
+| 3/9 (holds `test_giro_ventanas_color`) | 838 | 270.58s |
+| 4/9 (holds `test_garmin_host`) | 916 | 296.63s |
+| 5/9 (holds `test_hoy_avatar_centro`) | 718 | 236.58s |
+| 6/9 (holds `test_mock_r2_hoy`, `test_css_cascada`) | 827 | 234.52s |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1066 | 264.73s |
+| 8/9 (holds `test_asistente_aspecto`) | 801 | 186.09s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 845 | 219.78s |
+
+Sum: 408+642+838+916+718+827+1066+801+845 = **7061**, reconciled exactly against the discover
+count, every group green, no module split across groups. No group overran the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** False -- test file only, no code, markup, string or route change.
+
+This slice runs in lane 2 (a git worktree) and does not merge, per `ORCH-CARLOS-DELEGATES-TIER-1-1`
+("this slice runs in lane 2 and does not merge -- an -M slice in lane 1 merges it"). Left on
+`feat/body-giro-ventanas-color-2` for a lane-1 -M slice to merge `--no-ff` into `main`.
