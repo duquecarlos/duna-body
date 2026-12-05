@@ -1501,6 +1501,81 @@ def _propuesta_respuesta(conn, person_id: int, propuesta_id: int, accion, *, rut
     return JSONResponse(resultado)
 
 
+@router.get("/asistente/cuota")
+@comun._cierra_conexion
+def asistente_cuota(person_id: int = Depends(identity.current_person_id)):
+    """BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 12: the monthly counter's data, Lotes' `GET
+    /agente/cuota` names. Never blocks, never refuses -- the daily 40-request ceiling stays
+    hidden (body/agente/uso.py's own verificar_tope)."""
+    conn, _, _ = comun._ctx(person_id)
+    try:
+        return JSONResponse(agente_uso.cuota(conn, person_id), headers={"Cache-Control": "no-store"})
+    finally:
+        conn.close()
+
+
+def _id_historial(conversacion_id: str) -> int | None:
+    try:
+        n = int(conversacion_id)
+    except ValueError:
+        return None
+    return n if str(n) == conversacion_id else None
+
+
+@router.get("/asistente/conversaciones")
+@comun._cierra_conexion
+def asistente_conversaciones(person_id: int = Depends(identity.current_person_id)):
+    """BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 12 (HOGAR-ASISTENTE-HISTORIAL-1): the person's own
+    conversations, newest activity first, the newest 50."""
+    conn, _, _ = comun._ctx(person_id)
+    try:
+        return JSONResponse({"conversaciones": agente_conversacion.listar(conn, person_id)},
+                             headers={"Cache-Control": "no-store"})
+    finally:
+        conn.close()
+
+
+@router.get("/asistente/conversaciones/{conversacion_id}")
+@comun._cierra_conexion
+def asistente_conversacion_historial(conversacion_id: str, person_id: int = Depends(identity.current_person_id)):
+    """One of the person's own conversations, reopened: its summary plus the same thread GET
+    /asistente/conversacion/{id} gives. Another person's id, an unknown one or a malformed one:
+    the same 404."""
+    n = _id_historial(conversacion_id)
+    if n is None:
+        raise HTTPException(404)
+    conn, _, t = comun._ctx(person_id)
+    try:
+        try:
+            turnos = agente_conversacion.turnos_visibles(conn, n, person_id)
+            resumen = agente_conversacion.resumen(conn, n, person_id)
+        except agente_conversacion.ConversacionAjena:
+            raise HTTPException(404)
+        defs = comun._defs(conn)
+        origen_conversacion = agente_conversacion.origen_de(conn, n)
+        tarjetas = [_tarjeta_propuesta_segura(t, defs, r, origen_conversacion, conn=conn, person_id=person_id)
+                    for r in agente_propuestas.listar(conn, person_id, n)]
+        cuerpo = {**resumen, "conversacion_id": n, "turnos": turnos, "propuestas": tarjetas}
+        return JSONResponse(cuerpo, headers={"Cache-Control": "no-store"})
+    finally:
+        conn.close()
+
+
+@router.delete("/asistente/conversaciones/{conversacion_id}")
+@comun._cierra_conexion
+def asistente_conversacion_eliminar(conversacion_id: str, person_id: int = Depends(identity.current_person_id)):
+    """Lotes' DELETE: 204 and the conversation is gone with its messages and cards (hard delete).
+    Another person's id or an unknown one: 404. Same-origin is already enforced app-wide for every
+    non-GET (body/seguridad.py)."""
+    n = _id_historial(conversacion_id)
+    if n is None:
+        raise HTTPException(404)
+    conn, _, _ = comun._ctx(person_id)
+    if not agente_conversacion.eliminar(conn, n, person_id):
+        raise HTTPException(404)
+    return Response(status_code=204)
+
+
 @router.post("/asistente/propuestas/{propuesta_id}/aplicar")
 @comun._cierra_conexion
 def propuesta_aplicar(propuesta_id: int, person_id: int = Depends(identity.current_person_id)):

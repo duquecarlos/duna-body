@@ -21,6 +21,7 @@ AJUSTES_TEMA_JS = STATIC / "ajustes_tema.js"
 MANIFEST_PATH = STATIC / "manifest.webmanifest"
 PALETA_CSS_PATH = STATIC / "paleta-personal.css"
 BODY_CSS_PATH = STATIC / "body.css"
+ASISTENTE_CSS_PATH = STATIC / "asistente.css"
 BASE_HTML_PATH = TEMPLATES / "base.html"
 
 
@@ -91,42 +92,39 @@ class ManifestColoursTest(unittest.TestCase):
 
 
 class AsisBtnClearanceTest(unittest.TestCase):
-    """Ruling 4b: on phone width, main's bottom padding reserves the floating assistant button's
-    own height and gap, plus the tab bar's height, plus the safe-area inset, so the last card can
-    scroll fully clear of the button rather than stopping short under it -- every number here is
-    read from the real .asis-btn/.tabs/main declarations in body.css, never a second literal."""
+    """Ruling 4b, re-derived for BODY-ASISTENTE-ASPECTO-LOTES-1: the assistant launcher's own
+    look (and its fixed `bottom` offset) now lives in asistente.css, Lotes' flat 88px rather than
+    a value built from the tab bar's own height. body.css's main{} padding reserve stays a static
+    fallback literal (assistant.js's medirBoton() overrides it with the real measured height via
+    --asis-pad at runtime, unchanged by this slice) -- so the guard here is a clearance inequality,
+    not an equality: the launcher's bottom offset must clear the tab bar's own height plus a
+    minimum 8px gap, both read from the real .asis-btn/.tabs declarations, never a second literal."""
 
     def setUp(self):
-        self.css = BODY_CSS_PATH.read_text(encoding="utf-8")
+        self.body_css = BODY_CSS_PATH.read_text(encoding="utf-8")
+        self.asis_css = ASISTENTE_CSS_PATH.read_text(encoding="utf-8")
 
-    def _rule_block(self, selector_prefix):
-        i = self.css.index(selector_prefix)
-        return self.css[i:self.css.index("}", i) + 1]
+    def _rule_block(self, css, selector_prefix):
+        i = css.index(selector_prefix)
+        return css[i:css.index("}", i) + 1]
 
-    def test_padding_expression_is_built_from_the_real_button_and_bar_sizes(self):
-        btn_block = self._rule_block(".asis-btn{")
-        m_height = re.search(r"width:(\d+)px;height:(\d+)px", btn_block)
-        self.assertIsNotNone(m_height, "no square width/height on .asis-btn")
-        btn_height = m_height.group(2)
+    def test_launcher_bottom_offset_clears_the_tab_bar(self):
+        btn_block = self._rule_block(self.asis_css, ".asis-btn{")
+        m_bottom = re.search(r"bottom:(\d+)px", btn_block)
+        self.assertIsNotNone(m_bottom, "no fixed bottom offset on .asis-btn")
+        btn_bottom = int(m_bottom.group(1))
 
-        m_phone_offset = re.search(
-            r"@media \(max-width:1023\.98px\)\{\.asis-btn\{bottom:calc\((\d+)px \+ (\d+)px \+ "
-            r"env\(safe-area-inset-bottom\)\)\}\}",
-            self.css)
-        self.assertIsNotNone(m_phone_offset, "no phone-width bottom offset override on .asis-btn")
-        tabs_height_from_btn, gap = m_phone_offset.group(1), m_phone_offset.group(2)
-
-        tabs_block = self._rule_block(".tabs{")
+        tabs_block = self._rule_block(self.body_css, ".tabs{")
         m_tabs_height = re.search(r"height:(\d+)px", tabs_block)
         self.assertIsNotNone(m_tabs_height, "no height on .tabs")
-        tabs_height = m_tabs_height.group(1)
-        self.assertEqual(tabs_height_from_btn, tabs_height,
-                          "the button's own phone-width offset no longer matches .tabs's real height")
+        tabs_height = int(m_tabs_height.group(1))
 
-        main_block = self._rule_block("main{max-width:760px")
-        expected = f"calc({btn_height}px + {gap}px + {tabs_height}px + env(safe-area-inset-bottom)"
-        self.assertIn(expected, main_block,
-                       "main's phone-width bottom padding is not built from the button/bar sizes")
+        min_gap = 8
+        self.assertGreaterEqual(btn_bottom, tabs_height + min_gap,
+                                 "the launcher's bottom offset no longer clears the tab bar by the "
+                                 "minimum gap")
+
+        main_block = self._rule_block(self.body_css, "main{max-width:760px")
         self.assertIn("var(--asis-pad,0px)", main_block,
                        "main's phone-width bottom padding dropped the docked-assistant reserve")
 

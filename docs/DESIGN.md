@@ -169,7 +169,9 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     font update arrives under a new directory or file name, its hash pinned alongside the old one, with
     `body.css` and every preload link changed together to point at it.
 14. **Assistant, to agent-ui-v1** (Carlos asked for it like the other apps, 2026-11-06) (one tap, 3 sizes, proposes → you confirm → undo). Built with parity: every
-    screen ships with the assistant's read tool.
+    screen ships with the assistant's read tool. The assistant's FRAME (launcher, panel, thread, composer, proposal
+    card shell, history) is Duna's shared assistant look, agent-ui-v2 from Lotes (BODY-ASISTENTE-ASPECTO-LOTES-1) --
+    Body owns its own tools, proposal content and strings, never the frame.
 
 15. **Two languages from day one** (Carlos, 2026-11-06): Spanish (Colombia, tú, Cuenta register) is the default like
     every Duna app; **English** is a full version for Carlos. All copy lives in one dictionary per language; no

@@ -56,6 +56,9 @@ ROUTE_TOOL = {
     "/asistente/conversacion/{conversacion_id}": None,  # the panel's own history reload, not a tool
     "/asistente/adjunto/{mensaje_id}/{n}": None,  # BODY-AGENTE-ADJUNTOS-1: serves a stored image's
     # own bytes to the panel, never read by a tool
+    "/asistente/cuota": None, "/asistente/conversaciones": None,
+    "/asistente/conversaciones/{conversacion_id}": None,  # BODY-ASISTENTE-ASPECTO-LOTES-1: the
+    # panel's own quota/history read, not a tool
     "/admin/usage/daily": None,  # BODY-AGENTE-USO-ADMIN-1: a bearer-guarded machine read, not an agent tool
     "/ayuda": "leer_tutoriales",
     # ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-PARTIDO-1-ASIS): leer_entreno now reads every session of

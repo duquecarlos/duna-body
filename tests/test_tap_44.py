@@ -4,9 +4,10 @@ links ("Ayuda", "Ajustes"), and Historia's month rows (the new `.month-row` clas
 borderless, see-through ::before, inset to reach 44x44, pinned so no width/height/padding/margin/
 display on the original selector moves. Invented demo data only, no real health figures.
 
-BODY-AGENTE-ADJUNTOS-1 ruling B adds a fifth: the assistant panel's own `.asis-adjunto-quitar`
-remove button (DESIGN rule 11 applies to every control, not only the four this module already
-covered), the same inset-::before pattern, so its own 20x20 drawn circle stays exactly that size.
+BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 5: the assistant panel's own `.asis-adjunto-quitar` remove
+button is now the pack's own 32x32 chip control, in body/static/asistente.css (not body.css, which
+keeps nothing that styles asis-*) -- its own self-contained inset-::before pattern reaches 44x44
+with a 6px inset each side, rather than sharing body.css's four-selector `.hit` group.
 """
 import re
 import tempfile
@@ -59,7 +60,7 @@ class HitRuleCssTest(unittest.TestCase):
         self.assertRegex(self.css, r'\.hit,[^{]*\{[^}]*position:relative')
         before = _block(
             self.css,
-            ".hit::before,.boxbtn::before,.foot a::before,.month-row::before,.asis-adjunto-quitar::before",
+            ".hit::before,.boxbtn::before,.foot a::before,.month-row::before",
         )
         self.assertIn('content:""', before)
         self.assertIn("position:absolute", before)
@@ -111,26 +112,33 @@ class HitRuleCssTest(unittest.TestCase):
         self.assertNotIn(".boxbtn::before{", self.css.split(".hit::before")[0])
 
     def test_rule_is_non_vacuous_four_selectors_extended_plus_the_shared_hit_class(self):
-        base = _block(self.css, ".hit,.boxbtn,.foot a,.month-row,.asis-adjunto-quitar")
+        base = _block(self.css, ".hit,.boxbtn,.foot a,.month-row")
         self.assertEqual(base.strip(), "position:relative")
-        inset_rules = [".boxbtn::before", ".foot a::before", ".month-row::before", ".asis-adjunto-quitar::before"]
-        self.assertEqual(len(inset_rules), 4)
+        inset_rules = [".boxbtn::before", ".foot a::before", ".month-row::before"]
+        self.assertEqual(len(inset_rules), 3)
         for selector in inset_rules:
             inset = _block(self.css, selector)
             self.assertTrue(any(axis in inset for axis in ("top:-", "bottom:-", "left:-", "right:-")))
 
-    def test_asis_adjunto_quitar_before_insets_12px_each_side(self):
-        inset = _block(self.css, ".asis-adjunto-quitar::before")
-        self.assertIn("top:-12px", inset)
-        self.assertIn("bottom:-12px", inset)
-        self.assertIn("left:-12px", inset)
-        self.assertIn("right:-12px", inset)
 
-    def test_asis_adjunto_quitar_rule_itself_keeps_its_original_box_untouched(self):
+class AsisAdjuntoQuitarCssTest(unittest.TestCase):
+    """BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 5: now in asistente.css, self-contained."""
+
+    def setUp(self):
+        self.css = (_STATIC_DIR / "asistente.css").read_text(encoding="utf-8")
+
+    def test_asis_adjunto_quitar_before_insets_6px_each_side(self):
+        inset = _block(self.css, ".asis-adjunto-quitar::before")
+        self.assertIn("top:-6px", inset)
+        self.assertIn("bottom:-6px", inset)
+        self.assertIn("left:-6px", inset)
+        self.assertIn("right:-6px", inset)
+
+    def test_asis_adjunto_quitar_rule_itself_keeps_its_32px_box(self):
         boton = _block(self.css, ".asis-adjunto-quitar")
-        self.assertIn("width:20px", boton)
-        self.assertIn("height:20px", boton)
-        self.assertIn("border-radius:50%", boton)
+        self.assertIn("width:32px", boton)
+        self.assertIn("height:32px", boton)
+        self.assertIn("position:relative", boton)
 
 
 class HitRuleRenderedTest(unittest.TestCase):

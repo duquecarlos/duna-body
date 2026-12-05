@@ -107,11 +107,14 @@ class ConfiguredEveryPageTest(unittest.TestCase):
         self.assertGreater(pages_checked, 5)
 
     def test_panel_markup_has_aria_labels_and_the_size_control(self):
+        # BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 12: aria-modal is set by assistant.js only while
+        # the panel genuinely covers the page (the phone sheet, "completo", or the 400px overlay
+        # when docking does not fit) -- never a static attribute on the server-rendered markup.
         r = self.client.get("/")
         self.assertIn('aria-label=', r.text)
         self.assertIn('id="asis-size"', r.text)
         self.assertIn('role="dialog"', r.text)
-        self.assertIn('aria-modal="true"', r.text)
+        self.assertNotIn('aria-modal="true"', r.text)
 
 
 class NotConfiguredNoButtonTest(unittest.TestCase):
@@ -178,23 +181,24 @@ class VozBotonTest(unittest.TestCase):
 
 
 class CssContentTest(unittest.TestCase):
+    """BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 2: the assistant's own CSS now lives entirely in
+    body/static/asistente.css; body.css keeps nothing that styles asis-*."""
+
+    def setUp(self):
+        self.text = (Path(__file__).resolve().parent.parent / "body" / "static" / "asistente.css").read_text(
+            encoding="utf-8")
+
     def test_message_list_contains_the_scroll_containment_rule(self):
-        css = Path(__file__).resolve().parent.parent / "body" / "static" / "body.css"
-        text = css.read_text(encoding="utf-8")
-        self.assertIn("overscroll-behavior: contain", text)
+        self.assertIn("overscroll-behavior:contain", self.text)
 
-    def test_the_sub_768px_full_screen_rule_exists(self):
-        css = Path(__file__).resolve().parent.parent / "body" / "static" / "body.css"
-        text = css.read_text(encoding="utf-8")
-        self.assertIn("max-width:767.98px", text)
-        self.assertIn(".asis-panel", text)
+    def test_the_sub_1024px_full_screen_rule_exists(self):
+        self.assertIn("max-width:1023.98px", self.text)
+        self.assertIn(".asis-panel", self.text)
 
-    def test_the_status_line_actually_hides_once_it_carries_the_hidden_attribute(self):
-        # .asis-status{display:flex} alone beats the UA [hidden]{display:none} rule on origin
-        # precedence, so turno.status.hidden=true in JS did nothing without this rule (fix c).
-        css = Path(__file__).resolve().parent.parent / "body" / "static" / "body.css"
-        text = css.read_text(encoding="utf-8")
-        self.assertIn(".asis-status[hidden]{display:none}", text)
+    def test_body_css_styles_no_asis_class(self):
+        body_css = (Path(__file__).resolve().parent.parent / "body" / "static" / "body.css").read_text(
+            encoding="utf-8")
+        self.assertNotRegex(body_css, r"\.asis-[a-z]")
 
 
 class AssistantJsSafetyTest(unittest.TestCase):
@@ -238,7 +242,7 @@ class PropuestaCardJsTest(unittest.TestCase):
         # turn's answer text does, so the card must not be appended to the turn on that event --
         # only queued, then appended once agregarPasos has placed the steps under the question.
         self.assertIn("propuestasPendientes.push(datos)", self.text)
-        pasos_idx = self.text.index("agregarPasos(turno.turno, pasos, answerEl)")
+        pasos_idx = self.text.index("agregarPasos(resp, pasos, answerEl)")
         cards_idx = self.text.index("propuestasPendientes.forEach")
         self.assertLess(pasos_idx, cards_idx)
 
@@ -265,17 +269,19 @@ class AssistantJsFixesTest(unittest.TestCase):
         self.assertNotIn("lineas.every(function (l) { return /^\\d+[.)]", self.text)
 
     def test_the_folded_steps_are_inserted_above_the_answer_not_appended_after_it(self):
-        self.assertIn("turno.insertBefore(det, answerEl)", self.text)
+        self.assertIn("resp.insertBefore(det, answerEl)", self.text)
 
     def test_como_plural_is_read_from_the_pipe_separated_i18n_string(self):
         self.assertIn("function formatComo(n)", self.text)
         self.assertIn('String(i18n.como || "{n}").split("|")', self.text)
-        self.assertIn("formatComo(pasos.length)", self.text)
+        self.assertIn("crearPasos(pasos.length, pasos)", self.text)
 
-    def test_full_size_covers_the_whole_window_and_does_not_reflow_the_main_column(self):
-        self.assertIn("return window.innerWidth;", self.text)
-        self.assertNotIn("innerWidth - (railVisible", self.text)
-        self.assertIn('panelAbierto && !esCompleto ? px + "px" : "0px"', self.text)
+    def test_completo_leaves_the_nav_rail_visible_and_docked_sizes_reflow_the_page(self):
+        # BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 3/12: "completo" fills the content area but leaves
+        # the nav rail visible (CSS: --asis-nav-ancho), never the whole window; only a DOCKED size
+        # (lado/amplio) reflows the page's own margin.
+        self.assertIn('panelAbierto && acoplado && !esCompleto ? px + "px" : "0px"', self.text)
+        self.assertIn("function anchoNav()", self.text)
 
     def test_the_panel_fetches_and_renders_the_stored_conversation_on_page_load(self):
         self.assertIn('fetch("/asistente/conversacion/" + id', self.text)

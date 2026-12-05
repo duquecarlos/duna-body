@@ -1,0 +1,295 @@
+/* BODY-ASISTENTE-ASPECTO-LOTES-1: the assistant's own look, ported verbatim from Main's pack
+   contracts/agent-ui-v2/lotes-b0be7b38/ (duna-lotes-ui b0be7b38, README section 2), with Main's
+   ruling (diseno-unificado-v1 decision 1): ink #141311 (not Lotes' #121212), dark ink stays the
+   pack's #EDEBE6, and the shadows' rgba(18,18,18,...) become rgba(20,19,17,...). ONE accent
+   variable pair, --asis-accent/--asis-accent-soft, stays Lotes' own #F59E0B/#FBE9C6 -- Body's own
+   accent is a later palette re-spec's call. Loaded after body.css; body.css itself keeps no
+   asis-* rule (BODY-WEB-ESTRUCTURA-1, ruling 2). Dark follows the SAME mechanism tema.js already
+   sets (data-theme, or the device's own preference) -- never a second one. */
+
+:root{
+  --asis-ink:#141311; --asis-on-ink:#F4F3EF; --asis-paper:#F4F3EF; --asis-surface:#FBFAF8;
+  --asis-surface-2:#ECEAE4; --asis-hairline:#DAD9D6; --asis-ink-2:#686866; --asis-ink-3:#A3A29F;
+  --asis-accent:#F59E0B; --asis-accent-soft:#FBE9C6; --asis-alert:#B5482A;
+  --asis-shadow-card:0 0 0 1px rgba(20,19,17,.07), 0 12px 32px -22px rgba(20,19,17,.2);
+  --asis-shadow-button:0 6px 16px -8px rgba(20,19,17,.5);
+  --asis-radius-sm:6px; --asis-radius-md:10px; --asis-radius-lg:16px; --asis-radius-xl:22px;
+  --asis-radius-button:14px; --asis-radius-pill:999px;
+  /* BODY-ASISTENTE-ASPECTO-LOTES-1 deviation: the ruling expected "0 today, BODY-SHELL-DUNA-1
+     will set it" -- measured instead (body.css:93-101) that the left rail already exists, 220px
+     wide from 1024px (the SAME breakpoint this file docks at), so it is set here, not deferred. */
+  --asis-nav-ancho:0px;
+  --asis-w:400px; --asis-mr:0px;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --asis-ink:#EDEBE6; --asis-on-ink:#1A1917; --asis-paper:#1A1917; --asis-surface:#232220;
+    --asis-surface-2:#2E2D2A; --asis-hairline:#3B3936; --asis-ink-2:#A8A59F; --asis-ink-3:#7A7771;
+    --asis-accent-soft:#3A2D14; --asis-alert:#EE8466;
+    --asis-shadow-card:0 0 0 1px rgba(237,235,230,.07), 0 12px 32px -22px rgba(0,0,0,.7);
+  }
+}
+:root[data-theme="dark"]{
+  --asis-ink:#EDEBE6; --asis-on-ink:#1A1917; --asis-paper:#1A1917; --asis-surface:#232220;
+  --asis-surface-2:#2E2D2A; --asis-hairline:#3B3936; --asis-ink-2:#A8A59F; --asis-ink-3:#7A7771;
+  --asis-accent-soft:#3A2D14; --asis-alert:#EE8466;
+  --asis-shadow-card:0 0 0 1px rgba(237,235,230,.07), 0 12px 32px -22px rgba(0,0,0,.7);
+}
+@media (min-width:1024px){ :root{ --asis-nav-ancho:220px; } }
+
+/* ---- interaction utilities (app_globals.css L466-650), scoped to the assistant ---- */
+.asis-foco:focus-visible{outline:2px solid var(--asis-ink);outline-offset:2px}
+.asis-toque{transition:background-color 140ms ease-out,border-color 140ms ease-out,box-shadow 140ms ease-out}
+@media (hover:hover){
+  .asis-toque:hover:not(:disabled):not([aria-disabled="true"]){
+    background-color:color-mix(in srgb, var(--asis-base, var(--asis-accent-soft)) 80%, var(--asis-accent-soft) 20%);
+    border-color:var(--asis-accent);
+    box-shadow:inset 0 0 0 1px var(--asis-accent);
+  }
+}
+.asis-toque:active:not(:disabled):not([aria-disabled="true"]){
+  background-color:color-mix(in srgb, var(--asis-base, var(--asis-accent-soft)) 80%, black 20%);
+}
+@media (prefers-reduced-motion:reduce){.asis-toque{transition:none}}
+.asis-enlace{transition:background-color 140ms ease-out,color 140ms ease-out,box-shadow 140ms ease-out;text-decoration:underline;text-decoration-color:transparent;text-decoration-thickness:2px}
+@media (hover:hover){
+  .asis-enlace:hover:not(:disabled):not([aria-disabled="true"]){
+    text-decoration-color:var(--asis-accent);
+    background-color:color-mix(in srgb, var(--asis-accent-soft) 80%, var(--asis-accent-soft) 20%);
+    box-shadow:inset 0 0 0 1px var(--asis-accent);
+  }
+}
+.asis-enlace:active:not(:disabled):not([aria-disabled="true"]){color:var(--asis-ink)}
+@media (prefers-reduced-motion:reduce){.asis-enlace{transition:none}}
+.asis-tarjeta{transition:box-shadow 140ms ease-out,transform 140ms ease-out,border-color 140ms ease-out}
+@media (hover:hover){
+  .asis-tarjeta:hover:not(:disabled):not([aria-disabled="true"]){
+    box-shadow:var(--asis-shadow-card), 0 16px 32px -20px color-mix(in srgb, var(--asis-ink) 45%, transparent);
+    transform:translateY(-2px);
+    border-color:var(--asis-accent);
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  .asis-tarjeta{transition:none}
+  .asis-tarjeta:hover{box-shadow:none;transform:none}
+}
+
+/* ---- the keyframes (app_globals.css L325-370) ---- */
+@keyframes asistente-pulso{
+  0%{box-shadow:0 0 0 0 color-mix(in srgb, var(--asis-alert) 45%, transparent)}
+  70%{box-shadow:0 0 0 10px color-mix(in srgb, var(--asis-alert) 0%, transparent)}
+  100%{box-shadow:0 0 0 0 color-mix(in srgb, var(--asis-alert) 0%, transparent)}
+}
+@keyframes asistente-punto{
+  0%,80%,100%{opacity:.3;transform:none}
+  40%{opacity:1;transform:translateY(-2px)}
+}
+.asistente-grabando{animation:asistente-pulso 1.6s ease-out infinite}
+.asistente-puntos>span{animation:asistente-punto 1.2s ease-in-out infinite}
+.asistente-puntos>span:nth-child(2){animation-delay:.15s}
+.asistente-puntos>span:nth-child(3){animation-delay:.3s}
+@media (prefers-reduced-motion:reduce){.asistente-grabando,.asistente-puntos>span{animation:none}}
+
+/* ---- the launcher (README section 2 "Launcher"): 48px round, spark 22px, below 1024px -------- */
+.asis-btn{position:fixed;right:16px;bottom:88px;z-index:4;width:48px;height:48px;border-radius:var(--asis-radius-pill);
+  border:0;background:var(--asis-ink);color:var(--asis-on-ink);display:flex;align-items:center;justify-content:center;
+  cursor:pointer;box-shadow:0 8px 20px -6px rgba(20,19,17,.45)}
+.asis-btn svg{width:22px;height:22px}
+.asis-btn:active{opacity:.85}
+.asis-dot{position:absolute;top:2px;right:2px;width:10px;height:10px;border-radius:var(--asis-radius-pill);
+  background:var(--asis-accent);border:2px solid var(--asis-ink)}
+.asis-dot[hidden]{display:none}
+@media (min-width:1024px){
+  .asis-btn{display:none}
+  /* the right-edge rail, shown only while the panel is explicitly closed */
+  .asis-riel{display:flex;flex-direction:column;align-items:center;gap:14px;position:fixed;top:0;right:0;
+    bottom:0;z-index:4;width:56px;border-left:1px solid var(--asis-hairline);background:var(--asis-surface);
+    padding:20px 0}
+  .asis-riel[hidden]{display:none}
+  .asis-riel-btn{width:36px;height:36px;border-radius:var(--asis-radius-md);border:1px solid var(--asis-ink);
+    background:transparent;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:none}
+  .asis-riel-punto{width:8px;height:8px;border-radius:var(--asis-radius-pill);background:var(--asis-accent);flex:none}
+  .asis-riel-etiqueta{margin:0;font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:600;
+    color:var(--asis-ink-2);writing-mode:vertical-rl}
+}
+
+/* ---- the panel frame: phone full screen below 1024, docked column from 1024 ------------------ */
+.asis-panel{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;height:100%;
+  background:var(--asis-surface);color:var(--asis-ink);font-size:15px}
+.asis-panel[hidden]{display:none}
+@media (min-width:1024px){
+  .asis-panel{left:auto;top:0;bottom:0;height:100dvh;width:var(--asis-w,400px);
+    border-left:1px solid var(--asis-hairline);box-shadow:none}
+  .asis-panel[data-superpuesto]{box-shadow:-4px 0 18px rgba(20,19,17,.12)}
+  .asis-panel[data-tamano="completo"]{right:0;left:var(--asis-nav-ancho);width:auto}
+  .asis-resize{position:absolute;left:-3px;top:0;bottom:0;width:6px;cursor:ew-resize;z-index:10}
+  .asis-resize[hidden]{display:none}
+  @media (hover:hover){.asis-resize:hover{background:color-mix(in srgb, var(--asis-accent) 40%, transparent)}}
+}
+
+/* ---- header: eyebrow, size/nueva/historial/cerrar, the monthly counter ------------------------ */
+.asis-head{border-bottom:1px solid var(--asis-hairline);padding:14px 16px 12px;flex:none}
+.asis-head-fila{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.asis-eyebrow{margin:0;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--asis-ink-2)}
+.asis-head-actions{display:flex;align-items:center;gap:8px}
+/* DESIGN rule 11: the pack draws this control at 32x32 (README "Header") -- the box stays that
+   size, and an invisible ::before (the .asis-adjunto-quitar pattern below) insets -6px each side
+   to reach the app's 44px tap-target floor without growing the drawn icon. */
+.asis-icon-btn{position:relative;display:flex;align-items:center;justify-content:center;width:32px;
+  height:32px;flex:none;border:0;border-radius:var(--asis-radius-sm);background:transparent;
+  color:var(--asis-ink);cursor:pointer}
+.asis-icon-btn::before{content:"";position:absolute;top:-6px;bottom:-6px;left:-6px;right:-6px}
+.asis-icon-btn svg{width:20px;height:20px}
+.asis-icon-btn[hidden]{display:none}
+.asis-texto-btn{height:32px;border:0;background:transparent;padding:0 8px;font:inherit;font-size:13px;
+  color:var(--asis-ink-2);cursor:pointer;border-radius:var(--asis-radius-sm)}
+.asis-texto-btn:disabled{cursor:not-allowed;opacity:1;color:var(--asis-ink-3)}
+.asis-texto-btn[hidden]{display:none}
+.asis-texto-btn[aria-pressed="true"]{color:var(--asis-ink);font-weight:600}
+.asis-size-btn[hidden]{display:none}
+@media (max-width:1023.98px){ .asis-size-btn{display:none} }
+
+.asis-cuota{padding:0 16px 12px}
+.asis-cuota[hidden]{display:none}
+.asis-cuota-pista{height:4px;width:100%;overflow:hidden;border-radius:var(--asis-radius-pill);background:var(--asis-surface-2)}
+.asis-cuota-relleno{height:100%;background:var(--asis-ink);border-radius:var(--asis-radius-pill)}
+.asis-cuota[data-pasada] .asis-cuota-relleno{background:var(--asis-alert)}
+.asis-cuota-linea{margin:4px 0 0;font-size:12px;color:var(--asis-ink-3)}
+.asis-cuota-aviso[hidden]{display:none}
+
+/* ---- thread ------------------------------------------------------------------------------- */
+.asis-mensajes{flex:1;overflow-y:auto;overscroll-behavior:contain;padding:16px;display:flex;
+  flex-direction:column;gap:16px}
+.asis-mensajes[hidden]{display:none}
+.asis-turno{display:flex;flex-direction:column;gap:4px}
+.asis-msg-q{align-self:flex-end;max-width:88%;margin:0;border-radius:12px 12px 4px 12px;
+  background:var(--asis-ink);color:var(--asis-on-ink);padding:10px 13px;font-size:14px;line-height:1.4;
+  white-space:pre-wrap}
+.asis-adjuntos-cargados{align-self:flex-end;display:flex;flex-wrap:wrap;gap:8px}
+.asis-adjuntos-cargados img{width:120px;height:120px;object-fit:cover;border-radius:8px;display:block}
+.asis-etiqueta{margin:0;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--asis-ink-2)}
+.asis-resp{display:flex;flex-direction:column;gap:4px}
+.asis-answer{margin:0;font-size:14px;line-height:1.5;white-space:pre-wrap;color:var(--asis-ink)}
+.asis-answer p{margin:0 0 8px}
+.asis-answer p:last-child{margin-bottom:0}
+.asis-answer ul,.asis-answer ol{margin:0 0 8px;padding-left:20px}
+.asis-answer li{margin:2px 0}
+.asis-answer h3,.asis-answer h4{font-size:14px;margin:10px 0 6px}
+.asis-answer strong{font-weight:700}
+.asis-table-wrap{overflow-x:auto;margin:8px 0;-webkit-overflow-scrolling:touch}
+.asis-answer table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}
+.asis-answer table th,.asis-answer table td{padding:6px 10px;border:1px solid var(--asis-hairline);text-align:left}
+.asis-steps{margin:0;font-size:13px;color:var(--asis-ink-2)}
+.asis-steps summary{cursor:pointer;list-style:none;min-height:20px;display:flex;align-items:center}
+.asis-steps summary::-webkit-details-marker{display:none}
+.asis-steps ul{margin:4px 0 0;padding-left:16px;display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--asis-ink-3)}
+.asis-error{margin:0;font-size:13px;color:var(--asis-ink-2);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+/* the always-mounted polite live region: the label row, three dots, the step's name */
+.asis-vivo:empty{display:none}
+.asis-status{margin:0;display:flex;align-items:center;gap:8px;font-size:13px;color:var(--asis-ink-2)}
+.asis-puntos{display:inline-flex;gap:3px}
+.asis-puntos span{width:6px;height:6px;border-radius:var(--asis-radius-pill);background:var(--asis-ink-2);
+  display:inline-block;opacity:.3}
+
+/* ---- empty state and example cards --------------------------------------------------------- */
+.asis-vacio-titulo{margin:0 0 8px;font-size:17px;font-weight:500;letter-spacing:-.01em}
+.asis-vacio-cuerpo{margin:0 0 12px;font-size:13px;line-height:1.4;color:var(--asis-ink-2)}
+.asis-ejemplo{display:flex;width:100%;flex-direction:column;gap:8px;border-radius:var(--asis-radius-md);
+  border:1px solid var(--asis-hairline);background:var(--asis-paper);padding:11px 12px;text-align:left;
+  cursor:pointer;margin-bottom:8px;--asis-base:var(--asis-paper)}
+.asis-ejemplo-texto{font-size:14px;color:var(--asis-ink)}
+.asis-ejemplo-etiqueta{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:.06em;
+  text-transform:uppercase;font-weight:600;color:var(--asis-ink-2)}
+.asis-ejemplo-punto{width:6px;height:6px;border-radius:var(--asis-radius-pill);background:var(--asis-ink-3);flex:none}
+
+/* ---- composer: attach, field, mic, send ----------------------------------------------------- */
+.asis-form{border-top:1px solid var(--asis-hairline);padding:12px 16px calc(14px + env(safe-area-inset-bottom));
+  flex:none;display:flex;flex-direction:column;gap:10px}
+.asis-form[hidden]{display:none}
+.asis-fila{display:flex;align-items:flex-end;gap:10px}
+.asis-adjuntar{width:44px;height:44px;border-radius:var(--asis-radius-md);border:1px solid var(--asis-hairline);
+  background:transparent;color:var(--asis-ink);--asis-base:transparent}
+.asis-form textarea{flex:1;min-width:0;min-height:44px;height:44px;max-height:120px;resize:none;
+  border-radius:var(--asis-radius-md);border:0;background:var(--asis-paper);color:var(--asis-ink);
+  font:inherit;font-size:14px;line-height:20px;padding:12px}
+.asis-form textarea::placeholder{color:var(--asis-ink-3)}
+.asis-form textarea:focus-visible{outline:2px solid var(--asis-ink);outline-offset:2px}
+.asis-cronometro{flex:none;align-self:center;font-size:13px;color:var(--asis-ink-2);font-variant-numeric:tabular-nums}
+.asis-voz{width:44px;height:44px;border-radius:var(--asis-radius-md);border:1px solid var(--asis-hairline);
+  background:transparent;color:var(--asis-ink);--asis-base:transparent}
+.asis-voz svg{width:20px;height:20px}
+.asis-voz.asis-voz-activo{border-color:var(--asis-alert);background:var(--asis-alert);color:var(--asis-paper);
+  --asis-base:var(--asis-alert)}
+.asis-enviar{width:44px;height:44px;flex:none;border:0;border-radius:var(--asis-radius-button);
+  background:var(--asis-ink);color:var(--asis-on-ink);font-size:17px;line-height:1;cursor:pointer;
+  box-shadow:var(--asis-shadow-button);--asis-base:var(--asis-ink)}
+.asis-enviar[aria-disabled="true"]{cursor:default}
+.asis-nota{margin:0;font-size:11px;line-height:1.35;color:var(--asis-ink-3)}
+.asis-voz-estado{margin:0;font-size:11px;line-height:1.35;color:var(--asis-ink-3)}
+.asis-voz-estado[hidden]{display:none}
+.asis-voz-nota{margin:0;font-size:11px;line-height:1.35;color:var(--asis-ink-3)}
+
+/* attachment chip above the composer row */
+.asis-adjuntos{display:flex;align-items:center;gap:8px;align-self:flex-start;border:1px solid var(--asis-hairline);
+  border-radius:var(--asis-radius-md);padding:4px;margin:0 16px}
+.asis-adjuntos[hidden]{display:none}
+.asis-adjunto{position:relative;width:40px;height:40px;flex:none}
+.asis-adjunto img{width:100%;height:100%;object-fit:cover;border-radius:6px;display:block}
+.asis-adjunto-quitar{position:relative;display:flex;align-items:center;justify-content:center;width:32px;
+  height:32px;min-width:0;min-height:0;border-radius:8px;border:0;background:transparent;color:var(--asis-ink);
+  font-size:16px;line-height:1;cursor:pointer;padding:0}
+.asis-adjunto-quitar::before{content:"";position:absolute;top:-6px;bottom:-6px;left:-6px;right:-6px}
+.asis-adjuntos-estado{margin:0;font-size:11.5px;color:var(--asis-ink-3);padding:0 16px}
+.asis-adjuntos-estado[hidden]{display:none}
+
+/* ---- proposal card shell (README "Proposal card shell") --------------------------------------- */
+.asis-propuesta{border-radius:var(--asis-radius-xl);box-shadow:var(--asis-shadow-card);overflow:hidden;flex:none}
+.asis-propuesta-cabeza{display:flex;align-items:center;gap:8px;background:var(--asis-paper);
+  border-bottom:1px solid var(--asis-hairline);padding:10px 13px}
+.asis-propuesta-punto{width:8px;height:8px;border-radius:var(--asis-radius-pill);background:var(--asis-accent);flex:none}
+.asis-propuesta[data-estado="respondida"] .asis-propuesta-punto{background:var(--asis-ink)}
+.asis-propuesta-titulo{margin:0;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase}
+.asis-propuesta-cuerpo{padding:13px;display:flex;flex-direction:column;gap:12px}
+.asis-propuesta-origen{margin:0;font-size:13px;color:var(--asis-ink-2)}
+.asis-propuesta-filas{display:flex;flex-direction:column}
+.asis-propuesta-antes,.asis-propuesta-despues,.asis-propuesta-despues-linea{margin:0;font-size:14px;
+  padding:8px 0;border-bottom:1px solid var(--asis-hairline)}
+.asis-propuesta-filas>:last-child{border-bottom:0}
+.asis-propuesta-antes{color:var(--asis-ink-2);text-decoration:line-through}
+.asis-propuesta-despues{font-weight:500}
+.asis-propuesta-despues-linea{font-weight:400;color:var(--asis-ink-2)}
+.asis-propuesta-series{width:100%;border-collapse:collapse;font-size:12.5px}
+.asis-propuesta-series th,.asis-propuesta-series td{padding:3px 6px;text-align:left;border-bottom:1px solid var(--asis-hairline)}
+.asis-propuesta-series th{color:var(--asis-ink-2);font-weight:500}
+.asis-propuesta-resultado{margin:0;font-size:13px;color:var(--asis-ink-2)}
+.asis-propuesta-resultado[hidden]{display:none}
+.asis-propuesta-acciones{display:flex;flex-direction:column;align-items:center;gap:8px}
+.asis-aprobar{width:100%;height:46px;border:0;border-radius:var(--asis-radius-button);background:var(--asis-ink);
+  color:var(--asis-on-ink);font-size:15px;font-weight:600;cursor:pointer;box-shadow:var(--asis-shadow-button);
+  --asis-base:var(--asis-ink)}
+.asis-aprobar:disabled{cursor:not-allowed;opacity:.4}
+.asis-quieto{height:32px;border:0;background:transparent;color:var(--asis-ink-2);font-size:14px;cursor:pointer;
+  border-radius:var(--asis-radius-sm);--asis-base:transparent}
+.asis-quieto:disabled{cursor:not-allowed;opacity:.4}
+
+/* ---- history view (README "History view"): replaces the thread and composer, not an overlay --- */
+.asis-historial{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px}
+.asis-historial[hidden]{display:none}
+.asis-hist-lista{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.asis-hist-fila{display:flex;align-items:center;gap:8px;border:1px solid var(--asis-hairline);
+  border-radius:var(--asis-radius-md);background:var(--asis-paper);padding:11px 12px}
+.asis-hist-abrir{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left;
+  border:0;background:transparent;cursor:pointer;padding:0;--asis-base:var(--asis-paper)}
+.asis-hist-titulo{font-size:14px;color:var(--asis-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asis-hist-fecha{font-size:12px;color:var(--asis-ink-3)}
+.asis-hist-borrar{flex:none;height:32px;border:0;background:transparent;color:var(--asis-ink-2);font-size:13px;
+  cursor:pointer;border-radius:var(--asis-radius-sm);padding:0 8px;--asis-base:transparent}
+.asis-hist-borrar[data-armada]{color:var(--asis-alert)}
+.asis-hist-linea{margin:0;font-size:13px;color:var(--asis-ink-2)}
+
+/* ---- phone (< 1024px): full-screen sheet, no size control, no drag -------------------------- */
+@media (max-width:1023.98px){
+  .asis-panel{width:100%!important}
+  .asis-resize{display:none!important}
+}

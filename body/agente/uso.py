@@ -21,7 +21,11 @@ from zoneinfo import ZoneInfo
 from . import precios
 
 DEFAULT_TOPE_DIARIO_MICRO_USD = 2_000_000  # 2 USD
-DEFAULT_CONTEO_DIARIO = 200
+# BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 12 (HOGAR-ASISTENTE-CUOTA-3): the hidden daily ceiling is
+# now Lotes' own 40 requests a day (was 200, the unpriced fallback only); the 200/month figure
+# below is the visible monthly counter, information only, never a refusal.
+DEFAULT_CONTEO_DIARIO = 40
+DEFAULT_CUOTA_MENSUAL = 200
 _TIPOS_PRECIO = ("entrada", "salida", "cache_lectura", "cache_escritura")
 
 _logger = logging.getLogger("body.agente.uso")
@@ -147,28 +151,70 @@ def verificar_tope(conn: sqlite3.Connection, person_id: int, proveedor: str, mod
     """Checked BEFORE the first model round. Raises `TopeRefusal` when today's ceiling is already
     reached, or when the ceiling's own read fails for any reason. "Today" for the day RANGE that
     bounds which rows count is the person's own local day; the dated PRICE used to decide whether
-    this model is priced today is picked by the UTC date, to agree with `_gasto_hoy_micro_usd`."""
+    this model is priced today is picked by the UTC date, to agree with `_gasto_hoy_micro_usd`.
+
+    BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 12: ported from Hogar's own `uso.py` at 8e16f47
+    (HOGAR-ASISTENTE-CUOTA-1) -- the daily COUNT breaker now applies ALWAYS, priced model or not,
+    and the spend ceiling checks ON TOP of it when the model is priced; whichever trips first
+    refuses. Before this slice the count only ever ran as the unpriced fallback."""
     try:
         _asegurar_precios_sembrados(conn)
         diario, tope_conteo = _topes_persona(conn, person_id)
+        inicio_utc, fin_utc = _rango_dia_local_utc(conn, person_id)
+        if _conteo_hoy(conn, person_id, inicio_utc, fin_utc) >= tope_conteo:
+            raise TopeRefusal()
         # A vendor's price step takes effect on a UTC date, and `_gasto_hoy_micro_usd` prices
         # each row by the UTC date of its own `creado_en` -- this check must agree with that,
         # or the two can pick different rows for the same model near a person's local midnight.
         hoy = _ahora_utc().date().isoformat()
-        inicio_utc, fin_utc = _rango_dia_local_utc(conn, person_id)
         gasto = None
         if _precios(conn, proveedor, modelo, hoy) is not None:
             gasto = _gasto_hoy_micro_usd(conn, person_id, inicio_utc, fin_utc)
-        if gasto is not None:
-            if gasto >= diario:
-                raise TopeRefusal()
-        else:
-            if _conteo_hoy(conn, person_id, inicio_utc, fin_utc) >= tope_conteo:
-                raise TopeRefusal()
+        if gasto is not None and gasto >= diario:
+            raise TopeRefusal()
     except TopeRefusal:
         raise
     except Exception as e:
         raise TopeRefusal() from e
+
+
+def _rango_mes_local(conn: sqlite3.Connection, person_id: int) -> tuple[str, str, str]:
+    """BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 12 (Lotes' GET /agente/cuota): the person's current
+    local month as a UTC [inicio, fin) range, plus the first day of next local month
+    (`reinicia_en`, YYYY-MM-01) -- the same per-person timezone `_rango_dia_local_utc` already
+    reads, widened from a day to a month."""
+    tz = _zona_persona(conn, person_id)
+    hoy_local = _ahora_utc().astimezone(tz).date()
+    inicio_local = datetime(hoy_local.year, hoy_local.month, 1, tzinfo=tz)
+    fin_local = datetime(hoy_local.year + (hoy_local.month == 12), hoy_local.month % 12 + 1, 1, tzinfo=tz)
+    return (inicio_local.astimezone(timezone.utc).isoformat(timespec="seconds"),
+            fin_local.astimezone(timezone.utc).isoformat(timespec="seconds"),
+            fin_local.date().isoformat())
+
+
+def cuota_mensual() -> int:
+    """The monthly allowance the counter shows; env-overridable like the daily ceilings."""
+    return int(os.environ.get("BODY_AGENTE_CUOTA_MENSUAL_PREGUNTAS", DEFAULT_CUOTA_MENSUAL))
+
+
+def preguntas_mes(conn: sqlite3.Connection, person_id: int) -> int:
+    """Questions (`es_pregunta` rows, failed ones included, as every row here) in the person's
+    current local month."""
+    inicio, fin, _ = _rango_mes_local(conn, person_id)
+    row = conn.execute(
+        "SELECT COUNT(*) AS n FROM uso_agente WHERE person_id = ? AND creado_en >= ? AND creado_en < ? "
+        "AND es_pregunta = 1", (person_id, inicio, fin),
+    ).fetchone()
+    return row["n"]
+
+
+def cuota(conn: sqlite3.Connection, person_id: int) -> dict:
+    """`GET /asistente/cuota`'s body, the names the panel reads (preguntas_mes, cuota_mensual,
+    reinicia_en, Lotes' own). Information only: nothing here ever refuses a question -- the daily
+    40-request ceiling stays hidden, exactly as Lotes' and Hogar's."""
+    _, _, reinicia_en = _rango_mes_local(conn, person_id)
+    return {"preguntas_mes": preguntas_mes(conn, person_id), "cuota_mensual": cuota_mensual(),
+            "reinicia_en": reinicia_en}
 
 
 def leer_uso_diario(conn: sqlite3.Connection, inicio_utc: str, fin_utc: str, zona: ZoneInfo, *,

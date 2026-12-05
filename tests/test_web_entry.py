@@ -59,6 +59,10 @@ class RouteSetTest(unittest.TestCase):
         ("/api/vida/semana", ("GET",)),
         ("/asistente/adjunto/{mensaje_id}/{n}", ("GET",)),  # BODY-AGENTE-ADJUNTOS-1
         ("/asistente/conversacion/{conversacion_id}", ("GET",)),
+        ("/asistente/conversaciones", ("GET",)),  # BODY-ASISTENTE-ASPECTO-LOTES-1
+        ("/asistente/conversaciones/{conversacion_id}", ("GET",)),  # BODY-ASISTENTE-ASPECTO-LOTES-1
+        ("/asistente/conversaciones/{conversacion_id}", ("DELETE",)),  # BODY-ASISTENTE-ASPECTO-LOTES-1
+        ("/asistente/cuota", ("GET",)),  # BODY-ASISTENTE-ASPECTO-LOTES-1
         ("/asistente/preguntar", ("POST",)),
         ("/asistente/propuestas/{propuesta_id}/aplicar", ("POST",)),
         ("/asistente/propuestas/{propuesta_id}/descartar", ("POST",)),

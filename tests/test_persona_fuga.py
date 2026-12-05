@@ -508,6 +508,8 @@ EXPECTED_GET_PATHS = sorted([
     "/trends", "/shifts", "/shifts/como", "/shifts/patron",
     "/asistente/conversacion/{conversacion_id}",
     "/asistente/adjunto/{mensaje_id}/{n}",  # BODY-AGENTE-ADJUNTOS-1
+    "/asistente/conversaciones", "/asistente/conversaciones/{conversacion_id}", "/asistente/cuota",
+    # BODY-ASISTENTE-ASPECTO-LOTES-1: Historial list/read and the monthly counter
     "/comida/productos", "/comida/productos/agregar",  # BODY-COMIDA-PRODUCTO-1 ruling 4
     "/comida/despensa/enviar",  # BODY-DESPENSA-ENVIO-1 ruling 7
     "/cuerpo/musculo/{region}",  # BODY-MUSCULO-DETALLE-1: the figure's own tap-opened fragment
