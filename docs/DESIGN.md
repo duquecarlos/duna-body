@@ -339,7 +339,8 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     the figure was an unpainted silhouette and no longer the case once it carried the painted muscle state, rule
     34 above). *First on the phone, ahead of every other card; the wider of two columns from tablet width; the
     centre of three columns from desktop width, never squeezed narrower than 320px. One DOM order throughout --
-    placement changes by `grid-column`, never CSS `order`, so a screen reader gets the same order the eye does.*
+    placement changes by `grid-column`, never CSS `order`, so a screen reader gets the same order the eye does.
+    From an 880px content width the figure is the centre AND the widest of the three columns (sides 240-320px).*
 
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,

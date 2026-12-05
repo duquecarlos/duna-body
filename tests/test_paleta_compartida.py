@@ -43,6 +43,8 @@ LIGHT_BODY_ONLY = {
     # BODY-HOY-AVATAR-CENTRO-1: renamed from --hoy-figura-min/max/parte once these sized the rail
     # columns instead of the figure's own column.
     "--hoy-panel-min": "280px", "--hoy-panel-max": "400px", "--hoy-panel-parte": "36%",
+    # BODY-HOY-AVATAR-CENTRO-2 ruling 1: the desktop three-column rule's own narrower side tracks.
+    "--hoy-lado-min": "240px", "--hoy-lado-max": "320px", "--hoy-lado-parte": "24%",
     "--hoy-figura-compacta-max": "min(46svh,420px)",
     "--figura-lienzo": "#FBF3EA",
     "--sistema-corazon": "226,72,64", "--sistema-pulmones": "236,110,110",

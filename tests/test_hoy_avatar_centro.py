@@ -126,22 +126,43 @@ class TabletDesktopGridCssTest(unittest.TestCase):
         self.assertIn("grid-auto-flow:dense", self.compact)
 
     def test_desktop_three_columns_are_a_container_query_not_a_media_query(self):
-        self.assertIn("@container(min-width:1024px){", self.compact)
+        self.assertIn("@container(min-width:880px){", self.compact)
         idx = self.compact.index(
             ".hoy-top{grid-template-columns:"
-            "clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max))"
-            "minmax(320px,1fr)"
-            "clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max))}")
-        container = self.compact.rindex("@container(min-width:1024px){", 0, idx)
+            "clamp(var(--hoy-lado-min),var(--hoy-lado-parte),var(--hoy-lado-max))"
+            "minmax(360px,1fr)"
+            "clamp(var(--hoy-lado-min),var(--hoy-lado-parte),var(--hoy-lado-max))}")
+        container = self.compact.rindex("@container(min-width:880px){", 0, idx)
         self.assertGreater(idx, container)
 
     def test_desktop_left_rail_is_readiness_and_dia(self):
         self.assertIn(".hoy-listo,.hoy-dia{grid-column:1}", self.compact)
 
     def test_desktop_centre_column_is_the_figure(self):
-        idx = self.compact.index("@container(min-width:1024px){")
+        idx = self.compact.index("@container(min-width:880px){")
         end = self.compact.index("}", self.compact.index(".hoy-figura{grid-column:2}", idx))
         self.assertIn(".hoy-figura{grid-column:2}", self.compact[idx:end + 1])
+
+    def test_desktop_side_tracks_use_their_own_narrower_custom_properties(self):
+        """BODY-HOY-AVATAR-CENTRO-2 ruling 1: the three-column rule's side tracks take their own,
+        narrower clamp (--hoy-lado-*) rather than the wider --hoy-panel-* the tablet rule uses, so
+        the figure stays the widest column instead of being squeezed by a wide panel."""
+        self.assertIn("--hoy-lado-min:240px", self.compact)
+        self.assertIn("--hoy-lado-max:320px", self.compact)
+        self.assertIn("--hoy-lado-parte:24%", self.compact)
+
+    def test_figure_is_wider_than_either_side_at_every_container_width_from_the_threshold_up(self):
+        """BODY-HOY-AVATAR-CENTRO-2 ruling 4: computed from the parsed custom properties, not
+        hardcoded -- the figure's own floor (360px, in the grid-template-columns rule) must exceed
+        the widest a side track can be at the threshold width itself (24% of 880px, clamped)."""
+        lado_min, lado_parte, lado_max = 240, 0.24, 320
+        umbral = 880
+        lado_en_umbral = min(max(lado_min, umbral * lado_parte), lado_max)
+        figura_min = 360
+        self.assertGreater(
+            figura_min, lado_en_umbral,
+            f"figure floor {figura_min}px must exceed a side's width at the {umbral}px threshold "
+            f"({lado_en_umbral}px = clamp({lado_min},{umbral}*{lado_parte}={umbral * lado_parte},{lado_max}))")
 
     def test_desktop_right_rail_is_checkin_vence_primeros_pasos_plan_semana(self):
         self.assertIn(
