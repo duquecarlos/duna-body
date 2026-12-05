@@ -42436,3 +42436,42 @@ every fixture date, time and timezone is invented demo data (`tests/_isolate.py`
 whole header requires).
 
 Commit: `d4175781f424a68516c4dd060207537d0a321f4c`.
+
+### BODY-HOGAR-DESPERTAR-1-M -- landed (2026-12-05)
+
+The `-M` worker that cut `feat/body-hogar-despertar-1-m` from `main` and merged
+`feat/body-hogar-despertar-1` into it (commit `0d953cd`, parents `f12b1d1` and `5e12373`) died when the
+PC restarted on 4 Dec at 23:30, with the merge committed but no report, no gate run on the merged tree,
+and no landing on `main`. This continuation (`BODY-HOGAR-DESPERTAR-1-M.W`) re-read the inherited merge
+rather than trusting it: `git diff --stat main HEAD` named only `body/hogar_feed.py`,
+`tests/test_hogar_feed.py`, `tests/test_rendimiento.py` and `DECISIONS.md`; the `DECISIONS.md` diff was
+pure addition; and `git diff 5e12373 HEAD -- body tests` showed only `main`'s own commits since the
+branch was cut (`BODY-TEST-DEMO-RAPIDO-1-M` and `BODY-VIVO-TEST-ARBOL-1-M`, confirmed against
+`git log 5e12373..main`) -- the merge kept both sides and dropped nothing, so no redo was needed.
+
+**The key, as it now stands on `main`,** `GET /api/hogar/manana`'s `despertar`, always an object:
+`{"hora": <str | null>, "fuente": <"reloj" | "persona" | "asistente" | null>}` -- unchanged from the
+shape the dead worker's branch built (see the paragraph above).
+
+**Gate**, on this branch's tree, run with `scripts/gate_paralelo.py` (the runner already on `main`):
+discover count `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover
+('tests', top_level_dir='.').countTestCases())"` == **6916** (up from the branch's own 6914, since
+`main` gained tests from `BODY-VIVO-TEST-ARBOL-1-M` after the branch was cut). All nine groups green:
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 419 | 175.97s |
+| 2/9 | 594 | 81.28s |
+| 3/9 | 778 | 94.51s |
+| 4/9 (holds `test_garmin_host`) | 843 | 214.11s |
+| 5/9 (holds `test_hogar_feed`) | 789 | 92.95s |
+| 6/9 | 906 | 130.20s |
+| 7/9 | 1010 | 132.27s |
+| 8/9 (holds `test_vivo_arbol_real`) | 741 | 101.94s |
+| 9/9 (holds `test_rendimiento`) | 836 | 116.16s |
+
+Sum of the nine groups' `corridas`: 419+594+778+843+789+906+1010+741+836 = **6916**, reconciled exactly
+against the discover count above. Every group: `esperado=corridas`, every module green, no descuadre.
+Total wall-clock across the nine foreground calls: 1139.39s. No group overran the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, the commit, or the tests.
