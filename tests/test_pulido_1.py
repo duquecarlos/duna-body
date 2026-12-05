@@ -203,13 +203,23 @@ class TapTargetsTest(unittest.TestCase):
     """Decision 4: .asis-icon-btn is a 44px target; the three hoy_turno_card links and Ayuda's
     recorrido links carry the shared taplink class. sin_acceso.html's own links moved to the Duna
     pre-sign-in shell's own button classes (BODY-ENTRADA-DUNA-1, ruling 3) -- entrada.css declares
-    min-height:44px for both directly."""
+    min-height:44px for both directly.
 
-    def test_asis_icon_btn_declares_44px_min_sizes(self):
-        css = Path("body/static/body.css").read_text(encoding="utf-8")
+    BODY-ASISTENTE-ASPECTO-LOTES-1: .asis-icon-btn now lives in asistente.css at the pack's own
+    32x32 drawn size (README "Header"), reaching 44px through an invisible ::before inset -6px
+    each side (DESIGN rule 11's own pattern, like .asis-adjunto-quitar) rather than a 44px box."""
+
+    def test_asis_icon_btn_reaches_44px_through_an_inset_before(self):
+        css = Path("body/static/asistente.css").read_text(encoding="utf-8")
         block = css.split(".asis-icon-btn{", 1)[1].split("}", 1)[0]
-        self.assertIn("min-width:44px", block)
-        self.assertIn("min-height:44px", block)
+        self.assertIn("width:32px", block)
+        self.assertIn("height:32px", block)
+        self.assertIn("position:relative", block)
+        before = css.split(".asis-icon-btn::before{", 1)[1].split("}", 1)[0]
+        self.assertIn("top:-6px", before)
+        self.assertIn("bottom:-6px", before)
+        self.assertIn("left:-6px", before)
+        self.assertIn("right:-6px", before)
 
     def test_hoy_turno_card_links_carry_taplink(self):
         base_html = Path("body/templates/base.html").read_text(encoding="utf-8")
