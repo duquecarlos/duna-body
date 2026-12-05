@@ -43785,3 +43785,68 @@ Does NOT merge (lane 2). Committed on `feat/body-historia-entreno-calendario-1`:
 `2249b64808e43b7d207901796958238d160d6092` (the slice), `f9ae357da731349e8ac3d76e6ef95f0cadbf15c3`
 (the `<h1>` fix), `2514841367214aa9c913e7a77e5b29f565a14812` (the wording fix). Stops COMPLETE; an
 -M slice in lane 1 merges it and applies the three guard entries named above.
+
+### BODY-HISTORIA-ENTRENO-CALENDARIO-1-M -- landed (2026-12-05)
+
+Lane-1 merge of the above. `merge/body-historia-entreno-calendario-1` cut from `main` at
+`8f66631b64fe1c2213acef2595e3ab7aa47d75f3` (merge-base with the feature branch:
+`805aee9cc31ab3e72a92b2339d4b7f53052ee209`, main's own tip since the cut carrying
+BODY-ASISTENTE-ASPECTO-LOTES-1-M, BODY-HOY-AVATAR-CENTRO-1-M, BODY-ASISTENTE-MOVIL-1 and
+BODY-HOY-AVATAR-CENTRO-2-M). `git merge --no-ff feat/body-historia-entreno-calendario-1` conflicted
+on DECISIONS.md only (both appended blocks kept, main's first, every line exactly as written -- the
+merge-base diff shows only added lines). Every other shared-registry file in `touches`
+(body/i18n/en.json, body/i18n/es.json, body/static/body.css, docs/DESIGN.md, tests/test_rendimiento.py,
+tests/test_web_entry.py) auto-merged with no conflict; checked directly: both sides' i18n keys present
+(`calendario.*`, `history.training_calendar_link`, `goals.plan.calendario_link`,
+`goals.bloque_preset_semanas` alongside main's own additions), both JSON files still parse, body.css
+carries both the calendar's `.cal-d`/`.cal-dot` rules and main's own `.hoy-top`/`--hoy-panel-*` rules
+(the assistant panel's own z-index rules live in `body/static/asistente.css`, outside this merge's
+`touches` and untouched by it), docs/DESIGN.md carries rule 37 (`calendar-part-colour`) with no
+renumbering collision.
+
+**Link text check.** `history.training_calendar_link` / `goals.plan.calendario_link` in both es.json
+and en.json read "... ›" -- U+203A (SINGLE RIGHT-POINTING ANGLE QUOTATION MARK), a real character, not
+U+FFFD or mojibake. Matches the codebase's own existing "Ver X ›"/"See X ›" convention for
+open/view-style links (`sync.connect_watch`, `checkin_hoy.ver_sesion`, `calendario.panel.abrir`,
+`trends.chart_open_day`), as distinct from the "... →" (U+2192) convention used for "see more"-style
+links elsewhere (`today.see_day`, `trends.history_link`). No fix needed.
+
+**The three guard fixes**, one commit (`35fe73b7365d6e4a0cf967a88fecfd8b374452de`) on top of the merge
+commit, exactly as the branch's own ledger entry named them:
+1. `tests/test_persona_fuga.py`: `"/entreno/calendario", "/entreno/calendario/dia/{day}",` added to
+   `EXPECTED_GET_PATHS`; `"/entreno/calendario"` added to `PLAIN_GET_ROUTES`; inside the existing
+   per-day loop (`for day in (DAYS[-1], DAYS[-2]):`), a GET of `/entreno/calendario/dia/{day}` added
+   right after the existing `/day/{day}` call, same shape (`n += 1`, 200 assertion, `texts.append`).
+2. `tests/test_agente_registro.py`: `ROUTE_TOOL` gained `"/entreno/calendario": None` and
+   `"/entreno/calendario/dia/{day}": None`, same shape as `"/cuerpo/musculo/{region}": None`.
+3. `tests/test_asistente_panel.py`: `_NO_BASE_PAGE` gained `"/entreno/calendario/dia/{day}"`.
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on this merge branch's final tree
+(after the guard-fix commit). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7091**. All nine groups run, each its own foreground call:
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`, 419.98s alone) | 512 | 420.00s |
+| 2/9 (holds `test_persona_fuga`) | 716 | 148.10s |
+| 3/9 (holds `test_agente_registro`) | 780 | 157.08s |
+| 4/9 (holds `test_garmin_host`) | 861 | 256.14s |
+| 5/9 (holds `test_entreno_calendario`) | 742 | 200.69s |
+| 6/9 (holds `test_i18n_paridad`) | 850 | 268.08s |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1034 | 242.85s |
+| 8/9 (holds `test_asistente_panel`) | 715 | 200.25s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_giro`) | 881 | 229.15s |
+
+Sum of the nine groups' `corridas`: 512+716+780+861+742+850+1034+715+881 = **7091**, reconciled
+exactly against the discover count above. No group overran the 600s foreground cap. All nine groups
+green, including the three modules the guard-fix commit touched. Total wall-clock across the nine
+foreground calls: 2122.34s.
+
+**Customer bytes.** None by this -M slice's own diff -- the guard-fix commit touches only test
+census lists, and the merge itself carries forward the lane-2 branch's own "no customer bytes" claim
+for the calendar screen unchanged (re-affirmed above after the merge: no schema or migration change,
+no cross-repo contract or DTO change; the new screen is itself new UI for an approved surface, not a
+change to an existing customer-facing string). Merge policy A's three conditions pass.
+
+Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only rule.
