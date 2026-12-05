@@ -43197,3 +43197,95 @@ scope per ruling 6 -- Body still chooses its provider in Ajustes). `BODY-ASISTEN
 title + body only until someone writes Body's own domain examples). `BODY-ASISTENTE-NAV-ICONOS-1`
 (the side-nav "Asistente" row's own icon treatment from `app_chrome.launchers.tsx`, deferred to
 whichever slice gives Body's rail per-item icons generally).
+
+### BODY-ASISTENTE-ASPECTO-LOTES-1-M -- landed (2026-12-05)
+
+Lane-1 merge of `feat/body-asistente-aspecto-lotes-1` (tip `0110fd530e459dbff58a94484e0fc8ce91bfadc8`,
+cut from `main` at `1ff1b366940e7c6bedc18fd1ca80995740441e32`) into `main`, approved by
+`ORCH-CARLOS-DELEGATES-TIER-1-1` ("You may merge" -- the assistant panel's markup, CSS and client
+script from Main's named pack, Historial and the monthly counter on Body's own existing
+conversation data, person-scoped; no provider or data-flow change off the PC; reversible).
+
+**Two-stage merge.** Branched `merge/body-asistente-aspecto-lotes-1` from `main` at `805aee9`
+(`main` had moved since the feature branch's own cut: `BODY-HOGAR-PERIODO-1`,
+`BODY-MUSCULO-DETALLE-1`/`BODY-MUSCULO-DETALLE-1-M`, `BODY-ENTRADA-LEMA-1`/
+`BODY-ENTRADA-LEMA-1-M` all landed in between). `git merge --no-ff feat/body-asistente-aspecto-lotes-1`
+conflicted in exactly one file, `DECISIONS.md` -- resolved by keeping both appended blocks, main's
+first, with no line removed from either side (`git diff <merge-base> -- DECISIONS.md` shows only
+additions). Every other touched file auto-merged cleanly with both sides' content intact, verified
+by diffing the merged result against each parent separately:
+
+- `body/i18n/es.json`/`en.json`: main's new `cuerpo.detalle3d.*`/`musculo.*` keys and the feature
+  branch's new `asistente.*` keys (Historial, the monthly counter, the size-button labels) both
+  present; `entrada.tagline` carries main's own `BODY-ENTRADA-LEMA-1` value. JSON re-parsed valid
+  on both files.
+- `body/static/body.css`: main's new `.musculo-dialog`/`.musculo-chip`/`.cuerpo3d-ver-detalle`
+  rules (`BODY-MUSCULO-DETALLE-1`) kept; the feature branch's removal of every `.asis-*` rule (its
+  own ruling 2: the assistant's look moves entirely to the new `body/static/asistente.css`) also
+  kept -- the two sides touched disjoint regions of the file.
+- `docs/DESIGN.md`: main's rule 36 (the muscle detail pop-up) and its footer-slot amendment both
+  kept, alongside the feature branch's extension of rule 14 (assistant frame = agent-ui-v2).
+- `tests/test_rendimiento.py`: both sides' new `_CEILINGS`/`_CEILINGS_REAL_PATH` entries kept
+  (main's `/cuerpo/musculo/{region}`: 24 and the `/api/hogar/manana` re-measurement to 42; the
+  feature branch's three new `/asistente/*` ceilings), both sides' `_seed()` additions kept.
+
+**The six guard fixes**, applied in one commit (`ae3a9e3`) on top of main's own entries in each
+list/set, exactly as the feature branch's own ledger paragraph (commit `0110fd5`) named them:
+
+1. `tests/test_persona_fuga.py::EXPECTED_GET_PATHS` -- added `/asistente/conversaciones`,
+   `/asistente/conversaciones/{conversacion_id}`, `/asistente/cuota`.
+2. `tests/test_agente_registro.py::ROUTE_TOOL` -- added the same three paths as `None` (the
+   panel's own quota/history read, not a tool).
+3. `tests/test_estados_vacios.py` and `tests/test_estados_vacios_hosted.py::_SKIPPED_PARAM_ROUTES`
+   -- added `/asistente/conversaciones/{conversacion_id}` to both files' sets.
+4. `tests/test_paleta_restos.py::AsisBtnClearanceTest` -- re-derived against the new split: the
+   launcher's size and fixed `bottom:88px` now live in `body/static/asistente.css` (Lotes' own flat
+   value, not one built from the tab bar's height), so the old cross-file equality is replaced with
+   a clearance inequality -- the launcher's bottom offset (measured 88) must be `>=` the tab bar's
+   own height (measured 64) plus an 8px minimum gap (88 >= 72, 16px to spare) -- reading `.asis-btn`
+   from `asistente.css` and `.tabs` from `body.css`, never a second literal.
+5. `tests/test_web_entry.py::RouteSetTest.BEFORE` -- added the four new `(path, methods)` pairs:
+   `("/asistente/cuota", ("GET",))`, `("/asistente/conversaciones", ("GET",))`,
+   `("/asistente/conversaciones/{conversacion_id}", ("GET",))`,
+   `("/asistente/conversaciones/{conversacion_id}", ("DELETE",))`.
+
+**A seventh, merge-born reconciliation, found by running the slice's own test modules on the
+merged tree before the gate** (same commit `ae3a9e3`): `tests/test_asistente_panel.py`'s own new
+`CssContentTest.test_body_css_styles_no_asis_class` (a plain substring/regex check, not a CSS
+parse) matched main's `BODY-MUSCULO-DETALLE-1` comment in `body.css`, which names
+`.asis-btn`/`.asis-panel` as a shadow/backdrop analogy -- selectors that no longer exist in that
+file after the feature branch's ruling-2 move. Reworded the comment to point at the assistant
+panel's own rules in `asistente.css` instead; no CSS rule changed, no customer-facing byte touched.
+
+**Gate**, run with `scripts/gate_paralelo.py`, nine foreground groups, on this merge's final tree
+(`ae3a9e3`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7043** (up from the feature branch's own 6993, accounting for the tests `main` added in
+`BODY-HOGAR-PERIODO-1`/`BODY-MUSCULO-DETALLE-1`/`BODY-MUSCULO-DETALLE-1-M`/`BODY-ENTRADA-LEMA-1`
+since the branch's own cut).
+
+| grupo | corridas | wall-clock | rojo |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 372 | 456.97s | - |
+| 2/9 | 741 | 222.80s | - |
+| 3/9 | 761 | 287.26s | - |
+| 4/9 (holds `test_garmin_host`) | 934 | 273.31s | - |
+| 5/9 | 729 | 320.77s | - |
+| 6/9 (holds `test_mock_r2_hoy`) | 891 | 273.00s | - |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1085 | 303.58s | - |
+| 8/9 | 728 | 258.65s | - |
+| 9/9 (holds `test_guardia_parches`, `test_rendimiento`) | 802 | 300.06s | - |
+
+Sum: 372+741+761+934+729+891+1085+728+802 = **7043**, reconciled exactly against the discover
+count, every group green. Total wall-clock across the nine foreground calls: 2696.40s.
+
+**`BODY-ASISTENTE-HISTORIAL-1` is DONE by this slice** -- Historial (list/read/discard a stored
+conversation) and the monthly counter are both built and gated, not left open.
+
+**Open follow-ups, carried from the branch's own report, not yet decided:**
+`BODY-ASISTENTE-MODELO-PICKER-1`, `BODY-ASISTENTE-EJEMPLOS-1`, `BODY-ASISTENTE-NAV-ICONOS-1` (all
+three as described in the feature branch's own entry above).
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. `feat/body-asistente-aspecto-lotes-1` and `merge/body-asistente-aspecto-lotes-1` deleted
+after this entry's merge sha is recorded; `main` left checked out.
