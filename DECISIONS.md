@@ -42280,3 +42280,48 @@ customer-facing byte, no cross-repo contract -- `body/vivo.py` itself is untouch
 change is to test files plus this ledger entry.
 
 Open follow-ups: none coined by this slice.
+
+### BODY-VIVO-TEST-ARBOL-1-M -- landed (2026-12-04)
+
+Merged `feat/body-vivo-test-arbol-1` (`393697ca626f843156f678a8f7e11ec0863ec2aa`, lane-2's second
+commit -- the ledger append on top of its fix+guard commit `856236e91fdba5b7415376ee4f92adefe67f1908`,
+unchanged since BODY-VIVO-TEST-ARBOL-1's own COMPLETE report) `--no-ff` into
+`feat/body-vivo-test-arbol-1-m`, a branch the dispatcher had already cut from `main`'s tip
+`16db2183625645b080416154a93ee4bfb6a061aa` (itself eleven commits ahead of the lane-2 branch's own
+base `956ff143ee197b5685432879d5c3bb2ea1bb6dd2`, all from BODY-GATE-RAPIDO-1-M's and
+BODY-TEST-DEMO-RAPIDO-1-M's own landings). `DECISIONS.md` was the only file touched on both sides;
+the conflict was resolved by keeping both appended blocks verbatim, main's own
+BODY-TEST-DEMO-RAPIDO-1-M paragraph first and then lane-2's BODY-VIVO-TEST-ARBOL-1 paragraph,
+nothing dropped or reworded -- `git diff 956ff143ee197b5685432879d5c3bb2ea1bb6dd2 -- DECISIONS.md`
+on the resolved file shows only added lines. No other file conflicted; `tests/test_vivo.py` and the
+new `tests/test_vivo_arbol_real.py` merged clean. Merge commit `1efabcd6dfab0bdf7523de31915cbbfe5b2f2a5f`.
+
+**The gate, run whole on the merged tree:** `.venv/Scripts/python.exe -c "import unittest;print(unittest
+.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"` == **6906**. Ran
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each its own foreground
+call:
+
+| grupo | esperado=corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 419 | 374.38s |
+| 2/9 | 594 | 107.58s |
+| 3/9 (holds `test_vivo`) | 778 | 129.24s |
+| 4/9 (holds `test_garmin_host`) | 843 | 235.43s |
+| 5/9 | 779 | 145.72s |
+| 6/9 | 906 | 201.91s |
+| 7/9 | 1010 | 222.16s |
+| 8/9 (holds `test_vivo_arbol_real`) | 741 | 205.13s |
+| 9/9 | 836 | 288.84s |
+
+Sum of the nine groups' `corridas`: 419+594+778+843+779+906+1010+741+836 = **6906**, reconciled
+exactly against the discover count above. Every group: `esperado=corridas`, every module green, no
+descuadre. `test_vivo` (52 tests, group 3/9) and the new `test_vivo_arbol_real` (2 tests, group 8/9)
+both green -- the one unpatched `vivo.main` call and its runtime/static guard hold on the merged
+tree. Sum of the nine groups' own wall-clock: **1910.39s** (~31.8 min) across 9 foreground calls; no
+group overran the 600s foreground cap this time. Gate command and count recorded here exactly as run.
+
+No product byte, no customer-facing string, no schema changed by this merge beyond what
+BODY-VIVO-TEST-ARBOL-1 already carried; test tooling only -- `body/vivo.py` remains untouched.
+
+Merged `--no-ff` into `main`; branches `feat/body-vivo-test-arbol-1` and
+`feat/body-vivo-test-arbol-1-m` deleted; `main` left checked out.
