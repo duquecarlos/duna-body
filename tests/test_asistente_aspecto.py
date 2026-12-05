@@ -4,6 +4,7 @@ values the README's section 2 table names, the DOM order the pack's panel JSX ca
 reduced-motion/Save-Data guard, and that no model text is ever written through raw HTML. Invented
 demo data only.
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -53,9 +54,12 @@ class AsistenteCssTokensTest(unittest.TestCase):
         self.assertIn("right:16px", btn)
         self.assertIn("z-index:4", btn)
 
-    def test_panel_z_index_is_5_and_drag_strip_is_10(self):
+    def test_panel_z_index_is_the_named_property_set_to_31_and_drag_strip_is_10(self):
+        # BODY-ASISTENTE-MOVIL-1: the panel's z-index now comes from one named custom
+        # property (--asis-z-panel) rather than a literal, so the value lives in one place.
         panel = self.css.split(".asis-panel{", 1)[1].split("}", 1)[0]
-        self.assertIn("z-index:5", panel)
+        self.assertIn("z-index:var(--asis-z-panel)", panel)
+        self.assertIn("--asis-z-panel:31", self.css)
         self.assertIn("z-index:10", self.css.split(".asis-resize{", 1)[1].split("}", 1)[0])
 
     def test_docked_width_defaults_to_400px(self):
@@ -188,6 +192,70 @@ class AssistantJsGeometryTest(unittest.TestCase):
         self.assertIn("function cubre()", self.text)
         self.assertIn('panelEl.setAttribute("aria-modal", "true")', self.text)
         self.assertIn('panelEl.removeAttribute("aria-modal")', self.text)
+
+
+class AsistentePanelStackingGuardTest(unittest.TestCase):
+    """BODY-ASISTENTE-MOVIL-1: a static CSS check (these tests have no browser, so no real
+    layout) that the panel's effective z-index outranks every fixed/sticky element body.css
+    declares its own z-index for -- on a phone the panel must sit above Body's own chrome
+    (the bottom tab bar first measured hiding the composer), never under it."""
+
+    _COMMENT_RE = re.compile(r"/\*.*?\*/", re.S)
+    _RULE_RE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+    _ZINDEX_RE = re.compile(r"z-index\s*:\s*([\w()-]+)")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.asis_css = cls._COMMENT_RE.sub("", (_STATIC / "asistente.css").read_text(encoding="utf-8"))
+        cls.body_css = cls._COMMENT_RE.sub("", (_STATIC / "body.css").read_text(encoding="utf-8"))
+
+    def _custom_prop_value(self, name):
+        m = re.search(re.escape(name) + r"\s*:\s*(-?\d+)", self.asis_css)
+        self.assertIsNotNone(m, f"{name} is not declared in asistente.css")
+        return int(m.group(1))
+
+    def _panel_z_index(self):
+        panel = self.asis_css.split(".asis-panel{", 1)[1].split("}", 1)[0]
+        m = self._ZINDEX_RE.search(panel)
+        self.assertIsNotNone(m, ".asis-panel declares no z-index")
+        raw = m.group(1)
+        var_match = re.fullmatch(r"var\((--[\w-]+)(?:,[^)]*)?\)", raw)
+        if var_match:
+            return self._custom_prop_value(var_match.group(1))
+        return int(raw)
+
+    def _body_fixed_or_sticky_zindexes(self):
+        """(selector, z-index) for every top-level body.css rule that sets
+        position:fixed or position:sticky AND its own z-index. A fixed/sticky element with no
+        z-index of its own (`.musculo-dialog`, a native <dialog> that opens with showModal()
+        into the browser's top layer, outside the normal stacking order entirely) is not a
+        stacking competitor and is correctly left out."""
+        found = []
+        for sel, body in self._RULE_RE.findall(self.body_css):
+            if not re.search(r"position\s*:\s*(fixed|sticky)", body):
+                continue
+            zm = self._ZINDEX_RE.search(body)
+            if zm:
+                found.append((sel.strip(), int(zm.group(1))))
+        return found
+
+    def test_dialog_has_no_zindex_and_is_confirmed_unaffected_top_layer(self):
+        dialog = self.body_css.split(".musculo-dialog{", 1)[1].split("}", 1)[0]
+        self.assertIn("position:fixed", dialog)
+        self.assertNotIn("z-index", dialog)
+
+    def test_panel_outranks_every_fixed_or_sticky_zindex_body_css_declares(self):
+        panel_z = self._panel_z_index()
+        competitors = self._body_fixed_or_sticky_zindexes()
+        self.assertTrue(competitors, "no fixed/sticky z-index found in body.css to compare .asis-panel against")
+        for selector, z in competitors:
+            self.assertGreater(
+                panel_z, z,
+                f".asis-panel's effective z-index ({panel_z}) must be greater than "
+                f"{selector}'s z-index ({z}) so the assistant panel sits above Body's own fixed/sticky chrome")
+
+    def test_the_panel_zindex_property_itself_is_31(self):
+        self.assertEqual(self._custom_prop_value("--asis-z-panel"), 31)
 
 
 if __name__ == "__main__":

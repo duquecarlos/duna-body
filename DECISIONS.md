@@ -43434,3 +43434,75 @@ Merged `--no-ff` into `main` at `f668fffea499401eeacce4a48660dd62ed35a5f7`; merg
 `bf5446135dc7d94ba2b9c90d78cda7785948850b` equals the branch tip's own tree, proving the merge
 carried the diff with no changes. `feat/body-hoy-avatar-centro-1` and `merge/body-hoy-avatar-centro-1`
 deleted.
+
+## BODY-ASISTENTE-MOVIL-1: the assistant panel sits under Body's own tab bar on a phone
+
+**Measured regression** (orchestrator, 375x812, invented demo data, 5 Dec 2026, against
+BODY-ASISTENTE-ASPECTO-LOTES-1-M landed `a2d3c79`, main `9b0e7fc`): opening the assistant, the
+panel covers the page (`aria-modal` true, 375x812) but Body's bottom tab bar sits ON TOP of it --
+`.asis-form` spans y 716-812 and `.tabs` starts at y 748, so the message field, the mic, the send
+button and the "Body answers with your own data" note sit 64px under the tab bar, and the person
+cannot type on a phone. Cause: `body/static/asistente.css` gave `.asis-panel` `z-index:5` (the
+Lotes pack's own value) while `body/static/body.css`'s `.tabs` carries `z-index:10` -- the live
+version before the Lotes port (`805aee9`) gave the panel `z-index:31`.
+
+**Fixed/sticky elements in `body.css`, measured:**
+
+| selector | position | z-index |
+|---|---|---|
+| `.tabs` (line 89) | fixed | 10 |
+| `.musculo-dialog` (line 720) | fixed | none -- a native `<dialog>`, opened with `showModal()`, sits in the browser's top layer and is outside the normal stacking order entirely; unaffected by this change, confirmed by a dedicated guard test |
+
+**Fix.** One named custom property, `--asis-z-panel:31` (the live app's own value before the
+port), declared once in `asistente.css`'s `:root` block; `.asis-panel`'s `z-index` now reads
+`var(--asis-z-panel)` instead of the literal `5`. `.asis-btn` (the launcher, `z-index:4`) is
+untouched -- it is positioned above the tab bar already, never over it. `.asis-resize` keeps its
+own `z-index:10`, relative to the panel's own stacking context (an absolutely-positioned child of
+a positioned ancestor), unaffected by the ancestor's own z-index rising. The docked desktop layout
+(>=1024px), the overlay rule, every colour, size and timing stay byte for byte -- the only changed
+value is the one custom property and the one declaration that now references it.
+
+**Guard**, `tests/test_asistente_aspecto.py::AsistentePanelStackingGuardTest` (new class): a static
+CSS parser (layout itself needs a browser, which these tests do not have) that strips comments,
+finds every top-level `body.css` rule declaring `position:fixed` or `position:sticky` together
+with its own `z-index`, resolves `.asis-panel`'s effective z-index (following `var(--asis-z-panel)`
+back to its `:root` value), and asserts the panel's value is greater than every one found --
+naming the selector and both z-index values in the failure message. A second test in the same
+class confirms `.musculo-dialog` declares `position:fixed` but no `z-index` of its own, recording
+in code that the native `<dialog>`'s top-layer behaviour is what makes it unaffected. The
+pre-existing `test_panel_z_index_is_5_and_drag_strip_is_10` (now
+`test_panel_z_index_is_the_named_property_set_to_31_and_drag_strip_is_10`) was updated to assert
+the new property reference and its value instead of the old literal.
+
+**Gate**, run with `scripts/gate_paralelo.py`, nine foreground groups, on this slice's final tree.
+Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7059** (7056 before this slice + 3 new guard-class tests).
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 408 | 493.75s |
+| 2/9 | 642 | 217.29s |
+| 3/9 | 836 | 239.76s |
+| 4/9 (holds `test_garmin_host`) | 916 | 263.39s |
+| 5/9 (holds `test_hoy_avatar_centro`) | 718 | 225.72s |
+| 6/9 (holds `test_mock_r2_hoy`, `test_css_cascada`) | 827 | 235.61s |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1066 | 257.61s |
+| 8/9 (holds `test_asistente_aspecto`) | 801 | 226.81s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 845 | 270.70s |
+
+Sum: 408+642+836+916+718+827+1066+801+845 = **7059**, reconciled exactly against the discover
+count, every group green, no module split across groups. No group overran the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- one CSS stacking value (`.asis-panel`'s z-index, now 31 instead of 5),
+restoring behaviour the live app already had before the Lotes pack port; no markup, string, route
+or data change. Approved under `ORCH-CARLOS-DELEGATES-TIER-1-1`: "A stacking fix restoring
+behaviour the live app already has (the panel above the tab bar on a phone); CSS only, no markup,
+string, route or data change; reversible. You may merge."
+
+Merged `--no-ff` into `main`; `feat/body-asistente-movil-1` deleted; `main` left checked out.
+
+Merge sha: recorded in a new line below, per this file's append-only rule.
