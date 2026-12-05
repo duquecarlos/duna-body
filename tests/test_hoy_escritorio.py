@@ -194,6 +194,9 @@ class HoyTopBlockMarkupTest(unittest.TestCase):
         self.conn = _reset_db(self)
 
     def test_hoy_top_grid_classes_present(self):
+        """BODY-HOY-AVATAR-CENTRO-1: `.hoy-top-left` is gone -- every card is now a direct `.hoy-top`
+        child so `grid-column` can place it per breakpoint (moved: this test, from checking
+        `.hoy-top-left` to checking `.hoy-top-caja`, the figure's own container-query ancestor)."""
         pid = _mk_person(self.conn)
         db.set_metric(self.conn, fechas.hoy_local(db.person(self.conn, pid)).isoformat(),
                       "resting_hr", 55.0, "garmin", pid)
@@ -201,9 +204,12 @@ class HoyTopBlockMarkupTest(unittest.TestCase):
         _use(pid)
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
+        self.assertIn('class="hoy-top-caja"', r.text)
         self.assertIn('class="hoy-top"', r.text)
-        self.assertIn('class="hoy-top-left"', r.text)
+        self.assertNotIn("hoy-top-left", r.text)
         self.assertIn("hoy-figura", r.text)
+        self.assertIn("hoy-listo", r.text)
+        self.assertIn('class="card hoy-dia"', r.text)
 
     def test_figure_rendered_exactly_once(self):
         # BODY-GIRO-SOLO-3D-2: the 2D figure (`.cuerpo-vista-track`) is gone on Hoy -- the 3D
@@ -220,22 +226,27 @@ class HoyTopBlockMarkupTest(unittest.TestCase):
 
 
 class HoyTopBlockCssTest(unittest.TestCase):
-    """Rulings 1-2: the grid, its named custom properties, and the figure's own cap -- checked as
-    CSS text, the same way tests/test_cuerpo_vista.py's LimitadaStyleInBodyCssTest does."""
+    """Rulings 1-2, BODY-HOY-AVATAR-CENTRO-1 rulings 3-4: the grid, its named custom properties,
+    and the figure's own cap -- checked as CSS text, the same way tests/test_cuerpo_vista.py's
+    LimitadaStyleInBodyCssTest does. BODY-HOY-AVATAR-CENTRO-1 moved the following assertions:
+    test_custom_properties_defined (--hoy-figura-min/max/parte -> --hoy-panel-min/max/parte) and
+    test_hoy_top_grid_uses_the_named_properties_not_magic_numbers (the figure's own column is now
+    the flexible `minmax(320px,1fr)` track, first at tablet, centre at desktop -- tests/
+    test_hoy_avatar_centro.py covers the new grid-column/@container assertions in full)."""
 
     def setUp(self):
         self.css = CSS.read_text(encoding="utf-8")
         self.compact = self.css.replace(" ", "").replace("\n", "")
 
     def test_custom_properties_defined(self):
-        self.assertIn("--hoy-figura-min:280px", self.compact)
-        self.assertIn("--hoy-figura-max:400px", self.compact)
-        self.assertIn("--hoy-figura-parte:36%", self.compact)
+        self.assertIn("--hoy-panel-min:280px", self.compact)
+        self.assertIn("--hoy-panel-max:400px", self.compact)
+        self.assertIn("--hoy-panel-parte:36%", self.compact)
 
     def test_hoy_top_grid_uses_the_named_properties_not_magic_numbers(self):
         self.assertIn(
-            ".hoy-top{display:grid;grid-template-columns:minmax(0,1fr)"
-            "clamp(var(--hoy-figura-min),var(--hoy-figura-parte),var(--hoy-figura-max))", self.compact)
+            ".hoy-top{display:grid;grid-template-columns:minmax(320px,1fr)"
+            "clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max))", self.compact)
 
     def test_grid_sits_inside_the_768_query(self):
         idx = self.compact.index(".hoy-top{display:grid")
