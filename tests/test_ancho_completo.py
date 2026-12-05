@@ -277,9 +277,10 @@ class ScreenColumnClassesTest(unittest.TestCase):
 
 class HoyPhoneOrderHeroFirstTest(unittest.TestCase):
     """BODY-ANCHO-COMPLETO-1-M: the wide-screen grid must not change Hoy's phone reading order.
-    main's DOM order is the readiness hero (`a.card.est`), then Primeros pasos, then the habits
-    card, then the figure cards -- with demo data that has both Primeros pasos and habits, the
-    hero's HTML must still come first."""
+    main's DOM order is the figure (BODY-HOY-AVATAR-CENTRO-1 ruling 2), then the readiness hero
+    (`a.card.est`), then Primeros pasos, then the habits card -- with demo data that has both
+    Primeros pasos and habits, the hero's HTML must still come before both of those (moved: the
+    literal `class="card est"` mark, now `class="card est hoy-listo"`)."""
 
     def test_hero_comes_before_primeros_pasos_and_habits(self):
         orig_db_path = config.DB_PATH
@@ -304,7 +305,7 @@ class HoyPhoneOrderHeroFirstTest(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
 
         es = json.loads(_read(ROOT / "body" / "i18n" / "es.json"))
-        hero_pos = r.text.index('class="card est"')
+        hero_pos = r.text.index('class="card est hoy-listo"')
         primeros_pos = r.text.index(es["primeros_pasos.titulo"])
         habits_pos = r.text.index(es["today.plan_title"])
 
