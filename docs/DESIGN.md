@@ -334,6 +334,12 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     and one suggestion sentence drawn from a closed set of codes (never a dose, never advice framed as
     medical -- rules 4, 5, 12 above). Every figure is the person's own numbers; an honest empty state, never a
     bare chart or an invented exercise, when a muscle has none yet.*
+37. **The figure is the centre of Today** (BODY-HOY-AVATAR-CENTRO-1, Carlos 2 Dec morning, relayed by the desk:
+    "on Today the avatar is centred as the main thing" -- superseding BODY-HOY-ESCRITORIO-1 ruling 2, held when
+    the figure was an unpainted silhouette and no longer the case once it carried the painted muscle state, rule
+    34 above). *First on the phone, ahead of every other card; the wider of two columns from tablet width; the
+    centre of three columns from desktop width, never squeezed narrower than 320px. One DOM order throughout --
+    placement changes by `grid-column`, never CSS `order`, so a screen reader gets the same order the eye does.*
 
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,

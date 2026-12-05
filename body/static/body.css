@@ -34,9 +34,12 @@
   --danger:#B3472A; --info:#3E5A73; --ok:#406F45;
   --body:#406F45; --night:#3E5A73; --night-tint:#DCE3EA; --day-tint:#FBE9C6;
   --est:#8A6A2E; --viaje:#6B4FA0; --focus:#3E5A73; --rail:#121212;
-  /* BODY-HOY-ESCRITORIO-1 ruling 1: Hoy's own top-row right column width, named once rather than
-     repeated as a literal 280px/400px wherever the grid or its figure cap need it. */
-  --hoy-figura-min:280px; --hoy-figura-max:400px; --hoy-figura-parte:36%;
+  /* BODY-HOY-ESCRITORIO-1 ruling 1, renamed by BODY-HOY-AVATAR-CENTRO-1 (ORCH-CARLOS-DELEGATES-
+     TIER-1-1) once the figure stopped being the narrow column: these size Hoy's own top-row RAIL
+     columns now (readiness/day-ahead on one side, check-in/due/first-steps/weekly-plan on the
+     other) -- the figure itself takes the flexible track instead (`.hoy-top`'s grid below), named
+     once rather than repeated as a literal 280px/400px wherever a rail column's width is needed. */
+  --hoy-panel-min:280px; --hoy-panel-max:400px; --hoy-panel-parte:36%;
   /* ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: Shifts/Trends' own desktop cap -- Hoy's figure sits
      beside the day's data inside the `.hoy-top` grid (its own column width already bounds it), but
      Shifts and Trends render the figure full-card-width with no such grid, so Hoy's own 78vh/720px
@@ -602,20 +605,41 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .giro-sistema-medidor-barra{display:block;height:100%;border-radius:3px;background:var(--body);width:0;transition:width .2s}
 .giro-sistema-fuente{font-size:12px;color:var(--muted);margin:4px 0 0}
 
-/* ---------- Hoy's own top block (BODY-HOY-ESCRITORIO-1 rulings 1-2): phone keeps plain DOM order
-   (score hero, "El día por delante", THEN the figure -- Carlos's own words: the figure filling the
-   screen first showed nothing useful); from 768px `.hoy-top` becomes a two-column grid so the
-   figure sits beside the day's own data instead of above it, full width, never squeezed by the
-   figure's own aspect ratio (`.hoy-figura`'s cap below). One DOM order, never the figure rendered
-   twice. ---------- */
+/* ---------- Hoy's own top block, BODY-HOY-AVATAR-CENTRO-1 (ORCH-CARLOS-DELEGATES-TIER-1-1),
+   Carlos 2 Dec morning, relayed by the desk: "on Today the avatar is centred as the main thing" --
+   this SUPERSEDES BODY-HOY-ESCRITORIO-1 ruling 2 ("phone keeps plain DOM order ... THEN the figure
+   -- Carlos's own words: the figure filling the screen first showed nothing useful"). That ruling
+   held when the figure was an unpainted silhouette; since BODY-GIRO-IMAGENES-1 it carries the
+   painted muscle state, so it is no longer "nothing useful" and Carlos's later words now decide:
+   the figure is Today's own centre -- first on the phone (still capped at 60svh below, unchanged),
+   the wider of two columns from 768px (tablet), the CENTRE of three columns from 1024px (desktop,
+   ruling 4 below). One DOM order throughout (figure, readiness, check-in, due items, first steps,
+   day ahead, weekly plan), placed per breakpoint by `grid-column` alone, `grid-auto-flow:dense` so
+   a rail's own item order never gaps -- never CSS `order`, so a screen reader gets the same order
+   the eye does (ruling 5). The figure is never rendered twice. ---------- */
+.hoy-top-caja{container-type:inline-size}
 @media (min-width:768px){
-  .hoy-top{display:grid;grid-template-columns:minmax(0,1fr) clamp(var(--hoy-figura-min),var(--hoy-figura-parte),var(--hoy-figura-max));gap:16px;align-items:start}
+  .hoy-top{display:grid;grid-template-columns:minmax(320px,1fr) clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max));gap:16px;align-items:start;grid-auto-flow:dense}
+  .hoy-figura{grid-column:1}
+  .hoy-listo,#checkin-hoy,.hoy-vence,.hoy-primeros-pasos,.hoy-dia,.hoy-plan-semana{grid-column:2}
   .hoy-figura .giro-escena{max-height:min(78vh,720px)}
   /* ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: Shifts/Trends pass this SECOND class alongside
      `hoy-figura` (never in place of it -- the mobile 60svh cap below is still shared); same
      specificity as the rule above, so this one wins by source order alone, the same mechanism
      BODY-HOY-ESCRITORIO-1-C's own comment warns about, used on purpose here. */
   .hoy-figura-compacta .giro-escena{max-height:var(--hoy-figura-compacta-max)}
+}
+/* BODY-HOY-AVATAR-CENTRO-1 ruling 4: desktop's own three columns, keyed on `.hoy-top-caja`'s own
+   CONTAINER width (set above) rather than the viewport -- a docked assistant rail (the width note
+   BODY-ASISTENTE-ASPECTO-LOTES-1 carries) narrows this container without narrowing the viewport;
+   when it does, this query stops matching and the tablet rule above (same selector, same
+   specificity, source order) is the one left in effect -- the fallback ruling 4 asks for, with no
+   extra CSS of its own. */
+@container (min-width:1024px){
+  .hoy-top{grid-template-columns:clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max)) minmax(320px,1fr) clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max))}
+  .hoy-listo,.hoy-dia{grid-column:1}
+  .hoy-figura{grid-column:2}
+  #checkin-hoy,.hoy-vence,.hoy-primeros-pasos,.hoy-plan-semana{grid-column:3}
 }
 /* Phone-only (BODY-HOY-ESCRITORIO-1-C): scoped by max-width, below the >=768px block above, so the
    desktop/tablet cap (`min(78vh,720px)`) is the one that wins from 768px -- unscoped, this rule sat

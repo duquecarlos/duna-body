@@ -40,7 +40,9 @@ LIGHT_BODY_ONLY = {
     "--danger": "#B3472A", "--info": "#3E5A73", "--ok": "#406F45",
     "--body": "#406F45", "--night": "#3E5A73", "--night-tint": "#DCE3EA", "--day-tint": "#FBE9C6",
     "--est": "#8A6A2E", "--viaje": "#6B4FA0", "--focus": "#3E5A73", "--rail": "#121212",
-    "--hoy-figura-min": "280px", "--hoy-figura-max": "400px", "--hoy-figura-parte": "36%",
+    # BODY-HOY-AVATAR-CENTRO-1: renamed from --hoy-figura-min/max/parte once these sized the rail
+    # columns instead of the figure's own column.
+    "--hoy-panel-min": "280px", "--hoy-panel-max": "400px", "--hoy-panel-parte": "36%",
     "--hoy-figura-compacta-max": "min(46svh,420px)",
     "--figura-lienzo": "#FBF3EA",
     "--sistema-corazon": "226,72,64", "--sistema-pulmones": "236,110,110",
