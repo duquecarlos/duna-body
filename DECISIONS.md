@@ -42176,3 +42176,35 @@ unchanged, so what the suite proves is unchanged -- only the cost of proving it.
 
 **Lane 2: not merged.** Committed on `feat/body-test-demo-rapido-1` (`838328b`), branch left in
 place for an `-M` slice to merge `--no-ff` into `main`.
+
+### BODY-TEST-DEMO-RAPIDO-1-M -- landed (2026-12-04)
+
+Merged `feat/body-test-demo-rapido-1` (`9dd4178`) `--no-ff` into `feat/body-test-demo-rapido-1-m`,
+which main had just reached (`cb5d995`) when this slice started -- so the merge carried only its
+own two commits, nothing else. `DECISIONS.md` conflicted (both sides appended at the end); resolved
+by keeping both blocks, main's first then the branch's, every line exactly as written -- confirmed
+with `git diff 641d05d -- DECISIONS.md` showing only added lines, none removed. `tests/test_demo.py`
+merged with no conflict.
+
+**The gate**, on the merged tree: `unittest.defaultTestLoader.discover('tests', top_level_dir='.')
+.countTestCases()` == **6904**. Run as 35 foreground `python -m unittest` chunks (never splitting a
+module; at most 10 modules per chunk, at most 3 for the `test_garmin_*`/`test_host_*`/`test_mcp*`/
+`test_agente_*`/`test_rendimiento` families; `tests.test_demo` isolated into its own chunk since it
+alone now costs ~450-470s and risked overrunning the 600s foreground cap stacked with any other
+module). Every module exactly once; chunk test counts: 48, 117, 115, 67, 55, 78, 208, 218, 307, 195,
+236, 249, 260, 176, 81, 92, 269, 217, 429, 230, 232, 103, 73, 279, 222, 228, 334, 311, 240, 165, 174,
+245, 297, 185, 169 -- summing to exactly 6904, reconciled against the discover count. Every chunk
+`OK`, no red. Chunk seconds, same order: 466.497, 88.563, 76.773, 48.052, 30.593, 45.429, 79.451,
+118.285, 267.659, 180.569, 157.613, 171.190, 209.009, 222.293, 49.895, 244.942, 172.035, 234.889,
+389.272, 122.446, 145.678, 41.506, 65.580, 334.020, 158.377, 130.414, 247.443, 287.168, 154.027,
+208.772, 142.670, 150.983, 183.605, 102.366, 114.583 -- total wall-clock **5842.647s** (~97.4
+minutes) across the 35 sequential foreground calls. `tests.test_demo` on its own, in this run:
+**466.497s** (48 tests) -- consistent with BODY-TEST-DEMO-RAPIDO-1's own measured 419.056s plus this
+machine's run-to-run variance seen elsewhere in this ledger; still well under the pre-fix 673.066s,
+and no test name or assertion in that module changed by this merge.
+
+No product byte, no customer-facing string, no schema changed by this merge beyond what
+BODY-TEST-DEMO-RAPIDO-1 already carried; test tooling only.
+
+Merged `--no-ff` into `main`; branches `feat/body-test-demo-rapido-1` and
+`feat/body-test-demo-rapido-1-m` deleted; `main` left checked out.
