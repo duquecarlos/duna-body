@@ -43510,3 +43510,83 @@ Merge sha: recorded in a new line below, per this file's append-only rule.
 Merged `--no-ff` into `main` at `f916e79a32f3ef4157b487ca6f2033712f78c92f`; merge tree
 `ac3752b7fb3a8253d200468a02613079adcc9e75` equals the branch tip's own tree, proving the merge
 carried the diff with no changes. `feat/body-asistente-movil-1` deleted.
+
+## BODY-HOY-AVATAR-CENTRO-2
+
+Carlos, 5 Dec, typed to the desk and relayed verbatim: "we still have pending to center the
+avatar." BODY-HOY-AVATAR-CENTRO-1 (landed f668fff, `main` a58806e) centred the figure on the phone
+and made it the wider column at tablet, but the orchestrator measured desktop in a browser on
+invented demo data and found the centring still broken there: at a 1280px window `.hoy-top-caja`
+was 965px wide, under the old `@container (min-width:1024px)` threshold, so Today stayed in two
+columns with the figure's centre 182px left of the page's centre; at 1440px the container was
+1125px and the three-column rule applied, but the side panels took `clamp(280px,36%,400px)` = 400px
+each and the figure was squeezed to its 320px floor -- centred, yet the narrowest column, the
+opposite of DESIGN rule 37's "the figure is the centre of Today."
+
+**The fix.** Two changes to `.hoy-top-caja`'s `@container` block in `body/static/body.css`:
+
+1. Three new custom properties beside the existing `--hoy-panel-*` ones (`:root`, line ~42):
+   `--hoy-lado-min:240px; --hoy-lado-max:320px; --hoy-lado-parte:24%;` -- a narrower clamp for the
+   desktop three-column rule's own SIDE tracks, so they no longer share the wider `--hoy-panel-*`
+   values the tablet two-column rule uses for its single rail panel. The tablet rule and its
+   `--hoy-panel-*` values are unchanged, byte for byte.
+2. The container threshold drops from 1024px to 880px (the smallest width where two 240px sides,
+   two 16px gaps and a 360px figure fit: 872, rounded up), and the three-column
+   `grid-template-columns` becomes
+   `clamp(var(--hoy-lado-min),var(--hoy-lado-parte),var(--hoy-lado-max)) minmax(360px,1fr)
+   clamp(var(--hoy-lado-min),var(--hoy-lado-parte),var(--hoy-lado-max))`. Nothing else changed: the
+   phone order/centring, the tablet two columns, the cards' DOM order and `grid-column` assignments,
+   the figure's own max-height caps, the Shifts/Trends compact variant.
+
+**Expected track widths** (from the rule above, recorded in the CSS comment and verified by a new
+static test): container 965px (a 1280px window) -> sides 240px, figure 453px; container 1125px
+(1440px) -> sides 270px, figure 553px; container 880px (the threshold itself) -> sides 240px,
+figure 368px. The figure is the widest column at every container width from 880px up.
+
+**Tests.** `tests/test_hoy_avatar_centro.py`: the pinned `@container(min-width:1024px)` and its
+`--hoy-panel-*`-keyed `grid-template-columns` assertions became `880px` and `--hoy-lado-*`; added a
+test that the three new custom properties are declared with their 240px/320px/24% values, and a
+test computing from the parsed values (never hardcoded) that the figure's 360px floor exceeds a
+side track's width at the 880px threshold itself (24% of 880 = 211.2, clamped to 240) -- the figure
+is wider than either side at every container width from the threshold up.
+`tests/test_paleta_compartida.py`'s hardcoded `:root` token table (`LIGHT_BODY_ONLY`) gained the
+three new tokens; it was the only other module in `touches` that needed a change -- `test_hoy_
+escritorio.py`, `test_ancho_completo.py`, `test_css_cascada.py`, `test_static_version.py` and
+`test_mock_r2_hoy.py` stayed green unmodified, confirming their own body.css assertions sit outside
+the `.hoy-top-caja` container block this slice touched.
+
+`docs/DESIGN.md` rule 37 gained one new sentence (the existing words untouched): "From an 880px
+content width the figure is the centre AND the widest of the three columns (sides 240-320px)."
+
+**Gate**, run with `scripts/gate_paralelo.py`, nine foreground groups, on this slice's final tree.
+Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7061** (7059 before this slice + 2 new test methods in `test_hoy_avatar_centro.py`).
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 408 | 436.49s |
+| 2/9 | 642 | 207.18s |
+| 3/9 | 836 | 199.19s |
+| 4/9 (holds `test_garmin_host`) | 916 | 280.54s |
+| 5/9 (holds `test_hoy_avatar_centro`) | 720 | 241.51s |
+| 6/9 (holds `test_mock_r2_hoy`, `test_css_cascada`) | 827 | 344.51s |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1066 | 271.00s |
+| 8/9 | 801 | 224.08s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 845 | 263.62s |
+
+Sum: 408+642+836+916+720+827+1066+801+845 = **7061**, reconciled exactly against the discover
+count, every group green, no module split across groups. No group overran the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- Today's desktop layout (the `@container` threshold and the
+three-column track sizes); no markup, string, route or data change. Approved under
+`ORCH-CARLOS-DELEGATES-TIER-1-1`: "Layout only (one container threshold and the three-column track
+sizes on Today), completing the centring Carlos asked for; no markup, string, route or data change;
+reversible. You may merge."
+
+Merged `--no-ff` into `main`; `feat/body-hoy-avatar-centro-2` deleted; `main` left checked out.
+
+Merge sha: recorded in a new line below, per this file's append-only rule.
