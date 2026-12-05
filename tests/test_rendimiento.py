@@ -313,8 +313,10 @@ _CEILINGS_REAL_PATH = {
     "/ajustes/dispositivos": 10,  # measured 7, ceil(7 * 1.3) = 10
     "/api/asistente/mcp/herramientas": 24,  # measured 18, ceil(18 * 1.3) = 24
     "/api/hogar/herramientas": 23,  # measured 17, ceil(17 * 1.3) = 23
-    "/api/hogar/manana": 37,  # BODY-HOGAR-PLAN-RANGO-1: measured 28 (plan_bloque's one extra SELECT
-                              # for its own filas), ceil(28 * 1.3) = 37 -- was measured 27, ceil = 36
+    "/api/hogar/manana": 41,  # BODY-HOGAR-DESPERTAR-1: measured 31 (28 before -- the `despertar`
+                              # key's own person/timezone read plus its despertar_correccion read
+                              # and, on a day with no 'sueno' correction, its sleep_session read),
+                              # ceil(31 * 1.3) = 41 -- was measured 28, ceil(28 * 1.3) = 37
     "/api/hogar/serie": 17,  # measured 13, ceil(13 * 1.3) = 17
     "/api/hogar/turnos": 16,  # measured 12, ceil(12 * 1.3) = 16
     "/api/vida/semana": 62,  # measured 47, ceil(47 * 1.3) = 62
