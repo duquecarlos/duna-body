@@ -42327,3 +42327,165 @@ Merged `--no-ff` into `main`; branches `feat/body-vivo-test-arbol-1` and
 `feat/body-vivo-test-arbol-1-m` deleted; `main` left checked out.
 
 Merge sha: `251c9ae60a834b4acfe7acfa956804b8eb942a9c`.
+
+## BODY-MUSCULO-DETALLE-1 -- the muscle detail pop-up built and tested, blocked on three guard files outside touches (BLOCKED, not merged)
+
+Carlos, 2 Dec morning, relayed by the desk (ledger BODY-RONDA-2026-12-02 A2): "tap a muscle on the figure and a
+centred pop-up shows its load, its history and recommendations (exercises, stretching)." The desk found on 3 Dec
+nothing was specced; the orchestrator's own measurement on main `5feea98` found the tap existed but did almost
+nothing (named in this slice's own surface). `touches:` was `body/musculo_detalle.py`, `body/anatomia.py`,
+`body/rutas/cuerpo_musculo.py`, `body/web.py`, `body/templates/_cuerpo_vista.html`,
+`body/templates/_musculo_detalle.html`, `body/static/giro.js`, `body/static/body.css`, `body/i18n/es.json`,
+`body/i18n/en.json`, `docs/DESIGN.md`, `tests/test_musculo_detalle.py`, `tests/test_giro.py`,
+`tests/test_avatar3d.py`, `tests/test_cuerpo_vista.py`, `tests/test_avatar_tema.py`, `tests/test_web_entry.py`,
+`tests/test_get_sin_escritura.py`, `tests/test_estados_vacios.py`, `tests/test_estados_vacios_hosted.py`,
+`tests/test_conexiones_cerradas.py`, `tests/test_seguridad.py`, `tests/test_i18n_paridad.py`,
+`tests/test_rendimiento.py`, `tests/test_rendimiento_red.py`, `tests/test_static_version.py`,
+`tests/test_css_cascada.py`, `tests/test_ancho_completo.py`, `tests/test_anatomia.py`, `tests/test_guardia_parches.py`,
+`DECISIONS.md`.
+
+**Deviation 1**: `tests/test_anatomia.py` (named in `touches:`) does not exist on this tree -- `anatomia.py`'s own
+test module is `tests/test_anatomia_regiones.py`. The new `EstiramientosTest` (ruling 2's own census) was added
+there instead.
+
+**Ruling 1, `body/musculo_detalle.py` (new; pure reads, no web import, no `t()`).** `detalle(conn, person_id,
+region, dia, dias)` -- `None` for an unknown region key (including an organ-like one: `corazon`/`cerebro` are gone
+from `anatomia.REGIONES`, BODY-GIRO-SISTEMAS-1 ruling 5). `estado` is read WHOLE from
+`musculo.compute`/`compute_ventana` (never a second formula) -- proven in `tests/test_musculo_detalle.py` by direct
+equality against a bare `musculo.compute`/`compute_ventana` call, for every one of `dias` in (7, 30, 90). `historia`:
+`MODELO["semanas_historia"]` (8) Monday-start local weeks (`fechas.lunes_de`, never open-coded --
+`tests/test_guardia_parches.py`'s `NoOpenCodedWeekMondayGuardTest` guards it), oldest first, a week with no sets
+kept as 0 (never dropped), one `musculo.series_por_dia` call over the whole 8-week span, plus the SAME weekly
+target the figure's own Estado carries as a flat reference line (never a second read). `ejercicios`: the inverse of
+`anatomia.EJERCICIO_REGIONES` for the region (every key whose map names it above 0), main (1.0) movers before
+secondary (0.5) ones (a stable sort -- ties keep `EJERCICIO_REGIONES`' own dict order), each with the person's own
+last day doing it -- one batched `GROUP BY` over `workout_set`/`activity` (the effective category, corrected-or-
+watch, active/non-excluded only), never one query per exercise; two of the 19 regions (`cuello`, `tibiales`) name no
+exercise at all (measured against `anatomia.EJERCICIO_REGIONES`), proven to give `[]` honestly. `estiramientos`:
+ruling 2's catalogue. `sugerencia`: one code, data not prose --
+`{"subentrenado": "sumar_series", "en_rango": "mantener", "recuperando": "descansar", "sobrecargado": "descansar",
+"sin_datos": "registrar", "historial_corto": "registrar", "no_medido": "registrar"}`.
+`MODELO = {"version": "musculo-detalle-v1", "semanas_historia": 8}`.
+
+**Ruling 2, the stretch catalogue.** `anatomia.ESTIRAMIENTOS`, version `estiramientos-v1`: one plain, well-known
+stretch per muscle region, all 19 of `anatomia.REGIONES`' muscle keys covered (`EstiramientosTest`, both here and in
+`tests/test_musculo_detalle.py`), 19 keys total, es/en names under `musculo.estiramiento.<key>` -- plain names only
+("Estiramiento de cuádriceps de pie" / "Standing quad stretch"), no durations, no repetitions, no claims.
+
+**Ruling 3, the route.** `GET /cuerpo/musculo/{region}?dias=7|30|90&dia=YYYY-MM-DD`, new `body/rutas/cuerpo_musculo.py`
+(registered in `body/web.py` next to its siblings), the signed-in person only (`identity.current_person_id`), 404 for
+an unknown region, an unknown window or an unparseable `dia`; read-only (proven by the global sweep in
+`tests/test_get_sin_escritura.py` -- `region: "pecho"` added to its fixture ids -- and by this slice's own
+dump-based check in `tests/test_musculo_detalle.py`); another person's data never reaches the fragment (proven).
+Renders `body/templates/_musculo_detalle.html`, a standalone fragment (no `base.html` extends -- never opened as a
+page of its own): its own `<h1>` (the muscle's name -- `tests/test_accesibilidad.py`'s own per-response rule needs
+exactly one, found by the whole gate, fixed inside this fragment rather than by touching that file), a state chip
+(`data-rgb` attribute, coloured by the CLIENT through a CSSOM property set, never a `style=` attribute --
+`tests/test_seguridad.py`'s guards (a)-(c)), the state sentence (one literal `t()` call per branch in
+`body/rutas/cuerpo_musculo.py`'s own `_frase_estado`, never a key built at runtime), the 8-week bar chart (inline
+SVG, `.c-other`/`.stroke-muted`/`.chart-svg` reused byte for byte from `body/rutas/tendencias.py`'s own racha chart,
+never a second copy of the same look), "Qué la trabaja"/"What trains it" with each exercise's own last time (or the
+honest "sin registrar"/"never logged"), "Estiramientos"/"Stretches", and the one suggestion sentence. Honest empty
+states: no sets in 8 weeks and no target -> a line, never a blank chart; no mapped exercise -> a line, never an
+empty list.
+
+**Ruling 4, the centred pop-up.** `body/templates/_cuerpo_vista.html` gained an always-rendered native `<dialog
+class="musculo-dialog">`, centred (UA default `margin:auto` plus an explicit `position:fixed;inset:0` for cross-
+browser safety), `max-width:420px`, `width:calc(100% - 32px)` (full width minus 16px margins at 375px),
+`max-height:calc(100% - 32px);overflow-y:auto` (scrollable body), a close button reusing the assistant's own `x`
+icon pattern byte for byte (`class="asis-icon-btn musculo-dialog-cerrar"`, the same `<svg>` path, aria
+`musculo.detalle.cerrar`/"Cerrar"/"Close"). No new hex anywhere: `--card`/`--ink`/`--ink2`/`--soft`/`--muted`/
+`--wash`/`--line` plus the same `rgba(0,0,0,x)` shadow/backdrop idiom `.asis-btn`/`.asis-panel` already use. Escape-
+closes and the focus trap are the browser's own `showModal()` behaviour, never reimplemented; reduced motion needs
+nothing turned off since no open/close transition was added at all.
+
+**Ruling 5, the tap opens it.** `body/static/giro.js`'s `tocar()` keeps writing the caption ("name — state") exactly
+as before, then appends a native `<button class="cuerpo3d-ver-detalle">` (ruling 5's keyboard control, text from a
+new fixed, non-empty blob `cuerpo3d-ver-detalle-texto` -- `cuerpo.detalle3d.ver_detalle`/"Ver detalle"/"See
+details") whose `click` handler -- Enter/Space already reach it, a native button's own behaviour, no extra code --
+calls `abrirDetalle(clave)`: one `fetch("/cuerpo/musculo/" + clave + "?dias=" + periodo)` at the figure's CURRENT
+window, cancelled via `AbortController` and superseded (`pedidoDetalle !== controlador`) by a newer tap, injects the
+fragment's HTML into the dialog's body, colours the chip's dot from its own `data-rgb`, and calls `showModal()`.
+Closing (`dialogo.addEventListener("close", ...)`) returns focus to the figure (`escena.focus()`). The caption's
+initial string (`cuerpo.detalle3d.inicial`) no longer promises only "qué hizo esta semana" -- it now names load,
+history and what trains it, in both languages. No fetch on drag (unchanged: `tocar` is still only ever called from
+`soltar`'s own <6px tap check).
+
+**Ruling 6, strings.** es (es-CO) and en, parity (`tests/test_i18n_paridad.py`'s own guard, green): 19 literal
+`musculo.detalle.*`/`cuerpo.detalle3d.*` keys, 4 `musculo.sugerencia.<code>` keys, 35 `musculo.ejercicio.<key>` keys
+(`anatomia.CATEGORIA_GRUPOS`, every exercise/categoria key with a positive weight), 19 `musculo.estiramiento.<key>`
+keys -- the latter three each a new dynamic prefix in `test_i18n_paridad.py`'s `_FIXED_DYNAMIC`, resolved against
+`anatomia.CATEGORIA_GRUPOS`/`anatomia.ESTIRAMIENTOS`/`musculo_detalle._SUGERENCIA_POR_ESTADO` rather than retyped.
+Zone/region names reuse `giro.etiquetas_regiones`/`giro.etiquetas_estado` as they already stood -- no new key there.
+
+**Found by the whole gate, fixed within `touches:` -- two defects neither named by the spec nor anticipated.**
+1. `cuerpo.detalle3d.inicial`'s first draft used "su carga, su historia" (third person) instead of "tu" --
+   `tests/test_registro_tu.py`'s own tú-register guard caught it; fixed in `es.json`, no change to that test file.
+2. The fragment's `<h2>` gave `tests/test_accesibilidad.py`'s per-response sweep 0 `<h1>` elements for
+   `/cuerpo/musculo/{region}` (rule `b_single_h1`) -- fixed by making the muscle's own name an `<h1>` inside the
+   fragment (`body/templates/_musculo_detalle.html`, `body/static/body.css`), no change to that test file; the
+   fragment is a standalone HTTP response in its own right, so one `<h1>` naming what it is about is correct, not
+   a workaround.
+
+**Ruling 7, tests.** `tests/test_musculo_detalle.py` (new, `tests/_isolate` first, invented data, 33 tests): the
+detalle dict for every window (equality with a bare `musculo.compute`/`compute_ventana` call), history weeks with
+zeros and the target, the exercise inversion order and its batched last-time lookup (including the two
+no-exercise regions and a cross-person leak check), every region's own stretch, the suggestion-code table, the
+route (200 fragment, 404 unknown region/window/day, no write, another person never read, es/en strings), the dialog
+markup (`<dialog>`, the close button's own class and icon path, aria in both languages), and giro.js's own static
+wiring (`/cuerpo/musculo/` fetched, `showModal()` called, the button is a real `<button>`, the fetch is cancelled on
+a newer tap, focus returns to the figure on close). Census updates, all within `touches:`: `tests/test_web_entry.py`
+(`("/cuerpo/musculo/{region}", ("GET",))` added to the route-set census); `tests/test_get_sin_escritura.py` and
+`tests/test_rendimiento.py` (`"region": "pecho"` added to each file's own fixture ids -- always a valid muscle
+region, whatever the person's state); `tests/test_estados_vacios.py`/`tests/test_estados_vacios_hosted.py` (each
+file's own `_paths_for` gained a `{region}` branch substituting `"pecho"`); `tests/test_anatomia_regiones.py`
+(`EstiramientosTest`, ruling 2, deviation 1 above).
+
+**Ruling 9 (statement ceiling).** `tests/test_rendimiento.py`'s `_CEILINGS["/cuerpo/musculo/{region}"]`: measured 18
+statements on this file's own fixture at the swept default `dias=7` (18/17/15 measured at dias=7/30/90, 2
+connections, within `_MAX_CONNECTIONS`), `ceil(18 * 1.3) = 24`.
+
+**BLOCKED -- not merged.** The WHOLE gate, run on the final tree (below), found exactly THREE failures, none of
+them in this slice's `touches:`, confirmed by running every group (not guessed) and re-confirming the three groups
+that carried them a second time after every other fix landed:
+
+1. `tests/test_persona_fuga.py:496` (`EXPECTED_GET_PATHS`) -- `RouteSetUnchangedTest.
+   test_discovered_get_routes_match_the_hand_list` asserts the discovered GET route set equals this hand list;
+   needs `"/cuerpo/musculo/{region}"` added (sorted). This is the person-data-leak sweep's own census gate -- its
+   broader per-route leak coverage (whether `/cuerpo/musculo/{region}` itself needs a path-substitution entry
+   alongside `PLAIN_GET_ROUTES`/id-substituted routes to be actually SWEPT for a leak, not merely counted) is for
+   whoever holds this file to judge, not assumed here.
+2. `tests/test_agente_registro.py:23` (`ROUTE_TOOL`) -- `RouteMappingTest.test_every_get_route_has_a_mapping_decision`
+   asserts every GET route has a tool-mapping decision; needs
+   `"/cuerpo/musculo/{region}": None,  # the figure's own tap-opened fragment, not a tool` (the same shape
+   `"/garmin/estado-vivo": None` already has for the Tu reloj card's own poll fragment).
+3. `tests/test_tendencias_arreglo.py:305` (`CEILINGS`) -- `TrendsWeightCeilingTest.
+   test_every_range_stays_under_its_own_ceiling` pins `/trends`' own rendered byte weight per range; the new
+   always-rendered `<dialog>` and its new blob in `body/templates/_cuerpo_vista.html` (ruling 4, shared by every
+   screen that renders the figure, Tendencias included) push the `"all"` range from a measured 34907-ish to a
+   measured **35139** bytes, over its ceiling of 34800. Needs `"all"` raised to **38700**
+   (`ceil(35139 * 1.1)` rounded up to the nearest 100, this file's own stated margin rule) -- `"7"`/`"30"`/`"90"`
+   stay unchanged, comfortably under their own ceilings (40700/83300/201600) with room to spare.
+
+None of the three is a schema change, a customer-facing byte of this slice's OWN choosing, or a cross-repo contract
+-- each is a small, mechanical census/ceiling addition that any new GET route or any growth of the shared figure
+template would trip -- but per this dispatch's own rule ("a red whose fix needs a file outside `touches` -> STOP
+BLOCKED naming it and the line, after running the WHOLE gate"), this slice stops here rather than widening its own
+scope. **The three files the next slice needs added to its `touches:`**: the ones named above.
+
+**Gate**, full, on the final tree, `scripts/gate_paralelo.py --grupo k/9` for k=1..9, each its own foreground call.
+Groups 2, 4 and 7 (the ones carrying a failure at some point) were re-run a second time after every in-touches fix
+landed, to confirm the final, settled result -- the figures below are each group's LAST run. Count: discover gives
+**6942**; sum of the nine groups' own `corridas` is **377+694+731+898+759+845+1065+740+833 = 6942** -- reconciled,
+exactly once each. Seconds (last run of each): 1: 258.50s, 2: 88.11s, 3: 133.37s, 4: 216.55s, 5: 173.70s,
+6: 175.19s, 7: 219.39s, 8: 165.35s, 9: 163.92s -- sum **1594.08s** (~26.6 min). Group 1's own `test_demo` (48 tests)
+alone cost 258.49s of that, as this repository's own CLAUDE.md names. Failures: exactly the three named above, in
+groups 2 and 7 -- every other one of the 6942 tests green. Command recorded exactly as run; gate command and
+reconciliation visible in this slice's own worker report.
+
+No health figure, password, token or key value appears above or in any commit on this branch. No network reached;
+every test uses invented data.
+
+`main` untouched. `git status --porcelain` is empty on this branch's own tip.
+
+**Commits**: on `feat/body-musculo-detalle-1`. No merge commit -- BLOCKED, not merged.
