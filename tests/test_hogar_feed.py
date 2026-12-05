@@ -180,7 +180,7 @@ class MananaTest(unittest.TestCase):
         self.assertIsNone(out["horizonte"])
         self.assertEqual(set(out.keys()),
                           {"dia", "figuras", "plan", "plan_bloque", "horizonte", "turnos", "comidas", "metas",
-                           "pesaje_hoy"})
+                           "pesaje_hoy", "despertar"})
 
 
 # ---- hogar_feed.manana's `pesaje_hoy` key (BODY-HOGAR-PESAJE-HOY-1) -----------------------------
@@ -235,6 +235,94 @@ class PesajeHoyTest(unittest.TestCase):
         r = client.get("/api/hogar/manana?dia=2026-11-15", headers={"Authorization": f"Bearer {key}"})
         self.assertEqual(r.status_code, 200)
         self.assertIs(r.json()["pesaje_hoy"], True)
+
+
+# ---- hogar_feed.manana's `despertar` key (BODY-HOGAR-DESPERTAR-1) ------------------------------
+
+class DespertarTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = _reset_db(self, "despertar.db")
+
+    def _sleep(self, day="2026-11-15", end_local="2026-11-15T06:30:00", person_id=1):
+        self.conn.execute(
+            "INSERT INTO sleep_session (person_id, day, start_local, end_local) VALUES "
+            "(?, ?, '2026-11-14T22:00:00', ?)", (person_id, day, end_local))
+        self.conn.commit()
+
+    def test_watch_end_only_hora_with_offset_fuente_reloj(self):
+        self._sleep(end_local="2026-11-15T06:30:00")
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["despertar"], {"hora": "2026-11-15T06:30:00-05:00", "fuente": "reloj"})
+
+    def test_confirmed_sueno_correction_wins_over_watch(self):
+        self._sleep(end_local="2026-11-15T06:30:00")
+        db.guardar_despertar_correccion(self.conn, 1, "2026-11-15", "sueno", "07:10",
+                                         "despertar-real-v2", "persona")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["despertar"], {"hora": "2026-11-15T07:10:00-05:00", "fuente": "persona"})
+
+    def test_two_corrections_the_latest_wins(self):
+        self._sleep(end_local="2026-11-15T06:30:00")
+        db.guardar_despertar_correccion(self.conn, 1, "2026-11-15", "sueno", "07:00",
+                                         "despertar-real-v2", "persona")
+        db.guardar_despertar_correccion(self.conn, 1, "2026-11-15", "sueno", "07:20",
+                                         "despertar-real-v2", "asistente")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["despertar"], {"hora": "2026-11-15T07:20:00-05:00", "fuente": "asistente"})
+
+    def test_levantado_correction_alone_never_changes_hora(self):
+        self._sleep(end_local="2026-11-15T06:30:00")
+        db.guardar_despertar_correccion(self.conn, 1, "2026-11-15", "levantado", "07:40",
+                                         "despertar-real-v2", "persona")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["despertar"], {"hora": "2026-11-15T06:30:00-05:00", "fuente": "reloj"})
+
+    def test_no_sleep_row_both_null(self):
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["despertar"], {"hora": None, "fuente": None})
+
+    def test_sleep_filed_under_another_day_never_leaks_in(self):
+        self._sleep(day="2026-11-14", end_local="2026-11-14T06:30:00")
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["despertar"], {"hora": None, "fuente": None})
+
+    def test_naive_stored_time_gets_the_persons_own_offset(self):
+        self.conn.execute("UPDATE person SET timezone = 'America/Bogota' WHERE id = 1")
+        self._sleep(end_local="2026-11-15T06:30:00")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["despertar"]["hora"], "2026-11-15T06:30:00-05:00")
+
+    def test_naive_stored_time_gets_a_different_persons_own_offset(self):
+        self.conn.execute("UPDATE person SET timezone = 'Europe/Madrid' WHERE id = 1")
+        self._sleep(end_local="2026-11-15T06:30:00")
+        self.conn.commit()
+        out = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out["despertar"]["hora"], "2026-11-15T06:30:00+01:00")
+
+    def test_two_people_never_mix(self):
+        self.conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'B')")
+        self._sleep(end_local="2026-11-15T06:30:00", person_id=1)
+        self._sleep(end_local="2026-11-15T07:45:00", person_id=2)
+        self.conn.commit()
+        out_a = hogar_feed.manana(self.conn, 1, date(2026, 11, 15), _AHORA)
+        out_b = hogar_feed.manana(self.conn, 2, date(2026, 11, 15), _AHORA)
+        self.assertEqual(out_a["despertar"]["hora"], "2026-11-15T06:30:00-05:00")
+        self.assertEqual(out_b["despertar"]["hora"], "2026-11-15T07:45:00-05:00")
+
+    def test_route_json_carries_despertar_as_object_with_both_members(self):
+        self._sleep(end_local="2026-11-15T06:30:00")
+        key = dispositivo.crear(self.conn, 1, "PC", {"hogar:leer"})
+        patcher_env = mock.patch.dict(os.environ, {cuenta.ISSUER_ENV: "https://fake-cuenta.test"})
+        patcher_env.start()
+        self.addCleanup(patcher_env.stop)
+        client = TestClient(web.app, follow_redirects=False)
+        r = client.get("/api/hogar/manana?dia=2026-11-15", headers={"Authorization": f"Bearer {key}"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(set(r.json()["despertar"].keys()), {"hora", "fuente"})
 
 
 # ---- hogar_feed.manana's `plan_bloque` key (BODY-HOGAR-PLAN-RANGO-1) ----------------------------
