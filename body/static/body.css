@@ -40,6 +40,10 @@
      other) -- the figure itself takes the flexible track instead (`.hoy-top`'s grid below), named
      once rather than repeated as a literal 280px/400px wherever a rail column's width is needed. */
   --hoy-panel-min:280px; --hoy-panel-max:400px; --hoy-panel-parte:36%;
+  /* BODY-HOY-AVATAR-CENTRO-2 ruling 1: the desktop three-column rule's own SIDE tracks -- narrower
+     than --hoy-panel-* above, so the figure (the middle track, `minmax(360px,1fr)` below) stays the
+     widest column instead of being squeezed to its floor by two 400px panels. */
+  --hoy-lado-min:240px; --hoy-lado-max:320px; --hoy-lado-parte:24%;
   /* ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: Shifts/Trends' own desktop cap -- Hoy's figure sits
      beside the day's data inside the `.hoy-top` grid (its own column width already bounds it), but
      Shifts and Trends render the figure full-card-width with no such grid, so Hoy's own 78vh/720px
@@ -629,14 +633,23 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
      BODY-HOY-ESCRITORIO-1-C's own comment warns about, used on purpose here. */
   .hoy-figura-compacta .giro-escena{max-height:var(--hoy-figura-compacta-max)}
 }
-/* BODY-HOY-AVATAR-CENTRO-1 ruling 4: desktop's own three columns, keyed on `.hoy-top-caja`'s own
-   CONTAINER width (set above) rather than the viewport -- a docked assistant rail (the width note
-   BODY-ASISTENTE-ASPECTO-LOTES-1 carries) narrows this container without narrowing the viewport;
-   when it does, this query stops matching and the tablet rule above (same selector, same
-   specificity, source order) is the one left in effect -- the fallback ruling 4 asks for, with no
-   extra CSS of its own. */
-@container (min-width:1024px){
-  .hoy-top{grid-template-columns:clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max)) minmax(320px,1fr) clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max))}
+/* BODY-HOY-AVATAR-CENTRO-1 ruling 4, threshold and track sizes redone by BODY-HOY-AVATAR-CENTRO-2
+   (ORCH-CARLOS-DELEGATES-TIER-1-1, Carlos 5 Dec: "we still have pending to center the avatar" --
+   the orchestrator measured 1280px desktop still in two columns, below the old 1024px threshold's
+   own container width, and 1440px's three columns squeezing the figure to its 320px floor, the
+   opposite of rule 37's "the figure is the centre of Today"): desktop's own three columns, keyed on
+   `.hoy-top-caja`'s own CONTAINER width (set above) rather than the viewport -- a docked assistant
+   rail (the width note BODY-ASISTENTE-ASPECTO-LOTES-1 carries) narrows this container without
+   narrowing the viewport; when it does, this query stops matching and the tablet rule above (same
+   selector, same specificity, source order) is the one left in effect -- the fallback ruling 4 asks
+   for, with no extra CSS of its own. The threshold drops to 880px (the smallest width where two
+   240px sides, two 16px gaps and a 360px figure fit: 872, rounded up), and the side tracks now take
+   their OWN, narrower clamp (--hoy-lado-* above) so the figure (`minmax(360px,1fr)`) stays the
+   widest column instead of being squeezed by the wider --hoy-panel-* panels: container 965 (a
+   1280px window) -> sides 240px, figure 453px; container 1125 (1440px) -> sides 270px, figure
+   553px; container 880 (the threshold itself) -> sides 240px, figure 368px. */
+@container (min-width:880px){
+  .hoy-top{grid-template-columns:clamp(var(--hoy-lado-min),var(--hoy-lado-parte),var(--hoy-lado-max)) minmax(360px,1fr) clamp(var(--hoy-lado-min),var(--hoy-lado-parte),var(--hoy-lado-max))}
   .hoy-listo,.hoy-dia{grid-column:1}
   .hoy-figura{grid-column:2}
   #checkin-hoy,.hoy-vence,.hoy-primeros-pasos,.hoy-plan-semana{grid-column:3}
