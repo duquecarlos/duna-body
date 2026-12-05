@@ -72,6 +72,8 @@ ROUTE_TOOL = {
                                        # never something the assistant reads or triggers
     "/cuerpo/musculo/{region}": None,  # BODY-MUSCULO-DETALLE-1: the figure's own tap-opened fragment,
                                         # not a tool, the same shape as "/garmin/estado-vivo"
+    "/entreno/calendario": None,  # BODY-HISTORIA-ENTRENO-CALENDARIO-1: a UI screen over data the
+    "/entreno/calendario/dia/{day}": None,  # assistant already reads through other tools
 }
 
 WRITER_NAMES = {
