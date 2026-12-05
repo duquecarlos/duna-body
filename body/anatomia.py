@@ -187,6 +187,34 @@ def objetivo_regiones(categorias_planeadas) -> list[str] | None:
     return out or None
 
 
+# BODY-MUSCULO-DETALLE-1 ruling 2, version "estiramientos-v1": one common, well-known stretch per
+# muscle region -- plain names only (no durations, no repetitions, no claims), es/en names under
+# `musculo.estiramiento.<key>` in body/i18n. Every one of anatomia.REGIONES' 19 muscle keys has at
+# least one entry (tests/test_anatomia_regiones.py's own EstiramientosTest pins it).
+ESTIRAMIENTOS_VERSION = "estiramientos-v1"
+ESTIRAMIENTOS: dict[str, tuple[str, ...]] = {
+    "pecho": ("estiramiento_pecho_marco",),
+    "hombros": ("estiramiento_hombro_cruzado",),
+    "biceps": ("estiramiento_biceps_pared",),
+    "cuadriceps": ("estiramiento_cuadriceps_de_pie",),
+    "abdomen": ("estiramiento_cobra",),
+    "antebrazos": ("estiramiento_antebrazo_muneca",),
+    "oblicuos": ("estiramiento_lateral_de_pie",),
+    "cuello": ("estiramiento_cuello_lateral",),
+    "aductores": ("estiramiento_mariposa",),
+    "tibiales": ("estiramiento_tibial_rodillas",),
+    "dorsales": ("estiramiento_dorsal_colgado",),
+    "espalda_alta": ("estiramiento_gato_vaca",),
+    "deltoides_post": ("estiramiento_hombro_posterior",),
+    "gluteos": ("estiramiento_figura_4",),
+    "isquios": ("estiramiento_isquios_de_pie",),
+    "triceps": ("estiramiento_triceps_sobre_cabeza",),
+    "lumbares": ("estiramiento_rodillas_al_pecho",),
+    "trapecio": ("estiramiento_trapecio_lateral",),
+    "gemelos": ("estiramiento_gemelo_pared",),
+}
+
+
 def texto_liviano_a_proposito(t: T, zonas) -> str | None:
     """BODY-LESION-ZONA-1 ruling 2: the one shared plain line every training read shows for a set
     (or session) whose categoria falls inside an open lesion period's own zonas -- so leer_entreno,

@@ -263,6 +263,10 @@ def _paths_for(route_path: str, ids: dict):
     substituted (still a 404, never a crash)."""
     if route_path in _SKIPPED_PARAM_ROUTES:
         return []
+    if "{region}" in route_path:
+        # BODY-MUSCULO-DETALLE-1: "pecho" is always one of anatomia.REGIONES' 19 muscle keys,
+        # whatever the person's own state -- the route's own 200 path, every state.
+        return [route_path.replace("{region}", "pecho")]
     if "{day}" in route_path and "{source_id}" in route_path and "entreno" in ids:
         out = []
         for day, source_id in ids["entreno"]:

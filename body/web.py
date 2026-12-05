@@ -26,8 +26,8 @@ from . import cuenta, entorno, garmin_cuenta, listen
 from .identity import ConsentRequired, DispositivoNoAutorizado, DispositivoSinAlcance, LoginRequired
 from .request_log import RequestLogMiddleware
 from .seguridad import SeguridadMiddleware
-from .rutas import (admin_uso, ajustes, asistente, ayuda, comida, comun, dispositivos, entreno_sesion,
-                     experimentos, garmin, historial, hoy, mcp_http, mcp_remoto, metas,
+from .rutas import (admin_uso, ajustes, asistente, ayuda, comida, comun, cuerpo_musculo, dispositivos,
+                     entreno_sesion, experimentos, garmin, historial, hoy, mcp_http, mcp_remoto, metas,
                      privacidad as privacidad_rutas, pwa, sesion, tendencias, turnos)
 
 HERE = Path(__file__).parent
@@ -125,6 +125,7 @@ app.include_router(mcp_remoto.router)
 app.include_router(mcp_http.router)
 app.include_router(ajustes.router)
 app.include_router(asistente.router)
+app.include_router(cuerpo_musculo.router)
 app.include_router(metas.router)
 app.include_router(experimentos.router)
 app.include_router(turnos.router)

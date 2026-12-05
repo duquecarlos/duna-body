@@ -762,3 +762,29 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 @media (min-width:1024px){
   [data-ancho="lectura"] .hoy-tiles{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+
+/* BODY-MUSCULO-DETALLE-1: the muscle detail pop-up -- a native <dialog>, centred by its own UA
+   default (position:fixed;inset:0;margin:auto), constrained here to a phone-friendly width with
+   no new hex: --card/--ink/--ink2/--soft/--muted/--wash/--line, the same rgba(0,0,0,x) shadow/
+   backdrop idiom .asis-btn/.asis-panel already use. No open/close transition is set, so there is
+   nothing prefers-reduced-motion would need to turn off. */
+.musculo-dialog{position:fixed;inset:0;box-sizing:border-box;width:calc(100% - 32px);max-width:420px;
+  max-height:calc(100% - 32px);margin:auto;border:1px solid var(--soft);border-radius:12px;
+  background:var(--card);color:var(--ink);padding:16px;box-shadow:0 10px 30px rgba(0,0,0,.28);overflow-y:auto}
+.musculo-dialog::backdrop{background:rgba(0,0,0,.5)}
+.musculo-dialog-cerrar{position:absolute;top:6px;right:6px}
+.musculo-dialog-cuerpo{padding-top:8px}
+.musculo-chip{display:inline-flex;align-items:center;min-height:28px;padding:2px 10px;border:1px solid var(--soft);
+  border-radius:14px;font-size:13px;font-weight:600;background:var(--wash);color:var(--ink)}
+.musculo-chip-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:var(--muted)}
+.musculo-chip-sin .musculo-chip-dot{background:transparent;border:1px dashed var(--muted)}
+.musculo-detalle-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 6px;
+  padding-right:28px}
+.musculo-detalle-head h1{font-size:17px;margin:0}
+.musculo-detalle h3{font-size:14px;margin:14px 0 6px;color:var(--ink2)}
+.musculo-detalle ul{margin:0;padding-left:18px}
+.musculo-detalle li{margin-bottom:4px}
+.musculo-detalle .muted{color:var(--muted)}
+.cuerpo3d-ver-detalle{display:inline-flex;align-items:center;min-height:32px;margin-top:6px;padding:0 10px;
+  border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);font:inherit;
+  font-size:13px;cursor:pointer}

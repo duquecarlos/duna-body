@@ -9,7 +9,8 @@ import string
 import unittest
 from unittest import mock
 
-from body import anatomia, db, experimentos, history, horizonte, noche_inusual, readiness, tutoriales
+from body import anatomia, db, experimentos, history, horizonte, musculo_detalle, noche_inusual, readiness, \
+    tutoriales
 from body import turnos_costo
 from body.agente import herramientas, propuestas
 from body.rutas import comun, metas, tendencias, turnos
@@ -201,6 +202,15 @@ _FIXED_DYNAMIC = {
     # body/rutas/hoy.py _reading() (BODY-REVISION-COPY-GAPS-1 ruling 5): the small, versioned
     # action-per-part table in body/readiness.py -- every word it can hand back.
     "today.accion.+": sorted(set(readiness._ACCION_PARTE.values())),
+    # body/templates/_musculo_detalle.html: t('musculo.ejercicio.' + e.clave) -- every exercise/
+    # categoria key anatomia.EJERCICIO_REGIONES names a positive weight for (BODY-MUSCULO-DETALLE-1).
+    "musculo.ejercicio.+": sorted(anatomia.CATEGORIA_GRUPOS),
+    # body/templates/_musculo_detalle.html: t('musculo.estiramiento.' + clave) -- every stretch key
+    # anatomia.ESTIRAMIENTOS names (BODY-MUSCULO-DETALLE-1 ruling 2).
+    "musculo.estiramiento.+": sorted({k for valores in anatomia.ESTIRAMIENTOS.values() for k in valores}),
+    # body/rutas/cuerpo_musculo.py: t("musculo.sugerencia." + datos["sugerencia"]) -- every
+    # suggestion code musculo_detalle._SUGERENCIA_POR_ESTADO can hand back.
+    "musculo.sugerencia.+": sorted(set(musculo_detalle._SUGERENCIA_POR_ESTADO.values())),
 }
 
 # body/web.py _finding_text(): key = f"history.find.{axis}_better_{better}", then t(key, ...) -- a
