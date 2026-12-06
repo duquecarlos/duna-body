@@ -263,6 +263,16 @@ class TestI18nParidad(unittest.TestCase):
                     empties.append(f"{lang}.json: {key!r}")
         self.assertEqual(empties, [], f"empty or whitespace-only values: {empties}")
 
+    def test_no_double_hyphen_dashes(self):
+        """BODY-MUSCULO-DETALLE-PULIDO-1 ruling 3: Body's copy uses an em dash (" — "), never a
+        double hyphen standing in for one."""
+        offenders = []
+        for lang, table in (("es", self.es), ("en", self.en)):
+            for key, value in table.items():
+                if isinstance(value, str) and " -- " in value:
+                    offenders.append(f"{lang}.json: {key!r}")
+        self.assertEqual(offenders, [], f"double-hyphen dash instead of an em dash: {offenders}")
+
     def test_literal_code_keys_exist_in_es(self):
         literal_keys, _dynamic, _fstring_count = _scan_calls()
         literal_keys.discard("")  # a key built as a bare variable (t(key, ...)) scans as an empty literal

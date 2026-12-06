@@ -43957,3 +43957,145 @@ Merged `--no-ff` into `main` at `0b736d0a9460597efb0af9b9b17a2dee92eed3df`; merg
 `0c0159f7c310f3da6f542caaac4ac7e6db0447a2` equals the merge branch's own tip tree, proving the
 merge carried the diff with no changes. `feat/body-giro-ventanas-color-2` and
 `merge/body-giro-ventanas-color-2` deleted; `main` left checked out.
+
+## BODY-MUSCULO-DETALLE-PULIDO-1 (lane 2, branch `feat/body-musculo-detalle-pulido-1`, not merged)
+
+Polish found by the orchestrator measuring BODY-MUSCULO-DETALLE-1 (main `c64bdd8`) in a browser at
+375 and 1280px, light and dark, invented demo data, 5 Dec 2026. The pop-up itself (centring,
+margins, scroll, focus-on-Close, dark theme) measured clean; two real defects:
+
+1. **The heading printed lower case.** `body/templates/_musculo_detalle.html`'s `<h1>` rendered
+   `{{ nombre }}` verbatim from `giro.etiquetas_regiones(t)[region]` (`body/rutas/cuerpo_musculo.py`
+   line 95), and those labels are written lower case for mid-sentence use in the 2D caption (e.g.
+   en "quads", es "cuádriceps"). Fixed by upper-casing only the first character:
+   `{{ nombre[:1]|upper }}{{ nombre[1:] }}` — the caption and every other `etiquetas_regiones` call
+   are untouched. Added `tests/test_musculo_detalle.py::RutaTest::test_heading_capitalises_a_lower_
+   case_stored_name_es/_en`, driving the `cuadriceps` region (stored lower case in both languages)
+   through the real route and asserting `<h1>Cuádriceps</h1>` / `<h1>Quads</h1>`.
+
+2. **A double hyphen where Body's copy uses an em dash**, in exactly the three keys named in the
+   spec, both languages (re-measured on this tree, not the spec's older line numbers):
+   `body/i18n/es.json`/`en.json` lines 1650-1651 (`asistente.mcp.copia_pc_con_fecha`,
+   `asistente.mcp.copia_pc_sin_fecha`) and line 1867 (`musculo.sugerencia.mantener`). Replaced
+   ` -- ` with ` — ` (U+2014) in all six values. Grepped both i18n files for ` -- ` first: these
+   three keys were the only ones in either file, so no other customer-facing string needed the same
+   fix. Updated `tests/test_mcp_copia_pc.py`, which pins all eleven occurrences of the two
+   `asistente.mcp.copia_pc_*` values across its test methods (5× "sin datos del reloj", 4× "datos
+   del reloj hasta 9 nov 2026", 1× "...12 nov 2026" es, 1× "...12 Nov 2026" en).
+
+3. **Guard**, `tests/test_i18n_paridad.py::TestI18nParidad::test_no_double_hyphen_dashes`: fails if
+   any value in `es.json`/`en.json` contains ` -- `. Currently empty (0 offenders) once the three
+   keys above were fixed.
+
+**Red found outside `touches`, gate run to completion first, slice stops BLOCKED.**
+`tests/test_turno_dia_plan.py` line 260
+(`LeerDiasLibresMcpTest.test_offered_and_callable_through_mcp`) also pins the old text verbatim:
+`self.assertEqual(r["content"][0]["text"], "Body en este PC (no el servidor) -- sin datos del
+reloj")`. This module was not in this slice's `touches` and the spec's own
+`grep tests/ for each old value first` turned up nothing under the exact phrases tried
+(`sugerencia.mantener`, `copia_pc_con_fecha`, `copia_pc_sin_fecha`, `sigue así`, `keep it up`) —
+only a grep on the literal rendered string (`no el servidor`) surfaces it, and this module sits
+outside `tests/test_mcp_copia_pc.py`, the one file the spec named as "known to read those keys".
+**Exact edit needed:** in `tests/test_turno_dia_plan.py` line 260, change
+`"Body en este PC (no el servidor) -- sin datos del reloj"` to
+`"Body en este PC (no el servidor) — sin datos del reloj"` (double hyphen to U+2014 em dash,
+same substitution as above). Not made here: it is outside `touches` and outside this lane's
+approval.
+
+**Gate**, run with `scripts/gate_paralelo.py`, nine foreground groups, on this slice's tree
+(commit `229566aef17f531c675d992e7aff20b054fd9962`, tree
+`667dee2c5d6a63b53960bb170a90fa134468d598`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7064** (7061 on main before this slice + 2 new `test_musculo_detalle.py` methods + 1 new
+`test_i18n_paridad.py` method).
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 408 | 455.61s | **1 RED**: `test_turno_dia_plan` (see above) |
+| 2/9 | 642 | 192.75s | green |
+| 3/9 | 838 | 196.38s | green |
+| 4/9 (holds `test_garmin_host`) | 917 | 263.03s | green |
+| 5/9 | 720 | 206.90s | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 827 | 210.58s | green |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1066 | 246.90s | green |
+| 8/9 | 801 | 149.76s | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 845 | 216.64s | green |
+
+Sum: 408+642+838+917+720+827+1066+801+845 = **7064**, reconciled exactly against the discover
+count, every module run exactly once, no group overran the 600s foreground cap. 7063 passed, 1
+failed (`test_turno_dia_plan`, outside `touches`, pre-existing coupling to the string this slice
+changed — not a regression this slice's own `touches` files can fix).
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True — the muscle dialog heading's capitalisation (`<h1>`), and six i18n string
+values (` -- ` → ` — `, es and en) listed in full above and in `customer_bytes` of this slice's
+report. Typography only: no new string, no route, no schema change. Approved under
+`ORCH-CARLOS-DELEGATES-TIER-1-1`.
+
+**Not merged.** Lane 2 does not merge. Branch `feat/body-musculo-detalle-pulido-1`, commit
+`229566aef17f531c675d992e7aff20b054fd9962`, left as is for an -M slice to merge, with the
+`test_turno_dia_plan.py` red named above still open.
+
+### BODY-MUSCULO-DETALLE-PULIDO-1-M -- landed (2026-12-05)
+
+Lane-1 merge of the above. `merge/body-musculo-detalle-pulido-1` cut from `main` at
+`72b9829717124462f5bb6325cdddccbe1922d489` (merge-base with the feature branch:
+`8f66631b64fe1c2213acef2595e3ab7aa47d75f3`). `git merge --no-ff feat/body-musculo-detalle-pulido-1`
+(commit `f8cc14d`) conflicted on DECISIONS.md only (both appended blocks kept, main's first, every
+line exactly as written -- reconstructed by diffing each side's file against the merge-base and
+concatenating main's own tail then the feature's own tail onto the merge-base content, rather than
+hand-resolving the conflict markers; `git diff` against the merge-base shows only added lines).
+`body/i18n/es.json`, `body/i18n/en.json` and `tests/test_i18n_paridad.py` auto-merged with no
+conflict: both JSON files still parse, the branch's three changed values (`musculo.sugerencia.
+mantener`, `asistente.mcp.copia_pc_con_fecha`, `asistente.mcp.copia_pc_sin_fecha`, es and en) carry
+the em dash, and a grep of both files for `" -- "` found zero remaining offenders.
+
+**The one test fix**, its own commit (`b4cfc14c52e57aef8b2c83407e90a6bd6977af6e`), exactly as the
+branch's own ledger entry named it: `tests/test_turno_dia_plan.py` line 260
+(`LeerDiasLibresMcpTest.test_offered_and_callable_through_mcp`) -- `"Body en este PC (no el
+servidor) -- sin datos del reloj"` changed to `"Body en este PC (no el servidor) — sin datos del
+reloj"` (double hyphen to U+2014 em dash, matching the value now in es.json). Grepped `tests/` for
+each of the three keys' old es/en values (the literal rendered strings, not the key names) before
+and after the fix: `tests/test_mcp_copia_pc.py` was already clean (fixed by the lane-2 branch
+itself) and `tests/test_turno_dia_plan.py` was the only other file carrying the old text -- no third
+file needed the same substitution.
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on this merge branch's final tree
+(commit `b4cfc14c52e57aef8b2c83407e90a6bd6977af6e`, tree
+`48b74fa1518911ee95d598d0890c6196a7bdb30e`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7096** (7093 on main before this slice + 2 new
+`test_musculo_detalle.py` methods + 1 new `test_i18n_paridad.py` method). All nine groups run, each
+its own foreground call, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`, 472.00s alone) | 512 | 472.11s | green, incl. `test_turno_dia_plan` |
+| 2/9 (holds `test_persona_fuga`) | 716 | 221.71s | green |
+| 3/9 (holds `test_giro_ventanas_color`) | 782 | 198.12s | green |
+| 4/9 (holds `test_garmin_host`, `test_mcp_copia_pc`) | 861 | 247.51s | green |
+| 5/9 (holds `test_entreno_calendario`) | 742 | 196.58s | green |
+| 6/9 (holds `test_i18n_paridad`, `test_mock_r2_hoy`) | 851 | 225.87s | green |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1034 | 247.24s | green |
+| 8/9 (holds `test_asistente_panel`) | 715 | 244.56s | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_giro`, `test_musculo_detalle`) | 883 | 224.40s | green |
+
+Sum of the nine groups' `corridas`: 512+716+782+861+742+851+1034+715+883 = **7096**, reconciled
+exactly against the discover count above. No group overran the 600s foreground cap. All nine groups
+green, including `test_turno_dia_plan` (the one red this -M slice fixed), `test_musculo_detalle`
+(the heading-capital tests) and `test_i18n_paridad` (the new em-dash guard).
+
+**Customer bytes.** True -- carried forward unchanged from the lane-2 branch's own entry above: the
+muscle dialog heading's capitalisation (`<h1>`) and six i18n string values (` -- ` → ` — `, es and
+en). This -M slice's own diff adds no new customer-facing byte -- the one commit it makes touches
+only a test assertion. Typography only; no schema or migration change; no cross-repo contract or
+DTO change. Approved under `ORCH-CARLOS-DELEGATES-TIER-1-1` ("You may merge"). Merge policy A's
+three conditions pass.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only
+rule.

@@ -277,6 +277,22 @@ class RutaTest(unittest.TestCase):
         self.assertIn("Qué la trabaja", r.text)
         self.assertIn("Estiramientos", r.text)
 
+    def test_heading_capitalises_a_lower_case_stored_name_es(self):
+        # cuadriceps -> es "cuádriceps" (cuerpo.grupo.cuadriceps), stored lower case.
+        pid = _mk_person(self.conn, lang="es")
+        _use(pid)
+        r = client.get("/cuerpo/musculo/cuadriceps")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("<h1>Cuádriceps</h1>", r.text)
+
+    def test_heading_capitalises_a_lower_case_stored_name_en(self):
+        # cuadriceps -> en "quads" (cuerpo.grupo.cuadriceps), stored lower case.
+        pid = _mk_person(self.conn, lang="en")
+        _use(pid)
+        r = client.get("/cuerpo/musculo/cuadriceps")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("<h1>Quads</h1>", r.text)
+
     def test_one_persons_data_never_reaches_anothers_fragment(self):
         pid1 = _mk_person(self.conn)
         self.conn.execute("UPDATE person SET display_name = 'ZZ-SOLO-UNO' WHERE id = ?", (pid1,))
