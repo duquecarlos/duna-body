@@ -227,6 +227,29 @@ class SeededContentTest(unittest.TestCase):
         dias_con_ambos = [dia for dia, tipos in por_dia.items() if tipos == {"sueno", "levantado"}]
         self.assertEqual(len(dias_con_ambos), 1)
 
+    def test_the_demo_person_has_one_invented_dormido_correction_150_minutes_before_garmins_start(self):
+        # BODY-SUENO-INICIO-DEMO-1: a claimed sleep START, on its own night with no other
+        # correction, 150 minutes before that night's own Garmin start.
+        fila = self.conn.execute(
+            "SELECT day, hora_local, dia_offset FROM despertar_correccion "
+            "WHERE person_id = 1 AND tipo = 'dormido'").fetchone()
+        self.assertIsNotNone(fila)
+        self.assertEqual(fila["dia_offset"], -1)
+        sesion = self.conn.execute(
+            "SELECT start_local, end_local FROM sleep_session WHERE person_id = 1 AND day = ?",
+            (fila["day"],)).fetchone()
+        otros = self.conn.execute(
+            "SELECT tipo FROM despertar_correccion WHERE person_id = 1 AND day = ? AND tipo != 'dormido'",
+            (fila["day"],)).fetchall()
+        self.assertEqual(otros, [])
+        self.assertIsNotNone(sesion)
+        raw = self.conn.execute(
+            "SELECT value FROM daily_metric WHERE person_id = 1 AND day = ? AND metric_key = 'sleep_minutes'",
+            (fila["day"],)).fetchone()
+        efectivo = db.day_values(self.conn, fila["day"], 1)["sleep_minutes"]
+        self.assertIsNotNone(raw)
+        self.assertEqual(efectivo, raw["value"] + 150)
+
     def test_has_one_night_with_a_captured_zero_rem_the_watch_did_not_record(self):
         # BODY-NOCHE-SIN-REM-1: _seed_captura_sueno overrides exactly one night (anchor - 1) to a
         # REM of 0.0 -- the generic per-day random fill (RANGES['sleep_rem_min'] = (40, 100)) never

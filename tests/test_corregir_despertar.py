@@ -209,6 +209,28 @@ class DormidoTest(unittest.TestCase):
                                   {"fecha": DAY, "tipo": "dormido", "hora": "00:28"}, "ninguno", self.cid)
         self.assertEqual(ctx.exception.args[0], T("es")("agente.error.despertar_inicio_no_anterior"))
 
+    def test_hora_shortly_after_garmins_start_is_the_no_anterior_refusal_not_the_horizon_one(self):
+        """BODY-SUENO-INICIO-2-M ruling (a), the nearest reading: 01:00 is only 32 minutes AFTER
+        the 00:28 start on the wake day itself, against 23h28m before it the evening before -- the
+        wake-day reading is nearer, so it is kept and refused as 'at or after Garmin's start',
+        never read as the (much farther) evening-before instant."""
+        _sesion_dormido(self.conn)
+        with self.assertRaises(herramientas.ToolError) as ctx:
+            herramientas.ejecutar(self.conn, 1, "corregir_despertar",
+                                  {"fecha": DAY, "tipo": "dormido", "hora": "01:00"}, "ninguno", self.cid)
+        self.assertEqual(ctx.exception.args[0], T("es")("agente.error.despertar_inicio_no_anterior"))
+
+    def test_hora_far_on_the_wake_day_resolves_to_the_nearer_evening_before_and_is_refused_by_horizon(self):
+        """BODY-SUENO-INICIO-2-M ruling (a): 17:00 is 16h32m AFTER the 00:28 start read on the wake
+        day, against 7h28m BEFORE it read the evening before -- the evening-before reading is
+        nearer, so dia_offset -1 is kept and THAT is what the horizon (6h) refuses, not the
+        'must be before start' refusal."""
+        _sesion_dormido(self.conn)
+        with self.assertRaises(herramientas.ToolError) as ctx:
+            herramientas.ejecutar(self.conn, 1, "corregir_despertar",
+                                  {"fecha": DAY, "tipo": "dormido", "hora": "17:00"}, "ninguno", self.cid)
+        self.assertEqual(ctx.exception.args[0], T("es")("agente.error.despertar_inicio_fuera_horizonte"))
+
     def test_hora_before_the_horizon_is_refused(self):
         """MODELO['horizonte_inicio_horas'] = 6 -- 18:20 the evening before is 6h08m before the
         00:28 start, just past it."""
@@ -235,6 +257,30 @@ class DormidoTest(unittest.TestCase):
         despues = out["_registro"]["despues_json"]
         self.assertEqual(despues["confianza"], "baja")
         self.assertTrue(despues["ventana_sin_datos"])
+
+    def test_hora_shortly_after_an_earlier_garmin_start_is_the_no_anterior_refusal(self):
+        """BODY-SUENO-INICIO-2-M ruling (a), a different night: Garmin's own start is 22:30 the
+        evening before DAY. 23:00 is only 30 minutes AFTER that start read the evening before,
+        against 24h30m AFTER it read on the wake day -- the evening-before reading is nearer, so
+        it is kept and refused as 'at or after Garmin's start'."""
+        _sesion_dormido(self.conn, start_local=f"2026-11-04T22:30:00")
+        with self.assertRaises(herramientas.ToolError) as ctx:
+            herramientas.ejecutar(self.conn, 1, "corregir_despertar",
+                                  {"fecha": DAY, "tipo": "dormido", "hora": "23:00"}, "ninguno", self.cid)
+        self.assertEqual(ctx.exception.args[0], T("es")("agente.error.despertar_inicio_no_anterior"))
+
+    def test_hora_shortly_before_an_earlier_garmin_start_resolves_to_dia_offset_minus_one(self):
+        """Same night as above (Garmin's own start 22:30 the evening before DAY): 21:15 read the
+        evening before is 75 minutes BEFORE that start, nearer than the 22h45m it would be AFTER
+        start if read on the wake day -- dia_offset -1, 75 minutes added."""
+        _sesion_dormido(self.conn, start_local=f"2026-11-04T22:30:00")
+        out = herramientas.ejecutar(self.conn, 1, "corregir_despertar",
+                                    {"fecha": DAY, "tipo": "dormido", "hora": "21:15"}, "ninguno", self.cid)
+        propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        fila = db.despertar_correcciones(self.conn, 1, DAY)["dormido"]
+        self.assertEqual((fila["hora_local"], fila["dia_offset"]), ("21:15", -1))
+        despues = out["_registro"]["despues_json"]
+        self.assertEqual(despues["dia_offset"], -1)
 
     def test_dormido_never_crosses_an_existing_levantado(self):
         """Ruling 4: structurally impossible (dormido is always before Garmin's own start,
@@ -386,6 +432,41 @@ class CardTextTest(unittest.TestCase):
         t = self._tarjeta("en", tipo="sueno", hora="06:30")
         self.assertIn("06:30", t["despues"])
         self.assertIn("06:00", t["despues"])
+
+    def _tarjeta_dormido(self, lang: str, hora: str = "20:30"):
+        """BODY-SUENO-INICIO-CHAT-TARJETA-1: a separate fixture, Garmin's own recorded START
+        (`_sesion_dormido`'s `GARMIN_START`), replacing `setUp`'s own end-only `_sesion` row for
+        the same (person_id, day) -- the table's own UNIQUE pair, never a second row."""
+        self.conn.execute("DELETE FROM sleep_session WHERE person_id = 1 AND day = ?", (DAY,))
+        _sesion_dormido(self.conn)
+        out = herramientas.ejecutar(self.conn, 1, "corregir_despertar",
+                                    {"fecha": DAY, "tipo": "dormido", "hora": hora}, "ninguno", self.cid)
+        return asistente._tarjeta_propuesta(T(lang), self.defs, out["_registro"])
+
+    def test_dormido_summary_es(self):
+        """BODY-SUENO-INICIO-CHAT-TARJETA-1: the chat card names the claimed START and Garmin's
+        own recorded start, never the 'levantado' wording."""
+        t = self._tarjeta_dormido("es")
+        self.assertIn("20:30", t["despues"])
+        self.assertIn("00:28", t["despues"])
+        self.assertIn("Te dormiste", t["despues"])
+        self.assertNotIn("Te levantaste", t["despues"])
+        self.assertNotIn("despertar", t["despues"])
+
+    def test_dormido_summary_en(self):
+        t = self._tarjeta_dormido("en")
+        self.assertIn("20:30", t["despues"])
+        self.assertIn("00:28", t["despues"])
+        self.assertIn("fell asleep", t["despues"])
+        self.assertNotIn("woke up", t["despues"])
+
+    def test_dormido_card_names_the_gap_only_window_as_evidence(self):
+        """Ruling (b): when `estimar_inicio` found the whole window `ventana_sin_datos`, the chat
+        card carries the SAME 'takes your word' line Día's own card shows (ruling 6), never
+        silently dropping it the way the pre-fix 'levantado'-shaped card would have (that branch
+        never reads `ventana_sin_datos` at all)."""
+        t = self._tarjeta_dormido("es")
+        self.assertIn("no registra datos", t["despues"])
 
     def test_card_render_never_raises_on_a_malformed_despues(self):
         tarjeta = asistente._tarjeta_propuesta_segura(T("es"), self.defs, {

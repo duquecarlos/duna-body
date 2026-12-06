@@ -1493,14 +1493,13 @@ def _despertar_propuesta_txt(t: T, despues: dict) -> str:
     """Duplicated from body/rutas/asistente.py's own `_tarjeta_corregir_despertar` (same reasoning
     `_entreno_vinculo_txt` above gives: neither module may import the other for one card helper) --
     same i18n keys, so Día's own card reads exactly like the chat's, for 'sueno'/'levantado'.
-    BODY-SUENO-INICIO-2 ruling 6: 'dormido' is handled HERE only -- it never reaches Día through a
-    model proposal (no button raises one), only through a chat-raised one still pending approval,
-    which Día's own card can show with Aplicar/Descartar (`_despertar_dia_ctx` below); its own
-    summary (and `_despertar_evidencia_sin_datos_txt` below, for the gap-only case) are therefore
-    NOT duplicated in body/rutas/asistente.py's own `_tarjeta_corregir_despertar` -- that file is
-    outside this slice's `touches`, so the SSE chat card still renders a 'dormido' proposal with
-    the 'levantado' wording (a known, named gap -- BODY-SUENO-INICIO-CHAT-TARJETA-1, open in the
-    ledger), never a crash (`despues["sueno_fin"]` is always set, even for 'dormido')."""
+    BODY-SUENO-INICIO-2 ruling 6: 'dormido' never reaches Día through a model proposal (no button
+    raises one), only through a chat-raised one still pending approval, which Día's own card can
+    show with Aplicar/Descartar (`_despertar_dia_ctx` below). Its own summary (and
+    `_despertar_evidencia_sin_datos_txt` below, for the gap-only case) are duplicated here AND in
+    body/rutas/asistente.py's own `_tarjeta_corregir_despertar` (BODY-SUENO-INICIO-CHAT-TARJETA-1 --
+    same reasoning `_entreno_vinculo_txt` above gives, never a crash either way:
+    `despues["sueno_fin"]` is always set, even for 'dormido')."""
     if despues["tipo"] == "dormido":
         hora, inicio = despues["hora_local"], despues["sueno_inicio"][11:16]
         return t("asistente.propuesta.despertar_dormido_resumen", hora=hora, inicio=inicio)

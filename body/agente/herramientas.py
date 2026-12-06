@@ -2067,21 +2067,21 @@ def _despertar_hora_opuesta(conn: sqlite3.Connection, person_id: int, fecha: str
 
 
 def _resolver_inicio_dormido(fecha: str, hora_t, start_local_dt: datetime) -> tuple[datetime, int]:
-    """BODY-SUENO-INICIO-2 ruling 4: the tool computes `dia_offset` itself from Garmin's own
-    `start_local` -- the person never passes one. `hora` read on `fecha` (the wake day every tipo
-    is keyed by, same as 'sueno'/'levantado') either already falls before Garmin's own recorded
-    start (dia_offset 0 -- dozed off a little early the same calendar day) or does not, in which
-    case it is read as the EVENING BEFORE instead (dia_offset -1, always strictly earlier than any
-    same-day reading could be). Carlos's own case: `fecha` 2026-12-06, Garmin's own start 00:28,
-    'hora' 20:30 reads on 2026-12-06 as 20:30 -- AFTER 00:28 -- so it shifts back one day to
-    2026-12-05 20:30, 238 minutes before Garmin's own start."""
-    candidato = datetime.combine(date.fromisoformat(fecha), hora_t)
-    if candidato <= start_local_dt:
-        # Equal to Garmin's own start exactly falls through to the caller's own `>= start_local_dt`
-        # check, which refuses it as "at or after Garmin's start" -- the one case this resolver
-        # never shifts, since shifting it back a day would silently hide a plainly-equal hora.
-        return candidato, 0
-    return candidato - timedelta(days=1), -1
+    """BODY-SUENO-INICIO-2-M ruling (a), the nearest reading: `hora` could mean the wake day
+    (dia_offset 0) or the evening before (dia_offset -1) -- the tool computes `dia_offset` itself
+    from Garmin's own `start_local`, the person never passes one. Build BOTH candidate instants
+    and keep whichever sits CLOSER to Garmin's own start; a tie goes to -1. This replaces the
+    earlier draft's exact-equality special case (an `hora` equal to Garmin's own start no longer
+    needs one -- its own offset-0 candidate has distance 0, which always wins the comparison on
+    its own, so the caller's `>= start_local_dt` check refuses it exactly as before with no extra
+    branch here). Carlos's own case: `fecha` 2026-12-06, Garmin's own start 00:28, 'hora' 20:30 --
+    the offset-0 candidate (2026-12-06 20:30) is 20h02m AFTER start, the offset-(-1) candidate
+    (2026-12-05 20:30) is 238 minutes BEFORE it, so -1 wins on distance alone."""
+    candidato_0 = datetime.combine(date.fromisoformat(fecha), hora_t)
+    candidato_m1 = candidato_0 - timedelta(days=1)
+    if abs(candidato_m1 - start_local_dt) <= abs(candidato_0 - start_local_dt):
+        return candidato_m1, -1
+    return candidato_0, 0
 
 
 def _corregir_despertar(conn: sqlite3.Connection, person_id: int, conversacion_id: int, fecha: str, tipo: str,

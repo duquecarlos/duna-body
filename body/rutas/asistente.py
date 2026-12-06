@@ -1113,7 +1113,19 @@ def _tarjeta_corregir_despertar(t: T, defs: dict, despues: dict, antes_json: dic
     """BODY-DESPERTAR-REAL-4 ruling 2: the card says in plain words what will change, Garmin's own
     recorded end alongside it -- Garmin's own row is never edited, this is Body's own correction
     beside it. One more line naming the evidence by source, only when despertar_real.estimar found
-    any event evidence for that day (`despues["evidencia"]`, stored on the proposal itself)."""
+    any event evidence for that day (`despues["evidencia"]`, stored on the proposal itself).
+    BODY-SUENO-INICIO-CHAT-TARJETA-1: 'dormido' is a claimed sleep START, not a wake-up -- its own
+    summary names Garmin's own recorded START instead of its end (`despues["sueno_inicio"]`, never
+    `despues["sueno_fin"]`), the SAME `asistente.propuesta.despertar_dormido_resumen`/
+    `agente.despertar.evidencia_sin_datos_inicio` keys body/rutas/hoy.py's own
+    `_despertar_propuesta_txt`/`_despertar_evidencia_sin_datos_txt` already use for Día's copy of
+    this card, so chat and Día read identically for this tipo too."""
+    if despues["tipo"] == "dormido":
+        hora, inicio = despues["hora_local"], despues["sueno_inicio"][11:16]
+        despues_txt = t("asistente.propuesta.despertar_dormido_resumen", hora=hora, inicio=inicio)
+        if despues.get("ventana_sin_datos"):
+            despues_txt += "\n" + t("agente.despertar.evidencia_sin_datos_inicio", desde=hora, hasta=inicio)
+        return None, despues_txt, None
     hora = despues["hora_local"]
     fin = despues["sueno_fin"][11:16]
     clave = ("asistente.propuesta.despertar_sueno_resumen" if despues["tipo"] == "sueno"
