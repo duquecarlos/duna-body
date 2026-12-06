@@ -904,3 +904,43 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 @media (hover:hover){.cal-flecha:hover{background:var(--wash)}}
 .cal-flecha:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 .cal-flecha svg{display:block}
+
+/* ---------- BODY-REDISENO-2-TURNOS (ORCH-CARLOS-DELEGATES-TIER-1-1): the /shifts REDISENO-2
+   screen -- a painted hero band (shown only once body/static/escenas/turnos.webp actually
+   exists, ruling B), the figure card beside the night-week cost block from an 880px CONTAINER
+   (ruling C, the SAME wrapper/child split `.cal-layout-caja`/`.cal-layout` above already uses --
+   a container query never styles its own container), the next-14-days bars (one of four FIXED
+   heights per band, never an inline `style="height:...%"` -- Body's CSP forbids inline style, the
+   same reason `_perfil_svg`'s own docstring gives, and `_rango_svg` below reuses for "nights like
+   last night"), and the Hogar line. ---------- */
+.c-soft{background:var(--soft);fill:var(--soft)}
+
+.turnos-hero{position:relative;height:190px;margin:0 -16px 12px;overflow:hidden}
+.turnos-hero-img{width:100%;height:100%;object-fit:cover;display:block}
+.turnos-hero-title{position:absolute;left:16px;bottom:14px;right:16px}
+.turnos-hero-title h1{margin:0;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.45)}
+@media (min-width:768px){.turnos-hero{height:270px}}
+
+.turnos-top-caja{container-type:inline-size}
+@container (min-width:880px){
+  .turnos-top{display:grid;grid-template-columns:300px minmax(0,1fr);gap:16px;align-items:start}
+}
+.turnos-cost-col{display:flex;flex-direction:column;gap:16px}
+
+.turnos-figura-estado{margin-top:10px}
+.turnos-figura-estado .chip{margin-bottom:6px}
+
+.turnos-proximos{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:3px;margin:10px 0 4px}
+.turnos-proximos-dia{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--ink2)}
+.turnos-proximos-track{height:24px;display:flex;align-items:flex-end;width:100%}
+.turnos-proximos-bar{width:100%;border-radius:2px;background:var(--body)}
+.turnos-proximos-bar.b-bajo{height:3px;background:var(--line)}
+.turnos-proximos-bar.b-leve{height:8px}
+.turnos-proximos-bar.b-medio{height:15px}
+.turnos-proximos-bar.b-alto{height:22px;background:var(--danger)}
+
+.turnos-noches-fila{margin-top:12px}
+.turnos-noches-fila+.turnos-noches-fila{margin-top:16px}
+.rango-svg{display:block;margin:4px 0}
+
+.turnos-hogar{display:flex;flex-direction:column;gap:2px}

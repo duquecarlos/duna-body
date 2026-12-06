@@ -24,6 +24,16 @@ MODELO = {
     "ventana_post": 10,
     "dias_estables": 2,
     "min_dias_referencia": 10,
+    # ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-REDISENO-2-TURNOS): the next-14-days band thresholds
+    # below, under their OWN version string -- additive, changes no figure MODELO["version"]
+    # already covers. Invented cut points (the same kind of invented constant UMBRAL_IGUAL already
+    # is in this module), never fitted to a real reading: |hrv_last_night offset mean|, in ms,
+    # below "leve" reads "bajo" (no real night-week pressure at that calendar position), below
+    # "medio" reads "leve", below "alto" reads "medio", at or above "alto" reads "alto".
+    "proximos": {
+        "version": "turnos-proximos-v1",
+        "bandas": {"leve": 2.0, "medio": 4.0, "alto": 7.0},
+    },
 }
 
 RESUMEN_DIAS = 180       # blocks considered for the hero come from this many trailing days
@@ -588,6 +598,134 @@ def siguiente_bloque_noche(conn, person_id: int, hoy: date, dias: int = 7) -> di
         if hoy < inicio <= hoy + timedelta(dias):
             return {"inicio": b.inicio, "fin": b.fin}
     return None
+
+
+_PROXIMOS_ATRAS_DIAS = 14  # buffer before `hoy` so a block that ended just before the window still
+                            # shades its own post_1..post_4 days inside it
+
+
+def _dias_confirmados(conn, person_id: int, desde: str, hasta: str) -> dict[str, str]:
+    """day -> kind, from confirmed `shift` rows in [desde, hasta] -- the same per-day lookup
+    `_turnos_strip` already builds, duplicated here (body/rutas/turnos.py is a different module and
+    this function needs no web import)."""
+    rows = conn.execute(
+        "SELECT day, kind FROM shift WHERE person_id = ? AND day BETWEEN ? AND ?",
+        (person_id, desde, hasta),
+    ).fetchall()
+    return {r["day"]: r["kind"] for r in rows}
+
+
+def _dias_patron(conn, person_id: int, desde: date, hasta: date) -> dict[str, str]:
+    """day -> kind, from the person's own saved shift pattern expanded over [desde, hasta] -- empty
+    when they have none. Never reaches past `desde` (patron_turnos.expandir's own contract).
+    Imported locally, never at module level: body/patron_turnos.py -> shift_import -> turno_fc ->
+    experimentos -> turnos_costo (this module) is a real cycle today, so a module-level import
+    here would break every OTHER module's own import of turnos_costo."""
+    from . import patron_turnos
+    pattern = patron_turnos.leer(conn, person_id)
+    if pattern is None:
+        return {}
+    out: dict[str, str] = {}
+    for entry in patron_turnos.expandir(pattern, desde):
+        if entry["day"] > hasta.isoformat():
+            break
+        out[entry["day"]] = entry["kind"]
+    return out
+
+
+def _bloques_de_kinds(kind_by_day: dict[str, str], dias: list[str]) -> list[Bloque]:
+    """The SAME maximal-run rule `bloques_noche` applies to confirmed `shift` rows, applied here to
+    a day -> kind map that may ALSO carry pattern-predicted future days -- a day missing from the
+    map, like any non-'night' kind, splits a run rather than joining it."""
+    bloques: list[list[str]] = []
+    cur: list[str] = []
+    for d in dias:
+        if kind_by_day.get(d) == "night":
+            cur.append(d)
+        else:
+            if cur:
+                bloques.append(cur)
+            cur = []
+    if cur:
+        bloques.append(cur)
+    return [Bloque(inicio=b[0], fin=b[-1], dias=len(b)) for b in bloques]
+
+
+def _proximos_offset(d: date, bloques: list[Bloque]) -> str | None:
+    """Which OFFSETS name, if any, `d` sits at relative to the nearest block that reaches it --
+    `antes` the day right before a block starts, `noche_1`/`noche_ultima` a block's own first/last
+    night (a middle night of a 3+-night block reads as `noche_1`, the same severity tier as the
+    first -- OFFSETS has no name for it), `post_1`..`post_4` the four days right after a block ends.
+    None when `d` is not near any block at all."""
+    for b in bloques:
+        inicio, fin = _parse(b.inicio), _parse(b.fin)
+        if inicio <= d <= fin:
+            return "noche_ultima" if (d == fin and fin != inicio) else "noche_1"
+        if d == inicio - timedelta(1):
+            return "antes"
+        n = (d - fin).days
+        if 1 <= n <= 4:
+            return f"post_{n}"
+    return None
+
+
+def _proximos_banda(media: float | None) -> str:
+    if media is None:
+        return "bajo"
+    bandas = MODELO["proximos"]["bandas"]
+    m = abs(media)
+    if m < bandas["leve"]:
+        return "bajo"
+    if m < bandas["medio"]:
+        return "leve"
+    if m < bandas["alto"]:
+        return "medio"
+    return "alto"
+
+
+_PROXIMOS_ORDEN_BANDA = ("bajo", "leve", "medio", "alto")
+
+
+def costo_proximos(conn, person_id: int, hoy: date, dias: int = 14) -> dict:
+    """BODY-REDISENO-2-TURNOS ruling 4: the next `dias` days, each with its own shift kind (the
+    person's own saved pattern, or their confirmed imported shifts where the pattern has none) and
+    a cost band (bajo|leve|medio|alto) read off `perfil_por_dia`'s own historical hrv_last_night
+    offsets, cut by MODELO['proximos']['bandas']. `motivo` ('sin_datos') replaces `dias_out` when
+    this person has neither a saved pattern nor any confirmed shift in the window -- nothing to
+    show a kind for at all. `heaviest` names the one day in the window whose band is alone at the
+    highest band actually present, or None when that band has more than one day (or none)."""
+    desde_confirmados = hoy - timedelta(_PROXIMOS_ATRAS_DIAS)
+    hasta = hoy + timedelta(dias - 1)
+    confirmados = _dias_confirmados(conn, person_id, desde_confirmados.isoformat(), hasta.isoformat())
+    futuros = _dias_patron(conn, person_id, hoy, hasta)
+    if not futuros and not any(d >= hoy.isoformat() for d in confirmados):
+        return {"motivo": "sin_datos"}
+
+    kind_by_day = dict(confirmados)
+    for d, kind in futuros.items():
+        kind_by_day.setdefault(d, kind)
+
+    todos_los_dias = [(desde_confirmados + timedelta(i)).isoformat()
+                      for i in range((hasta - desde_confirmados).days + 1)]
+    bloques = _bloques_de_kinds(kind_by_day, todos_los_dias)
+    perfil = perfil_por_dia(conn, person_id, "hrv_last_night", hoy)
+    offsets_media = {o["offset"]: o["media"] for o in perfil.get("offsets", [])}
+
+    dias_out = []
+    for i in range(dias):
+        d = hoy + timedelta(i)
+        d_iso = d.isoformat()
+        kind = kind_by_day.get(d_iso, "off")
+        offset = _proximos_offset(d, bloques)
+        banda = _proximos_banda(offsets_media.get(offset)) if offset is not None else "bajo"
+        dias_out.append({"dia": d_iso, "kind": kind, "banda": banda})
+
+    top = max((_PROXIMOS_ORDEN_BANDA.index(d["banda"]) for d in dias_out), default=0)
+    top_banda = _PROXIMOS_ORDEN_BANDA[top]
+    en_top = [d for d in dias_out if d["banda"] == top_banda]
+    heaviest = en_top[0]["dia"] if top_banda != "bajo" and len(en_top) == 1 else None
+
+    return {"version": MODELO["proximos"]["version"], "dias": dias_out, "heaviest": heaviest}
 
 
 def resumen(conn, person_id: int, hoy: date | None = None) -> dict:

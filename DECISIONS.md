@@ -45699,3 +45699,352 @@ Merged `--no-ff` into `main` at `e626ab337a66238403af61f17a2296d8ad8d6df9`; merg
 `bc8f5f1b59c1fdc602151b8c7ec377654e72dc2d` equals the merge branch's own tip tree, confirmed
 empty diff -- the gate above, measured on that same tree, needed no re-run. Branches
 `feat/body-reloj-bogota-2` and `merge/body-reloj-bogota-2` deleted.
+## BODY-REDISENO-2-TURNOS (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, not merged
+
+Carlos, 3 Dec, relayed by the desk: "This is my boy, a lot better this design" (the REDISENO-2
+mock). Built the /shifts screen's new blocks; the direction was his, how it is built was this
+slice's own (shared ruling A).
+
+**Figure card (ruling 2, new `.turnos-figura-estado`, alongside the existing `cuerpo_vista`
+spin):** a live state sentence, five honest states (`turnos._FIGURA_ESTADOS`) --
+`en_turno` (today itself is a night shift), `recuperando` (today sits inside the last block's own
+recovery window, `turnos_costo.turno_de_hoy`'s own `recuperacion`, phrased "about N more day(s)"),
+`estable` (back in range, the historical median), `no_vuelve` (HRV's own day-profile never
+returns, `turnos_costo.frase_patron`), `sin_datos` (no block at all yet). Plus an HRV-percent-of-
+usual line (today's own stored `hrv_last_night` against the day-week reference mean,
+`turnos_costo.resumen`'s own `referencia`) -- absent when either side is missing. The isolated
+"≈ + big digit" tile is gone from the hero/cost card; replaced by one sentence
+(`shifts.cost.heading`/`_one`) that still carries "≈" exactly once
+(`tests/test_turnos_costo.py` `HeroQuestionsTest`, kept, green unmodified). `shifts.hero_q`,
+`shifts.cost_title`, the 5-metric cost table and its `costrow` links, and the `no_vuelve` headline
+all keep their exact existing markup (`tests/test_turnos_enlaces.py` `CostRowLinksTest`/
+`CostRowNoDataTest`, `tests/test_turnos_costo.py` `HeroNoVuelveTest` -- guards to keep, green
+unmodified): the mock's "cost becomes chips" is realised as a CSS/visual question deferred, not a
+markup change, since those two guard files pin the table/costrow DOM literally (ORCH's own census
+did not anticipate this collision; recorded as a deviation below).
+
+**Night-week cost chart (ruling 3):** `_perfil_svg`'s own byte output is untouched (the
+PerfilSvgByteIdenticalAfterGraficosEjeMoveTest guard, green unmodified); a new, geometry-mirroring
+`_perfil_points` builds one `profile.chart_figure` point per offset actually drawn, at the same x
+fraction as that offset's own circle -- `_perfil_hrv_ctx`'s `"svg"` key now holds the
+chart_figure-wrapped figure (the same convention body/rutas/tendencias.py's own chart dicts
+already use), so charts.js' tap/drag now works on this chart too.
+
+**Next 14 days (ruling 4), new `turnos_costo.costo_proximos(conn, person_id, hoy, dias=14)` under
+a new, additive `MODELO["proximos"]` (version `"turnos-proximos-v1"`, `bandas`: `leve`=2.0,
+`medio`=4.0, `alto`=7.0 -- invented |hrv_last_night offset mean| cut points in ms, the same kind of
+invented constant `UMBRAL_IGUAL` already is in this module, never fitted to a real reading):** one
+entry per day, kind from the person's own saved pattern (`patron_turnos.expandir`) or confirmed
+shift rows where the pattern has none, a band (`bajo`/`leve`/`medio`/`alto`) read off
+`perfil_por_dia`'s own historical offset for that calendar position (`antes`/`noche_1`/
+`noche_ultima`/`post_1..4`; a middle night of a 3+-night block reads as `noche_1`'s own severity,
+OFFSETS has no name for it; a day unrelated to any block reads `bajo`). Absent
+(`{"motivo": "sin_datos"}`) with neither a pattern nor a confirmed future shift. `heaviest` names
+the one day alone at the highest band actually present, else `None`. New keys: `shift.kind.letra.*`
+(a one-letter abbreviation per kind, different letters per language -- es M/T/N/D/L/O, en
+M/A/N/D/O/X), `shifts.proximos.title/caption/heaviest/celda_aria`.
+
+**Nights like last night (ruling 5), new `turnos._noches_like_ctx`:** `noche_rasgos.comparar(conn,
+person_id, ayer.isoformat(), grupo={"tras_turno_noche": True})` -- read the module's own
+`_coincide_grupo`: `tras_turno_noche` is a bare-presence match on `bloque_noche`/
+`dias_desde_ultimo_turno_noche`, so both a night itself and its own post-block days qualify as a
+comparable night. Three traits (hrv_last_night, sleep_hr_avg, sleep_score -- all common, all
+already carrying a `metric.*` label); `hrv_last_night`'s own `grupo` is the gate (its
+`n_grupo`/`motivo` decide whether the whole block renders at all, never a partial card); the other
+two render only when they individually clear the same `MIN_NOCHES_GRUPO` (5) floor. Each trait is a
+plain range bar (`_rango_svg`, a new server-rendered SVG, never an inline style attribute -- CSP):
+the person's own usual band is ALWAYS the track's middle half by definition of a percentile rank,
+so no value-to-pixel scaling at all; the marker sits at the night's own percentile. New keys:
+`shifts.noches.title/count/count_one/texto.alto/bajo/medio`.
+
+**Pulse by shift, 8 weeks of readiness:** unchanged data and markup (`turno_fc.estudio`, the
+existing strip) -- only their position on the page moved (ruling 1).
+
+**Hogar line (ruling 7), new `turnos._hogar_linea_ctx`:** only when `household.household_of` is
+not None AND `turnos_costo.siguiente_bloque_noche` (the SAME "next night block within 7 days" read
+Hoy's own `_semana_nocturna_ctx` already uses, never a second definition) finds one ahead -- the
+level Body already offers Hogar through body/hogar_feed.py (a shift's own day and kind, never a
+figure): "Night week {dates}" plus a fixed disclaimer line, both new keys
+(`shifts.hogar.title/linea/rango/nota`).
+
+**Painted hero (ruling B):** `turnos._HERO_TURNOS`, a module-level `Path(...).is_file()` check at
+import, like the giro art's own per-file existence convention -- `body/static/escenas/turnos.webp`
+does not exist in this tree yet (the six paintings land in a later slice), so every test and every
+real request today renders the existing plain `<div class="top">` title row; the image-band path
+(`.turnos-hero`/`.turnos-hero-img`/`.turnos-hero-title`, 190px phone / 270px desktop) is exercised
+in tests by patching the cached boolean, never by committing a real or stand-in image.
+`docs/DESIGN.md` gained rule 40 recording this convention, shared across the REDISENO-2 round.
+
+**Order (ruling 1):** hero -> import/confirm cards -> figure card beside the cost block (new
+`.turnos-top-caja`/`.turnos-top`, `container-type:inline-size` wrapper + a 300px/minmax(0,1fr)
+`@container (min-width:880px)` grid on the CHILD, the same wrapper/child split
+`.cal-layout-caja`/`.cal-layout` already uses, never the calendar's own self-referencing-container
+defect) -> the existing "last block vs. earlier blocks" card (`ultima`, unchanged, kept here since
+ruling 1's list does not name it and nothing moves it) -> next 14 days -> nights like last night
+and pulse by shift (reusing the EXISTING `.cols-turnos` class for this pair instead of a new one,
+so `tests/test_ancho_completo.py`'s own `class="cols-turnos"` literal check and its 1024px/
+lectura-collapse rules need no change) -> 8 weeks -> the Hogar line -> history + the pattern door
+(moved to the very end, per ruling 1 -- `tests/test_turnos_deshacer.py`'s own order checks are all
+relative, not adjacency, so this move breaks none of them, checked and green unmodified).
+
+**Deviation from the census (recorded, ORCH-CARLOS-DELEGATES-TIER-1-1):** ruling 3 reads "the
+5-metric cost table becomes the mock's chips" -- the census's own guard list (CostRowLinksTest/
+CostRowNoDataTest) pins that table's exact markup (`<table class="parts mt-8">`, `<a
+class="costrow" href=...>`), and "guards to keep" is this slice's own binding instruction, so the
+table's markup stayed and the chip look was not built. The underlying 5-metric data and its links
+are unchanged and fully present; only the visual "chip" treatment is deferred, as an open follow-up
+below.
+
+**Statement ceilings moved (ruling F), each the measured number on its own fixture, ceil(measured
+x 1.3):** `tests/test_rendimiento.py` `_CEILINGS["/shifts"]`: 43 -> 101 (measured 77, the figure
+card's own `turno_de_hoy`/`day_values` reads, `costo_proximos` and `noche_rasgos.comparar`).
+`tests/test_rendimiento.py` `ManyProposalShiftsCostTest._CEILING`: 50 -> 107 (measured 82, same
+fixture plus one extra pending batch). `tests/test_turno_fc_pantallas.py`
+`StatementCeilingTest.test_shifts_with_a_finding_stays_within_50_statements` renamed to
+`..._within_80_statements`: 50 -> 80 (measured 61, its own, smaller fixture). `/shifts/como` and
+`/shifts/patron` unaffected -- not remeasured.
+
+**New i18n keys, both languages, es value / en value:**
+- `shifts.figura.en_turno`: "Hoy tienes turno de noche." / "Tonight's a night shift."
+- `shifts.figura.recuperando` (`{n}`) / `_one`: "Todavía recuperándote — unos {n} días más." /
+  "Still recovering — about {n} more days." (and the `_one` singular, "1 día más"/"1 more day").
+- `shifts.figura.recuperando_hoy`: "Todavía recuperándote — hoy deberías volver a tu normal." /
+  "Still recovering — today should be your last day."
+- `shifts.figura.estable` (`{dias}`) / `_one`: "De vuelta en tu rango habitual. Tus semanas de
+  noche suelen tardar unos {dias} días." / "Back to your usual range. Your night weeks usually
+  take about {dias} days."
+- `shifts.figura.no_vuelve`: "Todavía no vuelves a tu rango habitual." / "Not back to your usual
+  range yet."
+- `shifts.figura.sin_datos`: "Todavía no hay suficientes datos para saber cómo estás." / "Not
+  enough data yet to say how you're doing."
+- `shifts.figura.hrv_pct` (`{pct}`): "Tu variabilidad del pulso está en {pct}% de lo habitual." /
+  "Your HRV is back to {pct}% of your usual."
+- `shifts.figura.chip.en_turno/recuperando/estable/no_vuelve/sin_datos`: "en turno"/"recuperándote"/
+  "estable"/"aún no vuelve"/"sin datos" -- "on shift"/"recovering"/"stable"/"not back yet"/"no data".
+- `shifts.cost.heading` (`{dias}`) / `_one`: "Una semana de noches te cuesta ≈{dias} días." / "A
+  night week costs you ≈{dias} days."
+- `shifts.proximos.title`: "Los próximos 14 días" / "The next 14 days".
+- `shifts.proximos.caption`: "La barra bajo cada día es lo que suele costarte." / "The bar under
+  each day is what it usually costs you."
+- `shifts.proximos.heaviest` (`{fecha}`, `{turno}`): "{fecha} es tu día más pesado por venir:
+  {turno}." / "{fecha} is your heaviest day coming up: {turno}."
+- `shifts.proximos.celda_aria` (`{fecha}`, `{turno}`): "{fecha}, {turno}" (both languages).
+- `shifts.noches.title`: "Noches como la de ayer" / "Nights like last night".
+- `shifts.noches.count` (`{n}`) / `_one`: "{n} noches después de un bloque de turno nocturno" /
+  "{n} nights after a night block".
+- `shifts.noches.texto.alto/bajo/medio`: "más alto de lo habitual para noches como esta" / "más
+  bajo..." / "dentro de tu rango habitual..." -- "higher than usual for nights like this" /
+  "lower than usual..." / "about your usual range...".
+- `shifts.hogar.title`: "Hogar lo sabe" / "Hogar knows".
+- `shifts.hogar.linea` (`{fechas}`): "Semana de turno nocturno: {fechas}." / "Night week: {fechas}."
+- `shifts.hogar.rango` (`{desde}`, `{hasta}`): "{desde} – {hasta}" (both languages, the same shape
+  `today.semana_nocturna.rango` already uses).
+- `shifts.hogar.nota`: "Hogar ve solo el nivel — nunca tus números." / "Hogar sees the level only
+  — never your numbers."
+- `shift.kind.letra.morning/afternoon/night/day/off/other`: es M/T/N/D/L/O, en M/A/N/D/O/X.
+
+`tests/test_i18n_paridad.py` `_FIXED_DYNAMIC` gained three entries for the new dynamic prefixes:
+`shifts.figura.chip.+` (`turnos._FIGURA_ESTADOS`), `shifts.reason.+` (the same four reason codes
+the existing `shifts.reason.~` entry already covers, under Python's own `+` operator instead of
+Jinja's `~`), `shift.kind.letra.+` (`db.SHIFT_KINDS`).
+
+**New test file** `tests/test_rediseno_2_turnos.py` (16 tests): the hero fallback both ways
+(patching the cached boolean), the figure card's `en_turno`/`recuperando`/`sin_datos` states and
+the retired big-digit tile's absence on a real page, `costo_proximos`'s absence/presence/heaviest-
+day rules, "nights like last night"'s absence/presence, the Hogar line's household/block gating
+and figure-free wording, and the chart_figure wrapping (byte-identical svg, one ordered point per
+offset in [0,1]).
+
+**turnos_costo.py** gained `costo_proximos` and its private helpers (`_dias_confirmados`,
+`_dias_patron` -- imports `patron_turnos` LOCALLY, never at module level: `patron_turnos` ->
+`shift_import` -> `turno_fc` -> `experimentos` -> `turnos_costo` is a real import cycle today, hit
+and fixed during this slice -- `_bloques_de_kinds`, `_proximos_offset`, `_proximos_banda`).
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test -- every fixture day, block and reading is invented demo data (`tests/_isolate.py` first, as
+every test module here already does). No network reached; no push, no fetch.
+
+**Gate**, `scripts/gate_paralelo.py`, nine foreground groups, on this branch's own final tree
+(commit `72dd84e1ebb9b7130f60a680c3ef86e405156705`, base `main` `74c23bb544e2d45548174d3c65ac74cec2adb808`,
+measured via `git merge-base HEAD main` -- `main`'s own tip has since moved to
+`0dbec108e6dbf64bfd3e3a351d9001f33f085abc` under other lanes, never touched here). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7162**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 430 | 438.61s | green |
+| 2/9 | 611 | 182.13s | green |
+| 3/9 (holds `test_static_version`, `test_css_cascada`) | 796 | 170.52s | green |
+| 4/9 (holds `test_garmin_host`) | 858 | 236.77s | green |
+| 5/9 (holds `test_hogar_feed`) | 846 | 200.82s | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 928 | 222.55s | green |
+| 7/9 (holds `test_privacidad`, `test_seguridad`, `test_texto_pulido`) | 1013 | 281.80s | green, after one fix (below) |
+| 8/9 (holds `test_mcp_http`, `test_mudanza`) | 829 | 256.64s | green |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_guardia_parches`, `test_turnos_costo`) | 851 | 284.33s | green |
+
+Sum: 430+611+796+858+846+928+1013+829+851 = **7162**, reconciled exactly against the discover
+count above -- every module ran exactly once, whole gate GREEN, no group over the 600s foreground
+cap.
+
+Group 7/9's first run (on the pre-fix tree) came back RED on two tests, both this slice's own
+copy, not its logic: `tests/test_seguridad.py`'s `NoInlineStyleInPythonMarkupTest` flags the bare
+substring `"style="` in ANY string constant, including a docstring explaining why `_rango_svg`
+does NOT use an inline style attribute -- reworded. `tests/test_texto_pulido.py`'s
+`SeparatorNonBreakingTest` flags a plain space before a middle-dot separator outside the title --
+the nights-like-last-night value/text line used one; every other such separator in shifts.html
+already uses `&nbsp;`, fixed to match. Both fixes are text-only (no behaviour, no other test
+touches either spot); group 7/9 was re-run afterward and came back fully green, and groups 8-9 ran
+on the already-fixed tree. The table above reports the fixed tree's own group 7/9 result.
+
+**Customer bytes.** True -- every new block on /shifts described above is visible to Carlos. No
+schema or migration change, no cross-repo contract or DTO change; approved for build under
+`ORCH-CARLOS-DELEGATES-TIER-1-1`, bounded by shared ruling A's own quote of Carlos ("This is my
+boy, a lot better this design") and this slice's own approval-reason; not merged from lane 2 -- an
+-M slice in lane 1 merges this branch.
+
+**Open follow-ups.**
+- The 5-metric cost table's "becomes chips" visual treatment (ruling 3) was deferred -- see the
+  deviation above. Nothing computational is missing; only a CSS/markup restyle, blocked on
+  reconciling it with `CostRowLinksTest`/`CostRowNoDataTest`'s own literal markup checks (a
+  decision for whoever owns those guards next, not this slice's to make alone).
+- `body/demo.py` (not in this slice's touches) seeds no `shift_pattern` row and no CONFIRMED shift
+  beyond its own last 7 (proposed) days, so the next-14-days block renders its honest absent state
+  on the shared demo fixture -- a future demo change adding a saved pattern, or confirmed future
+  shifts, would let a demo session see this block.
+- `noche_rasgos.comparar`'s own 365-day default lookback, combined with the demo's own 30-day
+  fixture window, means "nights like last night" may or may not clear `MIN_NOCHES_GRUPO` on any
+  given demo session depending on how many of its invented nights happen to be `tras_turno_noche`
+  -- not pinned either way by this slice, by design (the block's own absence/presence rule is what
+  is tested, in `tests/test_rediseno_2_turnos.py`, on a controlled fixture, not the shared demo).
+- The mock's six painted scenes (ruling B) have not landed; `turnos._HERO_TURNOS` is `False` on
+  every tree today, by design, until a later slice adds `body/static/escenas/turnos.webp`.
+
+Branch `feat/body-rediseno-2-turnos`, not merged. Commits: `f44e15a` ("build the Shifts screen per
+the REDISENO-2 mock") and `72dd84e` ("gate fixes -- no literal \"style=\" in a docstring, nbsp
+before a dot").
+
+### BODY-REDISENO-2-TURNOS-M -- landed (2026-12-06)
+
+Lane-1 merge of lane 2's BODY-REDISENO-2-TURNOS (above), on `ORCH-CARLOS-DELEGATES-TIER-1-1`'s
+delegation: "Same approval as BODY-REDISENO-2-TURNOS ... plus three orchestrator-approved fixes
+... You may merge." The orchestrator measured the lane-2 branch in a browser at 375 px (6 Dec) and
+found three defects fixed here before landing.
+
+**Two-stage merge.** `git merge --no-ff feat/body-rediseno-2-turnos` (tip `f71251b`, from base
+`74c23bb`) into `merge/body-rediseno-2-turnos` (cut at `main`'s tip `8f59876`) conflicted in two
+files:
+- `DECISIONS.md`: both sides appending at the same point, resolved by keeping both appended
+  blocks, main's own entries first, then BODY-REDISENO-2-TURNOS's lane-2 entry, with no line
+  dropped (`git diff 74c23bb -- DECISIONS.md` shows only added lines once the markers were
+  removed).
+- `docs/DESIGN.md`: both sides adding a new numbered rule as "40." at the same point (rule 36's
+  BODY-ENTRENO-MATCH-VENTANA-1 paragraph on `main`, rule 40's BODY-REDISENO-2-TURNOS painted-hero
+  paragraph on the lane-2 branch); resolved by keeping both paragraphs verbatim, main's first as
+  40, the incoming one renumbered 41 (no other rule 41 existed on either side).
+
+Every other changed file (`body/i18n/en.json`, `body/i18n/es.json`, `body/static/body.css`,
+`tests/test_i18n_paridad.py`) auto-merged clean -- checked by hand: the i18n JSON files still
+parse, and `main`'s own new keys (`trends.mover.*`, `entreno_sesion.sin_ventana_*`, ...) and the
+lane-2 branch's own new keys (`shifts.figura.*`, `shifts.cost.*`, `shifts.proximos.*`,
+`shifts.noches.*`, `shifts.hogar.*`, `shift.kind.letra.*`) share no key name -- a clean union, no
+key dropped or reworded differently on the two sides. `tests/test_i18n_paridad.py`'s own
+`_FIXED_DYNAMIC` dict gained entries from both sides at different lines with no key collision.
+
+**Fix 1 -- the figure card never contradicts itself.** `_figura_estado_ctx` (body/rutas/turnos.py)
+now computes `hrv_pct` only when `estado == "recuperando"`; every other state carries
+`hrv_pct: None` and the template's own `{% if figura.hrv_pct %}` guard (already in
+`body/templates/shifts.html`, unchanged) prints nothing for it. The `estable` sentence was
+reworded to stop claiming anything about today -- new keys (new on the branch, not yet shipped on
+`main`, so this is not a reword of a shipped string):
+- en `shifts.figura.estable`: "Recovered from your last night week. Your night weeks usually take
+  about {dias} days."
+- en `shifts.figura.estable_one`: "Recovered from your last night week. Your night weeks usually
+  take about 1 day."
+- es `shifts.figura.estable`: "Ya te recuperaste de tu última semana de noches. Tus semanas de
+  noche suelen tardar unos {dias} días."
+- es `shifts.figura.estable_one`: "Ya te recuperaste de tu última semana de noches. Tus semanas de
+  noche suelen tardar 1 día."
+
+**Fix 2 -- "nights like last night" ranks last night.** `_noches_like_ctx` now ranks
+`today_local` (the wake day, per `noche_rasgos.comparar`'s own `fecha` contract, module docstring
+line 24), never `ayer`. It reads the SAME recovery state the figure card reads -- a night shift
+today or `recuperacion` not `None` -- via ONE shared `turnos_costo.turno_de_hoy(...)` call, passed
+into both `_figura_estado_ctx` and `_noches_like_ctx` from the `/shifts` route instead of being
+queried twice. Inside that recovery state: grouped against the person's own nights after a night
+block (`grupo={"tras_turno_noche": True}`, unchanged). Outside it: `comparar`'s own non-group
+entry for each trait (`_entrada_rasgo`'s own `n`/`percentil`, read directly, never a second
+ranking), with new count keys:
+- en `shifts.noches.count_todas`: "{n} of your recent nights" / `count_todas_one`: "1 of your
+  recent nights"
+- es `shifts.noches.count_todas`: "{n} de tus noches recientes" / `count_todas_one`: "1 de tus
+  noches recientes"
+
+The floor rule stays either way: `hrv_last_night` below the chosen ranking's own floor
+(`MIN_NOCHES_GRUPO` grouped, `MIN_NOCHES_PERCENTIL` otherwise) -> the whole block is absent; the
+other two traits render only when they clear it themselves.
+
+**Fix 3 -- each value at its own metric's precision.** The same block's non-minutes values now
+read `t.num(valor, comun._decimales(nombre))` instead of a hardcoded `1`; `hrv_last_night`,
+`sleep_hr_avg` and `sleep_score` are all absent from `db.DECIMALES_MEDIDA`, so they print as whole
+numbers (0 decimals) -- matching the rest of the app's own per-metric precision rule
+(`body/rutas/tendencias.py`'s own use of `comun._decimales`).
+
+**Tests**, `tests/test_rediseno_2_turnos.py` (23 tests, all new assertions invented-data only):
+`estable` carries no `hrv_pct` and the new sentence (unit-level, es+en, plus one page-rendered
+check at 375px-equivalent default); `recuperando` carries both; a wake-day-vs-yesterday test seeds
+opposite HRV values on each day and asserts the block reads TODAY's; an outside-recovery test
+asserts the `count_todas` key and cross-checks its `n` against `noche_rasgos.comparar`'s own
+non-group `n`; an inside-recovery test (a night shift today) asserts the `count` key and
+cross-checks its `n_grupo` against `comparar`'s own grouped `n_grupo`; a whole-number-precision
+test asserts no "." or "," in any rendered value; a census test asserts all four new keys exist in
+both `es.json` and `en.json`. All pre-existing tests in this module and in
+`tests/test_turno_fc_pantallas.py`, `tests/test_turnos_enlaces.py`, `tests/test_turnos_costo.py`,
+`tests/test_i18n_paridad.py`, `tests/test_rendimiento.py`, `tests/test_static_version.py`,
+`tests/test_css_cascada.py`, `tests/test_estados_vacios.py`, `tests/test_ancho_completo.py`,
+`tests/test_accesibilidad.py`, `tests/test_web_entry.py` ran green unchanged (218 tests across
+those eleven modules, run directly before the full gate) -- none needed its own fix.
+
+**Gate**, on the merge branch's final tree (commit `d57e402`), runner `scripts/gate_paralelo.py`
+(unchanged, on `main` since `cb5d995`). Count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7190**. All nine groups, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 490 | 412.28s | green |
+| 2/9 | 728 | 216.67s | green |
+| 3/9 (holds `test_i18n_paridad`) | 815 | 200.98s | green |
+| 4/9 (holds `test_garmin_host`, `test_web_entry`, `test_ancho_completo`) | 853 | 244.96s | green |
+| 5/9 (holds `test_hogar_feed`, `test_static_version`) | 749 | 182.22s | green |
+| 6/9 (holds `test_mock_r2_hoy`, `test_horizonte`) | 902 | 224.05s | green |
+| 7/9 (holds `test_rediseno_2_turnos`, `test_privacidad`, `test_entreno_sesion`) | 1020 | 229.59s | green |
+| 8/9 (holds `test_mudanza`, `test_shift_import`, `test_rendimiento_turnos`) | 762 | 180.58s | green |
+| 9/9 (holds `test_turnos_costo`, `test_rendimiento`, `test_guardia_parches`) | 871 | 193.33s | green |
+
+Sum of the nine groups' `corridas`: 490+728+815+853+749+902+1020+762+871 = **7190**, reconciled
+exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
+group over the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- every new block on `/shifts` described in the lane-2 entry above is
+visible to Carlos, and this slice's own three fixes change what some of those blocks say (the
+`estable` sentence's new wording, `hrv_pct`'s narrower appearance, which night "nights like last
+night" names, and each metric's own decimal precision). No schema or migration change, no
+cross-repo contract or DTO change. This slice's own `approval-reason`
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim) names this exact set of fixes and the two new string
+values per language, and says "You may merge" -- merge policy A's customer-bytes condition is
+covered by that approval, the other two conditions pass on this diff.
+
+Landed to `main` (step 6, next commit): merge branch `merge/body-rediseno-2-turnos` merged
+`--no-ff` into `main`, merge sha recorded in a new line below per this file's append-only rule.
+Branches `feat/body-rediseno-2-turnos` and `merge/body-rediseno-2-turnos` deleted.
+
+**Open follow-ups**, all carried over from the lane-2 entry above, unchanged by this slice: the
+5-metric cost table's "becomes chips" visual treatment (deferred), the demo fixture's own absent
+next-14-days block (no saved pattern/confirmed future shifts seeded), the 365-day/30-day lookback
+mismatch for "nights like last night" on the shared demo, and the six painted hero scenes (not
+landed; `turnos._HERO_TURNOS` stays `False` until `body/static/escenas/turnos.webp` exists).
