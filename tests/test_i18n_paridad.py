@@ -75,7 +75,9 @@ def _scan_calls():
 _METRIC_KEYS = sorted({d[0] for d in db.METRIC_DEFS} | set(experimentos._KIND_INTRADIA))
 _TREND_GROUP_KEYS = [k for _, keys in comun.TREND_GROUPS for k in keys]
 _TREND_Q_KEYS = comun.TREND_KEYS + _TREND_GROUP_KEYS
-_TREND_SHORT_KEYS = sorted(set(tendencias.WEEK_KEYS) | set(history.PATTERN_KEYS))
+# BODY-REDISENO-2-TENDENCIAS ruling 5: Tendencias' own week table (and its WEEK_KEYS) is gone --
+# body/rutas/historial.py's own weekly-pattern table is the only reader of this prefix left.
+_TREND_SHORT_KEYS = sorted(set(history.PATTERN_KEYS))
 
 _FIXED_DYNAMIC = {
     # body/web.py: t("metric." + k) -- every metric Body knows about (body/db.py METRIC_DEFS).
@@ -113,7 +115,8 @@ _FIXED_DYNAMIC = {
     "trends.plain.+": _TREND_GROUP_KEYS,
     # body/web.py TREND_GROUPS' own group names.
     "trends.group.+": [g for g, _ in comun.TREND_GROUPS],
-    # body/web.py WEEK_KEYS ∪ history.PATTERN_KEYS -- every metric the week/weekday tables can show.
+    # body/history.py PATTERN_KEYS -- every metric body/rutas/historial.py's own weekday table can
+    # show (Tendencias' own week table, the other reader this prefix once covered, is gone).
     "trends.short.+": _TREND_SHORT_KEYS,
     # body/history.py KNOWN_ACTIVITY_TYPES -- the Garmin activity types Body has a label for.
     "activity.type.+": sorted(history.KNOWN_ACTIVITY_TYPES),

@@ -2,11 +2,22 @@
 {% from "_cuerpo_vista.html" import cuerpo_vista with context %}
 {% block title %}{{ t('nav.trends') }} · {{ t('app.name') }}{% endblock %}
 {% block main %}
+{% if hero %}
+<div class="hero-tendencias">
+  <img class="hero-tendencias-img" src="{{ static_url('escenas/tendencias.webp') }}" alt="">
+  <div class="hero-tendencias-texto">
+    <h1>{{ t('nav.trends') }}</h1>
+    {% if month_title %}<p class="sub">{{ t('trends.month_sub', month=month_title) }}</p>
+    {% else %}<p class="sub">{{ t('trends.sub', since=since, days=days) }}</p>{% endif %}
+  </div>
+</div>
+{% else %}
 <div class="top"><div>
   <h1>{{ t('nav.trends') }}</h1>
   {% if month_title %}<p class="sub">{{ t('trends.month_sub', month=month_title) }}</p>
   {% else %}<p class="sub">{{ t('trends.sub', since=since, days=days) }}</p>{% endif %}
 </div></div>
+{% endif %}
 
 {% if back_href %}<p class="mt-0 mb-12"><a class="taplink" href="{{ back_href }}">{{ back_label }}</a></p>{% endif %}
 
@@ -22,21 +33,26 @@
 </div>
 {% if month_title %}<p class="mt-0 mb-12"><a class="taplink" href="/trends">{{ t('trends.back_hist') }}</a></p>{% endif %}
 
-{{ cuerpo_vista(t, cuerpo, 'hoy-figura hoy-figura-compacta') }}
-
-{% macro kpi_tile(x) %}
-<a class="card" href="#{{ x.anchor }}">
-  <div class="k mb-4">{{ x.label }}</div>
-  <div class="row items-end">
-    <div>{% if x.est and x.valor != '—' %}<span class="approx fig">≈</span>{% endif %}<span class="fig">{{ x.valor }}</span>{% if x.unidad %}<span class="u">{{ x.unidad }}</span>{% endif %}</div>
+<div class="tendencias-figura-caja">
+  <div class="tendencias-figura-grid">
+    {{ cuerpo_vista(t, cuerpo, 'hoy-figura hoy-figura-compacta') }}
+    {% if mover %}<p class="read tendencias-mover" id="mover-{{ mover.key }}">{{ mover.frase }}</p>{% endif %}
   </div>
-  {% if x.estado %}<p class="k {{ x.cls }} mt-4 mb-0">{{ x.estado }}</p>{% endif %}
-</a>
-{% endmacro %}
+</div>
 
-{% if kpi_tiles %}
-<div class="grid2 mb-10">
-{% for x in kpi_tiles %}{{ kpi_tile(x) }}{% endfor %}
+{% if grid_cards %}
+<div class="grid2 medidas-grid mb-10">
+{% for g in grid_cards %}
+<div class="card medida-mini{% if g.fuera %} fuera{% endif %}">
+  <div class="k mb-4">{{ g.nombre }}</div>
+  <div class="row items-end">
+    <div>{% if g.est and g.valor != '—' %}<span class="approx fig">≈</span>{% endif %}<span class="fig">{{ g.valor }}</span>{% if g.unidad %}<span class="u">{{ g.unidad }}</span>{% endif %}</div>
+  </div>
+  {% if g.delta %}<p class="delta {{ g.cls }} mt-2 mb-0">{{ g.delta }}</p>{% endif %}
+  {{ g.svg|safe }}
+  <a class="taplink mt-4" href="#{{ g.key }}">{{ t('trends.grid.ver_completo') }}</a>
+</div>
+{% endfor %}
 </div>
 {% endif %}
 
@@ -98,6 +114,22 @@
 </div>
 {% endif %}
 
+{% if pulldown %}
+<div class="card" id="pulldown">
+  <div class="q">{{ pulldown.titulo }}</div>
+  <div class="pulldown-barras mt-8">
+  {% for b in pulldown.barras %}
+    <div class="pulldown-fila">
+      <span class="k">{{ b.label }}</span>
+      <div class="pulldown-barra"><span class="pulldown-barra-rellena pct-{{ b.pct }}"></span></div>
+      <span class="k">{{ t('trends.pulldown.dias', n=b.n) }}</span>
+    </div>
+  {% endfor %}
+  </div>
+  <p class="read mt-8">{{ pulldown.frase }}</p>
+</div>
+{% endif %}
+
 {% if ayuno %}
 <div class="card" id="ayuno">
   <div class="q">{{ ayuno.titulo }}</div>
@@ -129,15 +161,5 @@
 </details>
 {% endif %}
 
-{% if week %}
-<div class="card">
-  <div class="q">{{ t('trends.week_q') }}</div>
-  <table class="parts">
-    <tr><th></th>{% for h in week.heads %}<th>{{ h }}</th>{% endfor %}</tr>
-    {% for d in week.rows %}<tr><td>{{ d.day }}</td>{% for v in d.vals %}<td class="nw{% if v.mark %} pts{% endif %}">{{ v.text }}</td>{% endfor %}</tr>{% endfor %}
-  </table>
-  <p class="note mt-8 mb-0">{{ t('trends.week_note') }}</p>
-</div>
-{% endif %}
 <a class="more" href="/history">{{ t('trends.history_link') }}</a>
 {% endblock %}
