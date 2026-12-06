@@ -25,12 +25,17 @@
   /* BODY-GIRO-PERIODO-1 ruling 2: the three windows the control offers -- "7" reads the 7-day
      default blob (cuerpo3d-regiones), "30"/"90" read their own alternate off cuerpo3d-ventanas. */
   var PERIODOS = ["7", "30", "90"];
-  /* BODY-HISTORIA-ENTRENO-CALENDARIO-1 ruling 3: the calendar's own highlight hook --
-     `Giro.resaltar(card, regiones)` dims every muscle region but the chosen ones (their own state
-     colour kept, just darkened) and outlines the chosen ones with the SAME navy the objetivo/lesion
-     outline already uses (no new colour); `Giro.limpiar(card)` clears it. LADO_MUSCULO mirrors
-     anatomia.REGIONES' own front/back split (body/anatomia.py), so a selection made mostly of
-     back muscles rotates the figure to "espalda" instead of staying on whatever view was showing. */
+  /* BODY-HISTORIA-ENTRENO-CALENDARIO-1 ruling 3, redone by BODY-HISTORIA-ENTRENO-CALENDARIO-
+     PULIDO-1 ruling 5 (Carlos, 5 Dec, approved the avatar and its colours the same day a near-
+     black darkened body read as heavy): the calendar's own highlight hook --
+     `Giro.resaltar(card, regiones)` paints every NON-chosen muscle region the SAME quiet grey a
+     region with no reading already uses (pintar's own `g = 0.3 + 0.7 * lum` on 232/226/218,
+     never the region's own state colour darkened), keeps the chosen regions in their own state
+     colour, and outlines them with the SAME navy the objetivo/lesion outline already uses (no
+     new colour); `Giro.limpiar(card)` clears it. LADO_MUSCULO mirrors anatomia.REGIONES' own
+     front/back split (body/anatomia.py), so a selection made mostly of back muscles rotates the
+     figure to "espalda" instead of staying on whatever view was showing. This hook's own
+     signature is shared with the coming BODY-MUSCULO-ANIMACION-1. */
   var LADO_MUSCULO = {
     pecho: "frente", hombros: "frente", biceps: "frente", cuadriceps: "frente", abdomen: "frente",
     antebrazos: "frente", oblicuos: "frente", cuello: "frente", aductores: "frente", tibiales: "frente",
@@ -38,7 +43,6 @@
     isquios: "espalda", triceps: "espalda", lumbares: "espalda", trapecio: "espalda", gemelos: "espalda"
   };
   var VISTA_LADO = { frente: 0, espalda: 8 };
-  var RESALTE_DIM = 0.35;
   var RESALTE_BORDE = [34, 40, 52];
 
   function mod(a, n) { return ((a % n) + n) % n; }
@@ -392,7 +396,7 @@
         var resalteActivo = resaltadas && resaltadas.length;
         var resalte = REGION.map(function (r) { return !!r && resalteActivo && !!resalteSet[r]; });
         var W = L.w;
-        var p, n = L.a.length, r, c, x, y, lum, s, g, e, IM;
+        var p, n = L.a.length, r, c, x, y, lum, s, g, e, IM, oculto;
         for (p = 0; p < n; p++) {
           r = L.a[p];
           lum = S.l[p];
@@ -404,13 +408,23 @@
              reading (sin_datos/no_medido, colores[r] null) reads as quiet grey, same as a pixel in
              NO region at all (r === 0, ruling 0b) -- never the untinted green the real artwork is
              painted in or the frame's old paint, so an untracked region stands out rather than
-             vanishing into whatever state colour is nearby. */
+             vanishing into whatever state colour is nearby.
+             BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 ruling 5: a region NOT in the current
+             highlight (`oculto`) reads the SAME quiet grey, checked before the painted-state and
+             tracked-colour paths so neither one ever runs for it -- never a darkened version of
+             either, and only while a highlight is actually active. */
           e = r ? estadosPorRegion[r] : null;
-          IM = (e && imagenes[e]) ? imagenes[e].data : null;
+          oculto = !!(resalteActivo && r && !resalteSet[REGION[r]]);
+          IM = (!oculto && e && imagenes[e]) ? imagenes[e].data : null;
           if (IM) {
             d[p * 4] = IM[p * 4];
             d[p * 4 + 1] = IM[p * 4 + 1];
             d[p * 4 + 2] = IM[p * 4 + 2];
+          } else if (oculto) {
+            g = 0.3 + 0.7 * lum;
+            d[p * 4] = Math.min(255, Math.round(232 * g));
+            d[p * 4 + 1] = Math.min(255, Math.round(226 * g));
+            d[p * 4 + 2] = Math.min(255, Math.round(218 * g));
           } else {
             c = colores[r];
             if (c) {
@@ -424,14 +438,6 @@
               d[p * 4 + 1] = Math.min(255, Math.round(226 * g));
               d[p * 4 + 2] = Math.min(255, Math.round(218 * g));
             }
-          }
-          /* BODY-HISTORIA-ENTRENO-CALENDARIO-1 ruling 3: a region NOT in the current highlight
-             dims (its own state colour kept, just darker) -- never touches a pixel outside any
-             region (r === 0), and only while a highlight is actually active. */
-          if (resalteActivo && r && !resalteSet[REGION[r]]) {
-            d[p * 4] = Math.round(d[p * 4] * RESALTE_DIM);
-            d[p * 4 + 1] = Math.round(d[p * 4 + 1] * RESALTE_DIM);
-            d[p * 4 + 2] = Math.round(d[p * 4 + 2] * RESALTE_DIM);
           }
           /* ruling 0b fix 1: alpha comes from the layer frame's own alpha channel, never a
              hard-coded 255 -- outside the figure's own silhouette the frame is transparent, and

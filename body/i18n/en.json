@@ -2064,6 +2064,7 @@
   "calendario.panel.efecto_sin_dato": "Training effect: no data.",
   "calendario.panel.abrir": "Open session ›",
   "calendario.panel.planeada": "Planned, not done yet.",
+  "calendario.ver_figura": "See on your figure ↓",
   "history.training_calendar_link": "See the training calendar ›",
   "goals.plan.calendario_link": "See the training calendar ›",
   "goals.bloque_preset_semanas": "{n} weeks"
