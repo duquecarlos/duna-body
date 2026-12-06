@@ -45177,3 +45177,8 @@ merge"), the bound this slice's own `approval-reason` states verbatim.
 VINCULO-1 (what a linked manual+watch session's sets should show once matching exists for the
 watch side too). The `tests/test_llegada_sueno.py` red named above is now closed by `main`'s own
 fix, carried through this merge; no new follow-up needed for it.
+
+Merged `--no-ff` into `main` at `39c39339bf60f1b212465a497891df773c014357`; merge tree
+`5a3910436d7e58e05ae30371375220f5dc99133d` equals the branch's own tip tree, proving the merge
+carried the diff with no changes -- the gate above, measured on that same tree, needed no re-run.
+Branches `feat/body-entreno-match-ventana-1` and `merge/body-entreno-match-ventana-1` deleted.
