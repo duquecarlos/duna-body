@@ -776,3 +776,44 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .cal-dot.fam-cardio{border-color:var(--info)}
 .leg-planeada{background:transparent;border:1.5px dashed var(--muted)}
 .cal-panel{margin-top:10px}
+
+/* BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 ruling 1/2/3: the calendar page's own two-column
+   layout -- `.cal-layout` is the container (`container-type:inline-size`), holding the calendar
+   column first and the figure column second in DOM order (ruling 1, never CSS `order`), so a day
+   tapped anywhere in the grid or panel lights a figure that stays on screen. Below 760px it is
+   one column (calendar first, so the month grid is the phone's first screen); from a 760px
+   container it is two columns with the figure sticky. Scoped to `.cal-layout*` only -- never
+   `.hoy-figura`/`.hoy-top`, Today's own layout (BODY-HOY-AVATAR-CENTRO-1/-2), which this slice
+   must not change by one byte. Measured at a 1280px window (container 965px): figure column
+   clamp(300px,38%,440px) -> 367px, calendar column (the remaining 1fr, minus the 16px gap) ->
+   582px. */
+.cal-layout{container-type:inline-size}
+@container (min-width:760px){
+  .cal-layout{display:grid;grid-template-columns:minmax(420px,1fr) clamp(300px,38%,440px);gap:16px}
+  .cal-layout-figura{position:sticky;top:16px;align-self:start}
+}
+/* Ruling 3: never taller than the phone screen -- the same cap shape `.hoy-figura`'s own mobile
+   rule already uses above, scoped to this page's own figure column only. */
+@container (max-width:759.98px){
+  .cal-layout-figura .giro-escena{max-height:60vh;max-height:60svh}
+}
+
+/* Ruling 3: the phone-only "see on your figure" link-button the day panel grows once a day is
+   chosen below 760px (entreno_calendario.js) -- a plain underlined link, never a new colour. */
+.cal-ver-figura{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;
+  min-height:44px;margin-top:6px;color:var(--ink2);text-decoration:underline;cursor:pointer;
+  font:inherit}
+
+/* Ruling 4: the month arrows, real 44x44 targets either side of the title -- the old bare
+   `‹`/`›` glyphs measured 4x44 (`.taplink`'s own min-height, no width). `.cal-mes-fila` keeps
+   them close to the title (never `.top`'s own space-between, which is what spread them to the
+   card's far edges). */
+.cal-mes-fila{display:flex;align-items:center;justify-content:center;gap:2px;text-align:center;
+  margin-bottom:14px}
+.cal-mes-fila h2{margin:0}
+.cal-flecha{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;
+  justify-content:center;width:44px;height:44px;flex:0 0 44px;border-radius:999px;
+  color:var(--ink2);cursor:pointer}
+@media (hover:hover){.cal-flecha:hover{background:var(--wash)}}
+.cal-flecha:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.cal-flecha svg{display:block}

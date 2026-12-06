@@ -349,8 +349,17 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     shows each done or planned session's muscles as small dots in their current `giro.COLORES` state (the
     same 7/30/90 scale and the same period control the figure itself uses, never a second one); a no-data
     muscle draws as a muted dashed outline, never a new colour. Tapping a day opens its numbers in place and
-    lights exactly those muscles on the figure, dimming the rest, so the calendar and the body are always
-    reading the same state.*
+    lights exactly those muscles on the figure, painting the rest a quiet grey (never the state colour
+    darkened), so the calendar and the body are always reading the same state.*
+
+38. **The calendar and its figure are always on screen together, and the month opens first on a phone**
+    (BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1, the orchestrator measuring BODY-HISTORIA-ENTRENO-
+    CALENDARIO-1 against rule 37 above in a browser, 5 Dec). *One DOM order -- the calendar column (period
+    control, month header, legend, grid, day panel) first, the figure column second -- placed by grid, never
+    CSS `order`. From a 760px container the two sit side by side, the figure column sticky, so a day tapped
+    anywhere in the grid or panel lights a figure that stays in view; below 760px the figure follows the
+    calendar, capped at 60svh, and a chosen day's panel carries a "see on your figure ↓" link that scrolls to
+    it. The month's own `‹`/`›` arrows are real 44x44 targets either side of the title, never a bare glyph.*
 
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
