@@ -13,6 +13,7 @@
 <div class="card" id="sleep_minutes">
   <div class="row"><div class="fig">{{ sleep.total }}</div><div class="k">{{ sleep.window }}</div></div>
   {% if sleep.incluye_correccion %}<p class="note mt-2 mb-0">{{ sleep.incluye_correccion }}</p>{% endif %}
+  {% if sleep.incluye_correccion_inicio %}<p class="note mt-2 mb-0">{{ sleep.incluye_correccion_inicio }}</p>{% endif %}
   {% if sleep.stages %}<svg class="stage" viewBox="0 0 100 10" preserveAspectRatio="none" aria-hidden="true">{% set ns = namespace(x=0) %}{% for s in sleep.stages %}<rect x="{{ ns.x }}" y="0" width="{{ s.pct }}" height="10" class="{{ s.cls }}"><title>{{ s.label }}</title></rect>{% set ns.x = ns.x + s.pct %}{% endfor %}</svg>
   <div class="legend">{% for s in sleep.stages %}<span><i class="{{ s.cls }}"></i>{{ s.label }} {{ s.value }}</span>{% endfor %}</div>{% endif %}
   {% if sleep.rem_no_capturado_linea %}<p class="note mt-2 mb-0">{{ sleep.rem_no_capturado_linea }}</p>{% endif %}
@@ -23,6 +24,7 @@
   {% if tarjeta.correccion_linea %}<p class="mt-2 mb-0">{{ tarjeta.correccion_linea }}</p>{% endif %}
   {% if tarjeta.linea %}<p class="mt-6 mb-0">{{ tarjeta.linea }}</p>{% endif %}
   {% if tarjeta.propuesta_texto %}<p class="note mt-2 mb-0">{{ tarjeta.propuesta_texto }}</p>{% endif %}
+  {% if tarjeta.evidencia_texto %}<p class="note mt-2 mb-0">{{ tarjeta.evidencia_texto }}</p>{% endif %}
   {% if tarjeta.boton %}<form method="post" action="/day/{{ day }}/despertar/proponer" class="mt-6"><input type="hidden" name="tipo" value="{{ tarjeta.tipo }}"><button class="taplink" type="submit">{{ t('day.despertar.corregir_boton') }}</button></form>{% endif %}
   {% if tarjeta.propuesta_id %}
   <form method="post" action="/day/{{ day }}/despertar/propuestas/{{ tarjeta.propuesta_id }}/aplicar" class="mt-6"><button class="btn" type="submit">{{ t('asistente.propuesta.aplicar') }}</button></form>

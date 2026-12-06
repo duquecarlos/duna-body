@@ -643,9 +643,17 @@ class DespertarCorreccionExportDeleteTest(unittest.TestCase):
         data = privacidad.export_person(self.conn, 1)
         self.assertEqual(len(data["despertar_correcciones"]), 1)
         row = data["despertar_correcciones"][0]
-        self.assertEqual((row["day"], row["tipo"], row["hora_local"], row["origen"]),
-                         ("2026-11-17", "levantado", "06:45", "asistente"))
+        self.assertEqual((row["day"], row["tipo"], row["hora_local"], row["origen"], row["dia_offset"]),
+                         ("2026-11-17", "levantado", "06:45", "asistente", 0))
         self.assertEqual(len(data["sueno"]), 1)  # Garmin's own row, still there, untouched
+
+    def test_export_includes_a_dormido_corrections_own_dia_offset(self):
+        """BODY-SUENO-INICIO-2 ruling 7: `dia_offset` never silently drops on export."""
+        db.guardar_despertar_correccion(self.conn, 1, "2026-11-17", "dormido", "20:30",
+                                        "despertar-real-v3", "asistente", dia_offset=-1)
+        data = privacidad.export_person(self.conn, 1)
+        row = data["despertar_correcciones"][0]
+        self.assertEqual((row["tipo"], row["hora_local"], row["dia_offset"]), ("dormido", "20:30", -1))
 
     def test_export_of_another_person_sees_nothing(self):
         db.guardar_despertar_correccion(self.conn, 1, "2026-11-17", "levantado", "06:45",

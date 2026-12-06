@@ -1237,6 +1237,7 @@ def _drift_aplicar_corregir_despertar(conn: sqlite3.Connection, row: sqlite3.Row
     if not antes.get("existia"):
         return actual is not None
     return (actual is None or actual["hora_local"] != antes.get("hora_local")
+            or actual.get("dia_offset", 0) != antes.get("dia_offset", 0)
             or actual["modelo_version"] != antes.get("modelo_version") or actual["origen"] != antes.get("origen"))
 
 
@@ -1246,16 +1247,19 @@ def _drift_deshacer_corregir_despertar(conn: sqlite3.Connection, row: sqlite3.Ro
     if actual is None:
         return True
     return (actual["hora_local"] != despues["hora_local"]
+            or actual.get("dia_offset", 0) != despues.get("dia_offset", 0)
             or actual["modelo_version"] != despues.get("modelo_version") or actual["origen"] != "asistente")
 
 
 def _aplicar_corregir_despertar(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
     despues = json.loads(row["despues_json"])
     db.guardar_despertar_correccion(conn, row["person_id"], despues["fecha"], despues["tipo"],
-                                     despues["hora_local"], despues["modelo_version"], "asistente")
-    # BODY-DESPERTAR-REAL-6B ruling 3: only a 'sueno' correction can change a sleep_minutes
-    # figure (the view's own join) -- 'levantado' recomputes nothing.
-    if despues["tipo"] == "sueno":
+                                     despues["hora_local"], despues["modelo_version"], "asistente",
+                                     despues.get("dia_offset", 0))
+    # BODY-DESPERTAR-REAL-6B ruling 3, widened by BODY-SUENO-INICIO-2 ruling 5: a 'sueno' or
+    # 'dormido' correction can change the sleep_minutes figure (the view's own joins) --
+    # 'levantado' recomputes nothing.
+    if despues["tipo"] != "levantado":
         readiness.recompute_desde(conn, row["person_id"], despues["fecha"])
 
 
@@ -1264,10 +1268,11 @@ def _deshacer_corregir_despertar(conn: sqlite3.Connection, row: sqlite3.Row) -> 
     despues = json.loads(row["despues_json"])
     if antes.get("existia"):
         db.guardar_despertar_correccion(conn, row["person_id"], despues["fecha"], despues["tipo"],
-                                         antes["hora_local"], antes.get("modelo_version"), antes["origen"])
+                                         antes["hora_local"], antes.get("modelo_version"), antes["origen"],
+                                         antes.get("dia_offset", 0))
     else:
         db.borrar_despertar_correccion(conn, row["person_id"], despues["fecha"], despues["tipo"])
-    if despues["tipo"] == "sueno":
+    if despues["tipo"] != "levantado":
         readiness.recompute_desde(conn, row["person_id"], despues["fecha"])
 
 

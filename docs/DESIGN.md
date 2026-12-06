@@ -404,6 +404,15 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     import (the same per-file existence convention the giro art already uses), caches the boolean, and falls back
     to the screen's plain title row whenever it is not there yet -- never the mock's own stand-in landscape, and
     never a per-request filesystem check. The title sits over the image's calm side, never centred on a busy one.*
+42. **A sleep START can be corrected the same way the wake-up already was, by telling the assistant** (BODY-SUENO-
+    INICIO-2, Carlos 6 Dec, relayed by the desk: he fell asleep around 20:00-21:00 the evening before, but the watch
+    had no minute data from 19:30 to 23:28 and started his sleep session at 00:28). *"I fell asleep at HH:MM" is a
+    third correction kind beside the existing "I kept sleeping"/"I was already up" -- the SAME `corregir_despertar`
+    tool, still a proposal the person approves and can undo, never a Día button (no manual-hour UI exists anywhere
+    today). Garmin's own sleep_session row is never edited; the person's own claimed instant sits beside it, and the
+    daily figure reads both. A window with no watch data at all is named as such on the card -- "the watch has no
+    data between X and Y, so Body takes your word" -- and the figure it produces carries that disclosure, never a
+    silent guess dressed up as a measurement.*
 
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
