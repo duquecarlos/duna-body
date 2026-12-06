@@ -654,7 +654,7 @@ def _figura_hrv_pct(t: T, conn, person_id: int, today_local: date, resumen: dict
     return t("shifts.figura.hrv_pct", pct=t.num(round(100 * valor / ref["media"]), 0))
 
 
-def _figura_estado_ctx(t: T, conn, person_id: int, today_local: date, resumen: dict) -> dict:
+def _figura_estado_ctx(t: T, conn, person_id: int, today_local: date, resumen: dict, hoy_info: dict) -> dict:
     """BODY-REDISENO-2-TURNOS ruling 2: the figure card's own state sentence -- a rewrite of the
     hero's existing ≈N días/no_vuelve computation (turnos_costo.resumen), never a second model.
     `turno_de_hoy`'s own `recuperacion` (BODY-HOY-TURNO-1) says whether TODAY itself sits inside a
@@ -662,8 +662,11 @@ def _figura_estado_ctx(t: T, conn, person_id: int, today_local: date, resumen: d
     that live state, read here rather than restated as a fixed sentence against the historical
     median alone. A night shift today, no recovery window open, back inside the usual range by now
     (or no block within the window at all), and the never-returned HRV pattern are the other four
-    honest states -- never a fifth guess."""
-    hoy_info = turnos_costo.turno_de_hoy(conn, person_id, today_local)
+    honest states -- never a fifth guess. `hoy_info` is computed once by the caller
+    (BODY-REDISENO-2-TURNOS-M fix 3) and shared with `_noches_like_ctx`, never queried twice.
+    BODY-REDISENO-2-TURNOS-M fix 1: today's own HRV-vs-usual percent only makes sense while a
+    recovery window is open -- every other state carries no `hrv_pct` and the `estable` sentence
+    claims nothing about today, only about the person's own usual recovery length."""
     if hoy_info["hoy"] is not None and hoy_info["hoy"]["kind"] == "night":
         estado, frase = "en_turno", t("shifts.figura.en_turno")
     elif hoy_info["recuperacion"] is not None:
@@ -682,8 +685,8 @@ def _figura_estado_ctx(t: T, conn, person_id: int, today_local: date, resumen: d
         else:
             estado = "sin_datos"
             frase = t("shifts.reason." + resumen["motivo"]) if resumen["motivo"] else t("shifts.figura.sin_datos")
-    return {"estado": estado, "frase": frase, "chip": t("shifts.figura.chip." + estado),
-            "hrv_pct": _figura_hrv_pct(t, conn, person_id, today_local, resumen)}
+    hrv_pct = _figura_hrv_pct(t, conn, person_id, today_local, resumen) if estado == "recuperando" else None
+    return {"estado": estado, "frase": frase, "chip": t("shifts.figura.chip." + estado), "hrv_pct": hrv_pct}
 
 
 def _hero_cost_sentence(t: T, hero_dias: int) -> str:
@@ -755,41 +758,55 @@ def _rango_svg(t: T, percentil: float, width: int = 280, height: int = 20) -> st
             f'<circle cx="{punto_x:.1f}" cy="{height / 2}" r="5" class="c-body"/></svg>')
 
 
-def _noches_like_ctx(t: T, conn, person_id: int, today_local: date, defs: dict) -> dict | None:
-    """BODY-REDISENO-2-TURNOS ruling 5: last night (`ayer`, the ruling's own choice of day) ranked
-    against the person's own nights after a night block (`noche_rasgos.comparar`'s `grupo` --
-    `tras_turno_noche`, body/noche_rasgos.py's own bare-presence match on `turno.bloque_noche`/
-    `dias_desde_ultimo_turno_noche`), for three traits central to this screen's own HRV/sleep
-    theme. hrv_last_night is the gate: fewer comparable nights than noche_rasgos' own
-    MIN_NOCHES_GRUPO floor for it -> the whole block is absent, never a partial card. The other two
-    traits render only when THEY individually clear the same floor on this same night."""
-    ayer = today_local - timedelta(1)
+def _noches_like_ctx(t: T, conn, person_id: int, today_local: date, defs: dict, hoy_info: dict) -> dict | None:
+    """BODY-REDISENO-2-TURNOS-M fix 2: the wake-day night (`today_local`, `noche_rasgos.comparar`'s
+    own `fecha` -- see that module's own docstring), ranked against the SAME recovery state the
+    figure card reads (`hoy_info`, computed once by the caller and shared rather than queried
+    twice): inside a night block's own recovery window -- a night shift today, or `recuperacion`
+    still open -- against the person's own nights after a night block (`grupo={"tras_turno_noche":
+    True}`, as before); otherwise against the person's own recent nights at large, `comparar`'s own
+    non-group ranking for each trait (`_entrada_rasgo`'s `n`/`percentil`, read directly, never a
+    second ranking). hrv_last_night is the gate either way: fewer comparable nights than the chosen
+    ranking's own floor (`MIN_NOCHES_GRUPO` grouped, `MIN_NOCHES_PERCENTIL` otherwise) -> the whole
+    block is absent, never a partial card. The other two traits render only when THEY individually
+    clear the same floor on this same night."""
+    en_recuperacion = ((hoy_info["hoy"] is not None and hoy_info["hoy"]["kind"] == "night")
+                       or hoy_info["recuperacion"] is not None)
+    grupo = {"tras_turno_noche": True} if en_recuperacion else None
     try:
-        cmp = noche_rasgos.comparar(conn, person_id, ayer.isoformat(), grupo={"tras_turno_noche": True})
+        cmp = noche_rasgos.comparar(conn, person_id, today_local.isoformat(), grupo=grupo)
     except noche_rasgos.SinDatos:
         return None
-    ancla = cmp["rasgos"].get("hrv_last_night", {}).get("grupo")
-    if ancla is None or ancla.get("motivo") is not None:
+    rasgos = cmp["rasgos"]
+    ancla = rasgos.get("hrv_last_night")
+    ancla = ancla.get("grupo") if ancla and en_recuperacion else ancla
+    if not ancla or ancla.get("motivo") is not None or "percentil" not in ancla:
         return None
     filas = []
     for nombre in _NOCHES_RASGOS:
-        rasgo = cmp["rasgos"].get(nombre)
-        grupo = rasgo.get("grupo") if rasgo else None
-        if grupo is None or grupo.get("motivo") is not None:
+        rasgo = rasgos.get(nombre)
+        entrada = rasgo.get("grupo") if rasgo and en_recuperacion else rasgo
+        if not entrada or entrada.get("motivo") is not None or "percentil" not in entrada:
             continue
         d = defs.get(nombre, {})
         unidad = comun._unit(t, d)
-        valor = t.minutes(rasgo["valor"]) if comun._is_minutes(nombre) else t.num(rasgo["valor"], 1)
+        valor = (t.minutes(rasgo["valor"]) if comun._is_minutes(nombre)
+                 else t.num(rasgo["valor"], comun._decimales(nombre)))
         filas.append({
             "label": t("metric." + nombre),
             "valor": f"{valor} {unidad}" if unidad else valor,
-            "svg": _rango_svg(t, grupo["percentil"]),
-            "texto": _noches_texto_posicion(t, grupo["percentil"]),
+            "svg": _rango_svg(t, entrada["percentil"]),
+            "texto": _noches_texto_posicion(t, entrada["percentil"]),
         })
     if not filas:
         return None
-    n = ancla["n_grupo"]
-    return {"filas": filas, "count": t(_singular_key("shifts.noches.count", n), n=n)}
+    if en_recuperacion:
+        n = ancla["n_grupo"]
+        count = t(_singular_key("shifts.noches.count", n), n=n)
+    else:
+        n = ancla["n"]
+        count = t(_singular_key("shifts.noches.count_todas", n), n=n)
+    return {"filas": filas, "count": count}
 
 
 def _hogar_linea_ctx(t: T, conn, person_id: int, today_local: date) -> dict | None:
@@ -862,9 +879,12 @@ def shifts(request: Request, person_id: int = Depends(identity.current_person_id
     hero_no_vuelve_offset = _perfil_offset_palabra(t, patron_hrv["peor"]) if hero_no_vuelve else None
     cuerpo_ctx = _cuerpo_turnos_ctx(t, conn, person_id, today_local)
     hero_dias = resumen["dias_recuperacion"]
-    figura = _figura_estado_ctx(t, conn, person_id, today_local, resumen)
+    # BODY-REDISENO-2-TURNOS-M fix 3: ONE turno_de_hoy call, shared by the figure card and the
+    # nights-like-last-night block so both read the same recovery state.
+    hoy_info = turnos_costo.turno_de_hoy(conn, person_id, today_local)
+    figura = _figura_estado_ctx(t, conn, person_id, today_local, resumen, hoy_info)
     proximos = _proximos_ctx(t, conn, person_id, today_local)
-    noches_like = _noches_like_ctx(t, conn, person_id, today_local, defs)
+    noches_like = _noches_like_ctx(t, conn, person_id, today_local, defs, hoy_info)
     hogar_linea = _hogar_linea_ctx(t, conn, person_id, today_local)
     costo_ctx = {"hero_dias": hero_dias, "motivo": resumen["motivo"],
                  "hero_no_vuelve": hero_no_vuelve, "hero_no_vuelve_offset": hero_no_vuelve_offset,

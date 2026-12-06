@@ -17,11 +17,26 @@ from fastapi.testclient import TestClient
 from tests._db import open_conn
 
 from body import config, db, household, noche_rasgos, patron_turnos, turnos_costo, web
+from body import i18n
 from body.i18n import T
 from body.rutas import comun, turnos
 
 CONST = {"sleep_minutes": 420.0, "resting_hr": 55.0, "hrv_last_night": 60.0, "stress_avg": 25.0,
          "body_battery_wake": 75.0}
+
+_NEW_KEYS_M = ("shifts.figura.estable", "shifts.figura.estable_one",
+               "shifts.noches.count_todas", "shifts.noches.count_todas_one")
+
+
+class NewKeysExistInBothLanguagesTest(unittest.TestCase):
+    """BODY-REDISENO-2-TURNOS-M: the four strings this merge slice adds (the reworded `estable`
+    sentence, the new `count_todas` count) exist in both es.json and en.json."""
+
+    def test_every_new_key_is_present_in_es_and_en(self):
+        for key in _NEW_KEYS_M:
+            with self.subTest(key=key):
+                self.assertIn(key, i18n._table("es"))
+                self.assertIn(key, i18n._table("en"))
 
 
 def _insert_shift(conn, person_id: int, day: str, kind: str = "night") -> None:
@@ -88,7 +103,8 @@ class FiguraEstadoTest(unittest.TestCase):
         _insert_shift(conn, 1, today.isoformat(), kind="night")
         conn.commit()
         resumen = turnos_costo.resumen(conn, 1, hoy=today)
-        ctx = turnos._figura_estado_ctx(T("es"), conn, 1, today, resumen)
+        hoy_info = turnos_costo.turno_de_hoy(conn, 1, today)
+        ctx = turnos._figura_estado_ctx(T("es"), conn, 1, today, resumen, hoy_info)
         self.assertEqual(ctx["estado"], "en_turno")
 
     def test_inside_the_recovery_window_reads_recuperando(self):
@@ -110,18 +126,75 @@ class FiguraEstadoTest(unittest.TestCase):
             _insert_shift(conn, 1, (start + timedelta(i)).isoformat())
         conn.commit()
         resumen = turnos_costo.resumen(conn, 1, hoy=today)
-        ctx = turnos._figura_estado_ctx(T("es"), conn, 1, today, resumen)
+        hoy_info = turnos_costo.turno_de_hoy(conn, 1, today)
+        ctx = turnos._figura_estado_ctx(T("es"), conn, 1, today, resumen, hoy_info)
         self.assertEqual(ctx["estado"], "recuperando")
         self.assertIn("chip", ctx)
         self.assertEqual(ctx["chip"], T("es")("shifts.figura.chip.recuperando"))
+
+    def test_recuperando_carries_both_the_hrv_pct_line_and_the_sentence(self):
+        """BODY-REDISENO-2-TURNOS-M fix 1: only `recuperando` carries `hrv_pct` -- this is the one
+        state where today's own HRV-vs-usual percent and the "still recovering" sentence are both
+        about the SAME live state, so the two lines never contradict each other."""
+        conn = self._conn("fig_recuperando_hrvpct.db")
+        today = date(2026, 6, 10)
+        _fill_range(conn, 1, today - timedelta(140), today - timedelta(1), CONST)
+        for back in (100, 70, 40):
+            start = today - timedelta(back)
+            for i in range(3):
+                _insert_shift(conn, 1, (start + timedelta(i)).isoformat())
+            for i in range(1, 4):
+                day = start + timedelta(2 + i)
+                for m, v in CONST.items():
+                    db.set_metric(conn, day.isoformat(), m, v, "garmin", 1)
+        start = today - timedelta(2)
+        for i in range(2):
+            _insert_shift(conn, 1, (start + timedelta(i)).isoformat())
+        db.set_metric(conn, today.isoformat(), "hrv_last_night", 50.0, "garmin", 1)
+        conn.commit()
+        resumen = turnos_costo.resumen(conn, 1, hoy=today)
+        hoy_info = turnos_costo.turno_de_hoy(conn, 1, today)
+        ctx = turnos._figura_estado_ctx(T("es"), conn, 1, today, resumen, hoy_info)
+        self.assertEqual(ctx["estado"], "recuperando")
+        self.assertIsNotNone(ctx["hrv_pct"])
 
     def test_no_turnos_at_all_reads_sin_datos(self):
         conn = self._conn("fig_sin_datos.db")
         today = date(2026, 6, 10)
         resumen = turnos_costo.resumen(conn, 1, hoy=today)
-        ctx = turnos._figura_estado_ctx(T("es"), conn, 1, today, resumen)
+        hoy_info = turnos_costo.turno_de_hoy(conn, 1, today)
+        ctx = turnos._figura_estado_ctx(T("es"), conn, 1, today, resumen, hoy_info)
         self.assertEqual(ctx["estado"], "sin_datos")
         self.assertIsNone(ctx["hrv_pct"])
+
+    def test_estable_carries_no_hrv_pct_and_the_new_stable_sentence(self):
+        """BODY-REDISENO-2-TURNOS-M fix 1: `estable` never shows today's own HRV percent (that
+        line is `recuperando`-only), and its sentence claims nothing about today -- es and en."""
+        conn = self._conn("fig_estable.db")
+        today = date(2026, 6, 10)
+        _fill_range(conn, 1, today - timedelta(140), today - timedelta(1), CONST)
+        for back in (100, 70):
+            start = today - timedelta(back)
+            for i in range(3):
+                _insert_shift(conn, 1, (start + timedelta(i)).isoformat())
+            for i in range(1, 4):
+                day = start + timedelta(2 + i)
+                for m, v in CONST.items():
+                    db.set_metric(conn, day.isoformat(), m, v, "garmin", 1)
+        conn.commit()
+        resumen = turnos_costo.resumen(conn, 1, hoy=today)
+        hoy_info = turnos_costo.turno_de_hoy(conn, 1, today)
+        self.assertIsNotNone(resumen["dias_recuperacion"])
+        for lang in ("es", "en"):
+            t = T(lang)
+            ctx = turnos._figura_estado_ctx(t, conn, 1, today, resumen, hoy_info)
+            self.assertEqual(ctx["estado"], "estable")
+            self.assertIsNone(ctx["hrv_pct"])
+            dias = resumen["dias_recuperacion"]
+            key = "shifts.figura.estable_one" if dias == 1 else "shifts.figura.estable"
+            esperado = t(key, dias=dias)
+            self.assertEqual(ctx["frase"], esperado)
+            self.assertNotIn("%", ctx["frase"])
 
     def test_no_approx_tile_anywhere_on_the_rendered_page(self):
         """The isolated '<span class="approx big">' tile ruling 2 retires never reappears, in
@@ -145,6 +218,63 @@ class FiguraEstadoTest(unittest.TestCase):
         with mock.patch.object(comun, "_today_local", return_value=today):
             page = client.get("/shifts").text
         self.assertNotIn('class="approx big"', page)
+
+    def test_the_rendered_page_shows_hrv_pct_only_while_recovering_es_and_en(self):
+        """BODY-REDISENO-2-TURNOS-M fix 1, on the real page: `estable` carries the new stable
+        sentence and no `shifts.figura.hrv_pct` line; `recuperando` carries both -- es and en."""
+        orig_db_path = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", orig_db_path))
+        self.addCleanup(web.app.dependency_overrides.clear)
+        today = date(2026, 6, 10)
+
+        def _seed_estable(conn):
+            _fill_range(conn, 1, today - timedelta(140), today - timedelta(1), CONST)
+            for back in (100, 70):
+                start = today - timedelta(back)
+                for i in range(3):
+                    _insert_shift(conn, 1, (start + timedelta(i)).isoformat())
+                for i in range(1, 4):
+                    day = start + timedelta(2 + i)
+                    for m, v in CONST.items():
+                        db.set_metric(conn, day.isoformat(), m, v, "garmin", 1)
+
+        def _seed_recuperando(conn):
+            _fill_range(conn, 1, today - timedelta(140), today - timedelta(1), CONST)
+            for back in (100, 70, 40):
+                start = today - timedelta(back)
+                for i in range(3):
+                    _insert_shift(conn, 1, (start + timedelta(i)).isoformat())
+                for i in range(1, 4):
+                    day = start + timedelta(2 + i)
+                    for m, v in CONST.items():
+                        db.set_metric(conn, day.isoformat(), m, v, "garmin", 1)
+            start = today - timedelta(2)
+            for i in range(2):
+                _insert_shift(conn, 1, (start + timedelta(i)).isoformat())
+            db.set_metric(conn, today.isoformat(), "hrv_last_night", 50.0, "garmin", 1)
+
+        for lang in ("es", "en"):
+            for estado, seed in (("estable", _seed_estable), ("recuperando", _seed_recuperando)):
+                with self.subTest(lang=lang, estado=estado):
+                    config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / f"fig_page_{lang}_{estado}.db"
+                    conn = db.connect()
+                    db.init(conn)
+                    db.set_trabaja_turnos(conn, True, 1)
+                    db.set_language(conn, lang, 1)
+                    seed(conn)
+                    conn.commit()
+                    client = TestClient(web.app, follow_redirects=False)
+                    with mock.patch.object(comun, "_today_local", return_value=today):
+                        page = client.get("/shifts").text
+                    conn.close()
+                    t = T(lang)
+                    hrv_pct_fragment = i18n._table(lang)["shifts.figura.hrv_pct"].split("{pct}")[0]
+                    if estado == "estable":
+                        self.assertNotIn(hrv_pct_fragment, page)
+                        self.assertIn(t("shifts.figura.chip.estable"), page)
+                    else:
+                        self.assertIn(hrv_pct_fragment, page)
+                        self.assertIn(t("shifts.figura.chip.recuperando"), page)
 
 
 class CostoProximosTest(unittest.TestCase):
@@ -215,8 +345,10 @@ class CostoProximosTest(unittest.TestCase):
 
 
 class NochesLikeLastNightTest(unittest.TestCase):
-    """Ruling 5: last night (ayer) ranked against the person's own earlier nights after a night
-    block -- absent below noche_rasgos' own MIN_NOCHES_GRUPO floor, present with enough history."""
+    """BODY-REDISENO-2-TURNOS-M fix 2: the wake-day night (`today_local`, never `ayer`) ranked
+    against the SAME recovery state the figure card reads -- the after-night-block group while
+    that window is open, the person's own recent nights at large otherwise. Absent below the
+    chosen ranking's own floor, present with enough history."""
 
     def _conn(self, name: str):
         conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / name)
@@ -227,29 +359,111 @@ class NochesLikeLastNightTest(unittest.TestCase):
         conn = self._conn("noches_vacio.db")
         today = date(2026, 6, 10)
         defs = comun._defs(conn)
-        self.assertIsNone(turnos._noches_like_ctx(T("es"), conn, 1, today, defs))
+        hoy_info = turnos_costo.turno_de_hoy(conn, 1, today)
+        self.assertIsNone(turnos._noches_like_ctx(T("es"), conn, 1, today, defs, hoy_info))
 
-    def test_present_with_enough_comparable_nights(self):
-        conn = self._conn("noches_presente.db")
+    def test_reads_the_wake_day_night_not_yesterday(self):
+        """Seeds a very different hrv_last_night on today vs. yesterday and asserts the block
+        reflects TODAY's own value -- the exact bug this fix corrects (the old code read `ayer`,
+        the night before the one `noche_rasgos.comparar`'s own `fecha` contract calls last night)."""
+        conn = self._conn("noches_dia_vigilia.db")
         today = date(2026, 6, 10)
         ayer = today - timedelta(1)
-        # Six 2-night blocks (12 nights, each "tras_turno_noche"), the most recent ending at
-        # `ayer` -- comfortably past noche_rasgos.MIN_NOCHES_GRUPO (5).
-        for back in (2, 20, 40, 60, 80, 100):
-            fin = ayer - timedelta(back - 2) if back > 2 else ayer
-            inicio = fin - timedelta(1)
+        for back in range(3, 40):
+            d = today - timedelta(back)
+            db.set_metric(conn, d.isoformat(), "hrv_last_night", 60.0, "garmin", 1)
+        # Yesterday (the OLD, wrong choice of night) reads as the single HIGHEST night in range.
+        db.set_metric(conn, ayer.isoformat(), "hrv_last_night", 95.0, "garmin", 1)
+        # Today (the wake day -- this fix's own choice) reads as the single LOWEST night.
+        db.set_metric(conn, today.isoformat(), "hrv_last_night", 10.0, "garmin", 1)
+        conn.commit()
+        defs = comun._defs(conn)
+        hoy_info = turnos_costo.turno_de_hoy(conn, 1, today)
+        self.assertIsNone(hoy_info["hoy"])
+        self.assertIsNone(hoy_info["recuperacion"])
+        ctx = turnos._noches_like_ctx(T("es"), conn, 1, today, defs, hoy_info)
+        self.assertIsNotNone(ctx)
+        fila = next(f for f in ctx["filas"] if f["label"] == T("es")("metric.hrv_last_night"))
+        self.assertEqual(fila["texto"], T("es")("shifts.noches.texto.bajo"))
+
+    def test_outside_recovery_uses_count_todas_and_ranks_against_recent_nights(self):
+        """No night shift today and no open recovery window -> the ranking is `comparar`'s own
+        non-group entry (every recent night with the trait), never a second ranking, and the count
+        line uses `shifts.noches.count_todas`."""
+        conn = self._conn("noches_sin_grupo.db")
+        today = date(2026, 6, 10)
+        for back in range(3, 40):
+            d = today - timedelta(back)
+            db.set_metric(conn, d.isoformat(), "hrv_last_night", 60.0, "garmin", 1)
+            db.set_metric(conn, d.isoformat(), "sleep_hr_avg", 62.0, "garmin", 1)
+            db.set_metric(conn, d.isoformat(), "sleep_score", 70.0, "garmin", 1)
+        db.set_metric(conn, today.isoformat(), "hrv_last_night", 58.0, "garmin", 1)
+        db.set_metric(conn, today.isoformat(), "sleep_hr_avg", 60.0, "garmin", 1)
+        db.set_metric(conn, today.isoformat(), "sleep_score", 68.0, "garmin", 1)
+        conn.commit()
+        defs = comun._defs(conn)
+        hoy_info = turnos_costo.turno_de_hoy(conn, 1, today)
+        self.assertIsNone(hoy_info["hoy"])
+        self.assertIsNone(hoy_info["recuperacion"])
+        ctx = turnos._noches_like_ctx(T("es"), conn, 1, today, defs, hoy_info)
+        self.assertIsNotNone(ctx)
+        cmp = noche_rasgos.comparar(conn, 1, today.isoformat())
+        n = cmp["rasgos"]["hrv_last_night"]["n"]
+        self.assertEqual(ctx["count"], T("es")(turnos._singular_key("shifts.noches.count_todas", n), n=n))
+
+    def test_inside_recovery_uses_the_after_night_block_group(self):
+        """A night shift today -> `hoy_info["hoy"]["kind"] == "night"` -> the SAME recovery state
+        the figure card reads, so the ranking is the grouped `tras_turno_noche` comparison, and the
+        count line uses `shifts.noches.count`, never `count_todas`."""
+        conn = self._conn("noches_grupo.db")
+        today = date(2026, 6, 10)
+        for back in (30, 60, 90, 120, 150, 180):
+            inicio = today - timedelta(back)
             for i in range(2):
                 d = inicio + timedelta(i)
                 _insert_shift(conn, 1, d.isoformat())
                 db.set_metric(conn, d.isoformat(), "hrv_last_night", 55.0, "garmin", 1)
                 db.set_metric(conn, d.isoformat(), "sleep_hr_avg", 62.0, "garmin", 1)
                 db.set_metric(conn, d.isoformat(), "sleep_score", 70.0, "garmin", 1)
+        _insert_shift(conn, 1, today.isoformat(), kind="night")
+        db.set_metric(conn, today.isoformat(), "hrv_last_night", 58.0, "garmin", 1)
+        db.set_metric(conn, today.isoformat(), "sleep_hr_avg", 60.0, "garmin", 1)
+        db.set_metric(conn, today.isoformat(), "sleep_score", 68.0, "garmin", 1)
         conn.commit()
         defs = comun._defs(conn)
-        ctx = turnos._noches_like_ctx(T("es"), conn, 1, today, defs)
+        hoy_info = turnos_costo.turno_de_hoy(conn, 1, today)
+        self.assertEqual(hoy_info["hoy"]["kind"], "night")
+        ctx = turnos._noches_like_ctx(T("es"), conn, 1, today, defs, hoy_info)
         self.assertIsNotNone(ctx)
         self.assertTrue(ctx["filas"])
-        self.assertIn("count", ctx)
+        cmp = noche_rasgos.comparar(conn, 1, today.isoformat(), grupo={"tras_turno_noche": True})
+        n_grupo = cmp["rasgos"]["hrv_last_night"]["grupo"]["n_grupo"]
+        self.assertEqual(ctx["count"],
+                         T("es")(turnos._singular_key("shifts.noches.count", n_grupo), n=n_grupo))
+
+    def test_whole_number_metric_renders_with_no_decimal_point(self):
+        """BODY-REDISENO-2-TURNOS-M fix 3: a non-minutes value prints at its OWN metric's
+        precision (`comun._decimales`) -- hrv_last_night/sleep_hr_avg/sleep_score all default to 0
+        decimals (none is in `db.DECIMALES_MEDIDA`), never a hardcoded one decimal place."""
+        conn = self._conn("noches_precision.db")
+        today = date(2026, 6, 10)
+        for back in range(3, 40):
+            d = today - timedelta(back)
+            db.set_metric(conn, d.isoformat(), "hrv_last_night", 60.0, "garmin", 1)
+            db.set_metric(conn, d.isoformat(), "sleep_hr_avg", 62.0, "garmin", 1)
+            db.set_metric(conn, d.isoformat(), "sleep_score", 70.0, "garmin", 1)
+        db.set_metric(conn, today.isoformat(), "hrv_last_night", 64.0, "garmin", 1)
+        db.set_metric(conn, today.isoformat(), "sleep_hr_avg", 53.0, "garmin", 1)
+        db.set_metric(conn, today.isoformat(), "sleep_score", 89.0, "garmin", 1)
+        conn.commit()
+        defs = comun._defs(conn)
+        hoy_info = turnos_costo.turno_de_hoy(conn, 1, today)
+        ctx = turnos._noches_like_ctx(T("es"), conn, 1, today, defs, hoy_info)
+        self.assertIsNotNone(ctx)
+        self.assertEqual(comun._decimales("hrv_last_night"), 0)
+        for fila in ctx["filas"]:
+            self.assertNotIn(",", fila["valor"])
+            self.assertNotIn(".", fila["valor"])
 
 
 class HogarLineaTest(unittest.TestCase):
