@@ -4,6 +4,7 @@ figure's own biggest-mover sentence (ruling 2), the measures grid (ruling 3), wh
 readiness down most often (ruling 4), and the blocks the mock drops (ruling 5/shared ruling G).
 Invented demo data only, no real health figures.
 """
+import json
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -96,9 +97,15 @@ class RangoBandaTest(unittest.TestCase):
 # pure -- fake profiles/windows built directly, no database at all.
 
 
-def _perfil(all_mean, low, high, last30, months=None):
-    return profile.MetricProfile(key="k", months=months or [], all_mean=all_mean, low=low, high=high,
-                                 last30=last30, prev30=None, weekday=[None] * 7, days=30, first_day="2026-01-01")
+LAST = "2026-02-01"  # the shared "latest day with any data" _biggest_mover's no-window case reads
+
+
+def _perfil(all_mean, low, high, last30, prev30=50, months=None, days=30):
+    # "2025-12" sits well before every antes_de_mes these tests pick (LAST - 29 days, or any
+    # window `start` in 2026) -- the default BEFORE history _antes_dias's own MIN_DAYS gate reads.
+    return profile.MetricProfile(key="k", months=months if months is not None else [("2025-12", prev30, 20)],
+                                 all_mean=all_mean, low=low, high=high, last30=last30, prev30=prev30,
+                                 weekday=[None] * 7, days=days, first_day="2025-12-01")
 
 
 _DEFS = {
@@ -110,45 +117,83 @@ _DEFS = {
 
 
 class BiggestMoverPureTest(unittest.TestCase):
+    """v2: the mean reference is `prev30` (no window) or `w.prev_mean` (a window) -- never
+    `all_mean`, which the period itself feeds (BODY-REDISENO-2-TENDENCIAS-PULIDO-1-M)."""
+
     def test_above_threshold_is_picked_as_better(self):
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=65)}  # spread 10, 1.5x away, higher is better
-        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None)
+        # spread 10 (45-55), last30 65 vs prev30 50 -- 1.5x away, higher is better.
+        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=65, prev30=50)}
+        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST)
         self.assertEqual(mover["key"], "a")
         self.assertTrue(mover["mejor"])
 
     def test_above_threshold_is_picked_as_worse_for_a_lower_is_better_metric(self):
-        profiles = {"b": _perfil(all_mean=50, low=45, high=55, last30=65)}  # higher figure, but lower is better
-        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["b"], None)
+        profiles = {"b": _perfil(all_mean=50, low=45, high=55, last30=65, prev30=50)}  # higher, but lower is better
+        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["b"], None, LAST)
         self.assertEqual(mover["key"], "b")
         self.assertFalse(mover["mejor"])
 
     def test_below_the_minimum_spread_is_no_mover_at_all(self):
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=52)}  # 0.2x the spread
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None))
+        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=52, prev30=50)}  # 0.2x the spread
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST))
+
+    def test_unchanged_series_stays_silent(self):
+        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=50, prev30=50)}  # no real change at all
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST))
 
     def test_neutral_direction_metric_is_never_a_mover(self):
-        profiles = {"n": _perfil(all_mean=50, low=45, high=55, last30=70)}
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["n"], None))
+        profiles = {"n": _perfil(all_mean=50, low=45, high=55, last30=70, prev30=50)}
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["n"], None, LAST))
 
     def test_sparse_self_measured_metric_is_excluded(self):
         profiles = {"s": profile.MetricProfile(key="s", months=[], all_mean=50, low=45, high=55, last30=70,
-                                               prev30=None, weekday=[None] * 7, days=2, first_day="2026-01-01")}
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["s"], None))
+                                               prev30=50, weekday=[None] * 7, days=2, first_day="2026-01-01")}
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["s"], None, LAST))
+
+    def test_fewer_than_min_days_before_the_period_is_skipped(self):
+        # baselines.MIN_DAYS is 7 -- 5 days of BEFORE history is not enough, however big the move.
+        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=90, prev30=50,
+                                 months=[("2025-12", 50, 5)])}
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST))
+        # The same figures clear the gate once BEFORE has enough days.
+        profiles["a"] = _perfil(all_mean=50, low=45, high=55, last30=90, prev30=50,
+                                months=[("2025-12", 50, 7)])
+        self.assertIsNotNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST))
+
+    def test_a_period_shift_v1_would_miss_is_named_by_v2(self):
+        # all_mean (diluted by the period, v1's own reference) sits close to last30, so v1's own
+        # ratio (0.4) never even reaches v1's own old 1.0 floor -- a real 10-point shift against
+        # the undiluted prev30 (v2's reference) reads 1.0, comfortably above MOVER_MIN_SPREAD.
+        profiles = {"a": _perfil(all_mean=54, low=45, high=55, last30=50, prev30=60)}
+        v1_ratio = abs(50 - 54) / (55 - 45)
+        self.assertLess(v1_ratio, 1.0)
+        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST)
+        self.assertEqual(mover["key"], "a")
 
     def test_the_largest_distance_among_candidates_wins(self):
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=65),   # 1.5x
-                    "b": _perfil(all_mean=50, low=45, high=55, last30=90)}  # 4.0x
-        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["a", "b"], None)
+        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=65, prev30=50),   # 1.5x
+                    "b": _perfil(all_mean=50, low=45, high=55, last30=90, prev30=50)}  # 4.0x
+        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["a", "b"], None, LAST)
         self.assertEqual(mover["key"], "b")
 
     def test_a_window_mean_is_used_when_start_is_given(self):
-        w = profile.Window(start=date(2026, 9, 1), end=date(2026, 9, 7), values={}, mean=65, prev_mean=None)
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=50)}  # last30 alone would show no mover
-        mover = tendencias._biggest_mover(_DEFS, profiles, {"a": w}, ["a"], date(2026, 9, 1))
+        # last30 alone (50 vs prev30 50) would show no mover -- the picked window's own mean (65)
+        # against the window right before it (prev_mean 50) is what names it instead.
+        w = profile.Window(start=date(2026, 9, 1), end=date(2026, 9, 7), values={}, mean=65, prev_mean=50)
+        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=50, prev30=50)}
+        mover = tendencias._biggest_mover(_DEFS, profiles, {"a": w}, ["a"], date(2026, 9, 1), LAST)
         self.assertEqual(mover["key"], "a")
 
+    def test_a_window_with_no_prior_window_mean_is_skipped(self):
+        w = profile.Window(start=date(2026, 9, 1), end=date(2026, 9, 7), values={}, mean=65, prev_mean=None)
+        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=50, prev30=50)}
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {"a": w}, ["a"], date(2026, 9, 1), LAST))
+
     def test_no_profile_at_all_is_skipped(self):
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, {}, {}, ["a"], None))
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, {}, {}, ["a"], None, LAST))
+
+    def test_version_string_is_v2(self):
+        self.assertEqual(tendencias.MOVER_VERSION, "v2")
 
 
 # ------------------------------------------------------------------ ruling 2: the mover sentence,
@@ -486,6 +531,251 @@ class MedidasTituloTest(unittest.TestCase):
     def test_key_exists_in_both_languages(self):
         self.assertEqual(T("es")("trends.medidas_titulo"), "Frente a tu propio rango")
         self.assertEqual(T("en")("trends.medidas_titulo"), "Against your own range")
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
+# PULIDO-1 ruling 1: desktop three columns, one DOM order for both widths.
+
+
+def _ayuno_sesiones(conn, person_id: int, n: int, dias_atras_base: int, hora: str, avg_hr: float,
+                    hora_comida: str) -> None:
+    """A handful of strength sessions plus one meal each, HISTORIAL_MIN (3) or more per side --
+    tests/test_ayuno_entreno.py's own `_activity`/`_meal` helpers, reused rather than copied."""
+    from tests.test_ayuno_entreno import _activity, _meal
+    for i in range(n):
+        dia = (HOY - timedelta(dias_atras_base + i)).isoformat()
+        _activity(conn, person_id, f"pulido-ayuno-{dias_atras_base}-{i}", dia, f"{dia}T{hora}",
+                  type_="strength_training", avg_hr=avg_hr)
+        _meal(conn, person_id, dia, f"{dia}T{hora_comida}")
+
+
+class TendenciasColsDomOrderTest(unittest.TestCase):
+    """Ruling 1: figure, biggest mover, measures grid, what pulled readiness down, fasted vs fed --
+    one source order; the desktop columns (ruling 1's own CSS) place them by grid-column/grid-row,
+    never `order`, so this same order is what every width (and a screen reader) gets."""
+
+    DESDE_HISTORIA = HOY - timedelta(8 + 35)
+    DESDE_RANGO = HOY - timedelta(6)
+
+    def setUp(self):
+        self.conn = _conn(self)
+        _as(PERSON_A)
+        # Mover (MoverRenderedTest's own fixture): hrv_last_night spikes on the last 30 days.
+        _fill(self.conn, "resting_hr", HOY - timedelta(119), 120, 55)
+        _fill(self.conn, "hrv_last_night", HOY - timedelta(119), 90, 45)
+        _fill(self.conn, "hrv_last_night", HOY - timedelta(29), 30, 75)
+        # Pulldown (PulldownTest's own fixture, the resting_hr spike alone): a weakest part every
+        # day of the last 7 days.
+        d = self.DESDE_HISTORIA
+        fin = self.DESDE_RANGO - timedelta(1)
+        i = 0
+        while d <= fin:
+            db.set_metric(self.conn, d.isoformat(), "stress_avg", 24.0 if i % 2 else 26.0, "garmin", PERSON_A)
+            d += timedelta(1)
+            i += 1
+        d = self.DESDE_RANGO
+        for _ in range(7):
+            db.set_metric(self.conn, d.isoformat(), "resting_hr", 95.0, "garmin", PERSON_A)
+            d += timedelta(1)
+        db.set_trabaja_turnos(self.conn, False, PERSON_A)
+        # Ayuno: a strength pool split fasted (gap 17h, well past the 8h threshold) / fed (gap 1.5h).
+        _ayuno_sesiones(self.conn, PERSON_A, 4, 40, "06:00:00", 125.0, "13:00:00")
+        _ayuno_sesiones(self.conn, PERSON_A, 4, 50, "13:30:00", 115.0, "12:00:00")
+        self.conn.commit()
+        patcher = mock.patch.object(comun, "_today_local", return_value=HOY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = TestClient(web.app, follow_redirects=False)
+
+    def test_every_block_is_present(self):
+        page = self.client.get("/trends").text
+        for marker in ('class="read tendencias-mover"', 'class="tendencias-medidas"', 'id="pulldown"', 'id="ayuno"'):
+            self.assertIn(marker, page, marker)
+
+    def test_phone_order_is_figure_mover_medidas_pulldown_ayuno(self):
+        page = self.client.get("/trends").text
+        i_caja = page.index('class="tendencias-cols-caja"')
+        i_figura = page.index("cuerpo-card", i_caja)
+        i_mover = page.index('class="read tendencias-mover"', i_caja)
+        i_medidas = page.index('class="tendencias-medidas"', i_caja)
+        i_pulldown = page.index('id="pulldown"', i_caja)
+        i_ayuno = page.index('id="ayuno"', i_caja)
+        self.assertLess(i_figura, i_mover)
+        self.assertLess(i_mover, i_medidas)
+        self.assertLess(i_medidas, i_pulldown)
+        self.assertLess(i_pulldown, i_ayuno)
+
+    def test_the_three_column_wrapper_closes_before_the_full_charts(self):
+        page = self.client.get("/trends").text
+        i_ayuno = page.index('id="ayuno"')
+        i_full = page.index('class="cols-tendencias"')
+        self.assertLess(i_ayuno, i_full)
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
+# PULIDO-1 ruling 1: the retired wrapper and the new container/grid CSS shape.
+
+
+class TendenciasColsCssTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.css = (Path(__file__).resolve().parent.parent / "body" / "static" / "body.css").read_text(
+            encoding="utf-8")
+
+    def test_old_figura_grid_rules_are_gone(self):
+        self.assertNotIn(".tendencias-figura-caja", self.css)
+        self.assertNotIn(".tendencias-figura-grid", self.css)
+
+    def test_the_container_is_on_the_parent_the_grid_on_its_child(self):
+        self.assertIn(".tendencias-cols-caja{container-type:inline-size}", self.css.replace(" ", ""))
+        caja_idx = self.css.index(".tendencias-cols-caja")
+        cols_rule_idx = self.css.index(".tendencias-cols{display:grid", caja_idx)
+        self.assertGreater(cols_rule_idx, caja_idx)
+
+    def test_880px_threshold_places_each_block_in_its_drawn_column(self):
+        caja_idx = self.css.index(".tendencias-cols-caja")
+        block = self.css[self.css.index("@container (min-width:880px)", caja_idx):]
+        block = block[:block.index("\n\n")]
+        self.assertIn(".tendencias-cols>.cuerpo-card{grid-column:2", block)
+        self.assertIn(".tendencias-cols>.tendencias-mover{grid-column:1", block)
+        self.assertIn(".tendencias-cols>#pulldown{grid-column:1", block)
+        self.assertIn(".tendencias-cols>.tendencias-medidas{grid-column:3", block)
+        self.assertIn(".tendencias-cols>#ayuno{grid-column:3", block)
+        self.assertNotIn("order:", block)
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
+# PULIDO-1 ruling 2: the fasted-vs-fed SVG and its three sentence branches, pure.
+
+
+class AyunoSvgTest(unittest.TestCase):
+    def test_role_img_aria_label_with_both_values_two_circles(self):
+        svg = tendencias._ayuno_svg(T("en"), 118.0, 112.0)
+        self.assertIn('role="img"', svg)
+        self.assertIn("fasted 118", svg)
+        self.assertIn("fed 112", svg)
+        self.assertEqual(svg.count("<circle"), 2)
+
+    def test_close_dots_push_the_second_label_one_line_lower(self):
+        # 118 vs 117: one point apart on a scale padded to at least 12 points wide -- close enough
+        # that both labels' own estimated widths (graficos_eje.label_px) would overlap centred on
+        # their own dots.
+        svg = tendencias._ayuno_svg(T("en"), 118.0, 117.0)
+        normal_y = f"{tendencias._AYUNO_SVG_LABEL_Y:.0f}"
+        lower_y = f"{tendencias._AYUNO_SVG_LABEL_Y + tendencias._AYUNO_SVG_LABEL_LINE_H:.0f}"
+        self.assertIn(f'y="{normal_y}" text-anchor="middle" class="tick">Fasted 118', svg)
+        self.assertIn(f'y="{lower_y}" text-anchor="middle" class="tick">Fed 117', svg)
+
+    def test_far_apart_dots_keep_both_labels_on_the_same_line(self):
+        svg = tendencias._ayuno_svg(T("en"), 118.0, 112.0)
+        normal_y = f"{tendencias._AYUNO_SVG_LABEL_Y:.0f}"
+        self.assertIn(f'y="{normal_y}" text-anchor="middle" class="tick">Fasted 118', svg)
+        self.assertIn(f'y="{normal_y}" text-anchor="middle" class="tick">Fed 112', svg)
+
+
+class AyunoFraseTest(unittest.TestCase):
+    """The three sentence branches (ruling 2), each with a seeded d, in both languages. d is
+    rounded in the function itself, so 118.0/112.0 (d=6) and 118.0/117.0 (d=1, under the |d|<2
+    floor) and 112.0/118.0 (d=-6) exercise all three without relying on real session data."""
+
+    def test_es_same(self):
+        frase = tendencias._ayuno_frase(T("es"), 118.0, 117.0, 5, 9)
+        self.assertEqual(frase, "Con y sin comer, tus sesiones van con un pulso parecido (5 en ayunas, 9 comiendo).")
+
+    def test_es_higher(self):
+        frase = tendencias._ayuno_frase(T("es"), 118.0, 112.0, 9, 14)
+        self.assertEqual(frase,
+                         "En ayunas tus sesiones van 6 lpm más arriba por el mismo trabajo (9 en ayunas, 14 comiendo).")
+
+    def test_es_lower(self):
+        frase = tendencias._ayuno_frase(T("es"), 112.0, 118.0, 9, 14)
+        self.assertEqual(frase, "En ayunas tus sesiones van 6 lpm más abajo (9 en ayunas, 14 comiendo).")
+
+    def test_en_same(self):
+        frase = tendencias._ayuno_frase(T("en"), 118.0, 117.0, 5, 9)
+        self.assertEqual(frase, "Fasted and fed sessions run about the same heart rate (5 fasted, 9 fed).")
+
+    def test_en_higher(self):
+        frase = tendencias._ayuno_frase(T("en"), 118.0, 112.0, 9, 14)
+        self.assertEqual(frase, "Fasted sessions run 6 bpm higher for the same work (9 fasted, 14 fed).")
+
+    def test_en_lower(self):
+        frase = tendencias._ayuno_frase(T("en"), 112.0, 118.0, 9, 14)
+        self.assertEqual(frase, "Fasted sessions run 6 bpm lower (9 fasted, 14 fed).")
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
+# PULIDO-1 ruling 2: the old per-type table is gone.
+
+
+class AyunoOldTableGoneTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = _conn(self)
+        _as(PERSON_A)
+        _fill(self.conn, "resting_hr", HOY - timedelta(29), 30, 55)
+        _ayuno_sesiones(self.conn, PERSON_A, 4, 40, "06:00:00", 125.0, "13:00:00")
+        _ayuno_sesiones(self.conn, PERSON_A, 4, 50, "13:30:00", 115.0, "12:00:00")
+        self.conn.commit()
+        patcher = mock.patch.object(comun, "_today_local", return_value=HOY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = TestClient(web.app, follow_redirects=False)
+
+    def test_max_hr_and_calories_rows_are_gone_from_the_rendered_block(self):
+        page = self.client.get("/trends").text
+        block = page[page.index('id="ayuno"'):page.index('id="ayuno"') + 2000]
+        self.assertNotIn("entreno_sesion.max_hr", block)
+        self.assertNotIn("Max heart rate", block)
+        self.assertNotIn("Calories", block)
+        self.assertNotIn("kcal", block)
+
+    def test_old_names_are_gone_from_the_module(self):
+        for name in ("_ayuno_valor_txt", "_ayuno_tipo_txt", "_ayuno_tipo_ctx", "_AYUNO_FIGURA_LABEL_KEY"):
+            self.assertFalse(hasattr(tendencias, name), name)
+
+    def test_old_fila_keys_are_gone_from_i18n(self):
+        es = json.loads((Path(__file__).resolve().parent.parent / "body" / "i18n" / "es.json")
+                        .read_text(encoding="utf-8"))
+        for key in ("trends.ayuno.fila_en_ayunas", "trends.ayuno.fila_alimentado"):
+            self.assertNotIn(key, es)
+
+    def test_svg_and_sentence_render(self):
+        page = self.client.get("/trends").text
+        block = page[page.index('id="ayuno"'):page.index('id="ayuno"') + 2000]
+        self.assertIn('class="chart-svg ayuno-svg"', block)
+        self.assertIn('role="img"', block)
+        self.assertIn("lpm más arriba", block)
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
+# PULIDO-1 ruling 3: the demo shows the mover.
+
+
+class DemoMoverTest(unittest.TestCase):
+    """BODY-REDISENO-2-TENDENCIAS-PULIDO-1-M: the demo's own resting-HR shift (under 10 bpm, with
+    day-to-day noise, v2's own `prev30`/all-history-spread model) is the biggest mover v2 actually
+    names on both of the demo's own fixtures -- never just "a" mover, and never the flat,
+    unrealistic shift v1 needed."""
+
+    def _demo_page(self, dias: int) -> str:
+        from body import demo
+        conn = _conn(self)
+        _as(PERSON_A)
+        hoy = date(2026, 11, 15)
+        with mock.patch.object(demo, "date", type("F", (date,), {"today": classmethod(lambda cls: hoy)})):
+            demo._seed(conn, dias=dias, idioma="es", today=hoy)
+        with mock.patch.object(comun, "_today_local", return_value=hoy):
+            return TestClient(web.app, follow_redirects=False).get("/trends", params={"r": "30"}).text
+
+    def test_resting_hr_is_the_mover_on_the_90_day_fixture(self):
+        page = self._demo_page(90)
+        self.assertIn('id="mover-resting_hr"', page)
+        self.assertIn("mejor que tu habitual", page)
+
+    def test_resting_hr_is_the_mover_on_the_120_day_fixture(self):
+        page = self._demo_page(120)
+        self.assertIn('id="mover-resting_hr"', page)
+        self.assertIn("mejor que tu habitual", page)
 
 
 if __name__ == "__main__":

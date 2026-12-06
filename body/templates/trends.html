@@ -33,29 +33,55 @@
 </div>
 {% if month_title %}<p class="mt-0 mb-12"><a class="taplink" href="/trends">{{ t('trends.back_hist') }}</a></p>{% endif %}
 
-<div class="tendencias-figura-caja">
-  <div class="tendencias-figura-grid">
+<div class="tendencias-cols-caja">
+  <div class="tendencias-cols">
     {{ cuerpo_vista(t, cuerpo, 'hoy-figura hoy-figura-compacta') }}
     {% if mover %}<p class="read tendencias-mover" id="mover-{{ mover.key }}">{{ mover.frase }}</p>{% endif %}
+    {% if grid_cards %}
+    <section class="tendencias-medidas">
+      <div class="q">{{ t('trends.medidas_titulo') }}</div>
+      <div class="grid2 medidas-grid mb-10">
+      {% for g in grid_cards %}
+      <div class="card medida-mini{% if g.fuera %} fuera{% endif %}">
+        <div class="k mb-4">{{ g.nombre }}</div>
+        <div class="row items-end">
+          <div>{% if g.est and g.valor != '—' %}<span class="approx fig">≈</span>{% endif %}<span class="fig">{{ g.valor }}</span>{% if g.unidad %}<span class="u">{{ g.unidad }}</span>{% endif %}</div>
+        </div>
+        {% if g.delta %}<p class="delta {{ g.cls }} mt-2 mb-0">{{ g.delta }}</p>{% endif %}
+        {{ g.svg|safe }}
+        <a class="taplink mt-4" href="#{{ g.key }}">{{ t('trends.grid.ver_completo') }}</a>
+      </div>
+      {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+    {% if pulldown %}
+    <div class="card" id="pulldown">
+      <div class="q">{{ pulldown.titulo }}</div>
+      <div class="pulldown-barras mt-8">
+      {% for b in pulldown.barras %}
+        <div class="pulldown-fila">
+          <span class="k">{{ b.label }}</span>
+          <div class="pulldown-barra"><span class="pulldown-barra-rellena pct-{{ b.pct }}"></span></div>
+          <span class="k">{{ t('trends.pulldown.dias', n=b.n) }}</span>
+        </div>
+      {% endfor %}
+      </div>
+      <p class="read mt-8">{{ pulldown.frase }}</p>
+    </div>
+    {% endif %}
+    {% if ayuno %}
+    <div class="card" id="ayuno">
+      <div class="q">{{ ayuno.titulo }}</div>
+      {% if ayuno.caption %}<p class="note mb-4">{{ ayuno.caption }}</p>{% endif %}
+      {% if ayuno.svg %}{{ ayuno.svg|safe }}{% endif %}
+      {% if ayuno.frase %}<p class="read mt-8">{{ ayuno.frase }}</p>{% endif %}
+      {% if ayuno.ventana %}<p class="note mt-4 mb-0">{{ ayuno.ventana }}</p>{% endif %}
+      {% if ayuno.faltan %}<p class="note mt-4 mb-0">{{ ayuno.faltan }}</p>{% endif %}
+    </div>
+    {% endif %}
   </div>
 </div>
-
-{% if grid_cards %}
-<div class="q">{{ t('trends.medidas_titulo') }}</div>
-<div class="grid2 medidas-grid mb-10">
-{% for g in grid_cards %}
-<div class="card medida-mini{% if g.fuera %} fuera{% endif %}">
-  <div class="k mb-4">{{ g.nombre }}</div>
-  <div class="row items-end">
-    <div>{% if g.est and g.valor != '—' %}<span class="approx fig">≈</span>{% endif %}<span class="fig">{{ g.valor }}</span>{% if g.unidad %}<span class="u">{{ g.unidad }}</span>{% endif %}</div>
-  </div>
-  {% if g.delta %}<p class="delta {{ g.cls }} mt-2 mb-0">{{ g.delta }}</p>{% endif %}
-  {{ g.svg|safe }}
-  <a class="taplink mt-4" href="#{{ g.key }}">{{ t('trends.grid.ver_completo') }}</a>
-</div>
-{% endfor %}
-</div>
-{% endif %}
 
 {% macro render_card(c) %}
 <div class="card" id="{{ c.key }}">
@@ -112,40 +138,6 @@
     </select>
     <button type="submit" class="btn on w-100 mt-8">{{ t('ajustes.asistente.guardar') }}</button>
   </form>
-</div>
-{% endif %}
-
-{% if pulldown %}
-<div class="card" id="pulldown">
-  <div class="q">{{ pulldown.titulo }}</div>
-  <div class="pulldown-barras mt-8">
-  {% for b in pulldown.barras %}
-    <div class="pulldown-fila">
-      <span class="k">{{ b.label }}</span>
-      <div class="pulldown-barra"><span class="pulldown-barra-rellena pct-{{ b.pct }}"></span></div>
-      <span class="k">{{ t('trends.pulldown.dias', n=b.n) }}</span>
-    </div>
-  {% endfor %}
-  </div>
-  <p class="read mt-8">{{ pulldown.frase }}</p>
-</div>
-{% endif %}
-
-{% if ayuno %}
-<div class="card" id="ayuno">
-  <div class="q">{{ ayuno.titulo }}</div>
-  {% if ayuno.ventana %}<p class="note mt-4">{{ ayuno.ventana }}</p>{% endif %}
-  {% for grupo in ayuno.tipos %}
-  <div class="mt-8">
-    <div class="k">{{ grupo.tipo_txt }}</div>
-    <ul class="list">
-    {% for f in grupo.figuras %}
-      <li><span class="k">{{ f.label }}</span><br>{{ f.en_ayunas }}<br><span class="note">{{ f.alimentado }}</span></li>
-    {% endfor %}
-    </ul>
-  </div>
-  {% endfor %}
-  {% if ayuno.faltan %}<p class="note mt-8 mb-0">{{ ayuno.faltan }}</p>{% endif %}
 </div>
 {% endif %}
 

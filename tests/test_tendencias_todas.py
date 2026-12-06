@@ -317,13 +317,13 @@ class TrendsAyunoCardTest(unittest.TestCase):
         cursor = date(2026, 1, 2)
         for i in range(n_ayunas):
             day = cursor.isoformat()
-            _activity(self.conn, 1, f"ayunas-{i}", day, f"{day}T07:00:00", avg_hr=150 + i)
+            _activity(self.conn, 1, f"ayunas-{i}", day, f"{day}T07:00:00", type_="strength_training", avg_hr=150 + i)
             dia_ant = (cursor - timedelta(1)).isoformat()
             db.registrar_ingesta(self.conn, 1, dia_ant, "protein_g", 20.0, False, ts_local=f"{dia_ant}T22:00:00")
             cursor += timedelta(1)
         for i in range(n_alimentado):
             day = cursor.isoformat()
-            _activity(self.conn, 1, f"alim-{i}", day, f"{day}T07:00:00", avg_hr=130 + i)
+            _activity(self.conn, 1, f"alim-{i}", day, f"{day}T07:00:00", type_="strength_training", avg_hr=130 + i)
             db.registrar_ingesta(self.conn, 1, day, "protein_g", 20.0, False, ts_local=f"{day}T05:00:00")
             cursor += timedelta(1)
         self.conn.commit()
@@ -338,9 +338,13 @@ class TrendsAyunoCardTest(unittest.TestCase):
         t_es = T("es")
         self.assertIn('id="ayuno"', page)
         self.assertIn(t_es("trends.ayuno.titulo"), page)
-        bpm = t_es("unit.bpm")
-        self.assertIn(t_es("trends.ayuno.fila_en_ayunas", valor=f"{t_es.num(151)} {bpm}"), page)
-        self.assertIn(t_es("trends.ayuno.fila_alimentado", valor=f"{t_es.num(131)} {bpm}"), page)
+        self.assertIn(
+            t_es("trends.ayuno.mas_alto", d=t_es.num(20), n_ayuno=t_es.num(3), n_comido=t_es.num(3)), page
+        )
+        self.assertIn(
+            t_es("trends.ayuno.aria", ayunas=t_es.num(151), alimentado=t_es.num(131)), page
+        )
+        self.assertIn('class="chart-svg ayuno-svg"', page)
 
     def test_only_the_fast_window_when_no_type_qualifies_on_both_buckets(self):
         self._seed_pool(n_ayunas=3, n_alimentado=0)  # all three fasted exactly 9h -- median 9.0
