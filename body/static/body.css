@@ -775,4 +775,74 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .cal-dot.fam-fuerza{border-color:var(--body)}
 .cal-dot.fam-cardio{border-color:var(--info)}
 .leg-planeada{background:transparent;border:1.5px dashed var(--muted)}
+
+/* ---------- BODY-REDISENO-2-TENDENCIAS: the Trends screen's own painted hero, the figure's
+   desktop centring and its biggest-mover sentence, the measures grid, and the "what pulled
+   readiness down" bars. Shared ruling B: the hero renders only while body/static/escenas/
+   tendencias.webp exists (checked once at import); `main`'s own padding is 16px (phone/tablet,
+   body.css line 92) and 28px/40px from 1024px (line 108) -- the negative margins below cancel
+   exactly that, at exactly that same threshold, so the band runs edge to edge. ---------- */
+.hero-tendencias{position:relative;margin:-16px -16px 14px;height:190px;overflow:hidden}
+.hero-tendencias-img{width:100%;height:100%;object-fit:cover;display:block}
+.hero-tendencias-texto{position:absolute;inset:0;display:flex;flex-direction:column;
+  justify-content:center;gap:3px;padding:16px 20px;max-width:65%;
+  background:linear-gradient(to right,color-mix(in srgb,var(--card) 82%,transparent) 0%,
+    color-mix(in srgb,var(--card) 82%,transparent) 55%,transparent 100%)}
+.hero-tendencias-texto h1,.hero-tendencias-texto .sub{margin:0}
+@media (min-width:1024px){.hero-tendencias{margin:-28px -40px 20px;height:280px}}
+
+/* Ruling C: the SAME container-query technique BODY-HOY-AVATAR-CENTRO-1/2 give `.hoy-top-caja`
+   (a `container-type:inline-size` wrapper, a `@media` tablet fallback, a `@container` desktop
+   rule that a docked assistant's own narrower rail falls out of back onto the tablet rule) --
+   under Trends' own class names, since this block's only two children (the figure, the mover
+   sentence) are not Hoy's rail content. Phone (<768px) is plain stacked DOM order (ruling C). */
+.tendencias-figura-caja{container-type:inline-size}
+@media (min-width:768px){
+  .tendencias-figura-grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(220px,320px);
+    gap:16px;align-items:start}
+  .tendencias-figura-grid>.cuerpo-card{grid-column:1}
+  .tendencias-figura-grid>.tendencias-mover{grid-column:2}
+}
+@container (min-width:1024px){
+  .tendencias-figura-grid{grid-template-columns:minmax(220px,1fr) minmax(360px,560px) minmax(220px,1fr)}
+  .tendencias-figura-grid>.cuerpo-card{grid-column:2}
+  .tendencias-figura-grid>.tendencias-mover{grid-column:2}
+}
+.tendencias-mover{align-self:center}
+
+/* Ruling 3: the measures grid -- small cards on the existing `.grid2` two-column grid, each with
+   a bare sparkline SVG (same `.chart-svg` sizing as every other chart, never wrapped in
+   `profile.chart_figure` -- tests/test_pulido_2.py, outside this slice's own touches, expects
+   every figure.chart's points to carry a real day) and a taplink to its full card further down
+   the page. `.fuera` outlines a reading outside the person's own band -- the amber accent
+   `.aviso` already uses for something worth a second look. */
+.medida-mini .medida-mini-svg{margin-top:6px}
+.medida-mini.fuera{border-color:var(--amber)}
+
+/* Ruling 4: "what pulled your readiness down" -- one bar per part, width in 5% steps (never an
+   inline style= -- CSP, tests/test_ancho_completo.py's own NoInlineStyleOrScriptTest). */
+.pulldown-fila{display:grid;grid-template-columns:1fr 2fr auto;align-items:center;gap:8px;margin-bottom:6px}
+.pulldown-barra{background:var(--soft);border-radius:4px;height:8px;overflow:hidden}
+.pulldown-barra-rellena{display:block;height:100%;background:var(--body);border-radius:4px}
+.pulldown-barra-rellena.pct-0{width:0%}
+.pulldown-barra-rellena.pct-5{width:5%}
+.pulldown-barra-rellena.pct-10{width:10%}
+.pulldown-barra-rellena.pct-15{width:15%}
+.pulldown-barra-rellena.pct-20{width:20%}
+.pulldown-barra-rellena.pct-25{width:25%}
+.pulldown-barra-rellena.pct-30{width:30%}
+.pulldown-barra-rellena.pct-35{width:35%}
+.pulldown-barra-rellena.pct-40{width:40%}
+.pulldown-barra-rellena.pct-45{width:45%}
+.pulldown-barra-rellena.pct-50{width:50%}
+.pulldown-barra-rellena.pct-55{width:55%}
+.pulldown-barra-rellena.pct-60{width:60%}
+.pulldown-barra-rellena.pct-65{width:65%}
+.pulldown-barra-rellena.pct-70{width:70%}
+.pulldown-barra-rellena.pct-75{width:75%}
+.pulldown-barra-rellena.pct-80{width:80%}
+.pulldown-barra-rellena.pct-85{width:85%}
+.pulldown-barra-rellena.pct-90{width:90%}
+.pulldown-barra-rellena.pct-95{width:95%}
+.pulldown-barra-rellena.pct-100{width:100%}
 .cal-panel{margin-top:10px}
