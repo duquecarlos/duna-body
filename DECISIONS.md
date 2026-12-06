@@ -46053,3 +46053,127 @@ Merged `--no-ff` into `main` at `09bf8cbb7d0a18686096b8a8a4737de11fd6e63f`; merg
 `ea4ceab67e32462ac674a79328a21932d9f2d548` equals the merge branch's own tip tree, confirmed empty
 diff -- the gate above, measured on that same tree, needed no re-run. Branches
 `feat/body-rediseno-2-turnos` and `merge/body-rediseno-2-turnos` deleted.
+
+## BODY-GIRO-SISTEMAS-VENTANA-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 1, merged
+
+**Surface, measured on `main` `0dbec10`:** on /shifts (and Today/Trends, any screen the spin's
+corazon/pulmones/esqueleto/nervios layers show), the 7-day window read "No watch data for this
+period" while 30 and 90 days read normally for the same demo person's data -- `body/sistemas.py`
+`_parte_baseline` (~178) kept only the window's days NOT in `datos.marcados` (days the person
+marked: injury, illness) and returned `None` under `baselines.MIN_DAYS` (7) valid days, so on a
+7-day window even one missing/marked day blanked the reading, and `body/giro.py` `sin_datos_texto`
+(~363, called from `body/rutas/comun.py`) then printed the generic watch-blaming line regardless
+of whether the data was actually there.
+
+**Ruling 1, the floor:** a window's own floor is now `min(baselines.MIN_DAYS, ceil(fraccion_floor *
+dias))`, one new helper `sistemas._floor_ventana`, used by the module's only caller of
+`baselines.MIN_DAYS` (`_parte_baseline`) -- grepped; `_zona_minutos_ventana` and
+`_actividades_en_ventana`, the other two window readers in this module, never apply `MIN_DAYS` at
+all (neither treats a marked day as a gap), so they needed no change. `fraccion_floor = 0.7` is a
+new entry in `MODELO_SISTEMAS`, with the model's `VERSION` bumped `sistemas-v1` -> `sistemas-v2`.
+Measured: `_floor_ventana(7) == 5`, `_floor_ventana(30) == 7`, `_floor_ventana(90) == 7` (0.7 of 30
+or 90 already exceeds `baselines.MIN_DAYS`, so the smaller of the two is still 7 -- the 30/90-day
+windows are unchanged by construction, asserted directly and behaviourally in
+`tests/test_sistemas.py`'s new `FloorVentanaTest`).
+
+**Ruling 2, the honest reason:** `_parte_baseline`'s two callers (`_corazon`'s `resting_hr`,
+`_nervios`'s `sleep_minutes`/`hrv_last_night`/`stress_avg` -- the only BASELINE_KEYS members a
+system reads) now also compute a `"motivo"` field on their own result dict, through a new sibling
+helper `sistemas._motivo_marcados` (shares `_floor_ventana` and a new `_dias_metric_ventana` raw-
+day lookup with `_parte_baseline`, never a second copy of the filter): `"marcados"` when the window
+stored enough days of that metric to clear `_floor_ventana` but the person's own marked days
+excluded enough of them; `None` for a genuine gap in the watch data itself. `corazon`/`nervios`'s
+result dicts carry `"motivo"` at the top level (nervios: the first of its three inputs, in order,
+whose own motivo is `"marcados"`, since ruling 2 reads "at least one of the system's inputs").
+`esqueleto`/`pulmones` never touch `BASELINE_KEYS` at all (zone-minutes and VO2max never filter
+marked days), so they carry no `"motivo"` field -- unaffected by this slice, matching the surface's
+own observation that only the baseline-compared systems were the ones actually fixable here.
+`body/giro.py` `sin_datos_texto` gained an optional second parameter (`resultado: dict | None =
+None`): when `resultado.get("motivo") == "marcados"` it returns the new
+`sistemas.estado.sin_datos_marcados` line instead of the generic one; omitted, `None`, or any other
+motivo keeps the original line byte for byte. The ONE existing caller
+(`body/rutas/comun.py` `giro_ctx_base`, `giro.sin_datos_texto(t)` with no second argument) is
+unchanged, so comun.py, the templates and giro.js needed no edit for this slice to stay inside
+`touches` -- wiring the new key into the live per-system, per-window render is this slice's own
+open follow-up below, not done here.
+
+New i18n key, both languages (both literal `t(...)` calls, so `tests/test_i18n_paridad.py`'s own
+scan covers them with no change there):
+- en `sistemas.estado.sin_datos_marcados`: "Body leaves out the days you marked (injury, illness),
+  so this period has too few days to read."
+- es `sistemas.estado.sin_datos_marcados`: "Body deja fuera los días que marcaste (lesión,
+  enfermedad), así que quedan muy pocos días para leer en este periodo." (reworded from the ruling's
+  own draft, which used "tiene" -- `tests/test_registro_tu.py`'s third-person guard, outside this
+  slice's `touches`, flagged it as an usted-adjacent address to the reader; rewording inside
+  `es.json` cleared the guard with no edit to that test file -- recorded as a deviation below.)
+
+**Tests** (`tests/test_sistemas.py`): the pre-existing marked-day test is now the fix's own
+regression case (one marked day in 7, 6 valid, now reads a level -- renamed and re-asserted,
+non-flat baseline values so `base.sd > 0`); new cases: three marked days in seven (4 valid, under
+the new floor of 5) read `motivo == "marcados"`; `FloorVentanaTest` (30-day window at exactly 7
+valid reads, at 6 valid falls under with `motivo == "marcados"`, plus the three `_floor_ventana`
+values directly); `ModeloVersionTest` asserts `VERSION != "sistemas-v1"`. The two full-dict-equality
+no-data tests (`corazon`, `nervios`) updated to include the new `"motivo": None` key.
+`tests/test_giro.py`: new `SistemaTextoTest` case calls `sin_datos_texto` with no `resultado`, with
+`{"motivo": None}`, and with `{"motivo": "marcados"}`, in both languages, asserting the right line
+each time and that the two lines differ. `tests/test_giro.py`'s pre-existing
+`test_sin_datos_texto_and_linea_piel_have_text_in_both_languages` (single-argument call) ran green
+unmodified -- the new parameter is additive.
+
+**Gate**, on the merge tree (see tree identity below), runner `scripts/gate_paralelo.py`
+(unchanged, on `main` since `cb5d995`). Count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7196**. All nine groups, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 490 | 414.36s | green |
+| 2/9 | 728 | 203.03s | green |
+| 3/9 (holds `test_i18n_paridad`) | 815 | 223.96s | green |
+| 4/9 (holds `test_sistemas`, `test_garmin_host`) | 858 | 269.21s | green (first pass: 857 green,
+  1 red -- `test_registro_tu`'s new-string register guard, fixed per the deviation above with no
+  code behaviour change, re-run green) |
+| 5/9 | 749 | 246.85s | green |
+| 6/9 | 902 | 264.34s | green |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1020 | 236.68s | green |
+| 8/9 (holds `test_avatar3d`, `test_mudanza`) | 762 | 223.91s | green |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_guardia_parches`) | 872 | 206.45s | green |
+
+Sum of the nine groups' `corridas`: 490+728+815+858+749+902+1020+762+872 = **7196**, reconciled
+exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
+group over the 600s foreground cap. `tests/test_rendimiento.py` (part of group 9) ran green
+unmodified -- this slice adds no query, so no route's statement ceiling moved.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- the floor change (ruling 1) changes what some systems actually render
+on every screen the spin's corazon/nervios layers show (a 7-day window with one or two marked days
+now reads a real sentence instead of the generic gap line); the new i18n key (ruling 2) is added to
+the catalogue but is not yet reachable from any request (`body/rutas/comun.py`'s one caller of
+`sin_datos_texto` passes no `resultado`), so no rendered byte from ruling 2 changes in this diff --
+that wiring is the open follow-up below. No schema or migration change, no cross-repo contract or
+DTO change. This slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim) covers
+exactly this: "A versioned model threshold for the shortest window and an honest empty-state
+reason; read-only derivation over stored data, no schema, no route, no data step; the 30/90-day
+windows are unchanged by construction; reversible. You may merge." -- merge policy A's
+customer-bytes condition is covered by that approval, the other two conditions pass on this diff.
+
+**Deviation from the spec's own draft Spanish string:** recorded above (`tests/test_registro_tu.py`
+is outside `touches`; the string was reworded instead of touching that test).
+
+**Open follow-ups:** wire `sin_datos_marcados` into the live figure -- `body/rutas/comun.py`'s
+`construir_sistemas_texto`/`giro_ctx_base` would need to pass each system's own per-window
+`resultado` (or at least its `"motivo"`) through to `giro.sin_datos_texto`, and `body/static/
+giro.js`/`body/templates/_cuerpo_vista.html` would need a per-capa, per-window reason string
+instead of today's one fixed `cuerpo3d-sistemas-sin-datos-texto` blob -- all three files are
+outside this slice's `touches`, so the model/data capability is ready (sistemas.py's `"motivo"`
+field, giro.py's new parameter, both i18n lines) but not yet visible on screen for a window that
+still falls under the floor with marked days as the cause. Not started; needs its own slice.
+
+Merged `--no-ff` into `main` at `0a66e2660f3a31a404d2f7628a4c5adebe472cfa`; merge tree
+`18c4c2c3c94a97b4056e1a125253c84b194723aa` equals the merge branch's own tip tree
+(`feat/body-giro-sistemas-ventana-1`, commit `5a71e6e2d5fb0381e24e317c0d486eeb4ffbec12`), confirmed
+empty diff -- the gate above, measured on that same tree, needed no re-run. Branch
+`feat/body-giro-sistemas-ventana-1` deleted.
