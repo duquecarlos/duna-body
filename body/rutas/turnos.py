@@ -6,15 +6,23 @@ from __future__ import annotations
 import html
 import math
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import baselines, db, graficos_eje, identity, patron_turnos, readiness, shift_import, turno_fc, turnos_costo
+from .. import baselines, db, graficos_eje, household, identity, noche_rasgos, patron_turnos, profile, \
+    readiness, shift_import, turno_fc, turnos_costo
 from ..i18n import T
 from ..lector import Lector
 from . import comun
+
+# BODY-REDISENO-2-TURNOS, ruling B: the painted hero is being painted for Carlos and lands in a
+# later slice -- checked ONCE, at import, like the giro art's own per-file existence; the template
+# falls back to today's plain title row when it is not there yet. Never the mock's own stand-in
+# landscape (Hogar's), and never an isolated per-request filesystem check.
+_HERO_TURNOS = (Path(__file__).resolve().parent.parent / "static" / "escenas" / "turnos.webp").is_file()
 
 router = APIRouter()
 
@@ -421,8 +429,53 @@ def _perfil_svg(t: T, perfil: dict, caption: str, unit: str, *, color_cls: str =
             f'preserveAspectRatio="none" class="chart-svg">{"".join(out)}</svg>')
 
 
+def _perfil_points(t: T, perfil: dict, unit: str) -> list[dict]:
+    """BODY-REDISENO-2-TURNOS ruling 3: one chart_figure point per offset _perfil_svg actually
+    draws, at the SAME x fraction -- geometry mirrored from `_perfil_svg` rather than shared with
+    it (that function's own byte output must never change, PerfilSvgByteIdenticalAfterGraficosEje
+    MoveTest), so a future change to one must be checked against the other by hand."""
+    offsets = perfil["offsets"]
+    if len(offsets) < 2:
+        return []
+    width = _PERFIL_WIDTH
+    banda = perfil["banda"]
+    vals = [o["media"] for o in offsets]
+    rango_bajo = min(min(vals), banda["bajo"], 0.0)
+    rango_alto = max(max(vals), banda["alto"], 0.0)
+    n = perfil["noches_tipicas"]
+    labels = [_perfil_eje_label(t, o["offset"], n) for o in offsets]
+    tick_bajo, tick_alto = _perfil_ticks(rango_bajo, rango_alto)
+    texto_alto = _perfil_tick(t, tick_alto, unit if tick_alto != 0 else "")
+    texto_bajo = _perfil_tick(t, tick_bajo, unit if tick_alto == 0 and tick_bajo != 0 else "")
+    texto_cero = _perfil_tick(t, 0.0, unit if tick_alto == 0 and tick_bajo == 0 else "")
+    gutter = (_PERFIL_EDGE_PAD + max(graficos_eje.label_px(s) for s in (texto_alto, texto_cero, texto_bajo))
+              + _PERFIL_GUTTER_PAD)
+    plot_left = gutter + _PERFIL_EDGE_PAD
+    plot_right = width - _PERFIL_EDGE_PAD
+    step = (plot_right - plot_left) / (len(offsets) - 1)
+    slot = step - _PERFIL_LABEL_GAP
+    lineas = [graficos_eje.wrap_label(label, slot) for label in labels]
+
+    def _borde(lineas_label: list[str]) -> float:
+        ancho = max(graficos_eje.label_px(linea) for linea in lineas_label)
+        return max(ancho / 2, _PERFIL_POINT_R) + _PERFIL_EDGE_PAD
+
+    plot_right = width - _borde(lineas[-1])
+    plot_left = max(plot_left, _borde(lineas[0]))
+    step = (plot_right - plot_left) / (len(offsets) - 1)
+
+    def cx(i: int) -> float:
+        return plot_left + i * step
+
+    return [{"x": round(cx(i) / width, 4), "label": f"{labels[i]}: {_perfil_tick(t, o['media'], unit)}"}
+            for i, o in enumerate(offsets)]
+
+
 def _perfil_hrv_ctx(t: T, perfil: dict | None, defs: dict) -> dict | None:
-    """BODY-TURNOS-PERFIL-DIA-1 ruling 3: no chart, no empty frame, when there is no profile yet."""
+    """BODY-TURNOS-PERFIL-DIA-1 ruling 3: no chart, no empty frame, when there is no profile yet.
+    BODY-REDISENO-2-TURNOS ruling 3: the svg is now wrapped through `profile.chart_figure` with a
+    tap/drag point per offset (charts.js) -- the dict key stays "svg", the same convention
+    body/rutas/tendencias.py's own chart dicts already use for a chart_figure-wrapped value."""
     if perfil is None or perfil.get("motivo") is not None:
         return None
     caption = _perfil_caption(t, perfil)
@@ -431,7 +484,7 @@ def _perfil_hrv_ctx(t: T, perfil: dict | None, defs: dict) -> dict | None:
     if not svg:
         return None
     return {
-        "svg": svg,
+        "svg": profile.chart_figure(svg, _perfil_points(t, perfil, unit)),
         "caption": caption,
         "n_bloques": t("shifts.perfil.n_bloques", k=perfil["n_bloques"]),
     }
@@ -573,6 +626,189 @@ def _turnos_strip(conn, person_id: int, today_local: date, t: T) -> tuple[list[d
     return semanas, legend
 
 
+# ---------------------------------------------------------------------------------------------
+# BODY-REDISENO-2-TURNOS (ORCH-CARLOS-DELEGATES-TIER-1-1): the figure card's own state sentence,
+# the night-week cost card's one-sentence headline (the ≈N tile goes, ruling 2), the next-14-days
+# strip, "nights like last night" and the Hogar line -- the new blocks the REDISENO-2 mock adds to
+# /shifts. The hero/cost card's existing hero_q/cost_title/no_vuelve strings and the 5-metric cost
+# table stay exactly as they render today (tests/test_turnos_enlaces.py's CostRowLinksTest/
+# CostRowNoDataTest, tests/test_turnos_costo.py's HeroQuestionsTest/HeroNoVuelveTest -- guards to
+# keep): only the isolated big-digit tile is replaced, by one sentence that still carries "≈"
+# exactly once.
+# ---------------------------------------------------------------------------------------------
+
+_FIGURA_ESTADOS = ("en_turno", "recuperando", "estable", "no_vuelve", "sin_datos")
+
+
+def _figura_hrv_pct(t: T, conn, person_id: int, today_local: date, resumen: dict) -> str | None:
+    """BODY-REDISENO-2-TURNOS ruling 2: today's own stored hrv_last_night against the person's own
+    day-week reference mean (the SAME `referencia()` the hero's cost rows already read) -- one
+    bounded read (db.day_values, already a single-day lookup elsewhere in this module), None when
+    either side is missing (today not synced yet, or no reference at all)."""
+    ref = resumen["referencia"].get("hrv_last_night")
+    if ref is None or not ref["media"]:
+        return None
+    valor = db.day_values(conn, today_local.isoformat(), person_id).get("hrv_last_night")
+    if valor is None:
+        return None
+    return t("shifts.figura.hrv_pct", pct=t.num(round(100 * valor / ref["media"]), 0))
+
+
+def _figura_estado_ctx(t: T, conn, person_id: int, today_local: date, resumen: dict) -> dict:
+    """BODY-REDISENO-2-TURNOS ruling 2: the figure card's own state sentence -- a rewrite of the
+    hero's existing ≈N días/no_vuelve computation (turnos_costo.resumen), never a second model.
+    `turno_de_hoy`'s own `recuperacion` (BODY-HOY-TURNO-1) says whether TODAY itself sits inside a
+    block's own recovery window; the mock's "Still recovering -- about N more day(s)" phrasing is
+    that live state, read here rather than restated as a fixed sentence against the historical
+    median alone. A night shift today, no recovery window open, back inside the usual range by now
+    (or no block within the window at all), and the never-returned HRV pattern are the other four
+    honest states -- never a fifth guess."""
+    hoy_info = turnos_costo.turno_de_hoy(conn, person_id, today_local)
+    if hoy_info["hoy"] is not None and hoy_info["hoy"]["kind"] == "night":
+        estado, frase = "en_turno", t("shifts.figura.en_turno")
+    elif hoy_info["recuperacion"] is not None:
+        estado = "recuperando"
+        restantes = max(0, hoy_info["recuperacion"]["estimado"] - hoy_info["recuperacion"]["dia"])
+        frase = (t("shifts.figura.recuperando_hoy") if restantes == 0
+                 else t(_singular_key("shifts.figura.recuperando", restantes), n=restantes))
+    else:
+        patron_hrv = turnos_costo.frase_patron(resumen["perfil_hrv"], "hrv_last_night")
+        if patron_hrv is not None and patron_hrv["kind"] == "no_vuelve":
+            estado, frase = "no_vuelve", t("shifts.figura.no_vuelve")
+        elif resumen["dias_recuperacion"] is not None:
+            estado = "estable"
+            frase = t(_singular_key("shifts.figura.estable", resumen["dias_recuperacion"]),
+                      dias=resumen["dias_recuperacion"])
+        else:
+            estado = "sin_datos"
+            frase = t("shifts.reason." + resumen["motivo"]) if resumen["motivo"] else t("shifts.figura.sin_datos")
+    return {"estado": estado, "frase": frase, "chip": t("shifts.figura.chip." + estado),
+            "hrv_pct": _figura_hrv_pct(t, conn, person_id, today_local, resumen)}
+
+
+def _hero_cost_sentence(t: T, hero_dias: int) -> str:
+    """BODY-REDISENO-2-TURNOS ruling 2: the mock's "A night week costs you ≈N days" headline,
+    replacing the isolated ≈/big-digit tile the hero card used to carry -- one sentence, "≈"
+    exactly once (tests/test_turnos_costo.py's HeroQuestionsTest)."""
+    return t(_singular_key("shifts.cost.heading", hero_dias), dias=hero_dias)
+
+
+_PROXIMOS_DIAS = 14
+
+
+def _proximos_ctx(t: T, conn, person_id: int, today_local: date) -> dict | None:
+    """BODY-REDISENO-2-TURNOS ruling 4: the next 14 days, each with its own shift-kind letter and a
+    cost band read off `turnos_costo.costo_proximos` -- None (section absent) when that person has
+    neither a saved pattern nor any confirmed future shift to show a kind for at all."""
+    datos = turnos_costo.costo_proximos(conn, person_id, today_local, dias=_PROXIMOS_DIAS)
+    if datos.get("motivo") is not None:
+        return None
+    filas = []
+    for d in datos["dias"]:
+        dia = date.fromisoformat(d["dia"])
+        filas.append({
+            "dia": d["dia"], "fecha_corta": _dia_mes_semana(t, dia), "kind": d["kind"],
+            "letra": t("shift.kind.letra." + d["kind"]), "banda": d["banda"],
+            "aria": t("shifts.proximos.celda_aria", fecha=t.long_date(dia), turno=t("shift.kind." + d["kind"])),
+        })
+    heaviest = None
+    if datos["heaviest"] is not None:
+        d = date.fromisoformat(datos["heaviest"])
+        kind = next(f["kind"] for f in datos["dias"] if f["dia"] == datos["heaviest"])
+        heaviest = t("shifts.proximos.heaviest", fecha=_dia_mes_semana(t, d), turno=t("shift.kind.noun." + kind))
+    return {"filas": filas, "heaviest": heaviest}
+
+
+def _dia_mes_semana(t: T, d: date) -> str:
+    """"mié 10" style: abbreviated weekday, day, no month (BODY-REDISENO-2-TURNOS next-14-days
+    strip) -- the same abbreviation source `_strip_week_label` already reads, duplicated here
+    rather than imported since body/rutas/hoy.py's own `_short_weekday_date` is a different
+    module's private helper."""
+    return f"{t('date.days')[d.weekday()][:3]} {d.day}"
+
+
+_NOCHES_RASGOS = ("hrv_last_night", "sleep_hr_avg", "sleep_score")
+_NOCHES_ALTO = 65.0
+_NOCHES_BAJO = 35.0
+
+
+def _noches_texto_posicion(t: T, percentil: float) -> str:
+    if percentil >= _NOCHES_ALTO:
+        return t("shifts.noches.texto.alto")
+    if percentil <= _NOCHES_BAJO:
+        return t("shifts.noches.texto.bajo")
+    return t("shifts.noches.texto.medio")
+
+
+def _rango_svg(t: T, percentil: float, width: int = 280, height: int = 20) -> str:
+    """BODY-REDISENO-2-TURNOS ruling 5: a plain range bar -- the person's own usual band is ALWAYS
+    the track's middle half (25%-75%), by definition of a percentile rank, so no value-to-pixel
+    scaling is needed; the marker sits at `percentil` percent along the track. Server-rendered SVG,
+    never an inline `style="left:...%"` (Body's CSP forbids inline style -- the same reason
+    `_perfil_svg`'s own docstring gives)."""
+    banda_x = width * 0.25
+    banda_w = width * 0.5
+    punto_x = max(2.0, min(width - 2.0, width * percentil / 100))
+    return (f'<svg viewBox="0 0 {width} {height}" width="100%" height="{height}" aria-hidden="true" '
+            f'class="rango-svg"><rect x="0" y="{height / 2 - 2:.1f}" width="{width}" height="4" class="c-soft"/>'
+            f'<rect x="{banda_x:.1f}" y="{height / 2 - 2:.1f}" width="{banda_w:.1f}" height="4" class="c-inset"/>'
+            f'<circle cx="{punto_x:.1f}" cy="{height / 2}" r="5" class="c-body"/></svg>')
+
+
+def _noches_like_ctx(t: T, conn, person_id: int, today_local: date, defs: dict) -> dict | None:
+    """BODY-REDISENO-2-TURNOS ruling 5: last night (`ayer`, the ruling's own choice of day) ranked
+    against the person's own nights after a night block (`noche_rasgos.comparar`'s `grupo` --
+    `tras_turno_noche`, body/noche_rasgos.py's own bare-presence match on `turno.bloque_noche`/
+    `dias_desde_ultimo_turno_noche`), for three traits central to this screen's own HRV/sleep
+    theme. hrv_last_night is the gate: fewer comparable nights than noche_rasgos' own
+    MIN_NOCHES_GRUPO floor for it -> the whole block is absent, never a partial card. The other two
+    traits render only when THEY individually clear the same floor on this same night."""
+    ayer = today_local - timedelta(1)
+    try:
+        cmp = noche_rasgos.comparar(conn, person_id, ayer.isoformat(), grupo={"tras_turno_noche": True})
+    except noche_rasgos.SinDatos:
+        return None
+    ancla = cmp["rasgos"].get("hrv_last_night", {}).get("grupo")
+    if ancla is None or ancla.get("motivo") is not None:
+        return None
+    filas = []
+    for nombre in _NOCHES_RASGOS:
+        rasgo = cmp["rasgos"].get(nombre)
+        grupo = rasgo.get("grupo") if rasgo else None
+        if grupo is None or grupo.get("motivo") is not None:
+            continue
+        d = defs.get(nombre, {})
+        unidad = comun._unit(t, d)
+        valor = t.minutes(rasgo["valor"]) if comun._is_minutes(nombre) else t.num(rasgo["valor"], 1)
+        filas.append({
+            "label": t("metric." + nombre),
+            "valor": f"{valor} {unidad}" if unidad else valor,
+            "svg": _rango_svg(t, grupo["percentil"]),
+            "texto": _noches_texto_posicion(t, grupo["percentil"]),
+        })
+    if not filas:
+        return None
+    n = ancla["n_grupo"]
+    return {"filas": filas, "count": t(_singular_key("shifts.noches.count", n), n=n)}
+
+
+def _hogar_linea_ctx(t: T, conn, person_id: int, today_local: date) -> dict | None:
+    """BODY-REDISENO-2-TURNOS ruling 7: only the LEVEL Body already offers Hogar through
+    body/hogar_feed.py (a shift's own day and kind, the SAME shape /api/hogar/turnos answers with)
+    -- never a figure, and only when this person has a household at all. The SAME forward-looking
+    "next night block within 7 days" Hoy's own semana_nocturna card reads
+    (turnos_costo.siguiente_bloque_noche), never a second definition of "ahead"."""
+    if household.household_of(conn, person_id) is None:
+        return None
+    bloque = turnos_costo.siguiente_bloque_noche(conn, person_id, today_local)
+    if bloque is None:
+        return None
+    inicio, fin = date.fromisoformat(bloque["inicio"]), date.fromisoformat(bloque["fin"])
+    fechas = (_dia_mes_semana(t, inicio) if inicio == fin
+              else t("shifts.hogar.rango", desde=_dia_mes_semana(t, inicio), hasta=_dia_mes_semana(t, fin)))
+    return {"linea": t("shifts.hogar.linea", fechas=fechas)}
+
+
 @router.get("/shifts")
 @comun._cierra_conexion
 def shifts(request: Request, person_id: int = Depends(identity.current_person_id)):
@@ -625,10 +861,18 @@ def shifts(request: Request, person_id: int = Depends(identity.current_person_id
     hero_no_vuelve = patron_hrv is not None and patron_hrv["kind"] == "no_vuelve"
     hero_no_vuelve_offset = _perfil_offset_palabra(t, patron_hrv["peor"]) if hero_no_vuelve else None
     cuerpo_ctx = _cuerpo_turnos_ctx(t, conn, person_id, today_local)
-    costo_ctx = {"hero_dias": resumen["dias_recuperacion"], "motivo": resumen["motivo"],
+    hero_dias = resumen["dias_recuperacion"]
+    figura = _figura_estado_ctx(t, conn, person_id, today_local, resumen)
+    proximos = _proximos_ctx(t, conn, person_id, today_local)
+    noches_like = _noches_like_ctx(t, conn, person_id, today_local, defs)
+    hogar_linea = _hogar_linea_ctx(t, conn, person_id, today_local)
+    costo_ctx = {"hero_dias": hero_dias, "motivo": resumen["motivo"],
                  "hero_no_vuelve": hero_no_vuelve, "hero_no_vuelve_offset": hero_no_vuelve_offset,
+                 "hero_cost_sentence": _hero_cost_sentence(t, hero_dias) if hero_dias is not None else None,
                  "filas": filas, "costo_vacio": costo_vacio, "semanas": semanas, "strip_legend": strip_legend,
-                 "ultima": ultima, "pulso": pulso, "perfil_hrv": perfil_hrv, "cuerpo": cuerpo_ctx}
+                 "ultima": ultima, "pulso": pulso, "perfil_hrv": perfil_hrv, "cuerpo": cuerpo_ctx,
+                 "figura": figura, "proximos": proximos, "noches_like": noches_like,
+                 "hogar_linea": hogar_linea, "hero_img": _HERO_TURNOS}
     tiene_patron = patron_turnos.leer(conn, person_id) is not None
     # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: the same _historial_filas call, made ONCE per
     # request regardless of which branch below renders -- the history must stay visible (with its

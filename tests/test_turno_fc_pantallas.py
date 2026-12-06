@@ -299,17 +299,20 @@ class RecuperacionSingularTest(unittest.TestCase):
 
 
 class StatementCeilingTest(unittest.TestCase):
-    """Pins the same budget test_rendimiento.py's own ceiling table gives /shifts (50) and
-    /shifts/como (25) -- that file is not in this slice's touches, so this is this slice's own
-    guard against the new section raising either route's statement count."""
+    """Pins the same budget test_rendimiento.py's own ceiling table gives /shifts and
+    /shifts/como -- that file IS this slice's own too (BODY-REDISENO-2-TURNOS), so both move
+    together. /shifts' own ceiling moved from 50 to 80 (BODY-REDISENO-2-TURNOS: the figure card's
+    own turno_de_hoy/day_values reads, costo_proximos, and noche_rasgos.comparar add real reads on
+    top of test_rendimiento.py's own fixture-measured 61, ceil(61 * 1.3) = 80) -- measured on
+    THIS file's own fixture, independent of test_rendimiento.py's."""
 
-    def test_shifts_with_a_finding_stays_within_50_statements(self):
+    def test_shifts_with_a_finding_stays_within_80_statements(self):
         conn = _reset_db(self)
         _seed_seccion_con_hallazgo(conn)
         with contar_sql() as stats:
             r = client.get("/shifts")
         self.assertEqual(r.status_code, 200)
-        self.assertLessEqual(stats["statements"], 50)
+        self.assertLessEqual(stats["statements"], 80)
 
     def test_shifts_como_stays_within_25_statements(self):
         conn = _reset_db(self)

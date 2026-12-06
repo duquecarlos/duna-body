@@ -380,6 +380,14 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     ambient breathing a goal ring/injury hatch/system halo would otherwise share is scoped off for it --
     once its own two pulse cycles finish.
 
+40. **A painted hero band renders only once its own file exists, checked once at import** (BODY-REDISENO-2-TURNOS,
+    shared across the REDISENO-2 round -- Carlos 3 Dec, relayed by the desk: "This is my boy, a lot better this
+    design"). *A screen's own full-bleed painted scene (`body/static/escenas/<screen>.webp`) is being painted for
+    Carlos one screen at a time; each screen checks that ONE file's own existence once, at its route module's
+    import (the same per-file existence convention the giro art already uses), caches the boolean, and falls back
+    to the screen's plain title row whenever it is not there yet -- never the mock's own stand-in landscape, and
+    never a per-request filesystem check. The title sits over the image's calm side, never centred on a busy one.*
+
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
 light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:
