@@ -567,6 +567,10 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .giro-tinte{transition:opacity .18s}
 .giro-meta{opacity:0}
 .giro-escena.con-meta .giro-meta{animation:giro-latido 1.6s ease-in-out infinite}
+/* BODY-MUSCULO-ANIMACION-2 ruling 2: a tap highlight's own two-cycle pulse is the only motion
+   on the figure -- the ambient breathing turns off for it (full opacity, steady), while a goal
+   ring/injury hatch/system halo with no highlight keeps breathing exactly as before. */
+.giro-escena.con-meta.con-resalte .giro-meta{animation:none;opacity:1}
 @keyframes giro-latido{0%,100%{opacity:.25}50%{opacity:.85}}
 @media (prefers-reduced-motion:reduce){
   .giro-escena.con-meta .giro-meta{animation:none;opacity:.7}
