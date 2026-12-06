@@ -46984,3 +46984,171 @@ Merged `--no-ff` into `main` at `1419d2983ce99f18fe2606b55e62ed03e3253c68`; merg
 `5007b11552d2a6e0fbbacadf692eaa985c96ecd9` equals the branch's own tip tree, confirmed empty diff --
 the gate above, measured on that same tree, needed no re-run. Branch
 `feat/body-leer-serie-minuto-frescura-1` deleted.
+
+## BODY-PULL-SERIES-1 -- a strength session nobody logs gets its sets from the sync itself
+
+**The gap** (Carlos's own go of 6 Dec, `ORCH-CARLOS-DELEGATES-TIER-1-1`): the muscle screens' "last
+trained", "sets this week" and "strength" all read `musculo.series_por_dia`, which only counts a
+set once a `workout_set` row exists; that row only ever arrived through `pull.traer_series`, called
+from exactly one place -- `body/agente/herramientas.py`'s `_registrar_entreno`, which only runs
+when a person logs or corrects a session through the assistant. `strength_training` is also not in
+`musculo.ACTIVIDAD_GRUPOS` (that dict is deliberately limited to activity types with no sets of
+their own -- ruling 3 of `BODY-CUERPO-ESTADO-MUSCULO-1`). So a real strength workout the watch
+recorded, that nobody ever mentioned to the assistant, counted zero sets for every muscle forever:
+the figure and every region read "undertrained" after a real session.
+
+**Ruling 1 -- the shape.** `pull._pull_series_pendientes(conn, person_id, hoy, token_str=None)`,
+the exact shape of `pull._pull_detalle_pendientes`: the same `privacidad.guarda_detalle` gate (no
+agreement, no Garmin call, returns 0 immediately), the same per-activity `try`/`except` with
+`errores.texto_seguro`, the same token persistence (`garmin_cuenta.guardar` only when `traer_series`
+actually returned a different one), the same counts-only print (`"series: N actividades traídas, M
+pendientes"`). It calls `pull.traer_series`, never `garmin_adapter` directly.
+
+**Ruling 2 -- which activities.** Grepped `garmin_adapter.py`, `entreno_sesion.py` and `demo.py`:
+`strength_training` is the ONLY Garmin activity type that ever carries per-set detail in this
+code's vocabulary -- `herramientas._registrar_entreno`'s own watch-sets lookup, the strength/muscle
+screens, `demo.py`'s own seed, all key off that one type alone (`'other'`/`TIPO_GENERICO` groups
+Garmin's generic bucket by folded NAME for the recovery-pattern lookup, never for sets). Kept as a
+tuple, `pull.SERIES_TIPOS = ("strength_training",)`, not a bare string, so a future type found to
+carry sets widens one line. Candidates: this person's own watch (`source = garmin_adapter.SOURCE`)
+`SERIES_TIPOS` activities of the last `SERIES_ALCANCE_DIAS = 84` days (8 weeks of trend plus its own
+4-week baseline, `musculo.py`'s widest window) with no `workout_set` row yet
+(`pull._actividades_sin_series`, a direct query -- the shape `pull._tipos_nombres_de` already uses
+in this module, since a new `db.py` reader is outside this slice's own `touches`), newest day first,
+capped at `pull.SERIES_MAX_POR_CORRIDA = 10` per run (one Garmin call per activity here, vs three for
+`_pull_detalle_pendientes`, so the same per-run burst-limit precedent applies one-for-one).
+
+**Ruling 3 -- asked once.** An activity Garmin answers with zero sets is a fact, not an absence:
+`pull._marcar_serie_vista` marks it under `raw_payload`'s EXISTING `(person_id, day, kind, source)`
+key, a new kind `pull.SERIES_VISTAS_KIND = "series_vistas"` -- no schema change, and (re-measured, as
+the ruling asked) NOT through `db.guardar_intradia`: that helper's own kind allowlist
+(`INTRADIA_KINDS`) raises `ValueError` on an unknown kind, and `db.py` sits outside this slice's own
+`touches` so it could not be widened. `raw_payload` itself carries no `CHECK` on `kind` (only
+`activity_detail` does) and `db.save_day` already writes whatever kind name `DayData.raw` hands it,
+so the table was always generic; only that one helper function was narrow. The payload is a JSON
+list of source ids marked zero THAT DAY, merged (read-modify-write, never overwritten) by
+`pull._marcar_serie_vista`, read back by `pull._series_marcadas_vistas`. An activity whose own day is
+`hoy` or the day before is never marked (the watch may still be uploading) -- it stays a candidate
+every run until it ages past "today or yesterday" or genuinely gets sets. A failed Garmin call is
+never marked either (only a successful call that genuinely answered zero).
+
+Every reader of `raw_payload` was checked (`grep -rn raw_payload body`) so the new kind is never
+mistaken for another one: `body/cobertura.py` (four call sites, each filtered to `kind =
+'sleep'`/`'body_battery'`/a parameterized intraday kind), `body/db.py` (`guardar_intradia`/
+`intradia`/`intradia()` all validate against `INTRADIA_KINDS` before touching a row;
+`sueno_minuto_a_minuto` filters `kind = 'sleep'`), `body/demo.py` (`kind = 'intradia_fc'`),
+`body/agente/herramientas.py` (`kind = 'body_battery'`), `body/noche_rasgos.py` (`kind = 'sleep'`),
+`body/persona_garmin.py`/`body/privacidad.py` (both read/delete EVERY kind for a person generically
+-- the export's own `PARTIAL_EXPORT_TABLES` entry already only ever shows `kind`+`day`, never the
+payload, for any kind; the account-delete path removes every row regardless of kind, which is the
+correct behaviour for a full erasure), `body/mudanza.py` (a generic whole-table `TableSpec`, matched
+by its own composite key, unaware of `kind`'s own values by design). None takes `series_vistas` for
+anything else.
+
+**Ruling 4 -- where it runs.** Right after `pull._pull_detalle_pendientes` at both of its existing
+scheduled call sites, re-measured on this slice's own tree (line numbers shift as the module grows,
+so named by function, not number): `pull.pull_hosted`'s implicit "today" branch (re-reading the
+token after `_pull_detalle_pendientes`, same reason that call already re-reads after `_pull_intradia_
+pendientes`) and `pull.main`'s local default/`--days` path (no token). ALSO wired into the 10-minute
+`--hoy` sweep, but narrower: `pull._actualizar_series_hoy_si_corresponde(conn, person_id, dia)`,
+called from `pull._pull_hoy_persona` only when `via == "hoy"` (the sweep's own call,
+`pull.pull_hoy_todos`; never `via == "demanda"`, `pull.pull_hoy_ahora`'s on-demand trigger) -- looks
+only at `dia` itself (today, in the person's own zone), at most once per (person, activity) every
+`SERIES_FRESCURA_ESPACIO_MIN = 30` minutes (`pull._ULTIMO_INTENTO_SERIES_HOY`, the exact in-process
+dict shape `pull._ULTIMO_INTENTO_FRESCURA_INTRADIA`/`actualizar_intradia_si_corresponde` already set
+as precedent -- a worker restart loses it, costing at most one extra fetch, never a wrong answer).
+Never marks `series_vistas` (today is never marked by ruling 3 anyway) and is wrapped in its own
+top-level `try`/`except`, printing a counts-only line on failure, so it can never raise into
+`_pull_hoy_persona` and never changes the sweep's own recorded `(ok/fallidas, vacios)` or its backoff
+columns -- it runs strictly after the sweep has already recorded its own outcome for that person.
+
+**Ruling 5 -- corrections, and linked pairs, stay exactly as they were.** `db.save_exercise_sets`
+already never touches a `person_*` column or `corrected_by_person` (unchanged, re-verified by
+`PullSeriesIntegrationTest.test_a_persons_correction_survives_a_scheduled_pull`, which also proves
+the OTHER half: an activity that already has ANY `workout_set` row, corrected or not, is not even a
+candidate, so it is never re-pulled at all). The two readers that fold a linked watch/manual pair
+(`db.merge_linked_training`, read by `musculo.series_por_dia` and `musculo._categorias_con_conteo`)
+already redirect a LINKED watch activity's own `sets_source_id` to the manual session's
+`source_id` (`db.merge_linked_training`'s own `d["sets_source"], d["sets_source_id"] = "manual",
+manual["source_id"]`) -- so even once this slice starts pulling the watch side's own sets for a
+linked activity, `musculo.series_por_dia` still reads the manual session's sets, never the watch's,
+and a linked pair counts once. Proven by
+`PullSeriesIntegrationTest.test_a_linked_pair_counts_once_even_after_the_watch_side_is_pulled`:
+a manual session with one corrected "pecho" set, linked (`db.set_vinculo_manual`) to a watch
+activity whose own (newly-pulled) three sets are all "pecho" too -- `musculo.series_por_dia` counts
+exactly 1.0, the manual side's own set, never 1.0 + 3 × weight.
+
+**Tests, `tests/test_pull_series.py` (45 new tests, invented demo data, the adapter faked as
+`tests/test_entreno_sets.py` already does)**: `_actividades_sin_series` (no workout_set row is a
+candidate; an activity with sets already stored, a non-strength type, a manual session, or another
+person's row are never candidates; newest-day-first; the day range is respected);
+`_series_marcadas_vistas`/`_marcar_serie_vista` (reads back; two activities the same day merge, never
+overwrite; marking twice is idempotent; never collides with an `intradia_fc` row the same day;
+another person's marker never leaks); `_pull_series_pendientes` (no agreement/no candidates -> no
+call; the cap and newest-first order; an already-marked activity is skipped; a zero result is marked
+except on `hoy`/yesterday; a nonzero result is never marked; one activity's failure never stops the
+next and is never marked; the hosted token is refreshed and persisted; the local path never touches
+`garmin_cuenta`; the printed line carries counts only); the real-DB integration class
+(`musculo.compute` reads the trained region once sets land; a correction survives; a linked pair
+counts once -- ruling 5, above); the two scheduled call sites' own wiring (`pull.main`/`pull.
+pull_hosted`, called on the implicit sweep and not on an explicit date/`fecha`, and seeing `_pull_
+detalle_pendientes`'s own just-refreshed token); `_actualizar_series_hoy_si_corresponde` (no
+agreement/no pending activity -> no call; fetches a pending activity for today; never marks
+`series_vistas`; the 30-minute guard and its expiry; a failing fetch never raises; the hosted token
+path; no token -> no call); and the sweep's own wiring (`via == "hoy"` calls it, `via == "demanda"`
+never does, and a real failure inside it never changes `_pull_hoy_persona`'s own returned result).
+
+`docs/DESIGN.md` rule 1 (CARLOS-AUTO-INTAKE) gained one sentence: strength sets arrive with the sync
+too, whether or not anyone ever logs or corrects that session through the assistant.
+`traer_series`'s own docstring (previously "NOT called by `pull_all`, `pull_hosted`, `pull_
+backfill_hosted` or `main`") is corrected: it is now called by `_pull_series_pendientes` (both
+scheduled sweeps) and `_actualizar_series_hoy_si_corresponde`, still never by `pull_all`/`pull_
+backfill_hosted`.
+
+**Gate**, `scripts/gate_paralelo.py` (unchanged, on `main` since `cb5d995`), run as nine foreground
+groups on this slice's own final tree:
+
+    the COUNT: .venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.
+    discover('tests', top_level_dir='.').countTestCases())" == **7307**
+    each GROUP: .venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9, k = 1..9
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 453 | 466.71s | green |
+| 2/9 (holds `test_pull_series`, `test_musculo`, `test_migraciones`) | 733 | 286.89s | green |
+| 3/9 (holds `test_pull`, `test_garmin_relleno_antiguo`) | 844 | 471.25s | green |
+| 4/9 (holds `test_garmin_host`, `test_pull_relleno`, `test_series_unidad`) | 879 | 599.24s | green |
+| 5/9 (holds `test_primer_pull_1`, `test_mcp`) | 747 | 507.34s | green |
+| 6/9 (holds `test_entreno_sets`, `test_entreno_vinculo`) | 950 | 375.16s | green |
+| 7/9 (holds `test_sync_vivo_estado`, `test_pull_turno`, `test_privacidad`) | 1065 | 448.34s | green |
+| 8/9 (holds `test_garmin_web`'s sibling group, `test_mcp_remoto`, `test_sync_vivo_timer`) | 813 | 348.84s | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_i18n_paridad`) | 823 | 387.27s | green |
+
+Sum: 453+733+844+879+747+950+1065+813+823 = **7307**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN, no group over the 600s foreground cap
+(group 4's own single call was auto-backgrounded by the harness past that cap and read back from its
+own output file, per protocol, still green).
+
+**Customer bytes: none.** No schema or migration change (a new `raw_payload` kind under its EXISTING
+primary key, no new table or column); no new route; no i18n key, template or UI copy added or
+changed -- the muscle screens' own strings are unchanged, only the DATA flowing into
+`musculo.series_por_dia` through an existing, already-rendered figure changes, once a strength
+session the person never logged actually reaches `workout_set`. No cross-repo contract or DTO
+change. All three of merge policy A's conditions hold, so this merges on green without waiting, per
+this slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim): "The scheduled sync
+reads one more feed of the person's own watch through the adapter function that already exists,
+behind the same agreement as activity detail, into the table that already holds it; a person's
+corrections are never touched; no schema, no new recipient; reversible. You may merge."
+
+**What the first runs after a deploy will do.** Every connected person's own watch strength history
+of the last 84 days that has no `workout_set` row yet is a backlog on day one; the scheduled sweep
+fetches at most 10 of those activities (newest first) per person per run, so a person with, say, 40
+qualifying activities sees them filled in across roughly 4 runs -- the daily hosted pull and the
+local default pull each run once a day, so a deep backlog can take several days to fully resolve; an
+activity Garmin genuinely answers with zero sets (a non-set activity Garmin still typed
+`strength_training`) is asked once and then marked, never retried. The `--hoy` sweep's own
+freshness refresh is independent of this backlog: it only ever looks at TODAY's own activities, so a
+workout finished this afternoon gets its sets the same day regardless of how large the 84-day
+backlog is.
+
+**Open follow-ups.** None named by this slice.
