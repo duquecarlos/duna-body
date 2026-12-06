@@ -191,10 +191,15 @@ class PullConectarCaptureTest(_PullCaptureTestCase):
         reloj_patcher.start(); self.addCleanup(reloj_patcher.stop)
 
     def test_connect_triggered_pull_captures_via_conectar(self):
+        # BODY-LLEGADA-SUENO-CONECTAR-RELOJ-1: pull_persona_ahora's own window
+        # (_dias_pendientes_relleno, default n=2) always fetches today and yesterday, so
+        # yesterday is anchored to the real clock the same way PullHoyTodosCaptureTest anchors
+        # dia_hoy -- a fixed date drifts out of that window as real time passes.
+        dia = (fechas.hoy_local(db.person(self.conn, 1)) - timedelta(days=1)).isoformat()
         with mock.patch("body.pull.garmin_adapter.fetch_day",
-                         side_effect=_fetch_day_con_sueno("2026-11-22T06:00")):
+                         side_effect=_fetch_day_con_sueno(f"{dia}T06:00")):
             pull.pull_persona_ahora(1)
-        filas = db.llegadas_sueno(self.conn, 1, "2026-11-22", "2026-11-22")
+        filas = db.llegadas_sueno(self.conn, 1, dia, dia)
         self.assertEqual(len(filas), 1)
         self.assertEqual(filas[0]["via"], "conectar")
 

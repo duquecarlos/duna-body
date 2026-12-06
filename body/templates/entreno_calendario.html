@@ -6,7 +6,10 @@
 
 {# BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 ruling 1: one DOM order, the calendar column first,
    the figure column second -- `.cal-layout` places them side by side from 760px (ruling 2) and
-   lets the figure follow the calendar on a phone (ruling 3), never by CSS `order`. #}
+   lets the figure follow the calendar on a phone (ruling 3), never by CSS `order`.
+   BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-2 ruling 1: `.cal-layout-caja` wraps it as the actual
+   container -- a container query never styles its own container, only its descendants. #}
+<div class="cal-layout-caja">
 <div class="cal-layout">
 <div class="cal-layout-calendario">
 
@@ -70,6 +73,7 @@
 </div>
 <div class="cal-layout-figura">
 {{ cuerpo_vista(t, cuerpo, 'hoy-figura hoy-figura-compacta') }}
+</div>
 </div>
 </div>
 

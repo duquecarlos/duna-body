@@ -51,7 +51,8 @@ def _dia_cell_ctx(t: T, d: dict) -> dict:
     n_items = len(items)
     partes = [comun._short_date(t, date.fromisoformat(d["day"]))]
     if n_items:
-        partes.append(t("calendario.aria_sesiones", n=t.num(n_items)))
+        partes.append(t("calendario.aria_sesiones_one") if n_items == 1
+                       else t("calendario.aria_sesiones_other", n=t.num(n_items)))
     if d["noche"]:
         partes.append(t("calendario.aria_turno_noche"))
     return {"day": d["day"], "num": int(d["day"][8:10]), "en_mes": d["en_mes"], "noche": d["noche"],
@@ -61,9 +62,12 @@ def _dia_cell_ctx(t: T, d: dict) -> dict:
 
 def _mes_ctx(t: T, datos: dict, anio: int, mes_n: int) -> dict:
     conteos = datos["conteos"]
-    conteo_linea = (t("calendario.conteo", n=t.num(conteos["sesiones"]), fuerza=t.num(conteos["fuerza"]),
-                       cardio=t.num(conteos["cardio"]))
-                    if conteos["sesiones"] else None)
+    n_sesiones = conteos["sesiones"]
+    fuerza_txt, cardio_txt = t.num(conteos["fuerza"]), t.num(conteos["cardio"])
+    conteo_linea = None
+    if n_sesiones:
+        conteo_linea = (t("calendario.conteo_one", fuerza=fuerza_txt, cardio=cardio_txt) if n_sesiones == 1
+                         else t("calendario.conteo_other", n=t.num(n_sesiones), fuerza=fuerza_txt, cardio=cardio_txt))
     return {
         "mes_label": t.month_year(date(anio, mes_n, 1)),
         "conteo_linea": conteo_linea,

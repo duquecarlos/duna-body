@@ -788,17 +788,19 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .leg-planeada{background:transparent;border:1.5px dashed var(--muted)}
 .cal-panel{margin-top:10px}
 
-/* BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 ruling 1/2/3: the calendar page's own two-column
-   layout -- `.cal-layout` is the container (`container-type:inline-size`), holding the calendar
-   column first and the figure column second in DOM order (ruling 1, never CSS `order`), so a day
-   tapped anywhere in the grid or panel lights a figure that stays on screen. Below 760px it is
-   one column (calendar first, so the month grid is the phone's first screen); from a 760px
-   container it is two columns with the figure sticky. Scoped to `.cal-layout*` only -- never
-   `.hoy-figura`/`.hoy-top`, Today's own layout (BODY-HOY-AVATAR-CENTRO-1/-2), which this slice
-   must not change by one byte. Measured at a 1280px window (container 965px): figure column
-   clamp(300px,38%,440px) -> 367px, calendar column (the remaining 1fr, minus the 16px gap) ->
-   582px. */
-.cal-layout{container-type:inline-size}
+/* BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 ruling 1/2/3, PULIDO-2 ruling 1: the calendar page's
+   own two-column layout -- `.cal-layout-caja` is the container (`container-type:inline-size`) and
+   `.cal-layout` inside it carries the grid, because a container query never styles its own
+   container, only its descendants (the defect this slice fixes, measured in `surface`) --
+   holding the calendar column first and the figure column second in DOM order (ruling 1, never
+   CSS `order`), so a day tapped anywhere in the grid or panel lights a figure that stays on
+   screen. Below 760px it is one column (calendar first, so the month grid is the phone's first
+   screen); from a 760px container it is two columns with the figure sticky. Scoped to
+   `.cal-layout*` only -- never `.hoy-figura`/`.hoy-top`, Today's own layout
+   (BODY-HOY-AVATAR-CENTRO-1/-2), which this slice must not change by one byte. Measured at a
+   1280px window (container 965px): figure column clamp(300px,38%,440px) -> 367px, calendar
+   column (the remaining 1fr, minus the 16px gap) -> 582px. */
+.cal-layout-caja{container-type:inline-size}
 @container (min-width:760px){
   .cal-layout{display:grid;grid-template-columns:minmax(420px,1fr) clamp(300px,38%,440px);gap:16px}
   .cal-layout-figura{position:sticky;top:16px;align-self:start}

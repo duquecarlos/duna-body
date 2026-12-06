@@ -359,7 +359,10 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     CSS `order`. From a 760px container the two sit side by side, the figure column sticky, so a day tapped
     anywhere in the grid or panel lights a figure that stays in view; below 760px the figure follows the
     calendar, capped at 60svh, and a chosen day's panel carries a "see on your figure ↓" link that scrolls to
-    it. The month's own `‹`/`›` arrows are real 44x44 targets either side of the title, never a bare glyph.*
+    it. The month's own `‹`/`›` arrows are real 44x44 targets either side of the title, never a bare glyph.
+    The container is a wrapper around the two-column layout, never the grid element itself -- a container
+    query can never style its own container, only its descendants (BODY-HISTORIA-ENTRENO-CALENDARIO-
+    PULIDO-2).*
 
 39. **Tapping a muscle highlights it, and its pop-up opens with motion** (BODY-MUSCULO-ANIMACION-1, Carlos 5
     Dec, relayed by the desk: "the muscle distinction is done, but there's no animation in it"). *A tap that
