@@ -337,7 +337,7 @@ class SistemaTextoTest(unittest.TestCase):
     def _resultado(self, capa: str, *, con_datos: bool) -> dict:
         from body import sistemas
         datos = sistemas.Datos(day="2027-01-01", actividades=[], zonas_por_actividad={},
-                                vo2max_series={}, marcados=frozenset(), valores_ventana={}, baseline_ref={})
+                                vo2max_series={}, marcados=frozenset(), valores_ventana={})
         if not con_datos:
             return sistemas.calcular(datos, capa, 7)
         if capa == "corazon":
@@ -349,9 +349,14 @@ class SistemaTextoTest(unittest.TestCase):
             datos.actividades = [{"source": "garmin", "source_id": "a1", "day": "2027-01-01",
                                    "type": "strength_training"}]
         elif capa == "nervios":
-            datos.valores_ventana = {"hrv_last_night": {d: 60.0 for d in _ultimos_dias("2027-01-01", 7)}}
-            from body.baselines import Baseline
-            datos.baseline_ref = {"hrv_last_night": Baseline("hrv_last_night", 50.0, 5.0, 45.0, 55.0, 30)}
+            # BODY-TENDENCIAS-COHERENCIA-1 ruling 1: the window's own reference is now read from
+            # `valores_ventana` itself (`profile.ventana_referencia`), never a hand-built
+            # `Baseline` -- a real, non-overlapping 30-day reference (alternating so its own
+            # spread is not zero) strictly before the 7-day judged window.
+            valores = {d: 60.0 for d in _ultimos_dias("2027-01-01", 7)}
+            valores.update({d: (45.0 if i % 2 == 0 else 55.0)
+                            for i, d in enumerate(_ultimos_dias("2026-12-25", 30))})
+            datos.valores_ventana = {"hrv_last_night": valores}
         return sistemas.calcular(datos, capa, 7)
 
     def test_lectura_is_none_exactly_when_sin_datos(self):
@@ -391,6 +396,17 @@ class SistemaTextoTest(unittest.TestCase):
             self.assertEqual(giro.sin_datos_texto(t, None), generico)
             self.assertEqual(giro.sin_datos_texto(t, {"motivo": None}), generico)
             self.assertEqual(giro.sin_datos_texto(t, {"motivo": "marcados"}), marcados)
+
+
+class SistemaInfoFigureStaticTest(unittest.TestCase):
+    """BODY-GIRO-SISTEMAS-VENTANA-WIRING-1 ruling 2/3: the figure's own `actualizarSistemaInfo`
+    prefers that window's own `lectura` (the marked-days reason, when `sistemas_lectura` carries
+    one) over the fixed fallback line -- a static check on the source, since `nivelSistemaActual`/
+    `lecturaSistemaActual` read from a 3D scene no unittest renders."""
+
+    def test_sistema_info_tries_lectura_before_the_fixed_fallback_when_sin_datos(self):
+        js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.assertIn('sinDatos ? (lectura || datos.sistemaSinDatosTexto || "")', js)
 
 
 def _ultimos_dias(day: str, n: int) -> list[str]:

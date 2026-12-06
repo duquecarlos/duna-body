@@ -12,6 +12,8 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 from tests._rutas import contar_sql
 
 from body import config, db, sistemas
+from body.i18n import T
+from body.rutas import comun
 
 DAY = date(2027, 6, 15)
 
@@ -52,6 +54,19 @@ def _fill_metric(conn, person_id, key, day, dias, value):
     d = date.fromisoformat(day)
     for i in range(dias):
         db.set_metric(conn, (d - timedelta(i)).isoformat(), key, value, "garmin", person_id)
+    conn.commit()
+
+
+def _fill_referencia(conn, person_id, key, fin: str, dias: int, lo: float, hi: float):
+    """BODY-TENDENCIAS-COHERENCIA-1 ruling 1: `dias` days ending on `fin` (inclusive), alternating
+    `lo`/`hi` so the range has a real, non-zero spread -- a judged window's own REFERENCE never
+    overlaps it, so every test comparing a window to its baseline now seeds one of these,
+    non-overlapping and strictly before the window, instead of the flat 30-days-before-today
+    baseline sistemas-v2 read."""
+    d = date.fromisoformat(fin)
+    for i in range(dias):
+        valor = lo if i % 2 == 0 else hi
+        db.set_metric(conn, (d - timedelta(i)).isoformat(), key, valor, "garmin", person_id)
     conn.commit()
 
 
@@ -111,7 +126,7 @@ class CorazonTest(unittest.TestCase):
 
     def test_a_resting_hr_lower_than_baseline_lifts_the_level(self):
         conn = _mkconn(self)
-        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 60.0)
+        _fill_referencia(conn, 1, "resting_hr", (DAY - timedelta(7)).isoformat(), 30, 55.0, 65.0)
         for i in range(7):
             db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 50.0, "garmin", 1)
         conn.commit()
@@ -126,7 +141,7 @@ class CorazonTest(unittest.TestCase):
         # BODY-GIRO-SISTEMAS-VENTANA-1 ruling 1: _floor_ventana(7) == 5, so 6 of 7 valid days
         # (one marked) now reads a level -- this used to be the under-the-old-fixed-7 case.
         conn = _mkconn(self)
-        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 60.0)
+        _fill_referencia(conn, 1, "resting_hr", (DAY - timedelta(7)).isoformat(), 30, 55.0, 65.0)
         for i in range(7):
             db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 50.0, "garmin", 1)
         conn.commit()
@@ -226,9 +241,9 @@ class NerviosTest(unittest.TestCase):
 
     def test_only_one_of_the_three_inputs_still_gives_a_level(self):
         conn = _mkconn(self)
-        _fill_metric(conn, 1, "hrv_last_night", (DAY - timedelta(1)).isoformat(), 30, 50.0)
+        _fill_referencia(conn, 1, "hrv_last_night", (DAY - timedelta(7)).isoformat(), 30, 55.0, 65.0)
         for i in range(7):
-            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "hrv_last_night", 60.0, "garmin", 1)
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "hrv_last_night", 70.0, "garmin", 1)
         conn.commit()
         datos = sistemas.leer(conn, 1, DAY.isoformat())
         r = sistemas.calcular(datos, "nervios", 7)
@@ -241,7 +256,7 @@ class NerviosTest(unittest.TestCase):
 
     def test_higher_stress_than_baseline_lowers_the_level(self):
         conn = _mkconn(self)
-        _fill_metric(conn, 1, "stress_avg", (DAY - timedelta(1)).isoformat(), 30, 20.0)
+        _fill_referencia(conn, 1, "stress_avg", (DAY - timedelta(7)).isoformat(), 30, 15.0, 25.0)
         for i in range(7):
             db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "stress_avg", 40.0, "garmin", 1)
         conn.commit()
@@ -263,7 +278,7 @@ class FloorVentanaTest(unittest.TestCase):
 
     def test_thirty_day_window_reads_at_exactly_seven_valid_days(self):
         conn = _mkconn(self)
-        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 60.0)
+        _fill_referencia(conn, 1, "resting_hr", (DAY - timedelta(30)).isoformat(), 30, 55.0, 65.0)
         for i in range(30):
             db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 50.0, "garmin", 1)
         conn.commit()
@@ -318,6 +333,53 @@ class CalcularTodasVentanasTest(unittest.TestCase):
         datos = sistemas.leer(conn, 1, DAY.isoformat())
         with self.assertRaises(ValueError):
             sistemas.calcular(datos, "corazon", 14)
+
+
+class ConstruirSistemasTextoTest(unittest.TestCase):
+    """BODY-GIRO-SISTEMAS-VENTANA-WIRING-1 ruling 1: `comun.construir_sistemas_texto`'s own
+    `lectura` map carries the marked-days reason for a window whose system result says why
+    (`motivo == "marcados"`), in both languages -- any other gap (no stored days at all) still
+    reads `None` there, for the figure's own fallback line to cover."""
+
+    def test_three_marked_days_in_seven_puts_the_marked_sentence_in_the_seven_day_lectura(self):
+        conn = _mkconn(self)
+        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 60.0)
+        for i in range(7):
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 50.0, "garmin", 1)
+        conn.commit()
+        db.crear_periodo(conn, 1, "lesion", (DAY - timedelta(2)).isoformat(), DAY.isoformat())
+        conn.commit()
+        for lang in ("es", "en"):
+            t = T(lang)
+            texto = comun.construir_sistemas_texto(t, conn, 1, DAY, ["corazon"])
+            self.assertIsNone(texto["nivel"]["7"]["corazon"])
+            self.assertEqual(texto["lectura"]["7"]["corazon"], t("sistemas.estado.sin_datos_marcados"))
+
+    def test_no_stored_days_keeps_a_none_lectura_for_the_fixed_fallback_to_cover(self):
+        conn = _mkconn(self)
+        t = T("es")
+        texto = comun.construir_sistemas_texto(t, conn, 1, DAY, ["corazon"])
+        self.assertIsNone(texto["nivel"]["7"]["corazon"])
+        self.assertIsNone(texto["lectura"]["7"]["corazon"])
+
+    def test_thirty_and_ninety_day_windows_are_unaffected_by_the_seven_day_marked_gap(self):
+        # Wide enough (200 days of reference, non-overlapping and before every one of the 7/30/90
+        # windows) and mostly-unmarked for the 30- and 90-day windows to clear their own floor and
+        # read a real level, never the marked-days line meant for the narrower seven-day gap.
+        conn = _mkconn(self)
+        _fill_referencia(conn, 1, "resting_hr", (DAY - timedelta(7)).isoformat(), 200, 55.0, 65.0)
+        for i in range(7):
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 50.0, "garmin", 1)
+        conn.commit()
+        db.crear_periodo(conn, 1, "lesion", (DAY - timedelta(2)).isoformat(), DAY.isoformat())
+        conn.commit()
+        t = T("es")
+        texto = comun.construir_sistemas_texto(t, conn, 1, DAY, ["corazon"])
+        marcados = t("sistemas.estado.sin_datos_marcados")
+        for dias in ("30", "90"):
+            self.assertIsNotNone(texto["nivel"][dias]["corazon"])
+            self.assertIsInstance(texto["lectura"][dias]["corazon"], str)
+            self.assertNotEqual(texto["lectura"][dias]["corazon"], marcados)
 
 
 if __name__ == "__main__":

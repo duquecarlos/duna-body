@@ -46450,6 +46450,74 @@ Sum of the nine groups' `corridas`: 490+754+815+858+749+902+1020+762+872 = **722
 exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
 group over the 600s foreground cap.
 
+## BODY-GIRO-SISTEMAS-VENTANA-WIRING-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, not merged
+
+**Surface, measured on `main` `1570ce9` (the spec's own figure, re-measured):** BODY-GIRO-
+SISTEMAS-VENTANA-1 (above) built the model and the honest-reason string
+(`sistemas.estado.sin_datos_marcados`) but never wired either into what the figure prints.
+`body/rutas/comun.py`'s `construir_sistemas_texto` (~93) built each window's `lectura` entry as
+`giro.lectura_sistema(t, resultado)` alone, which is always `None` when `estado == "sin_datos"`
+regardless of `resultado["motivo"]`; `giro_ctx_base` (~164) called `giro.sin_datos_texto(t)` once,
+with no `resultado`, for the figure's one fixed fallback line; `body/static/giro.js`'s
+`actualizarSistemaInfo` (~343) printed that one fixed line for every `sinDatos` case, with no path
+to a per-window reason at all. A 7-day window under the floor on marked days therefore still read
+the generic "No watch data for this period" on screen, exactly as it had before VENTANA-1 — the
+model carried the reason, the figure never printed it.
+
+**Ruling 1, the reason travels in the map that already exists:** `construir_sistemas_texto`'s own
+`lectura` comprehension now reads `giro.sin_datos_texto(t, resultado) if resultado.get("motivo")
+== "marcados" else giro.lectura_sistema(t, resultado)` per `(dias, capa)` entry — one `.get`, since
+only `corazon`'s and `nervios`'s own result dicts carry a `"motivo"` key at all (`pulmones`/
+`esqueleto` never do). Any other gap (no `motivo` key, `motivo is None`) still reads `None`, same
+as before this slice; the flat `capa -> scalar` shape per window (test_avatar3d.py's flat-blob
+rule) is unchanged — a string replaces `None` in the same slot, never a nested dict.
+`sistemas_sin_datos_texto` (`giro_ctx_base`, unchanged) stays the one fixed, window- and capa-
+independent fallback for a system with no `motivo` at all.
+
+**Ruling 2, the figure prints it:** `giro.js`'s `actualizarSistemaInfo` now reads `sinDatos ?
+(lectura || datos.sistemaSinDatosTexto || "") : (lectura || "")` — one ternary, the `sinDatos`
+branch now tries that window's own `lectura` (a non-empty string only when ruling 1 put one there)
+before falling back to the fixed line; no new data attribute, no new element. Measured: for the
+case ruling 1 covers, `lectura` is a real string and wins; for a genuine gap (`lectura` is `None`
+in JS, falsy), the fixed fallback still wins, unchanged.
+
+**Tests, invented data (`tests/test_sistemas.py`'s new `ConstruirSistemasTextoTest`, over real
+`comun.construir_sistemas_texto`/`sistemas.calcular_todas_ventanas`, not hand-written dicts):** the
+BODY-GIRO-SISTEMAS-VENTANA-1 fixture reused unchanged (30 days of `resting_hr` flat at 60.0 plus
+the last 7 at 50.0 for a real baseline, 3 of the last 7 days marked `lesion`) --
+`sistemas_lectura["7"]["corazon"]` now equals `t("sistemas.estado.sin_datos_marcados")` in both
+languages, `nivel["7"]["corazon"]` stays `None`; a fresh, empty database keeps `lectura["7"]
+["corazon"]` `None` (no `motivo` at all, the fixed line is JS's own job); the SAME fixture's own
+30- and 90-day windows read a real, non-`None` `nivel` and a `lectura` string that is NOT the
+marked-days sentence (confirms `_floor_ventana`'s own per-window scope: with this fixture the wider
+windows clear their floor on real data, never inheriting the narrower window's own gap). A static
+check in `tests/test_giro.py` (`SistemaInfoFigureStaticTest`) greps `giro.js` for the exact
+`sinDatos ? (lectura || datos.sistemaSinDatosTexto || "")` line, since `actualizarSistemaInfo`
+reads from a 3D scene no unittest renders.
+
+**`docs/DESIGN.md`:** extended VENTANA-1's own sentence (rule 33) to say the reason now shows on
+the figure itself, not only in the honest-reason map.
+
+**Gate, run with `scripts/gate_paralelo.py` (BODY-GATE-RAPIDO-1), 9 foreground groups on the final
+tree (commit `7c089f28536abc2c5b3cfd118a2c58d979e476d3`):**
+
+| group | tests | wall-clock | verdict |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 490 | 411.65s | green |
+| 2/9 | 728 | 230.80s | green |
+| 3/9 | 815 | 236.34s | green |
+| 4/9 (holds `test_sistemas`, `test_garmin_host`) | 861 | 247.92s | green |
+| 5/9 (holds `test_static_version`) | 749 | 234.98s | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 902 | 292.06s | green |
+| 7/9 (holds `test_privacidad`) | 1020 | 302.11s | green |
+| 8/9 (holds `test_avatar3d`, `test_cuerpo_vista`, `test_mudanza`) | 762 | 315.81s | green |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_guardia_parches`) | 873 | 310.28s | green |
+
+Sum of the nine groups' `corridas`: 490+728+815+861+749+902+1020+762+873 = **7200**, reconciled
+exactly against `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.
+discover('tests', top_level_dir='.').countTestCases())"` (7200) on this same tree -- every module
+ran exactly once, whole gate GREEN, no group over the 600s foreground cap.
+
 No health figure, password, token or secret is named anywhere in this entry, any commit, or any
 test. No network reached; no push, no fetch.
 
@@ -47157,3 +47225,204 @@ Merged `--no-ff` into `main` at `b921c0758612d771ec0f39fced93c9ce01d38f3a`; merg
 `4c242fdb66cef68cb31a458ab19818cb05f95781` equals the branch's own tip tree, confirmed empty diff --
 the gate above, measured on that same tree, needed no re-run. Branch `feat/body-pull-series-1`
 deleted.
+
+**Customer bytes.** True -- the figure's own reading line changes for the case this slice covers
+(a 7-day window under the floor on marked days now shows the honest reason, in the person's own
+numbers, instead of the generic watch-blaming line). No schema or migration change (ruling 1 only
+reshapes a value already in an existing dict slot), no cross-repo contract or DTO change. This
+slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim) covers exactly this:
+"Shows an already-approved honest sentence where it belongs; the per-window, per-system reading
+map already exists and carries a string per system; client script and one context builder; no
+schema, route or data change; reversible. You may merge." -- merge policy A's customer-bytes
+condition is covered by that approval, the other two conditions pass on this diff. Lane 2 runs no
+merge regardless of policy; an -M slice lands this branch.
+
+**Not merged -- lane 2 never merges.** Branch `feat/body-giro-sistemas-ventana-wiring-1`, commit
+`7c089f28536abc2c5b3cfd118a2c58d979e476d3`, left checked out for an -M slice to merge `--no-ff`
+into `main`.
+
+**Open follow-ups:** none raised by this slice; the follow-up BODY-GIRO-SISTEMAS-VENTANA-1 named
+is what this slice closes. The orchestrator's own verification step (opening /shifts at 375 px on
+the demo person, injury since 3 Dec, and reading the 7-day nerves line) happens after the merge,
+per the spec.
+
+## BODY-TENDENCIAS-COHERENCIA-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, BLOCKED before any merge
+
+**Surface (BODY-TENDENCIAS-COHERENCIA-1-INV, re-measured on `main` `1b18513`, re-verified against
+the actual source on this slice's own base before changing it):** one screen told three stories
+about the same number. (a) The figure (`sistemas.py`'s `_parte_baseline`) compared a window's own
+mean with `baselines.baselines()`'s fixed 30 days before TODAY regardless of the window's own
+length -- at the 30-day window this overlapped the judged period on 29 of its 30 days, so it
+almost always read "same as usual" by construction. (b) The tile (`tendencias.py`'s `_trend_card`/
+`_compare`) compared with the same-length window right before (ranged, never widened to 30 days
+for a 7-day window, never excluding marked days) or with the all-history mean INCLUDING the
+judged 30 days itself (History). (c) The mover (`_biggest_mover`) compared a day-level figure
+against a MONTH-level `prev_mean`/`prev30` over the all-history p75-p25, and its own sentence got
+`turnos_costo`'s night-block pattern glued on with no check that it agreed.
+
+**Ruling 1, one reference, in `body/profile.py`.** `ventana_referencia(valores, ancla, dias,
+marcados)` -- pure, no SQL of its own: for a ranged judged period (`dias` days ending on `ancla`)
+the reference is the `max(dias, 30)` days strictly before it; for History (`dias=None`) the
+judged period is the last 30 days and the reference is everything before them. Marked days
+excluded from both. None when the reference holds fewer than `baselines.MIN_DAYS` days, or the
+judged period holds fewer than `min(baselines.MIN_DAYS, ceil(0.7*dias))` (sistemas.py's own
+`_floor_ventana` formula, duplicated here rather than imported -- sistemas.py stays free of this
+module's own read-shaped helpers, the "no cross dependency" choice its own docstring already
+keeps for giro.py). `referencias()` batches it, one SELECT across every key's own span (unbounded
+start for History, `max(dias,30)` before the judged start otherwise), the marked-days read costing
+nothing extra either way (`db.dias_marcados` caches this person's own period rows per connection
+regardless of the date range asked of it). The anchor itself is `comun._latest_day`'s own rule,
+one function, now capped at `today_local` when given (never invents a day when none exists --
+None stays None).
+
+**Ruling 2, one "is it different" rule, in `body/profile.py`.** `es_igual(diff, spread,
+decimales=0)`: `|diff|` under 15% of the REFERENCE spread, or an amount that rounds to 0 at the
+metric's own precision -> same. `tendencias.py`'s `_compare` and `giro.py`'s four
+`_comparacion_*` functions (now taking the window's own `spread`, `r["resting"]["spread"]` etc.)
+both read it -- their literal-key shape for `t(...)` is unchanged (test_i18n_paridad.py's scanner
+still sees one literal per call site).
+
+**Ruling 3, the figure reads the reference (sistemas-v3, `VERSION` moved).** `_parte_baseline`
+reads `profile.ventana_referencia` instead of `baselines.baselines()`; `leer()`'s own four-metric
+and marked-days reads lost their 90-day lower bound (unbounded start, still the SAME six
+statements -- `LeerReadsBoundedTest` unchanged). `calcular`/`calcular_todas_ventanas` gained a
+keyword-only `historia` flag (`historia_en=30` only); `comun.construir_sistemas_texto` threads it
+through its own new `historia` keyword, set only by `tendencias.py`'s own `_cuerpo_tendencias_ctx`
+when `r in ("all", "month")` -- Hoy's and Turnos' own calls never pass it, so their own periodo
+control stays ranged at every window ("the same window reads the same everywhere"). The level
+(`nivel01`) now derives from the reference's own spread instead of `baselines.Baseline`'s sd: a
+normal distribution's IQR is ~1.349 standard deviations (`_IQR_A_SD`), so `spread / 1.349`
+estimates the same "one standard deviation" unit `_NIVEL01_POR_SD` was already calibrated
+against -- a deliberate, documented conversion (sistemas.py's own docstring), not a new,
+unmeasured constant. `_periodo_giro_desde_r`'s History mapping moved from "90" to "30" (dropping
+the old 90 mapping entirely) -- giro.js and the caption key needed NO change at all: both already
+read whichever periodo value the server picks and substitute it into the caption's `{n}`
+(confirmed by reading the rendered page: `data-periodo-inicial="30"` and the caption text both
+follow the new mapping with zero JS edits).
+
+**Ruling 4, the tile and the mover read it too (`MOVER_VERSION` "v2" -> "v3").** `_trend_card`'s
+delta for BOTH the ranged case (a picked range or a calendar month, `start` truthy) and the
+History case (`start` is None) now calls `profile.referencias` (one new batched SELECT per page,
+`+1` statement when a range/month/History is read at all -- see the measured ceiling below) and
+compares through ruling 2's `es_igual`; the ranged wording becomes `trends.vs_usual` (new key,
+`trends.vs_prev` removed -- confirmed unused anywhere else in the repository before removing it);
+History keeps `trends.vs_hist`. `_biggest_mover` (v3) drops `windows_by_key`/`start`/`last`
+entirely and reads `referencias_por_clave` for both the mean and the `ref_high - ref_low` spread
+-- `_antes_dias`'s own separate BEFORE-history day-count gate is now redundant with
+`ventana_referencia`'s own floor and removed. `MOVER_MIN_SPREAD` re-measured, not re-derived: on
+the demo's own two fixtures (90/120 days, the resting-HR shift Carlos saw), v3's own distance for
+`resting_hr` is **0.896 (90d, r=30) / 0.898 (90d, History) / 0.694 (120d, r=30) / 0.907 (120d,
+History)** -- every other default metric's own distance on the SAME fixtures stays under **0.18**
+(hrv_last_night 0.177, body_battery_wake 0.173, sleep_minutes 0.15, steps 0.073, every other at or
+near 0). 0.5 sits comfortably between the two groups on both fixtures and both modes -- kept
+unchanged. `tests/test_rediseno_2_tendencias.py`'s own `DemoMoverTest` (unchanged, r=30) and this
+slice's own synthetic `BiggestMoverPureTest` (rebuilt around hand-built `Referencia` fixtures,
+since v3 no longer takes `MetricProfile`/`Window`'s own month-level fields for its math) both stay
+green.
+
+**Ruling 5, the night line stands on its own.** `_mover_ctx` no longer appends `patrones.get(k)`
+to the mover's own `frase` at all. A new `_mover_noche_frase(t, perfiles_turno, k, hay_noche)`
+builds a SEPARATE sentence (new keys `trends.mover.noches.sube`/`baja`) only when the page's own
+judged period holds at least one night block (`nights`, already read for a ranged/month page;
+one new one-statement `_nights` call for History's own last-30-days judged period, only when
+`turnos_on`) AND `turnos_costo.frase_patron` for that exact metric is of kind `"vuelve"`. The
+`trends.patron.vuelve.*`-using patterns section (`_trend_card`'s own `"patron"` field) is
+untouched, still fed by the SAME `patrones` dict as before.
+
+**Ruling 6, agreement asserted.** `tests/test_rediseno_2_tendencias.py`: `CoherenciaAgreementTest`
+-- a synthetic resting-HR drop (a real, non-flat 120-day reference, then a lower last-30-days
+judged period) reads "below usual" on the figure's own corazon reading, a down arrow with the
+good colour on the tile, and "mejor que tu habitual" on the mover, at BOTH r=30 and History, and a
+marked week inside the judged period moves none of the three. `ReferenceNeverOverlapsTheJudged
+PeriodTest` and `tests/test_profile.py`'s own `VentanaReferenciaTest`/`EsIgualTest` assert the
+reference's own bounds directly (never overlapping the judged period; the 7-day window's own
+reference is exactly 30 days, never 7; a day planted inside the judged window never moves the
+reference's own p25/p75). `tests/test_sistemas.py`'s reference-dependent fixtures (CorazonTest,
+NerviosTest, FloorVentanaTest, ConstruirSistemasTextoTest) rebuilt non-overlapping with a real,
+alternating-value reference -- the OLD fixtures' flat 30-days-before-TODAY shape read a zero
+reference spread once the reference no longer overlaps the window being judged (exactly the bug
+this slice fixes), so each one's reference span moved to sit strictly before its own judged window
+and gained real variance. `tests/test_giro.py`'s `SistemaTextoTest._resultado` rebuilt the same
+way (a real 30-day reference in `valores_ventana`, never a hand-built `baselines.Baseline`, which
+`_parte_baseline` no longer reads at all). `tests/test_profile_lote.py` gained `referencias()`'s
+own batched-vs-single-key equivalence tests. `tests/test_i18n_paridad.py` registers the new
+`trends.mover.noches.+` dynamic prefix.
+
+**Ruling 7, `docs/DESIGN.md`.** Rule 33 (the figure's own paragraph) gained the one rule in two
+sentences: "usual" is always the time BEFORE the period being judged, at least 30 days, never
+including it; marked days are left out of both.
+
+**Merged WIRING-1 branch first, as the spec required.** `git merge --no-ff
+feat/body-giro-sistemas-ventana-wiring-1` (tip `7c089f28536abc2c5b3cfd118a2c58d979e476d3`, the
+required `ef51921` start) into this branch at merge commit `bf05b17baaf99e57a56526c7e9ea89df6a1a12fb`
+(parents `1b185139cc0467afa1c8034e8e5f10a1603e2fe8` and `ef519215897ca87d17400ca1833329bb4705988b`)
+-- conflicted in `DECISIONS.md` alone (resolved the same way the
+PULIDO-1-M precedent did: delete the six marker lines, every line of both sides kept byte for
+byte); `docs/DESIGN.md` auto-merged clean (both paragraphs kept, no collision). Implementation
+commit `4e9bbe1` on top.
+
+**`/trends`'s own cost, re-measured (BODY-RENDIMIENTO-1's own ceiling, 39, unchanged -- still
+comfortably clears it).** On `tests/test_rendimiento.py`'s own fixture (`demo._seed(dias=30)`),
+measured: r=all (History, the default, no range at all) **34** statements (was part of the 30
+measured for BODY-GIRO-SISTEMAS-1); r=7/30/90 and a calendar month **36** each -- the `+1`/`+2`
+is `profile.referencias`' own one new batched SELECT per page (ranged: `+1`; History with shifts
+tracked: `+2`, the extra one-statement `_nights` call for the mover's own night-block check).
+`tests/test_rendimiento.py` itself needed NO edit: every measured number stays under the existing
+ceiling with real margin, and `RouteCostIndependentOfCatalogSizeTest` (an extra self-measured key
+costs `/trends` nothing more) stays green -- `profile.referencias` is batched the same way
+`metric_profiles`/`windows` already are.
+
+**STOPPED BLOCKED before any merge, after running the WHOLE gate on the final tree (reconciled,
+every module exactly once):**
+
+| group | tests | wall-clock | verdict |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 490 | 517.26s | green |
+| 2/9 (holds `test_rediseno_2_tendencias`) | 763 | 305.53s | green |
+| 3/9 (holds `test_i18n_paridad`, `test_giro_ventanas_color`, `test_giro_imagenes`, `test_medida_peso`) | 815 | 351.56s | green |
+| 4/9 (holds `test_sistemas`, `test_garmin_host`) | 861 | 387.79s | green |
+| 5/9 (holds `test_static_version`, `test_periodo_pantallas`) | 749 | 369.24s | green |
+| 6/9 (holds `test_tendencias_todas`, `test_mock_r2_hoy`) | 902 | 414.83s | green |
+| 7/9 (holds `test_rediseno_2_turnos`, `test_tendencias_arreglo`) | 1023 | 442.44s | **RED** |
+| 8/9 (holds `test_avatar3d`, `test_cuerpo_vista`, `test_profile`, `test_mudanza`) | 772 | 341.03s | green |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_guardia_parches`) | 873 | 352.10s | green |
+
+Sum of the nine groups' `corridas`: 490+763+815+861+749+902+1023+772+873 = **7248**, reconciled
+exactly against `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.
+discover('tests', top_level_dir='.').countTestCases())"` (**7248**) on this same tree -- every
+module ran exactly once, every test accounted for; the two reds are both in group 7/9.
+
+**The two reds, both in `tests/test_tendencias_arreglo.py` -- NOT in this slice's own `touches`:**
+- `PeriodoGiroDesdeRTest.test_all_and_month_map_to_90` (line 261):
+  `self.assertEqual(tendencias._periodo_giro_desde_r("all"), "90")` -- fails, reads `"30"`.
+- `PeriodoControlTest.test_trends_carries_the_figures_window_as_a_data_attribute` (line 242-244):
+  asserts `data-periodo-inicial="90"` for `r="all"` -- the page now carries `"30"`.
+
+Both assert, as a passing test, the EXACT mapping ruling 3 explicitly retires ("the History ->
+'90' mapping goes"). `tests/test_tendencias_arreglo.py` is not in this slice's `touches`, so it
+cannot be edited here -- per the dispatch's own instruction ("A red whose fix needs a file outside
+`touches` -> STOP BLOCKED naming it and the line"), this is that case, not a defect in the
+change: the spec's own ruling 3 and this pre-existing test assert opposite things about the same
+mapping, and only a slice with `tests/test_tendencias_arreglo.py` in `touches` can resolve it (by
+updating its two assertions to `"30"`, the same two lines, once the ruling is confirmed).
+
+**Not merged -- lane 2 never merges regardless, and this one stops before a merge would even be
+considered.** Branch `feat/body-tendencias-coherencia-1`, commit `4e9bbe1b2c8de537953266b7b8772a4241bb8d9c`
+(on top of the WIRING-1 merge, `bf05b17baaf99e57a56526c7e9ea89df6a1a12fb`), left checked out for
+the next worker.
+
+**Customer bytes.** True if and when this lands -- Trends' own tile wording (`vs_usual`/`vs_hist`),
+the mover's own night sentence, and the figure's own History-window mapping and caption, on
+Trends, Today and Shifts alike. No schema or migration change; no new route; no cross-repo
+contract or DTO change; reversible. Not assessed for merge here: lane 2 never merges, and this
+slice stops BLOCKED before that question would even arise.
+
+**Open follow-ups:**
+- BODY-TENDENCIAS-ARREGLO-HISTORY-MAPPING-1: update `tests/test_tendencias_arreglo.py`'s two
+  assertions above (`PeriodoGiroDesdeRTest.test_all_and_month_map_to_90` line 261,
+  `PeriodoControlTest.test_trends_carries_the_figures_window_as_a_data_attribute` lines 242-244)
+  from `"90"` to `"30"`, once ruling 3's History mapping is confirmed, by a slice with that file
+  in `touches`. Not started here -- the file is outside this slice's own `touches`.
+- The orchestrator's own real-browser verification of the History-window change (opening /trends
+  with no range picked and reading the figure's own caption/colour) still needs doing once this
+  lands.

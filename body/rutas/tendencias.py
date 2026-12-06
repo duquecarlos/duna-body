@@ -52,23 +52,25 @@ _FUENTE_MOTIVO_KEY = {
 _CAPAS_TENDENCIAS = ["corazon", "pulmones", "piel"]
 
 
-# BODY-TENDENCIAS-ARREGLO-1 ruling 4: trends.r (7/30/90/all) mapped onto the figure's own three
-# windows -- "all" and "month" (the one-month drill-down) both read as "90", the widest the figure
-# itself ever offers; the figure's own layers here never tint anyway (_CAPAS_TENDENCIAS carries no
-# "giro"), so this is plumbing for BODY-GIRO-VENTANAS-COLOR-1 to read once it gives those windows
-# real colours, never a literal this slice renders differently today.
+# BODY-TENDENCIAS-ARREGLO-1 ruling 4 / BODY-TENDENCIAS-COHERENCIA-1 ruling 3: trends.r (7/30/90)
+# maps onto the figure's own matching window; "all" and "month" (History -- the whole-history view
+# and the one-month drill-down, neither one a 7/30/90 range) map to "30" instead of the old "90" --
+# the figure's OWN 30-day window, read with `historia=True` (comun.construir_sistemas_texto) so
+# its reference becomes the person's whole history before the last 30 days rather than the ranged
+# 30-days-before one, and its caption reads "last 30 days" rather than "90".
 _PERIODO_GIRO = {"7": "7", "30": "30", "90": "90"}
 
 
 def _periodo_giro_desde_r(r: str) -> str:
-    return _PERIODO_GIRO.get(r, "90")
+    return _PERIODO_GIRO.get(r, "30")
 
 
 def _cuerpo_tendencias_ctx(t: T, r: str, conn, person_id: int, today_local) -> dict:
     # BODY-GIRO-SISTEMAS-1 ruling 2: corazon and pulmones, the two systems this screen's retired
     # 2D figure showed -- never esqueleto/nervios, piel's own rule (comun.giro_ctx_base) already
     # restricts those two anyway through _CAPAS_TENDENCIAS.
-    sistemas_texto = comun.construir_sistemas_texto(t, conn, person_id, today_local, ["corazon", "pulmones"])
+    sistemas_texto = comun.construir_sistemas_texto(t, conn, person_id, today_local, ["corazon", "pulmones"],
+                                                     historia=r in ("all", "month"))
     return {"caption": t("cuerpo.caption.tendencias"), "caption_limitada": None,
             "giro": comun.giro_ctx_base(t, _CAPAS_TENDENCIAS, periodo_control=False,
                                         periodo_inicial=_periodo_giro_desde_r(r),
@@ -118,15 +120,14 @@ def _compare(t: T, k: str, d: dict, value, ref, spread: float, vs_key: str) -> t
     if value is None or ref is None:
         return "", "flat"
     diff = value - ref
-    if abs(diff) < (spread or 1) * 0.15:
-        return t("delta.same"), "flat"
     is_min = comun._is_minutes(k)
     dec = comun._decimales(k)
-    # BODY-MEDIDA-PESO-1-M2: an arrow is only honest when the amount next to it is not "0" -- a
-    # diff that rounds to zero AT THE METRIC'S OWN PRECISION (whole minutes for a minutes key,
-    # `dec` decimals otherwise) gets the same "no real change" wording as the spread check above,
-    # never an arrow pointing at nothing.
-    if (round(abs(diff)) if is_min else round(abs(diff), dec)) == 0:
+    # BODY-TENDENCIAS-COHERENCIA-1 ruling 2: the shared "is it different" rule (under 15% of the
+    # REFERENCE spread -- ruling 1's own reference, never all-history's -- or an amount that
+    # rounds to 0 AT THE METRIC'S OWN PRECISION, whole minutes for a minutes key, `dec` decimals
+    # otherwise) that body/giro.py's own figure now reads too (BODY-MEDIDA-PESO-1-M2's original
+    # "an arrow is only honest when the amount next to it is not 0" reasoning, unchanged).
+    if profile.es_igual(diff, spread, 0 if is_min else dec):
         return t("delta.same"), "flat"
     amount = t.minutes(abs(diff)) if is_min else t.num(abs(diff), dec)
     cls = "flat" if d["better"] == "neutral" else ("good" if (diff > 0) == (d["better"] == "higher") else "bad")
@@ -453,8 +454,8 @@ def _compactar_svg(svg: str) -> str:
     return compacto[:apertura.end()] + defs + compacto[apertura.end():]
 
 
-def _trend_card(t: T, defs: dict, k: str, start, end, month, nights, marcas, viaje_dias, profiles: dict,
-                 windows_by_key: dict, patrones: dict):
+def _trend_card(t: T, defs: dict, k: str, start, end, nights, marcas, viaje_dias, profiles: dict,
+                 windows_by_key: dict, patrones: dict, referencias_por_clave: dict):
     """One card -- own baseline, honest gaps, night shading, the month tap -- built the same way for the
     default 9 and every extra metric behind "Ver todas las medidas" (DESIGN rules 3, 6, 7). A
     self-measured key (BODY-ENTRENO-MEDIDA-1) gets a card from its first value instead of waiting
@@ -464,7 +465,14 @@ def _trend_card(t: T, defs: dict, k: str, start, end, month, nights, marcas, via
     normal-range legend and no band, and a count line instead (BODY-ENTRENO-TOOLS-1-M fix 3).
 
     profiles and windows_by_key are read once for every key the whole route needs (BODY-AGUJETAS-1-B)
-    -- this card never queries the database itself, so its own cost does not grow with the catalogue."""
+    -- this card never queries the database itself, so its own cost does not grow with the catalogue.
+
+    BODY-TENDENCIAS-COHERENCIA-1 ruling 4: the delta's own REFERENCE now comes from
+    `referencias_por_clave` (`profile.referencias`, ruling 1's shared rule, read once for the whole
+    page) instead of `w.prev_mean` (the same-length window right before, never widened to 30 days
+    for a short range, never excluding marked days) or `p.all_mean` (all-history, which INCLUDES
+    the judged period itself) -- `p.low`/`p.high` stay the band's own all-history normal range,
+    drawn for context exactly as before; only the delta's comparison changes."""
     d = defs[k]
     p = profiles.get(k)
     if not p:
@@ -473,14 +481,14 @@ def _trend_card(t: T, defs: dict, k: str, start, end, month, nights, marcas, via
     spread = p.high - p.low
     metric_label = t("metric." + k)
     valor_fmt = lambda v: comun._fig_unit(t, k, v, defs)
+    ref = referencias_por_clave.get(k)
+    if pocas or ref is None:
+        delta, cls = "", "flat"
+    else:
+        vs_key = "trends.vs_hist" if (start is None) else "trends.vs_usual"
+        delta, cls = _compare(t, k, d, ref.judged_mean, ref.ref_mean, ref.ref_high - ref.ref_low, vs_key)
     if start:
         w = windows_by_key[k]
-        if pocas:
-            delta, cls = "", "flat"
-        elif month:
-            delta, cls = _compare(t, k, d, w.mean, p.all_mean, spread, "trends.vs_hist")
-        else:
-            delta, cls = _compare(t, k, d, w.mean, w.prev_mean, spread, "trends.vs_prev")
         etiqueta_dia = lambda day: comun._short_date(t, day)
         aria = _chart_aria(t, metric_label, etiqueta_dia(w.start), etiqueta_dia(w.end))
         fig, svg = w.mean, profile.window_svg(w, p.low, p.high, nights, etiqueta_dia=etiqueta_dia, aria_label=aria,
@@ -488,7 +496,6 @@ def _trend_card(t: T, defs: dict, k: str, start, end, month, nights, marcas, via
                                               banda=not pocas, marcas=marcas, viajes=viaje_dias)
         svg = _compactar_svg(svg)
     else:
-        delta, cls = ("", "flat") if pocas else _compare(t, k, d, p.last30, p.all_mean, spread, "trends.vs_hist")
         etiqueta_mes = lambda m: t.month_year(date.fromisoformat(m + "-01"))
         aria = (_chart_aria(t, metric_label, etiqueta_mes(p.months[0][0]), etiqueta_mes(p.months[-1][0]), months=True)
                 if len(p.months) >= 2 else None)
@@ -506,50 +513,36 @@ def _trend_card(t: T, defs: dict, k: str, start, end, month, nights, marcas, via
 
 
 # BODY-REDISENO-2-TENDENCIAS ruling 2: the figure's own "biggest mover" sentence -- pure, over
-# data `trends()` already read (profiles/windows_by_key, BODY-AGUJETAS-1-B), zero new SQL.
+# data `trends()` already read (profiles/referencias_por_clave, BODY-AGUJETAS-1-B), zero new SQL
+# of its own (the ONE new batched read is `profile.referencias`, read once for the whole page,
+# shared with the trend tile's own delta -- ruling 4 below).
 #
 # BODY-REDISENO-2-TENDENCIAS-PULIDO-1-M: v1 compared the period to `p.all_mean`, which already
 # includes the period being judged -- for a flat shift of size `delta` held over `p` of a key's
 # `N` history days, v1's own numerator works out to `delta*(1-p/N)`, UNDER `delta` for a shift of
-# any size (measured by PULIDO-1). v2's mean reference never includes the period: the window
-# RIGHT BEFORE the picked one (`windows_by_key[k].prev_mean`, the SAME one query `trends()` already
-# runs for the picked window, never a second query) when a window is picked (r=7/30/90), or the
-# 30 days right before the last-30-days figure (`p.prev30`, already computed building the profile)
-# when none is (r=all). The spread stays `p.high - p.low`, the person's own all-history p25/p75 --
-# ALSO tried restricted to the months from before the period alone (zero new SQL, `p.months` is
-# already read too), but measured UNSTABLE on a short history: a demo fixture's own 2-4 qualifying
-# months make that quartile swing on which two happened to land close, once making an unrelated
-# metric's pure noise read as a bigger "mover" than a real, deliberate shift. All-history spread is
-# many-point and steady, and the period is a small share of it, so restricting the NUMERATOR alone
-# already turns v1's bounded-under-1.0 ratio into one that grows with the shift's real size.
-MOVER_VERSION = "v2"
+# any size (measured by PULIDO-1). v2's mean reference never includes the period, but still read
+# at MONTH granularity (`windows_by_key[k].prev_mean`/`p.prev30`, never excluding marked days, and
+# a 7-day window's own reference never widened to 30 days).
+#
+# BODY-TENDENCIAS-COHERENCIA-1 ruling 4: v3 reads `profile.referencias` (ruling 1's own shared,
+# day-level reference, marked days excluded, never overlapping the judged period) for BOTH the
+# mean and the spread -- `|judged_mean - ref_mean| / (ref_high - ref_low)`, the SAME quantities
+# the trend tile's own delta now reads (`_trend_card` above), never a month-level approximation of
+# them. `MOVER_MIN_SPREAD` re-measured on this slice's own demo fixture and on
+# tests/test_rediseno_2_tendencias.py's synthetic cases -- see this slice's own ledger entry for
+# every distance measured and why 0.5 still separates a real shift from pure noise under v3.
+MOVER_VERSION = "v3"
 MOVER_MIN_SPREAD = 0.5  # half the person's own normal-range width
 
 
-def _antes_dias(months: list[tuple[str, float, int]], antes_de_mes: str) -> int:
-    """Day-count over the months from BEFORE `antes_de_mes` (a "YYYY-MM" string) alone -- `months`
-    is the same (month, mean, days) list `trends()` already reads building the profile (zero new
-    SQL), summed here only to gate `_biggest_mover` on `baselines.MIN_DAYS`, the same honest-gap
-    floor every other model in this app uses, never to compute the mean or spread themselves."""
-    return sum(d for mes, _, d in months if mes < antes_de_mes)
-
-
-def _biggest_mover(defs: dict, profiles: dict, windows_by_key: dict, keys: list[str],
-                    start: date | None, last: str | None) -> dict | None:
-    """The default measure (`keys`, TREND_KEYS) whose period mean moved furthest from a
-    BEFORE-the-period mean the period itself never feeds, in units of the person's own all-history
-    spread -- never a 'neutral'-direction metric (no honest better/worse to report), a self-
-    measured key too sparse for its band to mean anything yet (the same `pocas` gate `_trend_card`
-    uses), or a key with fewer than `baselines.MIN_DAYS` days of its own history before the period.
-    `start` picks the same figure `_trend_card` would show: the picked window's mean with a range,
-    the last-30-days mean without one (r=all) -- and, for that same no-range case, the last-30-days
-    window's own start (`last`, the shared latest day with any data `trends()` already reads)
-    picks where 'before' starts instead."""
+def _biggest_mover(defs: dict, profiles: dict, referencias_por_clave: dict, keys: list[str]) -> dict | None:
+    """The default measure (`keys`, TREND_KEYS) whose judged mean moved furthest from its own
+    ruling-1 REFERENCE mean, in units of that reference's own spread -- never a 'neutral'-
+    direction metric (no honest better/worse to report), a self-measured key too sparse for its
+    band to mean anything yet (the same `pocas` gate `_trend_card` uses), or a key whose reference
+    itself reads None (too few judged or reference days, ruling 1's own floor -- this replaces
+    v2's own separate `_antes_dias`/`baselines.MIN_DAYS` check, now redundant with it)."""
     mejor = None
-    antes_de = start or (date.fromisoformat(last) - timedelta(29) if last else None)
-    if antes_de is None:
-        return None
-    antes_de_mes = antes_de.strftime("%Y-%m")
     for k in keys:
         p = profiles.get(k)
         if p is None:
@@ -559,27 +552,44 @@ def _biggest_mover(defs: dict, profiles: dict, windows_by_key: dict, keys: list[
             continue
         if d["origen"] == "self" and p.days < baselines.MIN_DAYS:
             continue
-        if _antes_dias(p.months, antes_de_mes) < baselines.MIN_DAYS:
+        ref = referencias_por_clave.get(k)
+        if ref is None:
             continue
-        w = windows_by_key.get(k) if start else None
-        fig = w.mean if w is not None else p.last30
-        before_mean = w.prev_mean if w is not None else p.prev30
-        if fig is None or before_mean is None:
-            continue
-        spread = p.high - p.low
+        spread = ref.ref_high - ref.ref_low
         if not spread:
             continue
-        distancia = abs(fig - before_mean) / spread
+        distancia = abs(ref.judged_mean - ref.ref_mean) / spread
         if distancia < MOVER_MIN_SPREAD:
             continue
         if mejor is None or distancia > mejor["distancia"]:
-            mejor = {"key": k, "distancia": distancia, "mejor": (fig > before_mean) == (d["better"] == "higher")}
+            mejor = {"key": k, "distancia": distancia,
+                     "mejor": (ref.judged_mean > ref.ref_mean) == (d["better"] == "higher")}
     return mejor
 
 
-def _mover_ctx(t: T, defs: dict, profiles: dict, windows_by_key: dict, keys: list[str],
-               start: date | None, last: str | None, patrones: dict[str, str]) -> dict | None:
-    mover = _biggest_mover(defs, profiles, windows_by_key, keys, start, last)
+def _mover_noche_frase(t: T, perfiles_turno: dict, k: str, hay_noche: bool) -> str | None:
+    """BODY-TENDENCIAS-COHERENCIA-1 ruling 5: the mover sentence never gets `trends.patron.
+    vuelve.*` glued on with no check that it agrees -- a SEPARATE sentence, new keys `trends.
+    mover.noches.sube`/`baja`, follows only when the judged period itself holds at least one
+    night block AND the shift-cost model's own pattern for this exact metric is of the "vuelve"
+    kind (returns to the person's own range after a night block); otherwise None, nothing
+    appended, same as a metric with no scored pattern at all."""
+    if not hay_noche:
+        return None
+    p = perfiles_turno.get(k)
+    if p is None:
+        return None
+    frase = turnos_costo.frase_patron(p, k)
+    if frase is None or frase["kind"] != "vuelve":
+        return None
+    peor = t("trends.patron.cuando." + frase["peor"])
+    vuelta = t("trends.patron.vuelta." + frase["vuelta"])
+    return t("trends.mover.noches." + frase["direccion"], peor=peor, vuelta=vuelta)
+
+
+def _mover_ctx(t: T, defs: dict, profiles: dict, referencias_por_clave: dict, keys: list[str],
+               perfiles_turno: dict, hay_noche: bool) -> dict | None:
+    mover = _biggest_mover(defs, profiles, referencias_por_clave, keys)
     if mover is None:
         return None
     k = mover["key"]
@@ -588,10 +598,7 @@ def _mover_ctx(t: T, defs: dict, profiles: dict, windows_by_key: dict, keys: lis
         frase = t("trends.mover.mejor", metric=metric_label)
     else:
         frase = t("trends.mover.peor", metric=metric_label)
-    causa = patrones.get(k)
-    if causa:
-        frase += " " + causa
-    return {"key": k, "frase": frase}
+    return {"key": k, "frase": frase, "noche": _mover_noche_frase(t, perfiles_turno, k, hay_noche)}
 
 
 # BODY-REDISENO-2-TENDENCIAS ruling 3: the measures grid's own small chart -- a plain band+line
@@ -808,9 +815,10 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
     # per metric. Skipped outright when the person does not track night shifts at all: every
     # profile would read "pocos_bloques_previos" anyway, and no card would show a caption.
     patrones = {}
+    perfiles_turno = {}
     if turnos_on:
-        perfiles = turnos_costo.perfiles_patron(conn, person_id, today_local)
-        patrones = {m: texto for m, p in perfiles.items()
+        perfiles_turno = turnos_costo.perfiles_patron(conn, person_id, today_local)
+        patrones = {m: texto for m, p in perfiles_turno.items()
                     if (texto := _frase_patron_texto(t, turnos_costo.frase_patron(p, m))) is not None}
     defs = comun._defs(conn)
     todas_keys = list(TODAS)
@@ -822,7 +830,7 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
     profiles = profile.metric_profiles(conn, todas_keys, person_id=person_id,
                                        min_days_por_clave=min_days_por_clave,
                                        min_month_points_por_clave=min_month_points_por_clave)
-    last = comun._latest_day(conn, person_id)
+    last = comun._latest_day(conn, person_id, today_local)
     desde_dia = None
     if desde in ("dia", "como") and dia:
         try:
@@ -860,6 +868,25 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
     # the one window every card below shares), never a read per card.
     viaje_dias = viajes.dias_de_viaje(conn, person_id, start.isoformat(), end.isoformat()) if start else set()
     windows_by_key = profile.windows(conn, todas_keys, start, end, person_id=person_id) if start else {}
+    # BODY-TENDENCIAS-COHERENCIA-1 ruling 1/4: ONE batched read for every card's own delta and
+    # for the biggest-mover sentence, sharing the SAME reference every other reader of this
+    # person's data now does -- the picked range's own bounds (ranged, a calendar month's own
+    # bounds work the same way) ending on `end`, or the last-30-days History reading ending on
+    # `last` when no range is picked at all.
+    ancla_ref = end if start else (date.fromisoformat(last) if last else None)
+    dias_ref = (end - start).days + 1 if start else None
+    referencias_por_clave = profile.referencias(conn, todas_keys, ancla_ref, dias_ref,
+                                                person_id=person_id) if ancla_ref else {}
+    # ruling 5: whether the mover's OWN judged period (the same bounds `referencias_por_clave`
+    # just used) holds at least one night block -- `nights` already answers that for a picked
+    # range (same start/end); History's own judged period (the last 30 days ending on `last`)
+    # needs its own one-statement check, only when shifts are tracked at all.
+    if start:
+        hay_noche_judged = bool(nights)
+    elif turnos_on and ancla_ref:
+        hay_noche_judged = bool(_nights(conn, ancla_ref - timedelta(29), ancla_ref, person_id))
+    else:
+        hay_noche_judged = False
     # Hoisted from its old spot near the bottom of this route (same single call, no new statement):
     # BODY-REDISENO-2-TENDENCIAS ruling 4 needs it for the "what pulled readiness down" range when
     # r=all picks no start/end of its own.
@@ -870,8 +897,8 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
     # a second call to _trend_card.
     card_by_key: dict[str, dict] = {}
     for k in comun.TREND_KEYS:
-        card, p = _trend_card(t, defs, k, start, end, month, nights, marcas, viaje_dias, profiles, windows_by_key,
-                              patrones)
+        card, p = _trend_card(t, defs, k, start, end, nights, marcas, viaje_dias, profiles, windows_by_key,
+                              patrones, referencias_por_clave)
         if not card:
             continue
         since = since or p.first_day
@@ -891,8 +918,8 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
     for group_key, keys in comun.TREND_GROUPS:
         group_cards = []
         for k in keys:
-            card, p = _trend_card(t, defs, k, start, end, month, nights, marcas, viaje_dias, profiles,
-                                  windows_by_key, patrones)
+            card, p = _trend_card(t, defs, k, start, end, nights, marcas, viaje_dias, profiles,
+                                  windows_by_key, patrones, referencias_por_clave)
             if not card:
                 continue
             since = since or p.first_day
@@ -918,7 +945,8 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
     racha = _racha_ctx(t, conn, person_id, turnos_on, today_local)
     ayuno = _ayuno_ctx(t, conn, person_id, start, end)
     # BODY-REDISENO-2-TENDENCIAS ruling 2: the figure's own biggest-mover sentence.
-    mover = _mover_ctx(t, defs, profiles, windows_by_key, comun.TREND_KEYS, start, last, patrones)
+    mover = _mover_ctx(t, defs, profiles, referencias_por_clave, comun.TREND_KEYS, perfiles_turno,
+                       hay_noche_judged)
     # Ruling 3: the measures grid -- one small card per default key that already has a card.
     grid_cards = [_grid_card(t, k, card_by_key[k], profiles[k], windows_by_key.get(k), start, end)
                  for k in comun.TREND_KEYS if k in card_by_key]
