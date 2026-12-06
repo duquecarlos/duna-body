@@ -44467,3 +44467,122 @@ Merged `--no-ff` into `main` at `0d27c1101ea556d6ac41be717718bca65b5639e7`; merg
 `508ca56af07ac955f7311fe51d4c4a05a4e70c16` equals the merge branch's own tip tree, proving the merge
 carried the diff with no changes. `feat/body-historia-entreno-calendario-pulido-1` and
 `merge/body-historia-entreno-calendario-pulido-1` deleted; `main` left checked out.
+
+### BODY-MUSCULO-ANIMACION-1 -- landed (2026-12-05)
+
+Carlos, 5 Dec, typed to the desk and relayed verbatim: "I now like the avatar and the colors kind
+of shown in the 3D avatar on the body app. However, we still have pending to center the avatar,
+and the muscle distinction is done, but there's no animation in it, no suggested workout in it, or
+a more complete summary, maybe some image." This slice is the ANIMATION only (the desk's item 3a):
+tapping a muscle now highlights it on the figure with a short pulse, and the pop-up opens with
+motion. Centring, the suggested workout, the fuller summary and the image are NOT in this slice.
+
+**Ruling 1.** `abrirDetalle` (`body/static/giro.js`) now calls `track.__giroResaltar([clave])` --
+the SAME highlight hook BODY-HISTORIA-ENTRENO-CALENDARIO-1 added for the training calendar, never a
+second path -- before the `fetch`, so the figure answers the tap at once, not after the network.
+The region stays highlighted while the pop-up is open, and clears (`track.__giroLimpiar()`) on the
+dialog's `close` event (every way it closes: Escape, the close button, both already funnel through
+that one native event) and on a failed or empty fetch (the `html === null` branch and the `catch`,
+the latter guarded so a request already superseded by a newer tap never clears the NEW region). A
+newer tap moves the highlight on its own, since `resaltadas` always holds only the latest region --
+no extra code needed for that case.
+
+**Ruling 2.** The pulse -- 2 cycles over ~900ms, then holds steady -- is drawn by
+`requestAnimationFrame`, **on the canvas layer** (`.giro-meta`, a raster `<canvas>`, not a DOM/SVG
+layer a stylesheet could reach pixel by pixel), never CSS. `pintar()`'s own border-outline loop
+already builds the list of pixel indices it draws the resalte border at (`indicesResalte`); the new
+`iniciarPulso` function mutates only those indices' own alpha byte each frame and re-blits with
+`putImageData` -- the tint canvas and the rest of the meta canvas (an objetivo ring, a lesion hatch)
+are never touched by this loop, so a pulse costs one small `putImageData` per frame, not a second
+full repaint. The colour is the hook's own existing `RESALTE_BORDE` and its own steady alpha (235,
+read off the existing border-drawing code) -- no new colour token. `pulsoPendiente` (set in
+`track.__giroResaltar`, read once inside `pintar`'s own resolved draw) is what makes the pulse fire
+once per NEW highlight rather than on every repaint a rotation or resize triggers while the same
+region stays highlighted.
+
+**Ruling 3.** `.musculo-dialog[open]` now plays `@keyframes musculo-dialog-abrir` (opacity 0->1,
+`translateY(8px) scale(.98)` -> `translateY(0) scale(1)`, 200ms ease-out) and its own `::backdrop`
+plays `@keyframes musculo-dialog-fondo-abrir` (opacity 0->1) over the same 200ms -- `@keyframes` so
+it replays on every `showModal`, never a `transition` that would only fire on a class change.
+Closing stays immediate (no exit animation), so focus returns to the figure (`escena.focus()` on
+`close`) with no delay. The body.css comment that used to say "no open/close transition is set, so
+there is nothing prefers-reduced-motion would need to turn off" is replaced -- it no longer states
+that claim, since there is now something to turn off.
+
+**Ruling 4.** Reduced motion, on both. In `giro.js`, `track.__giroResaltar` sets `pulsoPendiente`
+through the file's own existing `quieto` media-query check (the same one the view-rotation
+animation already reads) -- under `prefers-reduced-motion: reduce` the region still highlights at
+once, full strength, but `iniciarPulso` never runs. In `body.css`, a new
+`@media (prefers-reduced-motion:reduce)` rule sets `animation:none` on `.musculo-dialog[open]` AND
+its `::backdrop` explicitly, since the file's existing global reduced-motion rule (line 83) turns
+off `transition` only, never `animation`.
+
+**Ruling 5.** No markup added to `_cuerpo_vista.html`; the figure's colours, layers, centring,
+sizes, the fragment's markup and strings, the fetch and its abort, the desktop/phone layouts: all
+unchanged. The pre-existing `.giro-escena.con-meta .giro-meta{animation:giro-latido ...infinite}`
+breathing rule (added before this slice, for objetivo/lesion/system-halo indicators, and already
+triggered by `hayResalte` since BODY-HISTORIA-ENTRENO-CALENDARIO-1) is untouched -- it will keep
+breathing the whole `.giro-meta` layer's opacity for as long as `con-meta` stays true, same as it
+already did for every other meta-canvas indicator; this slice's own finite 2-cycle pulse is a
+second, independent effect on the border pixels' own alpha, inside that same layer.
+
+**Tests**, `tests/test_musculo_detalle.py`'s new `MusculoAnimacionStaticTest` class (the suite
+cannot run a browser): `abrirDetalle` calls `track.__giroResaltar([clave])` textually before its
+own `fetch(url,`; no second highlight/limpiar function is built; the `html === null` branch and the
+`close` listener both call `track.__giroLimpiar()`; the pulse-start line reads `quieto.matches`;
+`PULSO_DURACION_MS`/`PULSO_CICLOS` are 900/2; body.css carries both `@keyframes` names and both
+`[open]`/`[open]::backdrop` animation declarations; the reduced-motion rule names both selectors
+and sets `animation:none`. 8 new tests, all green alongside the file's existing 36.
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on the slice branch's own tip
+(commit `68b75e76ca53bd355beb5a85c8b459d1fd9cc5c1`, tree
+`3c0729c3a8f7b43a0379e730ea7fdf4c36ff4ff6`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7121**. All nine groups run, each its own foreground
+call, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 472 | 451.87s | green |
+| 2/9 (holds `test_hoy_escritorio`, `test_persona_fuga`) | 662 | 279.58s | green |
+| 3/9 (holds `test_giro_ventanas_color`, `test_static_version`) | 793 | 250.27s | green |
+| 4/9 (holds `test_garmin_host`) | 951 | 324.60s | green |
+| 5/9 (holds `test_hogar_feed`, `test_i18n_paridad`, `test_musculo`) | 724 | 249.63s | green |
+| 6/9 (holds `test_mock_r2_hoy`, `test_hogar_escribe`) | 871 | 248.76s | green |
+| 7/9 (holds `test_privacidad`, `test_seguridad`, `test_giro_imagenes`) | 1069 | 257.76s | green |
+| 8/9 (holds `test_avatar3d`, `test_musculo_detalle`, `test_person_scope`) | 753 | 200.21s | green |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_guardia_parches`, `test_css_cascada`, `test_hoy_avatar_centro`, `test_tap_44`) | 826 | 240.04s | green |
+
+Sum of the nine groups' `corridas`: 472+662+793+951+724+871+1069+753+826 = **7121**, reconciled
+exactly against the discover count above. No group overran the 600s foreground cap. All nine groups
+green, including `test_musculo_detalle` (this slice's own new class), `test_giro` and
+`test_giro_imagenes` (the pre-existing highlight/resalte machinery, unchanged), `test_css_cascada`
+(no cascade inversion introduced by the new `.musculo-dialog[open]`/`::backdrop` rules or the
+`prefers-reduced-motion` block), `test_static_version` (the content-hash still changes with the
+file, still reads back correctly) and `test_rendimiento`. Total wall-clock across the nine
+foreground calls: 2502.72s.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- motion on the figure (the tap highlight and its pulse) and on the
+pop-up (its own entrance animation and backdrop fade), both visible to Carlos. No new string, no
+schema or migration change, no cross-repo contract or DTO change -- CSS and client script only, on
+an existing pop-up and an existing figure, per the approval's own bound. Approved under
+`ORCH-CARLOS-DELEGATES-TIER-1-1`: "Motion on an existing pop-up and an existing figure, CSS and
+client script only; no string, route, schema or data change; reduced motion honoured; reversible.
+Carlos asked for it in his own words (surface). You may merge." Merge policy A's customer-bytes
+condition is the one this diff trips, and the approval's own words authorise merging past it
+regardless.
+
+Built as one commit on `feat/body-musculo-animacion-1` from base
+`fede83ec04cb73094e59a731075f993b72d012be` (current `main` tip at dispatch, unmoved since):
+`68b75e76ca53bd355beb5a85c8b459d1fd9cc5c1`.
+
+Merged `--no-ff` into `main` at `097b6c0873064a109b35a66366214396d21a6f76`; merge tree
+`3c0729c3a8f7b43a0379e730ea7fdf4c36ff4ff6` equals the branch's own tip tree, proving the merge
+carried the diff with no changes -- the gate above, measured on that same tree, needed no re-run.
+`feat/body-musculo-animacion-1` deleted; `main` left checked out.
+
+**Open follow-up**, not attempted here (3b-d of the desk's item 3, waiting on Carlos's answer to a
+mock): a suggested workout, a fuller summary, and an image on the muscle detail pop-up.
