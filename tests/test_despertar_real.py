@@ -6,10 +6,13 @@ import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from body import db, despertar_real
+from body.agente import conversacion as agente_conversacion
+from body.agente import herramientas
 
 ZONA_OFFSET_H = 5  # America/Bogota is UTC-5 year round (tests/test_turno_fc.py convention)
 
@@ -301,6 +304,30 @@ class EventosLugaresTest(unittest.TestCase):
         desde = datetime.fromisoformat(DAY)
         hasta = desde + timedelta(hours=4)
         self.assertEqual(despertar_real._eventos_lugares(conn, 1, desde, hasta), [])
+
+
+class RefrescoAlCorregirDespertarTest(unittest.TestCase):
+    """BODY-LEER-SERIE-MINUTO-FRESCURA-1 ruling 4: corregir_despertar's own evidence line
+    (despertar_real.estimar/estimar_inicio, called from herramientas._corregir_despertar) reads
+    the same intraday storage leer_intradia/leer_noche already refresh on demand -- ejecutar()
+    now gives it the same refresh, for its own `fecha`, before calling the tool (never from
+    inside despertar_real.py itself, unchanged and outside this slice's touches). Patched here;
+    pull.actualizar_intradia_si_corresponde's own decision logic is tests/test_pull.py's."""
+
+    def test_ejecutar_refreshes_the_corrections_own_fecha_before_building_the_evidence(self):
+        conn = _fixture(self)
+        cid = agente_conversacion.crear(conn, 1)
+        conn.commit()
+        vistos = []
+
+        def _parchado(person_id, dia):
+            vistos.append(dia)
+            return False
+
+        with mock.patch.object(herramientas.pull, "actualizar_intradia_si_corresponde", side_effect=_parchado):
+            herramientas.ejecutar(conn, 1, "corregir_despertar",
+                                   {"fecha": DAY, "tipo": "levantado", "hora": "06:00"}, "ninguno", cid)
+        self.assertEqual(vistos, [DAY])
 
 
 if __name__ == "__main__":
