@@ -43855,3 +43855,100 @@ Merged `--no-ff` into `main` at `0dc160cd58e322943de273a3438ce5103b6062fd`; merg
 `c2ce6b79c1c98260c28631535aace7b3161a78f1` equals the merge branch's own tip tree, proving the merge
 carried the diff with no changes. `feat/body-historia-entreno-calendario-1` and
 `merge/body-historia-entreno-calendario-1` deleted; `main` left checked out.
+
+## BODY-GIRO-VENTANAS-COLOR-2
+
+The desk, 2 Dec, judging BODY-GIRO-VENTANAS-COLOR-1 live on Carlos's own data, where the 30-day
+and 90-day figures looked the same: "Please confirm with one test that the two windows can differ
+(a muscle trained only 31-90 days ago reads differently), so we know the 90 isn't silently reusing
+the 30."
+
+Two tests added to `tests/test_giro_ventanas_color.py`, both invented data, no network:
+
+* `DosVentanasDifierenTest` (unit, `musculo.compute_ventana`): a person trains "pecho" every day
+  of a 180-day span, and "hombros" (via the `hombro` categoria) only on the days 31-90 before the
+  anchor (d-90 through d-31), never in the last 30 days. Measured: at 30 days "hombros" has zero
+  sets in the window (`series_7d == 0.0`) while "pecho" does, so "hombros" reads `subentrenado`;
+  at 90 days "hombros" DOES have sets in the window (its own days 31-89 reach into the 90-day
+  window, `series_7d == 4.588...`) and reads `sobrecargado` against its own chronic-span base
+  (`base_semanal == 2.333...`) -- a different state from the 30-day one.
+* `DosVentanasDifierenEnPaginaTest` (page, through Hoy): the same setup, read through
+  `TestClient.get("/")` the way `tests/test_avatar3d.py`'s own `PeriodoControlTest` already reads
+  the blobs -- the `cuerpo3d-ventana-30` and `cuerpo3d-ventana-90` JSON blobs carry different
+  `hombros` entries (`subentrenado` vs `sobrecargado`), each matching `musculo.compute_ventana`'s
+  own output for that window byte for byte.
+
+Both tests are GREEN with no change to `body/musculo.py`, `body/giro.py` or `body/rutas/hoy.py`:
+musculo-ventana-v3 already builds `ventana_start`/`span_start` from its own `dias` parameter
+(`compute_ventana`, body/musculo.py), so the 90-day window was never silently reusing the 30-day
+one. That is the answer the desk asked for -- no reuse bug exists to fix.
+
+Gate: `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each a
+foreground call. Discover count (`.venv/Scripts/python.exe -c "import
+unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`)
+== **7061** (7059 before this slice + 2 new tests).
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 408 | 493.72s |
+| 2/9 | 642 | 248.56s |
+| 3/9 (holds `test_giro_ventanas_color`) | 838 | 270.58s |
+| 4/9 (holds `test_garmin_host`) | 916 | 296.63s |
+| 5/9 (holds `test_hoy_avatar_centro`) | 718 | 236.58s |
+| 6/9 (holds `test_mock_r2_hoy`, `test_css_cascada`) | 827 | 234.52s |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1066 | 264.73s |
+| 8/9 (holds `test_asistente_aspecto`) | 801 | 186.09s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 845 | 219.78s |
+
+Sum: 408+642+838+916+718+827+1066+801+845 = **7061**, reconciled exactly against the discover
+count, every group green, no module split across groups. No group overran the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** False -- test file only, no code, markup, string or route change.
+
+This slice runs in lane 2 (a git worktree) and does not merge, per `ORCH-CARLOS-DELEGATES-TIER-1-1`
+("this slice runs in lane 2 and does not merge -- an -M slice in lane 1 merges it"). Left on
+`feat/body-giro-ventanas-color-2` for a lane-1 -M slice to merge `--no-ff` into `main`.
+
+### BODY-GIRO-VENTANAS-COLOR-2-M -- landed (2026-12-05)
+
+The answer to the desk's 2 Dec question stands: the 30-day and 90-day colour windows already
+differ (`DosVentanasDifierenTest`, `DosVentanasDifierenEnPaginaTest` in
+`tests/test_giro_ventanas_color.py`) -- no code change was needed in `body/musculo.py`,
+`body/giro.py` or `body/rutas/hoy.py`.
+
+The first BODY-GIRO-VENTANAS-COLOR-2-M worker died on a network outage (5 Dec, ~19:05, API
+unreachable, ENOTFOUND) after cutting `merge/body-giro-ventanas-color-2` from main
+`b52c88bfeef689b4c7e1152bb132b955abe91d13` and committing one merge, `f4e3b51`, of
+`feat/body-giro-ventanas-color-2`, with the tree left clean and no gate, ledger entry or merge
+into `main` done. This continuation (BODY-GIRO-VENTANAS-COLOR-2-M.W) verified the inherited merge
+-- `git diff --stat main HEAD` named only `tests/test_giro_ventanas_color.py` and `DECISIONS.md`,
+and the `DECISIONS.md` diff was all added lines -- found it correct, and gated it as its own tree.
+
+Gate: `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each a
+foreground call. Discover count (`.venv/Scripts/python.exe -c "import
+unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`)
+== **7093** (grown from 7061 by the BODY-HISTORIA-ENTRENO-CALENDARIO-1 merge already on `main`).
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 512 | 470.15s |
+| 2/9 | 716 | 246.99s |
+| 3/9 (holds `test_giro_ventanas_color`) | 782 | 264.95s |
+| 4/9 (holds `test_garmin_host`) | 861 | 307.62s |
+| 5/9 (holds `test_hoy_avatar_centro`) | 742 | 260.56s |
+| 6/9 (holds `test_mock_r2_hoy`) | 850 | 324.43s |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1034 | 345.91s |
+| 8/9 (holds `test_asistente_aspecto`) | 715 | 269.06s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 881 | 275.70s |
+
+Sum: 512+716+782+861+742+850+1034+715+881 = **7093**, reconciled exactly against the discover
+count, every group green, no module split across groups. No group overran the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** False -- test file and ledger entry only, no code, markup, string or route
+change.

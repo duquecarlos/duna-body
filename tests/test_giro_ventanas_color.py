@@ -4,6 +4,14 @@ instead of v2's span strictly before the window. Carlos's own words, relayed 1 D
 over Body: "right now in 30 days, 90 days, there's no colors in the muscles, so we have to fix
 that" -- the longer the window, the MORE grey it showed, because the fallback base starved for
 history exactly as the window grew. Invented demo data only; no network.
+
+BODY-GIRO-VENTANAS-COLOR-2: the desk, judging that slice live on Carlos's own data, where 30 and
+90 read the same -- "Please confirm with one test that the two windows can differ (a muscle
+trained only 31-90 days ago reads differently), so we know the 90 isn't silently reusing the 30."
+DosVentanasDifierenTest (unit) and DosVentanasDifierenEnPaginaTest (page) are that confirmation --
+both green on this branch with NO code change, which is itself the answer: musculo-ventana-v3
+already builds each window (`ventana_start`, `span_start`) from its OWN `dias`, so the 90-day
+figure was never reusing the 30-day one.
 """
 import tempfile
 import unittest
@@ -12,9 +20,11 @@ from pathlib import Path
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
+from fastapi.testclient import TestClient
+
 from tests._db import open_conn
 
-from body import anatomia, db, demo, garmin_adapter, goals, musculo
+from body import anatomia, config, db, demo, garmin_adapter, giro, goals, identity, musculo, web
 
 MUSCLE_CLAVES = frozenset(r["clave"] for r in anatomia.REGIONES if r["tipo"] == "musculo")
 
@@ -159,6 +169,103 @@ class DemoSeedColorTest(unittest.TestCase):
             estados = musculo.compute_ventana(conn, self.HOY.isoformat(), 1, dias)
             grises = sum(1 for e in estados.values() if e.estado in ("sin_datos", "historial_corto"))
             self.assertEqual(grises, 0, f"dias={dias}: {[c for c, e in estados.items() if e.estado in ('sin_datos', 'historial_corto')]}")
+
+
+class DosVentanasDifierenTest(unittest.TestCase):
+    """BODY-GIRO-VENTANAS-COLOR-2: 'pecho' trains every day of the 180-day span (keeps hay_datos
+    true and gives the chronic-base fallback something to compare against); 'hombros' trains only
+    on the days 31-90 before ANCHOR (d-90 through d-31), never inside the last 30 days. Measured on
+    this exact setup (.venv/Scripts/python.exe -m unittest
+    tests.test_giro_ventanas_color.DosVentanasDifierenTest -v): at 30 days 'hombros' has zero sets
+    in the window (series_7d/promedio == 0.0) while 'pecho' does, so 'hombros' reads
+    'subentrenado'; at 90 days 'hombros' DOES have sets in the window (its 59-89 day's reach into
+    the 90-day window, promedio == 4.588...) and reads 'sobrecargado' against its own chronic-span
+    base (2.333...) -- a different state from the 30-day one, proving the 90-day window is not
+    silently reusing the 30-day one."""
+
+    def setUp(self):
+        self.conn = _mkconn(self)
+        d = ANCHOR - timedelta(179)
+        while d <= ANCHOR:
+            _actividad(self.conn, 1, f"a{d.isoformat()}", d.isoformat(), "pecho", 1)
+            d += timedelta(1)
+        d = ANCHOR - timedelta(90)
+        fin = ANCHOR - timedelta(31)
+        while d <= fin:
+            _actividad(self.conn, 1, f"b{d.isoformat()}", d.isoformat(), "hombro", 1)
+            d += timedelta(1)
+
+    def test_30_and_90_day_windows_differ_for_a_region_trained_only_31_to_90_days_ago(self):
+        e30 = musculo.compute_ventana(self.conn, ANCHOR.isoformat(), 1, 30)["hombros"]
+        e90 = musculo.compute_ventana(self.conn, ANCHOR.isoformat(), 1, 90)["hombros"]
+        self.assertEqual(e30.series_7d, 0.0)
+        self.assertEqual(e30.estado, "subentrenado")
+        self.assertGreater(e90.series_7d, 0.0)
+        self.assertEqual(e90.estado, "sobrecargado")
+        self.assertNotEqual(e30.estado, e90.estado)
+
+
+def _reset_app_db(tc: unittest.TestCase):
+    orig = config.DB_PATH
+    tc.addCleanup(lambda: setattr(config, "DB_PATH", orig))
+    tc.addCleanup(web.app.dependency_overrides.clear)
+    config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / "t.db"
+    conn = db.connect()
+    tc.addCleanup(conn.close)
+    db.ensure_ready(conn)
+    return conn
+
+
+def _bloque_json(html: str, clase: str):
+    import json
+    import re
+    m = re.search(rf'<script type="application/json" class="{clase}">(.*?)</script>', html, re.S)
+    return json.loads(m.group(1)) if m else None
+
+
+class DosVentanasDifierenEnPaginaTest(unittest.TestCase):
+    """BODY-GIRO-VENTANAS-COLOR-2: the same case, through Hoy -- the test client reads
+    `cuerpo3d-ventana-30` and `cuerpo3d-ventana-90` the way tests/test_avatar3d.py's own
+    PeriodoControlTest already does. Measured: the 90-day blob's `hombros` entry
+    ('sobrecargado') is not the 30-day one ('subentrenado')."""
+
+    def setUp(self):
+        self.conn = _reset_app_db(self)
+        self.client = TestClient(web.app, follow_redirects=False)
+        from body import fechas
+        cur = self.conn.execute(
+            "INSERT INTO person (display_name, timezone, language) VALUES (?, 'America/Bogota', 'es')",
+            ("P",))
+        self.conn.commit()
+        self.pid = cur.lastrowid
+        self.today_local = fechas.hoy_local(db.person(self.conn, self.pid))
+        db.set_metric(self.conn, self.today_local.isoformat(), "resting_hr", 55.0, "garmin", self.pid)
+        self.conn.commit()
+        d = self.today_local - timedelta(179)
+        while d <= self.today_local:
+            _actividad(self.conn, self.pid, f"a{d.isoformat()}", d.isoformat(), "pecho", 1)
+            d += timedelta(1)
+        d = self.today_local - timedelta(90)
+        fin = self.today_local - timedelta(31)
+        while d <= fin:
+            _actividad(self.conn, self.pid, f"b{d.isoformat()}", d.isoformat(), "hombro", 1)
+            d += timedelta(1)
+        web.app.dependency_overrides[identity.current_person_id] = (lambda pid=self.pid: pid)
+
+    def test_hoy_ventana_30_and_90_blobs_carry_different_states_for_hombros(self):
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        ventana_30 = _bloque_json(r.text, "cuerpo3d-ventana-30")
+        ventana_90 = _bloque_json(r.text, "cuerpo3d-ventana-90")
+        self.assertIsNotNone(ventana_30)
+        self.assertIsNotNone(ventana_90)
+        self.assertNotEqual(ventana_30["hombros"], ventana_90["hombros"])
+        self.assertEqual(ventana_30, giro.construir_estados(
+            {c: e.estado for c, e in
+             musculo.compute_ventana(self.conn, self.today_local.isoformat(), self.pid, 30).items()}))
+        self.assertEqual(ventana_90, giro.construir_estados(
+            {c: e.estado for c, e in
+             musculo.compute_ventana(self.conn, self.today_local.isoformat(), self.pid, 90).items()}))
 
 
 if __name__ == "__main__":
