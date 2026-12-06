@@ -55,6 +55,7 @@ class RouteSetTest(unittest.TestCase):
         ("/api/hogar/turnos", ("GET",)),  # BODY-HOGAR-TURNOS-1
         ("/api/hogar/herramientas", ("GET",)),  # BODY-HOGAR-ESCRIBE-2
         ("/api/hogar/registrar", ("POST",)),  # BODY-HOGAR-ESCRIBE-2
+        ("/api/hogar/deshacer", ("POST",)),  # BODY-HOGAR-DESHACER-1
         ("/api/turnos", ("POST",)),
         ("/api/vida/semana", ("GET",)),
         ("/asistente/adjunto/{mensaje_id}/{n}", ("GET",)),  # BODY-AGENTE-ADJUNTOS-1
