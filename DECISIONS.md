@@ -44904,3 +44904,8 @@ merging past it regardless.
 Built as one commit on `feat/body-musculo-animacion-2` from base
 `f50a3f6df98dfcb69a134771684cfa9d95838404` (current `main` tip at dispatch, unmoved):
 `e8f4f958e640c10097216ceb93b30b646852c780`.
+
+Merged `--no-ff` into `main` at `9286c2f08bffb29e3f9f938574d043f4d4ca23c5`; merge tree
+`5764b48bdec5759eb7c60d3f069a91a0249fda99` equals the branch's own tip tree, proving the merge
+carried the diff with no changes -- the gate above, measured on that same tree, needed no re-run.
+Branch `feat/body-musculo-animacion-2` deleted.
