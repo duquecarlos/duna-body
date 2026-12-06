@@ -43,3 +43,28 @@ No orchestrator of their own; go through Main. Household: see ROADMAP "Plan — 
   unknown", a short description, a moment) and a proposal id on the read-back. No health figure, no money.
 - A person's own toggle in Ajustes ("Proponer a Hogar lo que como") is the one switch for whether this happens at
   all; a separate page there lets them send a backlog of PAST meals by hand, never automatically.
+
+## Hogar → Body (writes, HOGAR-COCINE-A-BODY-1, BODY-HOGAR-ESCRIBE-2, BODY-HOGAR-DESHACER-1)
+- Hogar logs meals into Body through its own `hogar:escribir` device key (`body/rutas/dispositivos.py`), never the
+  despensa key above -- a separate scope, a separate door.
+- `GET /api/hogar/herramientas` -- discovery. `{"herramientas": [{"name", "description", "inputSchema"}, ...],
+  "deshacer": true}`. `herramientas` lists the write tools this key may call by name (today `registrar_comida`,
+  `anotar_sesion`); `deshacer` is a flag, not a third tool -- true once this Body offers `POST
+  /api/hogar/deshacer`, so Hogar shows its own «Deshacer» only when the flag is there.
+- `POST /api/hogar/registrar` -- `{"herramienta": "<name>", "argumentos": {...}, "ref": "<optional idempotency
+  key>"}`. Runs the tool and auto-applies it under conversation origin "hogar". `ref` (1..128 chars) makes a retry
+  safe: the same `ref` again answers `{"ok": true, "propuesta_id", "resultado", "estado": "ya_estaba"}` without
+  writing again, even after the write has since been undone through `/api/hogar/deshacer` below. Every applied
+  write with a `ref` is recorded in `escritura_externa` (person_id, origen "hogar", ref, herramienta,
+  propuesta_id) -- the row Hogar's own undo looks up, and it is never deleted.
+- `POST /api/hogar/deshacer` -- `{"ref": "<the ref the original /registrar call sent>"}`. Looks up that same
+  `escritura_externa` row (person-scoped: another person's `ref`, or an unknown one, answers 404 the same way) and
+  undoes it through the SAME `agente_propuestas.deshacer` Body's own assistant card uses -- one undo writer, never
+  a second. Answers: `{"ok": true, "estado": "deshecha"}` (200, first time and every repeat alike -- nothing is
+  touched twice); `{"ok": false, "motivo": "no_encontrada"}` (404, unknown or another person's `ref`); `{"ok":
+  false, "motivo": "cambio"}` (409, the meal was edited in Body since -- the person decides there); `{"ok": false,
+  "motivo": "sin_deshacer"}` (409, the tool's own kind has no undo). `ref` is validated exactly as `/registrar`'s
+  own (1..128 chars, else 400).
+- What leaves the PC: the key in a `Bearer` header and the `ref`/`herramienta`/`argumentos` bodies above. No
+  health figure ever named in a URL; every answer here is a machine-readable state word, never a person-language
+  sentence.

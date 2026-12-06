@@ -69,7 +69,10 @@ class ApiHogarHerramientasTest(DeviceRoutesTestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual(r.headers.get("cache-control"), "no-store")
         out = r.json()
-        self.assertEqual(set(out.keys()), {"herramientas"})
+        # BODY-HOGAR-DESHACER-1: `deshacer` is a discovery flag (POST /api/hogar/deshacer is
+        # offered), not a third tool -- `herramientas` itself is unchanged.
+        self.assertEqual(set(out.keys()), {"herramientas", "deshacer"})
+        self.assertTrue(out["deshacer"])
         self.assertEqual({h["name"] for h in out["herramientas"]}, {"registrar_comida", "anotar_sesion"})
 
     def test_schemas_are_exactly_tools_lists_own_schemas(self):
