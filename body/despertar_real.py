@@ -57,11 +57,16 @@ from datetime import datetime, timedelta
 from . import db, intradia_horario
 from .experimentos import _sin_offset
 
-VERSION = "despertar-real-v2"
+VERSION = "despertar-real-v3"
 MODELO = {
     "version": VERSION,
     # How far past Garmin's own sleep end this model ever looks.
     "horizonte_horas": 4,
+    # BODY-SUENO-INICIO-2 ruling 3: the mirror of `horizonte_horas`, backward -- how far BEFORE
+    # Garmin's own recorded sleep START a 'dormido' claim may ever reach. Carlos's own surface
+    # (6 Dec 2026, relayed by the desk: asleep ~20:00-21:00, Garmin's own start 00:28) is about
+    # 4.5 hours before Garmin's start; this stays a round number comfortably past it.
+    "horizonte_inicio_horas": 6,
     # Minutes right before Garmin's own sleep end used to read the person's OWN baseline heart
     # rate and stress for that night (ruling 2) -- long enough to smooth a stray reading, short
     # enough to stay "the last part of sleep", never the whole night.
@@ -404,5 +409,101 @@ def estimar(conn, person_id: int, day: str) -> dict:
             "intradia_fc_muestras": len(fc_ventana),
             "intradia_estres_muestras": len(estres_ventana),
             "eventos": eventos,
+        },
+    }
+
+
+def estimar_inicio(conn, person_id: int, day: str, inicio_dt: datetime) -> dict:
+    """BODY-SUENO-INICIO-2 ruling 3: the mirror of `estimar`, backward -- never a second
+    classifier. Classifies the window from `inicio_dt` (the person's own claimed sleep-START
+    instant, already resolved to a full local datetime by the caller -- body/agente/
+    herramientas.py's own `_corregir_despertar` computes it, this module never sees an hour
+    without a day attached) up to Garmin's own recorded sleep START, with the baseline drawn from
+    the FIRST part of Garmin's own recorded sleep -- the mirror of `_baseline`'s own "last
+    `ventana_base_min` minutes before sleep END": passing `sleep_start_dt + ventana_base_min` as
+    the window's own END reuses `_baseline`/`_baseline_estres` UNCHANGED, reading exactly
+    [sleep_start_dt, sleep_start_dt + ventana_base_min] instead of [sleep_end_dt - ventana_base_min,
+    sleep_end_dt]. `_segmentos` is generic over its own [desde, hasta] already, so no change there
+    either -- only the window and the baseline anchor move. Returns the same general shape
+    `estimar` does (classification per segment, confianza, evidencia); `primera_levantada` and
+    `propuestas` do not apply backward and are omitted. Read-only, no network; every query is
+    bounded the same way `estimar`'s own are (tests/test_rendimiento.py), scoped to `person_id`
+    (tests/test_persona_fuga.py). The caller validates `inicio_dt` (strictly before Garmin's own
+    start, within MODELO['horizonte_inicio_horas']) before calling -- ruling 4's own refusals."""
+    cache: dict = {}
+    row = conn.execute(
+        "SELECT start_local, end_local FROM sleep_session WHERE person_id = ? AND day = ?",
+        (person_id, day),
+    ).fetchone()
+    if row is None or row["start_local"] is None:
+        return _resultado_vacio(None, row["end_local"] if row is not None else None, "sin_sesion")
+
+    zona = db.person(conn, person_id)["timezone"]
+    sueno_inicio, sueno_fin = row["start_local"], row["end_local"]
+    sleep_start_dt = _sin_offset(sueno_inicio)
+    ventana_fin_base_dt = sleep_start_dt + timedelta(minutes=MODELO["ventana_base_min"])
+
+    base_fc, fuente_base = _baseline(conn, person_id, day, zona, ventana_fin_base_dt, cache)
+    if base_fc is None:
+        return _resultado_vacio(sueno_inicio, sueno_fin, "sin_linea_base")
+    base_estres = _baseline_estres(conn, person_id, zona, ventana_fin_base_dt, cache)
+
+    dias_ventana = sorted({inicio_dt.date().isoformat(), sleep_start_dt.date().isoformat()})
+    fc_crudo: list[tuple[datetime, float]] = []
+    estres_crudo: list[tuple[datetime, float]] = []
+    for dia in dias_ventana:
+        entry_fc = intradia_horario.leer_dia(conn, person_id, dia, zona, cache, kind="intradia_fc")
+        fc_crudo.extend((_sin_offset(ts), v) for ts, v in entry_fc["muestras"])
+        entry_estres = intradia_horario.leer_dia(conn, person_id, dia, zona, cache, kind="intradia_estres")
+        estres_crudo.extend((_sin_offset(ts), v) for ts, v in entry_estres["muestras"])
+
+    fc_ventana = sorted((dt, v) for dt, v in fc_crudo if inicio_dt <= dt <= sleep_start_dt)
+    estres_ventana = sorted((dt, v) for dt, v in estres_crudo if inicio_dt <= dt <= sleep_start_dt)
+
+    if len(fc_ventana) >= 2:
+        tiempos = [dt for dt, _ in fc_ventana]
+        diffs = [(b - a).total_seconds() / 60 for a, b in zip(tiempos, tiempos[1:]) if b > a]
+        espaciado = statistics.median(diffs) if diffs else MODELO["espaciado_asumido_min"]
+    else:
+        espaciado = MODELO["espaciado_asumido_min"]
+
+    fc_etiquetados = [
+        (dt, _clasificar_punto(v, base_fc, _valor_cercano(estres_ventana, dt, MODELO["tolerancia_pareo_estres_min"]),
+                                base_estres))
+        for dt, v in fc_ventana
+    ]
+    segmentos = _segmentos(fc_etiquetados, inicio_dt, sleep_start_dt, espaciado)
+
+    minutos_totales = (sleep_start_dt - inicio_dt).total_seconds() / 60
+    minutos_sin_dato = sum(
+        (s["fin"] - s["inicio"]).total_seconds() / 60 for s in segmentos if s["tipo"] == "sin_dato")
+    # Ruling 3: a gap LOWERS confidence, never raises it -- the same thresholds `estimar` uses.
+    cobertura_sin_dato = minutos_sin_dato / minutos_totales if minutos_totales > 0 else 1.0
+    if cobertura_sin_dato > MODELO["cobertura_sin_dato_max_media"]:
+        confianza = "baja"
+    elif cobertura_sin_dato > MODELO["cobertura_sin_dato_max_alta"]:
+        confianza = "media"
+    else:
+        confianza = "alta"
+
+    return {
+        "version": MODELO["version"],
+        "sueno_inicio": sueno_inicio,
+        "sueno_fin": sueno_fin,
+        "ventana_desde": inicio_dt.isoformat(),
+        "segmentos": [
+            {"tipo": s["tipo"], "inicio": s["inicio"].isoformat(), "fin": s["fin"].isoformat()}
+            for s in segmentos
+        ],
+        "confianza": confianza,
+        # Ruling 4: a window with no usable sample at all (every segment 'sin_dato') is NOT a
+        # refusal -- the caller reads this flag to say plainly that it is taking the person's own
+        # word (agente.despertar.evidencia_sin_datos_inicio), never silently guessing.
+        "ventana_sin_datos": cobertura_sin_dato >= 1.0,
+        "evidencia": {
+            "linea_base": {"fuente": fuente_base},
+            "linea_base_estres": {"presente": base_estres is not None},
+            "intradia_fc_muestras": len(fc_ventana),
+            "intradia_estres_muestras": len(estres_ventana),
         },
     }

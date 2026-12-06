@@ -293,10 +293,16 @@ _PARAM_BUSCAR_NOCHES = {
     "additionalProperties": False,
 }
 
-# BODY-DESPERTAR-REAL-4 ruling 2: the two things a person can correct -- the same pair
-# despertar_real.PROPUESTA_TIPOS lists (BODY-DESPERTAR-REAL-6A-R2 ruling 2: an empty `propuestas`
-# list is "nothing to propose" now, never a third tipo value here).
-TIPOS_CORREGIR_DESPERTAR = ("sueno", "levantado")
+# BODY-DESPERTAR-REAL-4 ruling 2: the two things a person can correct against Garmin's own
+# recorded sleep -- the same pair despertar_real.PROPUESTA_TIPOS lists (BODY-DESPERTAR-REAL-6A-R2
+# ruling 2: an empty `propuestas` list is "nothing to propose" now, never a third tipo value
+# there -- `estimar`'s own forward model still only ever proposes these two).
+# BODY-SUENO-INICIO-2 ruling 4: a THIRD tipo, 'dormido', now exists here -- the mirror the other
+# two never had, a claimed sleep START strictly BEFORE Garmin's own recorded start (the other two
+# are both strictly AFTER Garmin's own recorded end). It has no forward `estimar` proposal of its
+# own (despertar_real.estimar_inicio is read-only evidence, not a model-proposed hour) and no Día
+# button -- the person always states it in chat, the tool computes `dia_offset` itself.
+TIPOS_CORREGIR_DESPERTAR = ("sueno", "levantado", "dormido")
 _PARAM_CORREGIR_DESPERTAR = {
     "type": "object",
     "properties": {
@@ -2060,31 +2066,80 @@ def _despertar_hora_opuesta(conn: sqlite3.Connection, person_id: int, fecha: str
     return None
 
 
+def _resolver_inicio_dormido(fecha: str, hora_t, start_local_dt: datetime) -> tuple[datetime, int]:
+    """BODY-SUENO-INICIO-2-M ruling (a), the nearest reading: `hora` could mean the wake day
+    (dia_offset 0) or the evening before (dia_offset -1) -- the tool computes `dia_offset` itself
+    from Garmin's own `start_local`, the person never passes one. Build BOTH candidate instants
+    and keep whichever sits CLOSER to Garmin's own start; a tie goes to -1. This replaces the
+    earlier draft's exact-equality special case (an `hora` equal to Garmin's own start no longer
+    needs one -- its own offset-0 candidate has distance 0, which always wins the comparison on
+    its own, so the caller's `>= start_local_dt` check refuses it exactly as before with no extra
+    branch here). Carlos's own case: `fecha` 2026-12-06, Garmin's own start 00:28, 'hora' 20:30 --
+    the offset-0 candidate (2026-12-06 20:30) is 20h02m AFTER start, the offset-(-1) candidate
+    (2026-12-05 20:30) is 238 minutes BEFORE it, so -1 wins on distance alone."""
+    candidato_0 = datetime.combine(date.fromisoformat(fecha), hora_t)
+    candidato_m1 = candidato_0 - timedelta(days=1)
+    if abs(candidato_m1 - start_local_dt) <= abs(candidato_0 - start_local_dt):
+        return candidato_m1, -1
+    return candidato_0, 0
+
+
 def _corregir_despertar(conn: sqlite3.Connection, person_id: int, conversacion_id: int, fecha: str, tipo: str,
                          hora: str) -> dict:
     """Proposes Body's own correction to Garmin's own recorded sleep for one night (Carlos's own
     ruling, dev-protocol DECISIONS.md BODY-DESPERTAR-REAL-RULING: the evidence decides, dozing
     read as real sleep, quiet awake time in bed only bounds the get-up time, Garmin's own record
-    never edited). 'sueno' extends sleep to `hora`; 'levantado' names the actual get-up time.
-    Refuses a day with no Garmin sleep, an `hora` at or before Garmin's own recorded end, past
-    despertar_real.MODELO['horizonte_horas'] (the same horizon despertar_real.estimar itself never
-    looks past), or one tipo's hora crossing the OTHER tipo's own hora for that day --
-    BODY-DESPERTAR-REAL-6A-R2 ruling 3: a 'levantado' hora earlier than an existing or co-proposed
-    'sueno' hora, or a 'sueno' hora later than an existing or co-proposed 'levantado' hora. The
-    proposal carries despertar_real.estimar's own classification and confidence for that day
-    (BODY-DESPERTAR-REAL-4 ruling 2), for the card's own evidence line. `antes` carries the day's
+    never edited). 'sueno' extends sleep to `hora`; 'levantado' names the actual get-up time; both
+    require `hora` strictly after Garmin's own recorded end, within despertar_real.MODELO
+    ['horizonte_horas']. BODY-SUENO-INICIO-2 ruling 4: 'dormido' names when the person actually
+    fell asleep, strictly BEFORE Garmin's own recorded start, within MODELO['horizonte_inicio_
+    horas'] -- `_resolver_inicio_dormido` above resolves `dia_offset`, never the caller. A
+    'dormido' instant is always before Garmin's own start, and 'sueno'/'levantado' are both always
+    after Garmin's own end (start <= end structurally) -- it can never cross either, asserted
+    below rather than given a third crossing rule to maintain. Every refusal has its own i18n
+    error. The proposal carries despertar_real.estimar's (or, for 'dormido', estimar_inicio's) own
+    classification and confidence for that day (BODY-DESPERTAR-REAL-4 ruling 2), for the card's
+    own evidence line -- ruling 4: an empty or gap-only evidence window is NOT a refusal, it is
+    the person's own word, carried in `despues["ventana_sin_datos"]`. `antes` carries the day's
     own EXISTING correction for THIS tipo, if any, so `deshacer` restores exactly that row, or
-    removes it when there was none -- the OTHER tipo's own row is never touched."""
+    removes it when there was none -- the OTHER tipos' own rows are never touched."""
     _dia_no_futuro(conn, person_id, fecha)
     t = T(db.person(conn, person_id)["language"])
     fila = conn.execute(
-        "SELECT end_local FROM sleep_session WHERE person_id = ? AND day = ?", (person_id, fecha),
+        "SELECT start_local, end_local FROM sleep_session WHERE person_id = ? AND day = ?",
+        (person_id, fecha),
     ).fetchone()
+    hora_t = _hora_local(hora)
+
+    if tipo == "dormido":
+        if fila is None or fila["start_local"] is None:
+            raise ToolError(t("agente.error.despertar_sin_sueno"))
+        sueno_inicio = fila["start_local"]
+        start_local_dt = experimentos._sin_offset(sueno_inicio)
+        inicio_dt, dia_offset = _resolver_inicio_dormido(fecha, hora_t, start_local_dt)
+        if inicio_dt >= start_local_dt:
+            raise ToolError(t("agente.error.despertar_inicio_no_anterior"))
+        horizonte_inicio_dt = start_local_dt - timedelta(hours=despertar_real.MODELO["horizonte_inicio_horas"])
+        if inicio_dt < horizonte_inicio_dt:
+            raise ToolError(t("agente.error.despertar_inicio_fuera_horizonte"))
+        assert fila["end_local"] is None or inicio_dt < experimentos._sin_offset(fila["end_local"])
+        resultado = despertar_real.estimar_inicio(conn, person_id, fecha, inicio_dt)
+        correcciones = db.despertar_correcciones(conn, person_id, fecha)
+        antes_fila = correcciones.get(tipo)
+        antes = {"existia": antes_fila is not None, **(antes_fila or {})}
+        despues = {"fecha": fecha, "tipo": tipo, "hora_local": inicio_dt.strftime("%H:%M"),
+                   "dia_offset": dia_offset, "modelo_version": despertar_real.MODELO["version"],
+                   "sueno_inicio": sueno_inicio, "sueno_fin": fila["end_local"],
+                   "confianza": resultado["confianza"],
+                   "ventana_sin_datos": resultado.get("ventana_sin_datos", True),
+                   "evidencia": resultado["evidencia"]}
+        registro = propuestas.crear(conn, person_id, conversacion_id, "corregir_despertar", despues, antes=antes)
+        return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
+
     if fila is None or fila["end_local"] is None:
         raise ToolError(t("agente.error.despertar_sin_sueno"))
     sueno_fin = fila["end_local"]
     sleep_end_dt = experimentos._sin_offset(sueno_fin)
-    hora_t = _hora_local(hora)
     hora_dt = datetime.combine(date.fromisoformat(fecha), hora_t)
     if hora_dt <= sleep_end_dt:
         raise ToolError(t("agente.error.despertar_hora_no_posterior"))
@@ -2100,7 +2155,7 @@ def _corregir_despertar(conn: sqlite3.Connection, person_id: int, conversacion_i
     resultado = despertar_real.estimar(conn, person_id, fecha)
     antes_fila = correcciones.get(tipo)
     antes = {"existia": antes_fila is not None, **(antes_fila or {})}
-    despues = {"fecha": fecha, "tipo": tipo, "hora_local": hora_dt.strftime("%H:%M"),
+    despues = {"fecha": fecha, "tipo": tipo, "hora_local": hora_dt.strftime("%H:%M"), "dia_offset": 0,
                "modelo_version": despertar_real.MODELO["version"], "sueno_fin": sueno_fin,
                "confianza": resultado["confianza"], "evidencia": resultado["evidencia"]}
     registro = propuestas.crear(conn, person_id, conversacion_id, "corregir_despertar", despues, antes=antes)
@@ -5559,13 +5614,17 @@ HERRAMIENTAS = [
                      "No la crea: registra la propuesta para que la persona la apruebe en el chat.",
      "parametros": _PARAM_PROPONER_PRACTICA, "funcion": _proponer_practica},
     {"nombre": "corregir_despertar", "tipo": "propuesta", "nivel": "ninguno",
-     "descripcion": "Propone corregir el sueño o la hora de despertar que registró el reloj, cuando la "
-                     "persona cuenta que en realidad seguía dormitando o que se levantó antes/después de lo "
-                     "que marcó Garmin. 'sueno' cuenta como sueño real hasta 'hora' (dormitó, no estaba "
-                     "despierta). 'levantado' dice que a esa hora ya estaba levantada (el rato en la cama no "
-                     "cuenta como sueño). 'hora' es local HH:MM, siempre posterior al fin de sueño que "
-                     "registró Garmin y dentro de las horas que ese mismo día todavía puede corregir -- nunca "
-                     "antes ni muchas horas después. No la aplica: registra la propuesta para que la persona "
+     "descripcion": "Propone corregir el sueño, la hora de despertar, o la hora en que la persona se "
+                     "durmió, cuando lo que registró el reloj no coincide con lo que la persona cuenta. "
+                     "'sueno' cuenta como sueño real hasta 'hora' (dormitó, no estaba despierta); 'hora' es "
+                     "entonces posterior al FIN de sueño que registró Garmin. 'levantado' dice que a 'hora' "
+                     "ya estaba levantada (el rato en la cama no cuenta como sueño); 'hora' también posterior "
+                     "a ese mismo fin. 'dormido' es la hora en que la persona se durmió, ANTES del inicio que "
+                     "registró el reloj -- puede ser la noche anterior (por ejemplo, el reloj marcó el inicio "
+                     "a las 00:28 pero la persona se durmió a las 20:30 de la noche de antes); para este tipo "
+                     "'hora' es siempre ANTERIOR al INICIO de sueño que registró Garmin. En los tres casos "
+                     "'hora' es local HH:MM, dentro de las horas que ese día todavía puede corregir -- nunca "
+                     "mucho antes ni mucho después. No la aplica: registra la propuesta para que la persona "
                      "la apruebe en el chat. Garmin nunca se modifica, esto es la corrección de la persona al "
                      "lado de su dato.",
      "parametros": _PARAM_CORREGIR_DESPERTAR, "funcion": _corregir_despertar},

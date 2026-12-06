@@ -1106,8 +1106,10 @@ def today(background_tasks: BackgroundTasks, person_id: int = Depends(identity.c
         # BODY-DESPERTAR-REAL-6B ruling 4: a short mark, never a second line, on the sleep tile
         # alone -- the figure itself (`v`) already came back corrected (db.day_values reads
         # daily_metric_efectiva); a 'levantado'-only correction leaves this False (changes no
-        # figure, ruling 3).
-        corregido = k == "sleep_minutes" and correcciones_hoy.get("sueno") is not None
+        # figure, ruling 3). BODY-SUENO-INICIO-2 ruling 6: 'dormido' fires it too -- the same view
+        # join now adds its own minutes.
+        corregido = k == "sleep_minutes" and (correcciones_hoy.get("sueno") is not None
+                                               or correcciones_hoy.get("dormido") is not None)
         cards.append({"key": k, "label": label, "value": comun._value(t, k, v),
                       "unit": comun._unit(t, defs[k]) if v is not None else "", "delta": delta, "cls": cls,
                       "banda": banda, "caption": caption, "corregido": corregido})
@@ -1490,12 +1492,32 @@ def _despertar_propuesta_pendiente(conn, person_id: int, day: str, tipo: str) ->
 def _despertar_propuesta_txt(t: T, despues: dict) -> str:
     """Duplicated from body/rutas/asistente.py's own `_tarjeta_corregir_despertar` (same reasoning
     `_entreno_vinculo_txt` above gives: neither module may import the other for one card helper) --
-    same i18n keys, so Día's own card reads exactly like the chat's."""
+    same i18n keys, so Día's own card reads exactly like the chat's, for 'sueno'/'levantado'.
+    BODY-SUENO-INICIO-2 ruling 6: 'dormido' never reaches Día through a model proposal (no button
+    raises one), only through a chat-raised one still pending approval, which Día's own card can
+    show with Aplicar/Descartar (`_despertar_dia_ctx` below). Its own summary (and
+    `_despertar_evidencia_sin_datos_txt` below, for the gap-only case) are duplicated here AND in
+    body/rutas/asistente.py's own `_tarjeta_corregir_despertar` (BODY-SUENO-INICIO-CHAT-TARJETA-1 --
+    same reasoning `_entreno_vinculo_txt` above gives, never a crash either way:
+    `despues["sueno_fin"]` is always set, even for 'dormido')."""
+    if despues["tipo"] == "dormido":
+        hora, inicio = despues["hora_local"], despues["sueno_inicio"][11:16]
+        return t("asistente.propuesta.despertar_dormido_resumen", hora=hora, inicio=inicio)
     hora = despues["hora_local"]
     fin = despues["sueno_fin"][11:16]
     clave = ("asistente.propuesta.despertar_sueno_resumen" if despues["tipo"] == "sueno"
              else "asistente.propuesta.despertar_levantado_resumen")
     return t(clave, hora=hora, fin=fin)
+
+
+def _despertar_evidencia_sin_datos_txt(t: T, despues: dict) -> str | None:
+    """BODY-SUENO-INICIO-2 ruling 4, 6: 'dormido' only -- the "takes your word" line for a window
+    `despertar_real.estimar_inicio` found entirely 'sin_dato' (or no baseline at all), never a
+    refusal. None otherwise, so the card's own evidence row is simply absent."""
+    if despues["tipo"] != "dormido" or not despues.get("ventana_sin_datos"):
+        return None
+    hora, inicio = despues["hora_local"], despues["sueno_inicio"][11:16]
+    return t("agente.despertar.evidencia_sin_datos_inicio", desde=hora, hasta=inicio)
 
 
 def _despertar_curva_puntos(conn, person_id: int, zona: str, desde: datetime, hasta: datetime
@@ -1589,12 +1611,19 @@ def _despertar_curva_svg(t: T, puntos: list[tuple[datetime, float]], desde: date
             f'aria-label="{aria}" preserveAspectRatio="none" class="chart-svg">{"".join(shapes)}</svg>')
 
 
+_DESPERTAR_CORRECCION_CLAVE = {
+    "sueno": "day.despertar.correccion_sueno",
+    "levantado": "day.despertar.correccion_levantado",
+    # BODY-SUENO-INICIO-2 ruling 6: the third kind, same shape -- Garmin's own `sleep_session` row
+    # never touched either way.
+    "dormido": "day.despertar.correccion_dormido",
+}
+
+
 def _despertar_correccion_linea(t: T, correccion: dict) -> str:
     """Ruling 2: the person's own correction, labelled by kind -- Garmin's own `sleep_session` row
     never touched either way."""
-    clave = ("day.despertar.correccion_sueno" if correccion["tipo"] == "sueno"
-             else "day.despertar.correccion_levantado")
-    return t(clave, hora=correccion["hora_local"])
+    return t(_DESPERTAR_CORRECCION_CLAVE[correccion["tipo"]], hora=correccion["hora_local"])
 
 
 def _despertar_dia_ctx(t: T, conn, person_id: int, zona: str, day: str, sleep_end_local: str | None,
@@ -1605,33 +1634,48 @@ def _despertar_dia_ctx(t: T, conn, person_id: int, zona: str, day: str, sleep_en
     ruling 1-2 already were per morning. ONE shared "Garmin marcó..." line when at least one kind
     is already corrected, and ONE curve for the whole morning -- Garmin's own end plus up to one
     mark per kind present (ruling 4's own "Garmin's end plus up to two marks"). `despertar_real.
-    estimar` runs at most once per view, and only when at least one kind still has nothing applied
-    (tests/test_rendimiento.py). `correcciones`, when given (BODY-DESPERTAR-REAL-6B: `day_view`
-    already reads this day's own corrections for the sleep card's provenance line), is used as is
-    instead of a second query for the same row -- None (the default) keeps the original query, for
-    a caller with no corrections of its own to reuse (tests/test_rendimiento.py's own isolated
-    call)."""
+    estimar` runs at most once per view, and only when at least one of 'sueno'/'levantado' still
+    has nothing applied (tests/test_rendimiento.py) -- a 'dormido' correction never gates this,
+    since `estimar` (forward) never proposes it. `correcciones`, when given (BODY-DESPERTAR-REAL-
+    6B: `day_view` already reads this day's own corrections for the sleep card's provenance line),
+    is used as is instead of a second query for the same row -- None (the default) keeps the
+    original query, for a caller with no corrections of its own to reuse (tests/test_rendimiento.py
+    's own isolated call). BODY-SUENO-INICIO-2 ruling 6: 'dormido' gets its own card too, mutually
+    exclusive the same way, but with no model-proposed hour and no button -- only an existing
+    correction (Deshacer) or a still-pending, chat-raised proposal (Aplicar/Descartar); its own
+    hora never feeds `marcas`/the curve, since it falls hours before `sleep_end_dt`, outside this
+    curve's own forward window, and would only clamp to the edge."""
     if sleep_end_local is None:
         return None
     sleep_end_dt = datetime.fromisoformat(sleep_end_local)
     horizonte_fin_dt = sleep_end_dt + timedelta(hours=despertar_real.MODELO["horizonte_horas"])
     correcciones = correcciones if correcciones is not None else db.despertar_correcciones(conn, person_id, day)
-    resultado = despertar_real.estimar(conn, person_id, day) if len(correcciones) < 2 else None
+    resultado = (despertar_real.estimar(conn, person_id, day)
+                 if not {"sueno", "levantado"} <= correcciones.keys() else None)
     propuestas_por_tipo = {p["tipo"]: p for p in (resultado["propuestas"] if resultado else [])}
     confianza = resultado["confianza"] if resultado else None
 
     tarjetas: list[dict] = []
     marcas: list[datetime] = []
     hay_correccion = False
-    for tipo in ("sueno", "levantado"):
+    for tipo in ("sueno", "levantado", "dormido"):
         correccion = correcciones.get(tipo)
         if correccion is not None:
             hay_correccion = True
-            marcas.append(datetime.combine(date.fromisoformat(day),
-                                            datetime.strptime(correccion["hora_local"], "%H:%M").time()))
+            if tipo != "dormido":
+                marcas.append(datetime.combine(date.fromisoformat(day),
+                                                datetime.strptime(correccion["hora_local"], "%H:%M").time()))
             tarjetas.append({"tipo": tipo, "correccion_linea": _despertar_correccion_linea(t, correccion),
                               "linea": None, "propuesta_texto": None, "propuesta_id": None,
                               "boton": False, "deshacer": True})
+            continue
+        if tipo == "dormido":
+            pendiente = _despertar_propuesta_pendiente(conn, person_id, day, tipo)
+            if pendiente is not None:
+                tarjetas.append({"tipo": tipo, "correccion_linea": None, "linea": None,
+                                  "propuesta_texto": _despertar_propuesta_txt(t, pendiente["despues"]),
+                                  "evidencia_texto": _despertar_evidencia_sin_datos_txt(t, pendiente["despues"]),
+                                  "propuesta_id": pendiente["id"], "boton": False, "deshacer": False})
             continue
         propuesta = propuestas_por_tipo.get(tipo)
         if propuesta is None or confianza == "baja":
@@ -1761,20 +1805,38 @@ def day_view(day: str, person_id: int = Depends(identity.current_person_id)):
         # 'sueno' correction's own hora_local too (the exact wall-clock time the view's figure is
         # built from), and Garmin's own total/end -- never edited, both always visible -- go in
         # one plain line under the card. A 'levantado'-only correction changes neither (ruling 3).
+        # BODY-SUENO-INICIO-2 ruling 2: a SECOND, independent provenance line for a 'dormido'
+        # correction, same shape, on the window's own START instead -- `garmin_total` below
+        # subtracts BOTH deltas when a night carries both kinds, so it always names Garmin's own
+        # unedited total, never one that already includes the other correction's own minutes.
         sueno_corr = correcciones.get("sueno")
-        incluye_correccion = None
+        dormido_corr = correcciones.get("dormido")
+        incluye_correccion = incluye_correccion_inicio = None
         end_local = win.get("end_local")
-        end_display = end_local
+        start_local = win.get("start_local")
+        end_display, start_display = end_local, start_local
+        delta_fin_min = delta_inicio_min = 0
         if sueno_corr is not None and end_local is not None:
             fin_garmin_dt = datetime.fromisoformat(end_local)
             corr_dt = datetime.combine(fin_garmin_dt.date(),
                                         datetime.strptime(sueno_corr["hora_local"], "%H:%M").time())
-            delta_min = max(0, round((corr_dt - fin_garmin_dt).total_seconds() / 60))
+            delta_fin_min = max(0, round((corr_dt - fin_garmin_dt).total_seconds() / 60))
             end_display = corr_dt.isoformat()
-            garmin_total = vals["sleep_minutes"] - delta_min
+        if dormido_corr is not None and start_local is not None:
+            inicio_garmin_dt = datetime.fromisoformat(start_local)
+            fecha_inicio = date.fromisoformat(key) + timedelta(days=dormido_corr.get("dia_offset", 0))
+            corr_inicio_dt = datetime.combine(fecha_inicio,
+                                               datetime.strptime(dormido_corr["hora_local"], "%H:%M").time())
+            delta_inicio_min = max(0, round((inicio_garmin_dt - corr_inicio_dt).total_seconds() / 60))
+            start_display = corr_inicio_dt.isoformat()
+            incluye_correccion_inicio = t("day.sueno.incluye_correccion_inicio",
+                                           hora=corr_inicio_dt.strftime("%H:%M"),
+                                           inicio=inicio_garmin_dt.strftime("%H:%M"))
+        if sueno_corr is not None and end_local is not None:
+            garmin_total = vals["sleep_minutes"] - delta_fin_min - delta_inicio_min
             incluye_correccion = t("day.sueno.incluye_correccion", total=t.minutes(garmin_total),
                                     fin=fin_garmin_dt.strftime("%H:%M"))
-        window = " → ".join(x[11:16] for x in (win.get("start_local"), end_display) if x)
+        window = " → ".join(x[11:16] for x in (start_display, end_display) if x)
         # BODY-NOCHE-SIN-REM-1: a capture gap, not a reading -- the bar itself already drops a
         # zero-minute stage from `stages` above (never a zero-width real segment); this only adds
         # the one muted line saying so, never touching what the bar itself draws.
@@ -1787,6 +1849,7 @@ def day_view(day: str, person_id: int = Depends(identity.current_person_id)):
                                    if captura and captura.get("rem_no_capturado") else None)
         sleep = {"total": t.minutes(vals["sleep_minutes"]), "window": window, "stages": stages,
                  "incluye_correccion": incluye_correccion,
+                 "incluye_correccion_inicio": incluye_correccion_inicio,
                  "rem_no_capturado_linea": rem_no_capturado_linea}
     despertar_ctx = _despertar_dia_ctx(t, conn, person_id, person["timezone"], d.isoformat(),
                                         win.get("end_local") if sleep is not None else None, correcciones)
@@ -2028,23 +2091,25 @@ async def despertar_proponer(day: str, request: Request, person_id: int = Depend
 @router.post("/day/{day}/despertar/deshacer")
 @comun._cierra_conexion_async
 async def despertar_deshacer(day: str, request: Request, person_id: int = Depends(identity.current_person_id)):
-    """BODY-DESPERTAR-REAL-7 ruling 2, widened by BODY-DESPERTAR-REAL-6A-R2 ruling 4: "Deshacer"
-    deletes THIS kind's own correction row directly (`tipo`, a hidden form field --
-    `db.borrar_despertar_correccion` is already a quiet no-op on an absent row) -- never through
-    the propuesta undo path, since a demo-seeded or chat-written correction may have no propuesta
-    behind it at all. This button's only job is "the row is gone", never "restore whatever came
-    before" (that is the propuesta `deshacer` action's own job, unaffected, still reachable from
-    chat/MCP); the OTHER kind's own row, if any, is untouched."""
+    """BODY-DESPERTAR-REAL-7 ruling 2, widened by BODY-DESPERTAR-REAL-6A-R2 ruling 4 and
+    BODY-SUENO-INICIO-2 ruling 6: "Deshacer" deletes THIS kind's own correction row directly
+    (`tipo`, a hidden form field -- `db.borrar_despertar_correccion` is already a quiet no-op on
+    an absent row) -- never through the propuesta undo path, since a demo-seeded or chat-written
+    correction may have no propuesta behind it at all. This button's only job is "the row is
+    gone", never "restore whatever came before" (that is the propuesta `deshacer` action's own
+    job, unaffected, still reachable from chat/MCP); the OTHER kinds' own rows, if any, are
+    untouched."""
     d = _parse_day(day)
     conn, _, _ = comun._ctx(person_id)
     f = await comun._form(request)
     tipo = f.get("tipo")
-    if tipo in ("sueno", "levantado"):
+    if tipo in agente_herramientas.TIPOS_CORREGIR_DESPERTAR:
         db.borrar_despertar_correccion(conn, person_id, d.isoformat(), tipo)
-        # BODY-DESPERTAR-REAL-6B ruling 3: this button deletes the row directly, outside the
-        # propuesta apply/undo table -- the same re-store readiness needs either way, so a
-        # removed 'sueno' correction never leaves a stale, too-high score behind.
-        if tipo == "sueno":
+        # BODY-DESPERTAR-REAL-6B ruling 3, widened by BODY-SUENO-INICIO-2 ruling 5: this button
+        # deletes the row directly, outside the propuesta apply/undo table -- the same re-store
+        # readiness needs either way, so a removed 'sueno' or 'dormido' correction never leaves a
+        # stale, too-high score behind.
+        if tipo != "levantado":
             readiness.recompute_desde(conn, person_id, d.isoformat())
     back = cuenta.safe_return_to(f.get("back") or f"/day/{day}")
     return RedirectResponse(back, status_code=303)

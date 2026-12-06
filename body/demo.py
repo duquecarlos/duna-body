@@ -1407,6 +1407,25 @@ def _seed_despertar_correccion(conn, db, person_id: int) -> int:
         db.guardar_despertar_correccion(conn, person_id, otra["day"], "levantado", levantado_hora,
                                          "despertar-real-v2", "persona")
         count += 2
+
+    # BODY-SUENO-INICIO-DEMO-1: a third night, a 'dormido' correction (a claimed sleep START,
+    # BODY-SUENO-INICIO-2) -- at least 3 days back from `row["day"]` so today's own readiness
+    # inputs stay exactly as they were, with no OTHER correction on it, so this row's own 238
+    # minutes are the only thing that night's own effective sleep carries beyond Garmin's figure.
+    limite = (date.fromisoformat(row["day"]) - timedelta(days=3)).isoformat()
+    dias_usados = [row["day"]] + ([otra["day"]] if otra is not None else [])
+    tercera = conn.execute(
+        "SELECT day, start_local FROM sleep_session WHERE person_id = ? AND start_local IS NOT NULL "
+        f"AND day <= ? AND day NOT IN ({','.join('?' * len(dias_usados))}) ORDER BY day DESC LIMIT 1",
+        (person_id, limite, *dias_usados),
+    ).fetchone()
+    if tercera is not None:
+        inicio = datetime.fromisoformat(tercera["start_local"]) - timedelta(minutes=150)
+        dia_offset = -1 if inicio.date().isoformat() < tercera["day"] else 0
+        db.guardar_despertar_correccion(conn, person_id, tercera["day"], "dormido",
+                                         inicio.strftime("%H:%M"), "despertar-real-v3", "asistente",
+                                         dia_offset)
+        count += 1
     conn.commit()
     return count
 

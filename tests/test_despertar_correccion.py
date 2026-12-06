@@ -9,13 +9,15 @@ figures, no network.
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from tests._db import open_conn
 
 from body import config, db, garmin_adapter
-from body.agente import herramientas
+from body.agente import conversacion as agente_conversacion
+from body.agente import herramientas, propuestas
 
 
 def _conn(case: unittest.TestCase):
@@ -61,6 +63,31 @@ class RoundTripTest(unittest.TestCase):
         self.assertEqual(conn.execute("SELECT COUNT(*) FROM despertar_correccion").fetchone()[0], 1)
         fila = db.despertar_correcciones(conn, 1, DIA)["levantado"]
         self.assertEqual((fila["hora_local"], fila["origen"]), ("07:00", "persona"))
+
+    def test_dormido_round_trips_with_its_own_dia_offset(self):
+        """BODY-SUENO-INICIO-2 ruling 1: `dia_offset` rides with the row, through save/read/
+        replace, the same way every other column already does."""
+        conn = _conn(self)
+        db.guardar_despertar_correccion(conn, 1, DIA, "dormido", "20:30", "despertar-real-v3", "asistente",
+                                         dia_offset=-1)
+        fila = db.despertar_correcciones(conn, 1, DIA)["dormido"]
+        self.assertEqual((fila["hora_local"], fila["dia_offset"], fila["origen"]), ("20:30", -1, "asistente"))
+        db.guardar_despertar_correccion(conn, 1, DIA, "dormido", "19:50", "despertar-real-v3", "persona",
+                                         dia_offset=-1)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM despertar_correccion").fetchone()[0], 1)
+        fila = db.despertar_correcciones(conn, 1, DIA)["dormido"]
+        self.assertEqual((fila["hora_local"], fila["origen"]), ("19:50", "persona"))
+
+    def test_sueno_and_dormido_and_levantado_all_three_coexist(self):
+        conn = _conn(self)
+        db.guardar_despertar_correccion(conn, 1, DIA, "dormido", "20:30", "despertar-real-v3", "asistente",
+                                         dia_offset=-1)
+        db.guardar_despertar_correccion(conn, 1, DIA, "sueno", "06:20", "despertar-real-v2", "persona")
+        db.guardar_despertar_correccion(conn, 1, DIA, "levantado", "06:45", "despertar-real-v2", "asistente")
+        filas = db.despertar_correcciones(conn, 1, DIA)
+        self.assertEqual(set(filas), {"sueno", "levantado", "dormido"})
+        self.assertEqual(filas["dormido"]["dia_offset"], -1)
+        self.assertEqual(filas["sueno"]["dia_offset"], 0)
 
     def test_a_morning_holds_one_sueno_and_one_levantado_row(self):
         """BODY-DESPERTAR-REAL-6A-R2 ruling 1: saving the OTHER tipo never replaces this one --
@@ -196,6 +223,47 @@ class LeerDiaMuestraCorreccionTest(unittest.TestCase):
         conn.commit()
         out = herramientas.ejecutar(conn, 1, "leer_dia", {"day": DIA}, "completo")
         self.assertIsNone(out["sleep"])
+
+
+class DormidoApplyUndoReadinessTest(unittest.TestCase):
+    """BODY-SUENO-INICIO-2 ruling 5: apply/undo through the full propuesta path restores the row
+    exactly (dia_offset included) and recomputes readiness, the same as 'sueno' -- 'dormido'
+    changes sleep_minutes too (the view's own second join); 'levantado' still recomputes nothing."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        self.conn.execute(
+            "INSERT INTO sleep_session (person_id, day, start_local, end_local) VALUES "
+            "(1, ?, ?, ?)", (DIA, f"{DIA}T00:28:00", f"{DIA}T06:00:00"))
+        self.conn.commit()
+        self.cid = agente_conversacion.crear(self.conn, 1)
+
+    def test_apply_writes_dia_offset_and_recomputes_readiness(self):
+        out = herramientas.ejecutar(self.conn, 1, "corregir_despertar",
+                                    {"fecha": DIA, "tipo": "dormido", "hora": "20:30"}, "ninguno", self.cid)
+        with mock.patch.object(propuestas.readiness, "recompute_desde") as m:
+            resultado = propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        self.assertEqual(resultado["estado"], "aplicada")
+        m.assert_called_once_with(self.conn, 1, DIA)
+        fila = db.despertar_correcciones(self.conn, 1, DIA)["dormido"]
+        self.assertEqual((fila["hora_local"], fila["dia_offset"]), ("20:30", -1))
+
+    def test_undo_removes_the_row_exactly_and_recomputes_readiness(self):
+        out = herramientas.ejecutar(self.conn, 1, "corregir_despertar",
+                                    {"fecha": DIA, "tipo": "dormido", "hora": "20:30"}, "ninguno", self.cid)
+        propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        with mock.patch.object(propuestas.readiness, "recompute_desde") as m:
+            resultado = propuestas.deshacer(self.conn, 1, out["propuesta_id"])
+        self.assertEqual(resultado["estado"], "deshecha")
+        m.assert_called_once_with(self.conn, 1, DIA)
+        self.assertEqual(db.despertar_correcciones(self.conn, 1, DIA), {})
+
+    def test_levantado_never_recomputes_readiness(self):
+        out = herramientas.ejecutar(self.conn, 1, "corregir_despertar",
+                                    {"fecha": DIA, "tipo": "levantado", "hora": "07:00"}, "ninguno", self.cid)
+        with mock.patch.object(propuestas.readiness, "recompute_desde") as m:
+            propuestas.aplicar(self.conn, 1, out["propuesta_id"])
+        m.assert_not_called()
 
 
 if __name__ == "__main__":
