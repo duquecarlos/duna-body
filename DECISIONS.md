@@ -45507,3 +45507,190 @@ Merged `--no-ff` into `main` at `0c0d0940cb928fc6fa60a7731023ffd832edd320`; merg
 `305687b11447cf86e5db52eba268c5f8f8d08c35` equals the merge branch's own tip tree, proving the
 merge carried the diff with no changes -- the gate above, measured on that same tree, needed no
 re-run. Branches `feat/body-rediseno-2-tendencias` and `merge/body-rediseno-2-tendencias` deleted.
+
+## BODY-RELOJ-BOGOTA-2 -- two UTC-date bugs fixed, one converted, a census guard added (2026-12-06)
+
+Hub item `hit_01m8seqe6gbez7xen8fezeb83x`: the host runs in UTC, Carlos's own zone is
+`America/Bogota` (UTC-5). `BODY-RELOJ-BOGOTA-1-INV` (OBSERVED, the investigation half of this
+pair) censused every naive local-clock read under `body/` and found two LIVE person-facing bugs
+on the hosted box plus one display bug reading a stored instant as if it were already local; this
+slice fixes all three, on `ORCH-CARLOS-DELEGATES-TIER-1-1`'s delegation, and adds a regression
+guard so a new one anywhere fails loudly with its own file and function.
+
+**Ruling 1 -- `body/dispositivo.py`'s `resolver`.** `usado_en` was stamped `date.today()`, the
+HOST's UTC date: a key used from 19:00 to 23:59 Bogota time was recorded as used "tomorrow". Fixed
+to `fechas.hoy_local({"timezone": row["timezone"]})`, the KEY'S OWN PERSON's local date. The SELECT
+`resolver` already runs was widened to a one-line JOIN against `person` so the person's own
+`timezone` comes back in the same statement -- no extra query.
+
+**Ruling 2 -- `body/rutas/privacidad.py`'s `privacidad_exportar`.** The export's filename was
+`body-{date.today()}.json`, the same host-UTC bug. Fixed to
+`body-{fechas.hoy_local(person)}.json`, reading `person` off the route's own `comun._ctx`
+(already fetched, just previously discarded as `_`).
+
+**Ruling 3 -- `body/rutas/dispositivos.py`'s `_dispositivo_row`.** `creado` showed
+`datetime.fromisoformat(d["creado_en"]).date()` -- `creado_en` is a genuine UTC INSTANT
+(`dispositivo.crear` writes `datetime.now(timezone.utc).isoformat(...)`, an explicit `+00:00`
+offset, never a naive spelling), so reading `.date()` straight off it showed the host's UTC date,
+a day ahead of the person's own evening. Fixed with an explicit `.astimezone(zona)` before
+`.date()`, `zona` built from the person's own `timezone` (now threaded into `_dispositivo_row` as
+a third parameter, all three call sites in the module updated). `usado_en` is already a local date
+after ruling 1 and is shown as is, unchanged.
+
+**Ruling 4 -- the census guard, `tests/test_reloj_bogota.py`'s `NaiveClockCensusTest`.** An AST
+walk (never a text scan -- `ast.parse` sees no comment or docstring) over every `date.today()`,
+bare `datetime.now()` (no `tz`) and `datetime.today()` call under `body/**/*.py`, keyed by
+`(file, enclosing function)`. On this slice's own final tree it finds **25 pairs across 12
+files**: the 23 pre-existing pairs across 11 files the INV's prose already named by category
+(13 `hoy = hoy or date.today()` default-parameter fallbacks across `horizonte.py` (5),
+`turnos_costo.py` (4), `entreno_racha.py`, `experimentos.py`, `entreno_calendario.py` and
+`demo.py`; `patron_turnos.py` (2) and `shift_import.py` (4) writing bookkeeping instants
+(`updated_at`/`decided_at`/`extracted_at`), never a person-facing date; `persona_garmin.py`'s
+`diagnostico`, a cross-person admin tool deliberately anchored on one shared clock by its own
+docstring; `pull.py`'s `_run` and two local-mode-only helpers (`pull_all`,
+`traer_intradia_rango`) guarded by `cuenta.hosted()`; `vida_export.py`'s `main`, same guard) --
+plus ONE new, intentional pair this slice itself adds: `web.py`'s `_reloj_line` (ruling 6 below).
+The two sites fixed above (`dispositivo.py`'s `resolver`, `rutas/privacidad.py`'s
+`privacidad_exportar`) are asserted absent from the allowlist by name, so neither can quietly
+reappear. Re-measuring against the INV's own "30 across 13 files": the 13 files match exactly,
+but this slice's own AST-exact count differs by a few raw call sites from the INV's textual one --
+most plausibly because a text-based census also counts a `date.today()` mentioned INSIDE a
+docstring or comment (this guard found five such mentions, in `entreno_calendario.py`,
+`pull.py` x3 and `vida_export.py`, each describing nearby code rather than calling the clock),
+which an AST walk correctly never does. Recorded here rather than chased further: the guard's own
+job is catching a NEW naive read, not reproducing a prior count exactly.
+
+**Ruling 5 -- timer zones, in the same new module.** `deploy/host/*.timer` parsed read-only: every
+`OnCalendar=` line (three of the four timer files carry one; `body-backfill.timer` uses
+`OnBootSec`/`OnUnitActiveSec` instead, a relative cadence that needs no zone) ends with an explicit
+zone -- `body-pull.timer` and `body-backup.timer` name `America/Bogota`, `body-pull-hoy.timer`
+names `UTC`, both explicit. Confirms the INV's own finding that the "naive ~05:00 job" premise was
+false: every clock-of-day timer already carries its zone, and has since its first commit.
+
+**Ruling 6 -- a start-up line, `body/web.py`'s `_reloj_line`.** `main()` now logs one INFO line
+(`reloj: zona=<tzname> offset=<+HH:MM>`) once, right after its own log handler is configured, so a
+host whose system timezone drifts from UTC shows it in the journal -- no person data, no health
+data, just this process's own detected offset and zone name. This is the one deliberate bare
+`datetime.now()` the census guard allowlists: it reads the HOST's own clock on purpose, which is
+exactly what a misconfiguration diagnostic needs. Tested through the pure function itself (ruling
+4's own fallback: `main()` blocks on `uvicorn.run()`, so a test calls `web._reloj_line()` directly
+and asserts its shape by regex -- the actual offset is genuinely host-dependent, so the test never
+pins a specific value).
+
+**Rulings 1-3's tests**, new cases in `tests/test_dispositivo.py` and `tests/test_privacidad.py`:
+the host clock patched to 2026-03-10 02:00 UTC (21:00 on the 9th in Bogota, the same
+`mock.patch("body.fechas.datetime", now.side_effect=...)` pattern `tests/test_fecha_futura_1.py`
+already uses) against a person in `America/Bogota` (the schema's own default, unchanged) --
+`usado_en` lands on `"2026-03-09"`; a second person in `Asia/Tokyo` resolving the SAME instant
+lands on `"2026-03-10"`, proving the JOIN really carries each key's OWN person's zone, not a
+single shared one; the export's `Content-Disposition` carries `body-2026-03-09.json`; a
+`creado_en` of `"2026-03-10T02:00:00+00:00"` shows `"9 mar 2026"` both through
+`_dispositivo_row` directly and end to end through `GET /ajustes/dispositivos`.
+
+**Gate**, on the branch's final tree (`65a7a21`), runner on `main`'s own `scripts/gate_paralelo.py`
+(unchanged by this slice). Count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7146** (7136 on `main` before this slice, +10 new: 5
+new test methods in `tests/test_dispositivo.py`, 1 in `tests/test_privacidad.py`, and the 4 in the
+new `tests/test_reloj_bogota.py`). All nine groups, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 430 | 375.67s | green |
+| 2/9 (holds `test_reloj_bogota`) | 599 | 157.82s | green |
+| 3/9 | 796 | 180.02s | green |
+| 4/9 (holds `test_garmin_host`) | 858 | 238.85s | green |
+| 5/9 (holds `test_hogar_feed`, `test_host_deploy`) | 846 | 216.22s | green |
+| 6/9 (holds `test_mock_r2_hoy`, `test_horizonte`) | 928 | 240.92s | green |
+| 7/9 (holds `test_dispositivo`, `test_privacidad`) | 1019 | 249.30s | green |
+| 8/9 (holds `test_shift_import`, `test_mudanza`) | 819 | 211.60s | green |
+| 9/9 (holds `test_guardia_parches`, `test_turnos_costo`, `test_rendimiento`) | 851 | 257.53s | green |
+
+Sum of the nine groups' `corridas`: 430+599+796+858+846+928+1019+819+851 = **7146**, reconciled
+exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
+group over the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test; every date used in a test is invented (2026-03-09/2026-03-10). No network reached; no push,
+no fetch.
+
+**Customer bytes.** True -- two dates a person reads (the device list's own `creado`/`usado`, and
+the export filename's own date) move by up to one day for anyone outside UTC, which for a Body
+Duna person today means Carlos's own `America/Bogota`. No schema or migration change (no column,
+no table, no migration -- `dispositivo`'s own columns are unchanged, only the VALUE written into
+an existing `TEXT` column moves by a day in the cases that were wrong), no cross-repo contract or
+DTO change. Merge policy A's three conditions all pass except customer-bytes, which is covered by
+this slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim): "no customer-
+facing bytes" is the spec's own framing of the three fixed reads as corrections to what a person
+already sees, not new surface -- this slice runs in lane 2 and does not merge regardless; an -M
+slice in lane 1 merges it after its own re-classification.
+
+No open follow-up: the census guard's own allowlist shows every remaining naive clock read is
+either a default-parameter fallback every real caller overrides, a bookkeeping instant never shown
+to a person as a date, or code already guarded by `cuenta.hosted()` -- none of the 25 allowlisted
+pairs is a live bug a real caller actually reaches un-overridden.
+
+### BODY-RELOJ-BOGOTA-2-M -- landed (2026-12-06)
+
+Lane-1 merge of lane 2's BODY-RELOJ-BOGOTA-2 (above), on `ORCH-CARLOS-DELEGATES-TIER-1-1`'s
+delegation -- "same approval as BODY-RELOJ-BOGOTA-2 ... You may merge." Base `main` had moved
+under the lane-2 branch (BODY-MUSCULO-ANIMACION-2, BODY-ENTRENO-MATCH-VENTANA-1-M,
+BODY-REDISENO-2-TENDENCIAS-M), so this slice re-ran the merge and the whole gate on the merged
+tree rather than trusting the lane-2 report's own gate figure.
+
+**Two-stage merge.** `git merge --no-ff feat/body-reloj-bogota-2` (tip `778edd0`, from base
+`f50a3f6`) into `merge/body-reloj-bogota-2` (cut at `main`'s tip `0dbec10`) conflicted in exactly
+one file, `DECISIONS.md`, both sides appending at the same point; resolved by keeping both
+appended blocks, main's three landed entries first, then BODY-RELOJ-BOGOTA-2's entry, with no
+line from either side dropped (`git diff f50a3f6..HEAD -- DECISIONS.md` shows only added lines
+once the markers were removed). Every other changed file (`body/dispositivo.py`,
+`body/rutas/dispositivos.py`, `body/rutas/privacidad.py`, `body/web.py`,
+`tests/test_dispositivo.py`, `tests/test_privacidad.py`, new `tests/test_reloj_bogota.py`) merged
+clean, no conflict.
+
+**The census guard on the merged tree.** `tests/test_reloj_bogota.py`'s `NaiveClockCensusTest`
+(and the other three tests in that module) run green on the tree that also carries
+BODY-MUSCULO-ANIMACION-2, BODY-ENTRENO-MATCH-VENTANA-1-M and BODY-REDISENO-2-TENDENCIAS-M: none of
+those three slices added a naive `date.today()`/bare `datetime.now()`/`datetime.today()` call
+under `body/` outside the lane-2 allowlist. No allowlist edit was needed.
+
+**Gate**, on the merge branch's final tree (merge commit `63ac287`), runner on `main`'s own
+`scripts/gate_paralelo.py` (unchanged). Count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7167** (7146 lane-2 count + 21 new from the three
+slices main gained in between). All nine groups, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 517 | 452.28s | green |
+| 2/9 | 665 | 211.01s | green |
+| 3/9 | 802 | 200.22s | green |
+| 4/9 (holds `test_garmin_host`, `test_web_entry`) | 888 | 269.55s | green |
+| 5/9 (holds `test_hogar_feed`, `test_deploy_host`) | 776 | 248.32s | green |
+| 6/9 (holds `test_mock_r2_hoy`, `test_horizonte`) | 875 | 288.17s | green |
+| 7/9 (holds `test_dispositivo`, `test_privacidad`, `test_reloj_bogota`) | 1048 | 238.20s | green |
+| 8/9 (holds `test_shift_import`, `test_mudanza`) | 780 | 216.31s | green |
+| 9/9 (holds `test_guardia_parches`, `test_turnos_costo`, `test_rendimiento`, `test_static_version`) | 816 | 198.53s | green |
+
+Sum of the nine groups' `corridas`: 517+665+802+888+776+875+1048+780+816 = **7167**, reconciled
+exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
+group over the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True, carried unchanged from BODY-RELOJ-BOGOTA-2's own entry above: two dates
+a person reads (the device list's own `creado`/`usado`) and the export filename's own date move
+by up to one day for anyone outside UTC. No schema or migration change, no cross-repo contract or
+DTO change. This slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim) names
+this exact set of bytes and says "You may merge" -- merge policy A's customer-bytes condition is
+covered by that approval, the other two conditions pass on this diff.
+
+Landed to `main` (step 6, next commit): merge branch `merge/body-reloj-bogota-2` merged `--no-ff`
+into `main`, merge sha recorded in a new line below per this file's append-only rule. Branches
+`feat/body-reloj-bogota-2` and `merge/body-reloj-bogota-2` deleted.
+
+No open follow-up beyond BODY-TESTS-RELOJ-CENSO-COMPLETO-1, already open and unrelated to this
+slice.

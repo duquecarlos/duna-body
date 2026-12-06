@@ -10,7 +10,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 
-from .. import cuenta, db, fuentes, identity, privacidad
+from .. import cuenta, db, fechas, fuentes, identity, privacidad
 from . import comun
 
 router = APIRouter()
@@ -93,11 +93,14 @@ def privacidad_view(request: Request, person_id: int = Depends(identity.current_
 @router.get("/privacidad/exportar")
 @comun._cierra_conexion
 def privacidad_exportar(person_id: int = Depends(identity.current_person_id)):
-    conn, _, _ = comun._ctx(person_id)
+    conn, person, _ = comun._ctx(person_id)
     data = privacidad.export_person(conn, person_id)
     body = json.dumps(data, ensure_ascii=False, indent=2)
+    # BODY-RELOJ-BOGOTA-2 ruling 2: the person's own local date, never the host's UTC date -- the
+    # filename named "today" on the host's own midnight, which is still yesterday evening in Bogota.
+    nombre = fechas.hoy_local(person).isoformat()
     return Response(body, media_type="application/json",
-                    headers={"Content-Disposition": f'attachment; filename="body-{date.today().isoformat()}.json"'})
+                    headers={"Content-Disposition": f'attachment; filename="body-{nombre}.json"'})
 
 
 @router.post("/privacidad/borrar")
