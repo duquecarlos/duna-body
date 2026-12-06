@@ -44793,3 +44793,6 @@ Open follow-up **BODY-TESTS-RELOJ-CENSO-COMPLETO-1** remains open (unrelated to 
 census it names is still ≈20 of ≈140 candidate modules sampled). This slice's own
 **BODY-LLEGADA-SUENO-CONECTAR-RELOJ-1** is now closed: the sweep across every test in
 `tests/test_llegada_sueno.py` found no other exposed fixed date in that file.
+
+Merged to `main` at `0cdf000` (`--no-ff`, tree `53ade81` identical to the branch tip's own tree,
+confirmed empty diff). Branch `feat/body-historia-entreno-calendario-pulido-2` deleted.
