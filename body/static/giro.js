@@ -53,6 +53,15 @@
   function mod(a, n) { return ((a % n) + n) % n; }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
   function clamp01(x) { return Math.min(1, Math.max(0, x)); }
+  /* BODY-MUSCULO-ANIMACION-2 ruling 1: true when two region lists name the exact same set (order
+     ignored) -- how __giroResaltar below tells "the same muscle, called again" (abrirDetalle
+     after tocar already highlighted it) from "a new highlight", so the pulse never restarts for
+     the former. */
+  function mismaResalte(a, b) {
+    if (!a || !b || a.length !== b.length) return false;
+    for (var i = 0; i < a.length; i++) if (b.indexOf(a[i]) === -1) return false;
+    return true;
+  }
 
   /* BODY-GIRO-IMAGENES-1 ruling 0: the system blend's own "stay blue" weight -- measured against
      dev-protocol research/avatar-giro/banana/corazon-venas-azules.jpg, where the heart's painted
@@ -345,6 +354,11 @@
       var hayResalte = esMuscle && !!(resaltadas && resaltadas.length);
       escena.classList.toggle("con-meta", (esMuscle && (datos.objetivo.length > 0 || datos.lesion.length > 0)) ||
         hayResalte || (esSistema && !!HALO_CAPAS[capa]));
+      /* BODY-MUSCULO-ANIMACION-2 ruling 2: while a highlight is active, the meta canvas's own
+         ambient breathing (giro-latido, body.css) is scoped off -- the two finite pulse cycles
+         are the only motion, and the outline holds steady at full opacity after. With no
+         highlight the goal ring/injury hatch/system halo keep breathing exactly as today. */
+      escena.classList.toggle("con-resalte", hayResalte);
       if (leyenda) leyenda.hidden = !esMuscle;
       if (objetivoCaption) objetivoCaption.hidden = !esMuscle;
       if (detalle) detalle.hidden = !esMuscle;
@@ -701,12 +715,20 @@
       b.addEventListener("click", function () {
         var c = b.dataset.capa;
         if (c === capa) return;
+        var capaAnterior = capa;
         botonesCapa.forEach(function (x) {
           var on = x === b;
           x.classList.toggle("on", on);
           x.setAttribute("aria-checked", String(on));
         });
-        precargar(c).then(function () { capa = c; mostrar(Math.round(pos)); });
+        /* BODY-MUSCULO-ANIMACION-2 ruling 1: leaving the muscle layer clears a tap's own
+           highlight -- it has nothing to show on another layer and would otherwise reappear
+           stale if the person switches back. */
+        precargar(c).then(function () {
+          if (capaAnterior === CAPA_TINTADA) track.__giroLimpiar();
+          capa = c;
+          mostrar(Math.round(pos));
+        });
       });
     });
 
@@ -731,6 +753,10 @@
         pulsarPeriodo();
         actualizarCaptionPeriodo();
         construirLeyenda();
+        /* BODY-MUSCULO-ANIMACION-2 ruling 1: a window switch repaints every region's own state
+           colour, so a tap's highlight+caption (both period-dependent) would go stale if left
+           lit -- cleared here, same hook, before the repaint it already triggers below. */
+        track.__giroLimpiar();
         if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar(mod(Math.round(pos), N));
         else actualizarSistemaInfo();
       });
@@ -817,9 +843,12 @@
       dialogoCerrar.addEventListener("click", function () { dialogo.close(); });
     }
     if (dialogo) {
-      /* Ruling 1: every way the dialog closes -- Escape, the close button -- fires this one
-         native `close` event, so clearing the highlight here covers all of them. */
-      dialogo.addEventListener("close", function () { track.__giroLimpiar(); escena.focus(); });
+      /* BODY-MUSCULO-ANIMACION-2 ruling 1: closing the pop-up no longer clears the highlight --
+         the caption under the figure still names this muscle, so the figure keeps it lit
+         (supersedes ANIMACION-1 ruling 1 on this one point). Focus still returns to the figure
+         on every way the dialog closes -- Escape, the close button -- since all of them fire
+         this one native `close` event. */
+      dialogo.addEventListener("close", function () { escena.focus(); });
     }
 
     function tocar(cx, cy) {
@@ -833,7 +862,10 @@
         var esc = Math.min(b.width / L.w, b.height / L.h);
         var ox = b.left + (b.width - L.w * esc) / 2, oy = b.top + (b.height - L.h * esc) / 2;
         var x = Math.floor((cx - ox) / esc), y = Math.floor((cy - oy) / esc);
-        if (x < 0 || y < 0 || x >= L.w || y >= L.h) return;
+        /* BODY-MUSCULO-ANIMACION-2 ruling 1: a tap that resolves to NO region -- off the mask
+           entirely, or on the background within its bounds -- clears any highlight the figure
+           is still showing, same hook the training calendar uses. */
+        if (x < 0 || y < 0 || x >= L.w || y >= L.h) { track.__giroLimpiar(); return; }
         var votos = {}, mejor = 0, ganador = 0;
         for (var dy = -12; dy <= 12; dy += 3) {
           for (var dx = -12; dx <= 12; dx += 3) {
@@ -845,10 +877,19 @@
             if (votos[r] > mejor) { mejor = votos[r]; ganador = r; }
           }
         }
-        if (!ganador || !detalle) return;
+        if (!ganador) { track.__giroLimpiar(); return; }
+        if (!detalle) return;
         var clave = REGION[ganador];
         var estado = estadosActuales()[clave];
-        var nombre = datos.nombres[clave] || clave;
+        /* BODY-MUSCULO-ANIMACION-2 ruling 1: the tap itself lights the muscle on the figure, at
+           once -- the same highlight hook abrirDetalle already uses, so a later "See details"
+           click on the SAME region is a no-op pulse-wise (the hook's own already-highlighted
+           guard). A tap on a different region moves the highlight here too. */
+        track.__giroResaltar([clave]);
+        var nombreCrudo = datos.nombres[clave] || clave;
+        /* Ruling 3: only the caption's own first character is upper-cased -- the
+           cuerpo3d-nombres map itself stays as it is, since other places read it mid-sentence. */
+        var nombre = nombreCrudo.charAt(0).toUpperCase() + nombreCrudo.slice(1);
         var textoEstado = estado ? (datos.estadosTexto[estado] || estado) : "";
         detalle.textContent = "";
         detalle.appendChild(document.createTextNode(nombre + " — " + textoEstado));
@@ -874,10 +915,16 @@
        where most of the chosen regions sit (front/back, LADO_MUSCULO) only when the figure is not
        already close to that side; never rotates on limpiar. */
     track.__giroResaltar = function (regiones) {
-      resaltadas = (regiones && regiones.length) ? regiones : null;
+      var nuevo = (regiones && regiones.length) ? regiones : null;
+      /* BODY-MUSCULO-ANIMACION-2 ruling 1: a call naming the SAME region(s) already highlighted
+         (abrirDetalle calling the hook again for the muscle tocar just lit) must not restart the
+         pulse -- only a genuinely new highlight (a different region, or none active before) gets
+         a fresh pulsoPendiente. */
+      var mismo = !!(nuevo && mismaResalte(nuevo, resaltadas));
+      resaltadas = nuevo;
       /* Ruling 4: prefers-reduced-motion never sets this, so the region still highlights at once,
          full strength, with no pulse. */
-      pulsoPendiente = !!(resaltadas && !(quieto && quieto.matches));
+      pulsoPendiente = !!(resaltadas && !mismo && !(quieto && quieto.matches));
       if (resaltadas && capa === CAPA_TINTADA) {
         var cuentaEspalda = 0;
         resaltadas.forEach(function (r) { if (LADO_MUSCULO[r] === "espalda") cuentaEspalda++; });

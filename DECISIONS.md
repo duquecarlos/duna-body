@@ -44796,3 +44796,111 @@ census it names is still ≈20 of ≈140 candidate modules sampled). This slice'
 
 Merged to `main` at `0cdf000` (`--no-ff`, tree `53ade81` identical to the branch tip's own tree,
 confirmed empty diff). Branch `feat/body-historia-entreno-calendario-pulido-2` deleted.
+
+### BODY-MUSCULO-ANIMACION-2 -- landed (2026-12-06)
+
+Carlos, 5 Dec, typed to the desk and relayed verbatim: "the muscle distinction is done, but
+there's no animation in it." BODY-MUSCULO-ANIMACION-1 (landed `097b6c0`, `main` `185dccb`) built
+the highlight and its 2-cycle pulse plus the pop-up's own 200ms entrance, and the orchestrator
+measured it in a browser on invented demo data, 6 Dec, at 375px: the pop-up DOES enter with
+`musculo-dialog-abrir 0.2s`, but the highlight only started in `abrirDetalle` -- after the person
+tapped the figure AND pressed "See details" -- by which point the dialog covered y 130-682 of the
+812px screen under a 50% backdrop while the figure sat at y 0-487, so the tapped muscle (a thigh
+at ~y 280) lit and pulsed BEHIND the dialog. The first tap (`tocar`) only wrote a caption, never
+touching the figure. Two more things measured: the caption printed the region's name from the
+`cuerpo3d-nombres` map raw, lower case for most regions ("quads", "biceps") against the dialog's
+own capitalised heading ("Quads"); and the pre-existing ambient rule
+`.giro-escena.con-meta .giro-meta{animation:giro-latido 1.6s ease-in-out infinite}` (body.css
+~569) breathed the whole meta canvas's opacity .25->.85 forever whenever any highlight existed, so
+the pulse never "held steady" as ANIMACION-1's own ruling 2 asked.
+
+**Ruling 1.** The highlight moves to the tap itself. `tocar` (`body/static/giro.js`) now calls
+`track.__giroResaltar([clave])` as soon as a tap resolves to a region -- the same spot the caption
+is written -- so the figure answers at once; a tap on a different region moves the highlight
+(the hook already keeps only the latest). `track.__giroLimpiar()` now runs on a tap resolving to
+NO region (off the mask entirely, via the existing bounds check; or the background within it, via
+the existing `!ganador` check), on a layer switch away from the muscle layer (captured as
+`capaAnterior` at click time, checked once `precargar` resolves, before `capa` itself changes),
+and on a period-window switch (its own repaint does NOT already drop `resaltadas` -- measured, not
+assumed -- so the clear is explicit, before the repaint the handler already triggers, since the
+caption and the muscle's tinted state are both period-dependent and would otherwise go stale under
+a highlight that is still lit). `abrirDetalle` keeps calling the hook for the same region (no
+second pulse, covered by ruling 1's own guard below). The dialog's `close` no longer calls
+`track.__giroLimpiar()` -- the caption under the figure still names the muscle once the pop-up
+closes, so the figure keeps it lit (this supersedes ANIMACION-1's own ruling 1 on this one point)
+-- but still returns focus to the figure via `escena.focus()`, unconditionally, on every way the
+dialog closes. The training calendar's own `Giro.resaltar`/`Giro.limpiar` calls are untouched.
+
+**Ruling 2.** `track.__giroResaltar` gains a `mismaResalte(a, b)` guard (region-set equality,
+order-independent) against the region(s) already in `resaltadas`: a call naming the exact same
+set no longer sets `pulsoPendiente`, so `abrirDetalle`'s own call after `tocar` already lit that
+muscle never restarts the 2-cycle pulse. `pintar()` toggles a new `.con-resalte` class on
+`.giro-escena` whenever `hayResalte` is true; body.css scopes the ambient `giro-latido` breathing
+off under `.con-meta.con-resalte` (`animation:none;opacity:1`), so the finite pulse is the only
+motion and the outline then holds steady at full opacity. `.con-meta` without `.con-resalte` (an
+objetivo ring, an injury hatch, a system halo, none of them a highlight) keeps breathing exactly
+as before. Reduced motion is unaffected -- its own existing rule already sets `animation:none` on
+every `.con-meta .giro-meta`, with or without a highlight.
+
+**Ruling 3.** `tocar` now upper-cases only the caption name's first character --
+`nombreCrudo.charAt(0).toUpperCase() + nombreCrudo.slice(1)` -- leaving the `cuerpo3d-nombres` map
+itself exactly as it is, since other call sites read those names mid-sentence.
+
+**Ruling 4/Tests**, `tests/test_musculo_detalle.py`. `MusculoAnimacionStaticTest`'s own
+`test_dialog_close_clears_the_highlight` is replaced by `test_dialog_close_still_returns_focus`
+(asserts `escena.focus();` still fires in the close listener's own 200-char window and
+`track.__giroLimpiar();` no longer does); `test_pulse_is_gated_on_reduced_motion` is updated to
+the new `!mismo` guard in the `pulsoPendiente` line. A new `MusculoAnimacion2StaticTest` class (10
+tests): `tocar` calls `__giroResaltar` with the resolved region and `__giroLimpiar` on each of the
+two no-region branches (off-mask, no `ganador`); the layer-switch handler clears only when leaving
+the muscle layer (`capaAnterior === CAPA_TINTADA`); the period-switch handler clears before its own
+repaint (position-compared); the hook's own `mismaResalte` guard and the updated `pulsoPendiente`
+line are both present; `mismaResalte` itself is defined; the caption's sentence-case line is
+present; body.css carries both the new `.con-resalte` rule (`animation:none;opacity:1`) and the
+unchanged ambient `.con-meta` rule (breathing, for no highlight); `pintar()` toggles `.con-resalte`
+on `hayResalte`. All static source checks -- the suite cannot run a browser. The file's full 54
+tests (35 pre-existing + 9 in `MusculoAnimacionStaticTest`, one of them renamed, + 10 new in
+`MusculoAnimacion2StaticTest`) run green.
+
+**Gate**, the whole suite, `scripts/gate_paralelo.py`, run on the slice branch's own tip
+(commit `e8f4f958e640c10097216ceb93b30b646852c780`, base `main`
+`f50a3f6df98dfcb69a134771684cfa9d95838404`, unmoved since dispatch). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7146**. All nine groups run, each its own foreground
+call, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 472 | 367.83s | green |
+| 2/9 | 662 | 186.52s | green |
+| 3/9 (holds `test_static_version`) | 793 | 187.16s | green |
+| 4/9 (holds `test_garmin_host`) | 951 | 243.94s | green |
+| 5/9 (holds `test_entreno_calendario`, `test_musculo`) | 734 | 165.19s | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 871 | 208.52s | green |
+| 7/9 (holds `test_privacidad`, `test_giro_imagenes`) | 1069 | 242.26s | green |
+| 8/9 (holds `test_avatar3d`, `test_musculo_detalle`) | 763 | 209.46s | green |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_guardia_parches`, `test_css_cascada`) | 831 | 208.35s | green |
+
+Sum of the nine groups' `corridas`: 472+662+793+951+734+871+1069+763+831 = **7146**, reconciled
+exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
+group over the 600s foreground cap. Total wall-clock across the nine foreground calls: 2019.23s.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- the figure's own answer to a tap (the first tap highlights it instead
+of the pop-up alone), the highlight's steadier hold after its pulse, and a sentence-cased caption
+name, all visible to Carlos. No new string added (the one text node the caption builds is the same
+`nombre + " — " + textoEstado` shape, only the name's casing changed at the point it is read, not
+in any translation catalogue), no schema or migration change, no cross-repo contract or DTO
+change -- client script and CSS only, on an existing highlight hook, an existing pulse and an
+existing pop-up, exactly the bound this slice's own `approval-reason` states. Approved under
+`ORCH-CARLOS-DELEGATES-TIER-1-1`: "Moves an already-approved highlight to the tap itself so it is
+visible, sentence-cases a caption, steadies a highlight; client script and CSS only; no string,
+route, schema or data change; reduced motion honoured; reversible. You may merge." Merge policy
+A's customer-bytes condition is the one this diff trips, and the approval's own words authorise
+merging past it regardless.
+
+Built as one commit on `feat/body-musculo-animacion-2` from base
+`f50a3f6df98dfcb69a134771684cfa9d95838404` (current `main` tip at dispatch, unmoved):
+`e8f4f958e640c10097216ceb93b30b646852c780`.

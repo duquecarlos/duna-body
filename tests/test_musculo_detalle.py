@@ -396,15 +396,19 @@ class MusculoAnimacionStaticTest(unittest.TestCase):
         # the success path's own null-fragment branch and the catch branch each clear it.
         self.assertIn('if (html === null) { track.__giroLimpiar(); return; }', self.js)
 
-    def test_dialog_close_clears_the_highlight(self):
+    def test_dialog_close_still_returns_focus(self):
+        # BODY-MUSCULO-ANIMACION-2 ruling 1 supersedes ANIMACION-1 on this one point: closing no
+        # longer clears the highlight (the caption still names the muscle), but focus still
+        # returns to the figure.
         cierre = self.js.find('dialogo.addEventListener("close"')
         self.assertNotEqual(cierre, -1)
         tramo = self.js[cierre:cierre + 200]
-        self.assertIn("track.__giroLimpiar();", tramo,
-                       "the dialog's close listener must clear the figure's highlight")
+        self.assertIn("escena.focus();", tramo, "the dialog's close listener must still return focus")
+        self.assertNotIn("track.__giroLimpiar();", tramo,
+                          "closing the pop-up must no longer clear the figure's highlight")
 
     def test_pulse_is_gated_on_reduced_motion(self):
-        self.assertIn("pulsoPendiente = !!(resaltadas && !(quieto && quieto.matches));", self.js,
+        self.assertIn("pulsoPendiente = !!(resaltadas && !mismo && !(quieto && quieto.matches));", self.js,
                        "the pulse must be skipped under prefers-reduced-motion (quieto.matches)")
 
     def test_pulse_runs_two_cycles_about_900ms(self):
@@ -430,6 +434,80 @@ class MusculoAnimacionStaticTest(unittest.TestCase):
         self.assertIn("animation:none", m.group(1))
         self.assertIn(".musculo-dialog[open],.musculo-dialog[open]::backdrop", self.css,
                        "the dialog AND its ::backdrop must both be named in the reduced-motion rule")
+
+
+# ---- BODY-MUSCULO-ANIMACION-2: the highlight moves to the tap itself ------------------------------
+
+class MusculoAnimacion2StaticTest(unittest.TestCase):
+    """Carlos, 5 Dec, relayed by the desk: "the muscle distinction is done, but there's no
+    animation in it" -- the pop-up's entrance already animated (ANIMACION-1), but the figure's
+    own answer to a tap was invisible behind the dialog. Ruling 1-3: the tap itself highlights
+    the figure, the hook never restarts an already-running pulse for the same region, and the
+    caption's name starts with a capital. Static source checks, same reason as
+    MusculoAnimacionStaticTest above: the suite cannot run a browser."""
+
+    def setUp(self):
+        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
+
+    def _tocar(self):
+        inicio = self.js.index("function tocar(cx, cy)")
+        fin = self.js.index("track.__giroResaltar = function", inicio)
+        return self.js[inicio:fin]
+
+    def test_tocar_highlights_the_resolved_region(self):
+        self.assertIn("track.__giroResaltar([clave]);", self._tocar(),
+                       "tocar must highlight the figure as soon as a tap resolves to a region")
+
+    def test_tocar_clears_on_a_tap_resolving_to_no_region(self):
+        cuerpo = self._tocar()
+        self.assertIn("if (x < 0 || y < 0 || x >= L.w || y >= L.h) { track.__giroLimpiar(); return; }",
+                       cuerpo, "a tap off the figure's bounds must clear the highlight")
+        self.assertIn("if (!ganador) { track.__giroLimpiar(); return; }", cuerpo,
+                       "a tap on the background (no winning region) must clear the highlight")
+
+    def test_layer_switch_away_from_muscle_clears_the_highlight(self):
+        inicio = self.js.index("botonesCapa.forEach")
+        fin = self.js.index("botonesPeriodo.forEach")
+        cuerpo = self.js[inicio:fin]
+        self.assertIn("if (capaAnterior === CAPA_TINTADA) track.__giroLimpiar();", cuerpo)
+
+    def test_period_switch_clears_the_highlight_before_repainting(self):
+        inicio = self.js.index("botonesPeriodo.forEach")
+        fin = self.js.index("/* Ruling 1: the hatch/outline scale")
+        cuerpo = self.js[inicio:fin]
+        pos_limpiar = cuerpo.find("track.__giroLimpiar();")
+        pos_pintar = cuerpo.find("pintar(mod(Math.round(pos), N));")
+        self.assertNotEqual(pos_limpiar, -1, "the period switch must clear the stale highlight")
+        self.assertNotEqual(pos_pintar, -1)
+        self.assertLess(pos_limpiar, pos_pintar, "the clear must happen before the repaint")
+
+    def test_hook_does_not_restart_the_pulse_for_the_same_region(self):
+        inicio = self.js.index("track.__giroResaltar = function")
+        fin = self.js.index("track.__giroLimpiar = function")
+        cuerpo = self.js[inicio:fin]
+        self.assertIn("var mismo = !!(nuevo && mismaResalte(nuevo, resaltadas));", cuerpo)
+        self.assertIn("pulsoPendiente = !!(resaltadas && !mismo && !(quieto && quieto.matches));", cuerpo)
+
+    def test_misma_resalte_compares_region_sets_not_identity(self):
+        self.assertIn("function mismaResalte(a, b) {", self.js)
+
+    def test_caption_name_upper_cases_only_the_first_character(self):
+        self.assertIn(
+            'var nombre = nombreCrudo.charAt(0).toUpperCase() + nombreCrudo.slice(1);', self.js,
+            "the caption must sentence-case the region's name, not the cuerpo3d-nombres map itself")
+
+    def test_ambient_breathing_is_off_under_the_highlight_class(self):
+        self.assertIn(".giro-escena.con-meta.con-resalte .giro-meta{animation:none;opacity:1}", self.css,
+                       "a highlight must scope off the ambient giro-latido breathing")
+
+    def test_ambient_breathing_still_runs_for_con_meta_without_a_highlight(self):
+        self.assertIn(".giro-escena.con-meta .giro-meta{animation:giro-latido 1.6s ease-in-out infinite}",
+                       self.css, "an objetivo ring/injury hatch/system halo with no highlight must"
+                       " keep breathing exactly as before")
+
+    def test_pintar_toggles_the_highlight_class_on_hayresalte(self):
+        self.assertIn('escena.classList.toggle("con-resalte", hayResalte);', self.js)
 
 
 if __name__ == "__main__":

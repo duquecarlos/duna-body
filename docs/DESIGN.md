@@ -373,6 +373,13 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     immediate, so focus returns to the figure without delay. Reduced motion keeps the highlight but drops
     both the pulse and the pop-up's own motion.*
 
+    BODY-MUSCULO-ANIMACION-2 (Carlos 5 Dec, relayed by the desk: "the muscle distinction is done, but
+    there's no animation in it") moved the highlight to the first tap itself, before the pop-up ever opens,
+    so the figure answers at once instead of lighting up behind the dialog. It now stays lit for as long as
+    the caption under the figure names that muscle, survives the pop-up closing, and holds steady -- the
+    ambient breathing a goal ring/injury hatch/system halo would otherwise share is scoped off for it --
+    once its own two pulse cycles finish.
+
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
 light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:
