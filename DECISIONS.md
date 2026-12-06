@@ -44099,3 +44099,8 @@ test. No network reached; no push, no fetch.
 
 Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only
 rule.
+
+Merged `--no-ff` into `main` at `e393e4aa6d77e0748270543cc49f2791ee62475e`; merge tree
+`aa61a4f5f092db101f5f7eba1349c6604635d124` equals the merge branch's own tip tree, proving the merge
+carried the diff with no changes. `feat/body-musculo-detalle-pulido-1` and
+`merge/body-musculo-detalle-pulido-1` deleted; `main` left checked out.
