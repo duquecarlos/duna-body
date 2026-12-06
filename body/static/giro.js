@@ -325,7 +325,12 @@
 
     /* BODY-GIRO-SISTEMAS-1 ruling 4: the lit system's own reading/meter/source line, shown under
        the figure in place of the muscle legend -- `piel` gets its own honest "never lit" line
-       (ruling 2) through the same block, with no meter and no source. */
+       (ruling 2) through the same block, with no meter and no source.
+
+       BODY-GIRO-SISTEMAS-VENTANA-WIRING-1 ruling 2: when the system has no level, that window's
+       own `lectura` wins over the fixed fallback whenever it is a non-empty string (the honest
+       marked-days reason comun.py's own map now carries for that case) -- only a genuinely empty
+       `lectura` (no watch data at all) falls back to the one fixed line. */
     function actualizarSistemaInfo() {
       if (!sistemaInfo) return;
       if (capa === "piel") {
@@ -340,7 +345,7 @@
       var lectura = lecturaSistemaActual(capa);
       sistemaInfo.hidden = false;
       var sinDatos = nivel === null || nivel === undefined;
-      if (sistemaLectura) sistemaLectura.textContent = sinDatos ? (datos.sistemaSinDatosTexto || "") : (lectura || "");
+      if (sistemaLectura) sistemaLectura.textContent = sinDatos ? (lectura || datos.sistemaSinDatosTexto || "") : (lectura || "");
       if (sistemaMedidor) sistemaMedidor.style.width = (sinDatos ? 0 : Math.round(nivel * 100)) + "%";
       if (sistemaFuente) sistemaFuente.textContent = datos.sistemaFuente[capa] || "";
     }

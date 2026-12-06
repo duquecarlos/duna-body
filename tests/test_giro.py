@@ -393,6 +393,17 @@ class SistemaTextoTest(unittest.TestCase):
             self.assertEqual(giro.sin_datos_texto(t, {"motivo": "marcados"}), marcados)
 
 
+class SistemaInfoFigureStaticTest(unittest.TestCase):
+    """BODY-GIRO-SISTEMAS-VENTANA-WIRING-1 ruling 2/3: the figure's own `actualizarSistemaInfo`
+    prefers that window's own `lectura` (the marked-days reason, when `sistemas_lectura` carries
+    one) over the fixed fallback line -- a static check on the source, since `nivelSistemaActual`/
+    `lecturaSistemaActual` read from a 3D scene no unittest renders."""
+
+    def test_sistema_info_tries_lectura_before_the_fixed_fallback_when_sin_datos(self):
+        js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.assertIn('sinDatos ? (lectura || datos.sistemaSinDatosTexto || "")', js)
+
+
 def _ultimos_dias(day: str, n: int) -> list[str]:
     from datetime import date, timedelta
     d = date.fromisoformat(day)
