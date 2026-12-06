@@ -760,11 +760,20 @@ def entreno_sesion_view(day: str, source_id: str, request: Request,
 
     es_fuerza = a.get("type") == "strength_training"
     sets = entreno_sesion.series(conn, person_id, a["sets_source"], a["sets_source_id"]) if es_fuerza else []
-    curva_ctx = entreno_sesion.curva(conn, person_id, d.isoformat(), zona, a["start_local"], a["duration_s"], sets)
-    if curva_ctx is None:
-        # BODY-PARTIDO-1 ruling 7: the day-level series is absent -- fall back to the activity's
-        # own stored detail, when it has one, rather than the honest "pending" line.
-        curva_ctx = esfuerzo_sesion.curva_actividad(conn, person_id, a)
+    # BODY-ENTRENO-MATCH-VENTANA-1 ruling 1: one call decides which stored curve backs this
+    # session's per-set window -- the day-level intradia_fc series, else (BODY-PARTIDO-1 ruling 7)
+    # the activity's own stored detail -- on the SAME clock decision either way (ruling 2).
+    ventana = esfuerzo_sesion.ventana_sets(conn, person_id, zona, a, sets)
+    curva_ctx, sets_mostradas = ventana["curva"], ventana["sets"]
+    sin_ventana = None
+    if es_fuerza and sets:
+        # Ruling 4: ONE honest line, never one per set, for a session whose sets carry no
+        # trustworthy window at all -- manual sets with no Garmin timing, or a clock reading that
+        # fits neither interpretation (ruling 2(c)).
+        if not any(s["start_local"] and s["duration_s"] is not None for s in sets):
+            sin_ventana = t("entreno_sesion.sin_ventana_series")
+        elif ventana["reloj"] == "incoherente":
+            sin_ventana = t("entreno_sesion.sin_ventana_reloj")
 
     esfuerzo = None
     if not es_fuerza:
@@ -811,9 +820,9 @@ def entreno_sesion_view(day: str, source_id: str, request: Request,
         nombre=_nombre(t, a), tipo_label=tipo_label, date_long=t.long_date(d),
         detalle=_detalle_cabecera(t, a), figuras=figuras, sin_historial=sin_historial,
         comparacion_titulo=comparacion_titulo,
-        es_fuerza=es_fuerza, sets=_series_ctx(t, sets, curva_ctx) if es_fuerza else [],
-        pulso_svg=_curva_svg(t, sets, curva_ctx) if curva_ctx is not None else None,
-        pulso_pendiente=t("entreno_sesion.curva_pendiente"),
+        es_fuerza=es_fuerza, sets=_series_ctx(t, sets_mostradas, curva_ctx) if es_fuerza else [],
+        pulso_svg=_curva_svg(t, sets_mostradas, curva_ctx) if curva_ctx is not None else None,
+        pulso_pendiente=t("entreno_sesion.curva_pendiente"), sin_ventana=sin_ventana,
         recovery=_recovery_line(t, recuperacion_row), esfuerzo=esfuerzo,
         dolor=dolor, dolor_msg=dolor_msg, escala=_ESCALA_OPCIONES, checkin=checkin, descansos=descansos,
         comparar_entreno=comparar_entreno,

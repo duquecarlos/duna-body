@@ -15,7 +15,7 @@ import statistics
 import unicodedata
 from datetime import datetime, timedelta
 
-from . import db
+from . import db, garmin_adapter
 
 # Ruling 2: the median of the same type's last 10 OTHER sessions -- fewer than this many of those
 # carrying a given figure means no comparison for it, an honest gap rather than a guess.
@@ -26,6 +26,12 @@ HISTORIAL_MIN = 3
 # figure never forces a full-history scan. esfuerzo_sesion.py reads this same constant.
 HISTORIAL_CANDIDATAS = 60
 COMPARABLE_KEYS = ("avg_hr", "max_hr", "calories")
+
+# BODY-ENTRENO-MATCH-VENTANA-1 ruling 2: the slack either side of the activity's own
+# [start, start + duration] span a set's own stored start_local is allowed before its clock
+# reading counts as not fitting -- a real watch write can land a second or two either side of the
+# activity's own boundary.
+HOLGURA_RELOJ_S = 60
 
 # BODY-ENTRENO-VISTA-SESION-1-C ruling 4: Garmin's own "other" type is itself a known, labelled
 # bucket (activity.type.other -- "Otros"/"Other"), not the generic-code fallback (activity.generic,
@@ -166,26 +172,62 @@ def ejercicios_con_zona_abierta(sets: list[dict], zonas_dia: frozenset[str]) -> 
     return out
 
 
-def curva(conn, person_id: int, day: str, zona: str, inicio_local: str | None,
-          duracion_s: float | None, sets: list[dict]) -> dict | None:
-    """Ruling 4: the day's own per-minute heart-rate series, sliced to the session window, with
-    each active set's own peak and each rest's own HR drop (its value at the start of the rest
-    minus its value at the end) -- one forward pass over the sliced, time-sorted series against
-    the session's own chronologically-sorted set/rest windows (ruling 7). None when the day's
-    series is not stored at all, or none of it falls inside this session's own window -- the
-    caller then shows the honest "coming soon" line, never an empty chart."""
-    if not inicio_local or duracion_s is None:
-        return None
-    serie = db.intradia(conn, person_id, day, "intradia_fc", zona)
-    if not serie:
-        return None
+def _encaja_en_ventana(ini: datetime, fin: datetime, ventana_inicio: datetime, ventana_fin: datetime) -> bool:
+    holgura = timedelta(seconds=HOLGURA_RELOJ_S)
+    return ventana_inicio - holgura <= ini and fin <= ventana_fin + holgura
+
+
+def ajusta_reloj(sets: list[dict], inicio_local: str, duracion_s: float, zona: str) -> tuple[str, list[dict]]:
+    """BODY-ENTRENO-MATCH-VENTANA-1 ruling 2: decided ONCE for this session, never guessed, before
+    EITHER curve source is matched against these sets (both entreno_sesion.curva and
+    esfuerzo_sesion.curva_actividad call this first, and share the identical risk). Checks every
+    TIMED set (one carrying both `start_local` and `duration_s`) against the activity's own span
+    [inicio_local, inicio_local + duracion_s], HOLGURA_RELOJ_S of slack either side:
+    (a) every timed set already fits as stored -> ("local", `sets` unchanged);
+    (b) otherwise, if every timed set fits once its own stored start_local is read as a GMT value
+        and shifted to `zona` (the SAME conversion garmin_adapter._gmt_value_to_local_iso applies
+        to the activity's own stored curve, called here rather than re-implemented) -> ("gmt", a
+        copy of `sets` with each timed set's start_local corrected);
+    (c) otherwise -> ("incoherente", `sets` unchanged) -- the caller then matches nothing at all.
+    No timed set at all is vacuously "local" (nothing to check)."""
+    con_hora = [i for i, s in enumerate(sets) if s["start_local"] and s["duration_s"] is not None]
+    if not con_hora:
+        return "local", sets
     ventana_inicio = datetime.fromisoformat(inicio_local)
     ventana_fin = ventana_inicio + timedelta(seconds=duracion_s)
-    puntos = sorted((datetime.fromisoformat(t), v) for t, v in serie
-                    if ventana_inicio <= datetime.fromisoformat(t) <= ventana_fin)
-    if not puntos:
-        return None
 
+    def cabe(start_local: str, duration_s: float) -> bool:
+        ini = datetime.fromisoformat(start_local)
+        return _encaja_en_ventana(ini, ini + timedelta(seconds=duration_s), ventana_inicio, ventana_fin)
+
+    if all(cabe(sets[i]["start_local"], sets[i]["duration_s"]) for i in con_hora):
+        return "local", sets
+
+    convertidos = {i: garmin_adapter._gmt_value_to_local_iso(sets[i]["start_local"], zona) for i in con_hora}
+    if all(convertidos[i] and cabe(convertidos[i], sets[i]["duration_s"]) for i in con_hora):
+        return "gmt", [{**s, "start_local": convertidos[i]} if i in convertidos else s
+                       for i, s in enumerate(sets)]
+    return "incoherente", sets
+
+
+def sin_horas_ambiguas(sets: list[dict]) -> list[dict]:
+    """BODY-ENTRENO-MATCH-VENTANA-1 ruling 2(c): a session whose clock reading is incoherent never
+    shades a set's own window on the chart, or prints its clock time, either -- the raw stored
+    start_local might be off by the zone's own UTC offset, so showing it would mislead rather than
+    merely omit. Clears `start_local` on every TIMED set only; an already-untimed set (a manual
+    set with no Garmin timing at all) passes through unchanged."""
+    return [{**s, "start_local": None} if (s["start_local"] and s["duration_s"] is not None) else s
+            for s in sets]
+
+
+def anota_ventanas(puntos: list[tuple[datetime, float]], sets: list[dict]) -> dict:
+    """Ruling 1's shared matcher: each active set's own peak and each rest's own HR drop (its
+    value at the start of the rest minus its value at the end) -- one forward pass over
+    ALREADY-SLICED, time-sorted `puntos` against this session's own chronologically-sorted
+    set/rest windows -- the ONE implementation both entreno_sesion.curva (the day-level intradia
+    series) and esfuerzo_sesion.curva_actividad (the activity's own stored curve) run through
+    alike, never a second copy of this logic. `sets` must already carry whichever clock
+    `ajusta_reloj` decided is this session's true one."""
     # Chronological windows this session's own sets and rests cover -- a "set" window keyed by its
     # own set_order (for the peak), a "rest" window keyed by the PRECEDING set's order (for the
     # drop, the same key `series()` already uses for rest_after_s).
@@ -225,8 +267,40 @@ def curva(conn, person_id: int, day: str, zona: str, inicio_local: str | None,
     # left out here rather than reported as a flat (and misleading) zero.
     caidas = {orden: (descanso_inicio[orden] - descanso_fin[orden]) for orden in descanso_inicio
               if descanso_n[orden] >= 2}
+    return {"picos": picos, "caidas": caidas}
+
+
+def curva(conn, person_id: int, day: str, zona: str, inicio_local: str | None,
+          duracion_s: float | None, sets: list[dict]) -> dict | None:
+    """Ruling 4: the day's own per-minute heart-rate series, sliced to the session window, with
+    each active set's own peak and each rest's own HR drop, through the shared matcher
+    (`anota_ventanas`) -- ruling 1. None when the day's series is not stored at all, or none of it
+    falls inside this session's own window -- the caller then shows the honest "coming soon" line,
+    never an empty chart. Ruling 2: the clock check (`ajusta_reloj`) runs here too, not only
+    against the activity-level fallback curve, since the risk is the same either way; on
+    "incoherente" the curve still draws (this day's series did cover the window) but with no
+    per-set annotation at all -- `picos`/`caidas` empty, `reloj` carries the code so the caller
+    shows ruling 4's honest line instead of a per-set one."""
+    if not inicio_local or duracion_s is None:
+        return None
+    serie = db.intradia(conn, person_id, day, "intradia_fc", zona)
+    if not serie:
+        return None
+    ventana_inicio = datetime.fromisoformat(inicio_local)
+    ventana_fin = ventana_inicio + timedelta(seconds=duracion_s)
+    puntos = sorted((datetime.fromisoformat(t), v) for t, v in serie
+                    if ventana_inicio <= datetime.fromisoformat(t) <= ventana_fin)
+    if not puntos:
+        return None
+
+    reloj, sets_reloj = ajusta_reloj(sets, inicio_local, duracion_s, zona)
+    if reloj == "incoherente":
+        anotado = {"picos": {}, "caidas": {}}
+    else:
+        anotado = anota_ventanas(puntos, sets_reloj)
     return {
         "puntos": puntos, "inicio": ventana_inicio, "fin": ventana_fin,
         "min": min(v for _, v in puntos), "max": max(v for _, v in puntos),
-        "picos": picos, "caidas": caidas,
+        "picos": anotado["picos"], "caidas": anotado["caidas"], "reloj": reloj,
+        "sets": sin_horas_ambiguas(sets) if reloj == "incoherente" else sets_reloj,
     }

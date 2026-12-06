@@ -370,7 +370,7 @@ class CurvaActividadTest(unittest.TestCase):
     def test_none_without_stored_detalle(self):
         _activity(self.conn, 1, "a1", "2026-11-10", "2026-11-10T18:00:00", "other", "Baloncesto", 600.0)
         a = entreno_sesion.actividad(self.conn, 1, "2026-11-10", "a1")
-        self.assertIsNone(esfuerzo_sesion.curva_actividad(self.conn, 1, a))
+        self.assertIsNone(esfuerzo_sesion.curva_actividad(self.conn, 1, a, [], "America/Bogota"))
 
     def test_the_same_shape_entreno_sesion_curva_returns_with_empty_picos_and_caidas(self):
         _activity(self.conn, 1, "a1", "2026-11-10", "2026-11-10T18:00:00", "other", "Baloncesto", 300.0)
@@ -378,7 +378,7 @@ class CurvaActividadTest(unittest.TestCase):
                                       _detalle_payload("2026-11-10T18:00:00", [100.0, 110.0, 120.0, 105.0, 95.0]))
         self.conn.commit()
         a = entreno_sesion.actividad(self.conn, 1, "2026-11-10", "a1")
-        ctx = esfuerzo_sesion.curva_actividad(self.conn, 1, a)
+        ctx = esfuerzo_sesion.curva_actividad(self.conn, 1, a, [], "America/Bogota")
         self.assertEqual(ctx["min"], 95.0)
         self.assertEqual(ctx["max"], 120.0)
         self.assertEqual(ctx["picos"], {})
@@ -386,6 +386,24 @@ class CurvaActividadTest(unittest.TestCase):
         self.assertEqual(len(ctx["puntos"]), 5)
         self.assertEqual(ctx["inicio"], datetime(2026, 11, 10, 18, 0))
         self.assertEqual(ctx["fin"], datetime(2026, 11, 10, 18, 5))
+
+    def test_timed_sets_inside_the_activitys_own_curve_get_their_peak_and_drop(self):
+        # BODY-ENTRENO-MATCH-VENTANA-1 ruling 1: the fallback curve no longer discards the
+        # per-set annotation -- same shape entreno_sesion.curva already gives against intradia_fc.
+        _activity(self.conn, 1, "a1", "2026-11-10", "2026-11-10T18:00:00", "strength_training", None, 300.0)
+        db.guardar_detalle_actividad(self.conn, 1, "garmin", "a1", "detalle",
+                                      _detalle_payload("2026-11-10T18:00:00", [100.0, 130.0, 120.0, 100.0, 140.0]))
+        self.conn.commit()
+        a = entreno_sesion.actividad(self.conn, 1, "2026-11-10", "a1")
+        sets = entreno_sesion.series_de_sets([
+            {"set_type": "active", "category": "pecho", "exercise": "press banca", "reps": 8,
+             "weight_value": 40.0, "weight_unit": "kg", "duration_s": 60.0,
+             "start_local": "2026-11-10T18:01:00", "set_order": 1},
+        ])
+        ctx = esfuerzo_sesion.curva_actividad(self.conn, 1, a, sets, "America/Bogota")
+        self.assertEqual(ctx["reloj"], "local")
+        self.assertEqual(ctx["picos"], {1: 130.0})
+        self.assertEqual(ctx["sets"][0]["start_local"], "2026-11-10T18:01:00")
 
 
 if __name__ == "__main__":

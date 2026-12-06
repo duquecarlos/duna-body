@@ -1352,6 +1352,8 @@
   "entreno_sesion.leyenda_pulso": "Pulso",
   "entreno_sesion.leyenda_serie": "Serie",
   "entreno_sesion.leyenda_descanso": "Descanso",
+  "entreno_sesion.sin_ventana_series": "Esta sesión no tiene la hora de cada serie, así que no se puede ver el pulso serie por serie.",
+  "entreno_sesion.sin_ventana_reloj": "Las horas de las series no encajan con la sesión del reloj; no se muestran por serie.",
   "entreno_sesion.dolor_titulo": "¿Cómo respondió tu {zona}?",
   "entreno_sesion.dolor_durante_label": "Durante",
   "entreno_sesion.dolor_despues_label": "Después",

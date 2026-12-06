@@ -6,7 +6,7 @@ BODY-ENTRENO-SCHEMA-1/BODY-ENTRENO-PULL-1. No network: every Garmin call goes th
 import json
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -624,7 +624,8 @@ class LeerEntrenoUltimaVezTest(unittest.TestCase):
         sesion = out["sesiones"][0]
         self.assertEqual(set(sesion),
                          {"dia", "titulo", "fuente", "hora_inicio", "tipo", "duracion_min", "series",
-                          "ultima_vez", "dolor", "esfuerzo", "checkin", "ayuno", "descansos", "resumen_fuerza"})
+                          "ultima_vez", "dolor", "esfuerzo", "checkin", "ayuno", "descansos", "resumen_fuerza",
+                          "ventana_fuente", "reloj"})
         self.assertEqual(sesion["dia"], "2026-11-10")
         self.assertEqual(sesion["series"][0]["ejercicio"], "press banca")
         self.assertEqual(sesion["series"][0]["repeticiones"], 10)
@@ -733,6 +734,74 @@ class LeerEntrenoDescansosTest(unittest.TestCase):
         out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-14"}, "completo")
         sesion = out["sesiones"][0]
         self.assertIsNone(sesion["resumen_fuerza"]["motivo_sin_descansos"])
+
+
+def _insert_activity_con_duracion(conn, person_id, source_id, day, start_local, duration_s, type_="strength_training"):
+    conn.execute(
+        "INSERT INTO activity (person_id, source_id, day, start_local, duration_s, type, name, source) "
+        "VALUES (?, ?, ?, ?, ?, ?, NULL, 'garmin')",
+        (person_id, source_id, day, start_local, duration_s, type_),
+    )
+
+
+class LeerEntrenoVentanaTest(unittest.TestCase):
+    """BODY-ENTRENO-MATCH-VENTANA-1 ruling 5: leer_entreno reads the SAME per-set window the
+    session page shows -- `inicio`/`duracion_s`/`pico_fc`/`caida_fc` per set, `ventana_fuente`/
+    `reloj` per session."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+
+    def _intradia(self, day: str, muestras: list[tuple[str, float]]) -> None:
+        # America/Bogota (the default person timezone) is UTC-5 year round.
+        payload = {"heartRateValues": [
+            [int((datetime.fromisoformat(t) + timedelta(hours=5)).replace(tzinfo=timezone.utc).timestamp() * 1000), v]
+            for t, v in muestras
+        ]}
+        db.guardar_intradia(self.conn, 1, day, "intradia_fc", payload)
+
+    def test_a_matched_set_carries_its_window_and_the_session_its_source_and_clock(self):
+        _insert_activity_con_duracion(self.conn, 1, "a1", "2026-11-18", "2026-11-18T18:00:00", 300.0)
+        db.save_exercise_sets(self.conn, 1, "garmin", "a1", [
+            garmin_adapter.ExerciseSet(set_type="active", category="pecho", exercise="press banca",
+                                        reps=8.0, weight_value=40.0, weight_unit="kg", duration_s=60.0,
+                                        start_local="2026-11-18T18:01:00"),
+        ])
+        self._intradia("2026-11-18", [("2026-11-18T18:01", 150.0), ("2026-11-18T18:03", 100.0)])
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-18"}, "completo")
+        sesion = out["sesiones"][0]
+        self.assertEqual(sesion["ventana_fuente"], "intradia")
+        self.assertEqual(sesion["reloj"], "local")
+        serie = sesion["series"][0]
+        self.assertEqual(serie["inicio"], "18:01:00")
+        self.assertEqual(serie["duracion_s"], 60.0)
+        self.assertEqual(serie["pico_fc"], 150.0)
+
+    def test_an_unmatched_set_carries_null_pico_and_caida_never_a_guess(self):
+        _insert_activity_con_duracion(self.conn, 1, "a2", "2026-11-19", "2026-11-19T18:00:00", 300.0)
+        db.save_exercise_sets(self.conn, 1, "garmin", "a2", [
+            garmin_adapter.ExerciseSet(set_type="active", category="pecho", exercise="press banca",
+                                        reps=8.0, weight_value=40.0, weight_unit="kg", duration_s=None,
+                                        start_local=None),
+        ])
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-19"}, "completo")
+        sesion = out["sesiones"][0]
+        self.assertEqual(sesion["ventana_fuente"], "ninguna")
+        serie = sesion["series"][0]
+        self.assertIsNone(serie["inicio"])
+        self.assertIsNone(serie["pico_fc"])
+        self.assertIsNone(serie["caida_fc"])
+
+    def test_a_non_strength_session_carries_no_ventana_at_all(self):
+        _insert_activity_con_duracion(self.conn, 1, "r1", "2026-11-20", "2026-11-20T06:00:00", 1800.0,
+                                       type_="running")
+        self.conn.commit()
+        out = herramientas.ejecutar(self.conn, 1, "leer_entreno", {"day": "2026-11-20"}, "completo")
+        sesion = out["sesiones"][0]
+        self.assertIsNone(sesion["ventana_fuente"])
+        self.assertIsNone(sesion["reloj"])
 
 
 class LeerEntrenoAyunoTest(unittest.TestCase):

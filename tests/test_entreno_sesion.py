@@ -374,6 +374,89 @@ class CurvaTest(unittest.TestCase):
         self.assertNotIn('class="chart-svg"', r.text)
 
 
+class VentanaMatchTest(unittest.TestCase):
+    """BODY-ENTRENO-MATCH-VENTANA-1 ruling 1/2/4: one matcher, two sources, a clock decided once
+    per session (never guessed), and an honest line when no set gets a window at all."""
+
+    DAY = "2026-11-16"
+
+    def setUp(self):
+        self.conn = _reset_db(self, "ventana.db")
+        _as(self, 1)
+
+    def _intradia(self, muestras: list[tuple[str, float]]) -> None:
+        payload = {"heartRateValues": [
+            [int((datetime.fromisoformat(t) + timedelta(hours=5)).replace(tzinfo=timezone.utc).timestamp() * 1000), v]
+            for t, v in muestras
+        ]}
+        db.guardar_intradia(self.conn, 1, self.DAY, "intradia_fc", payload)
+
+    def test_the_activity_fallback_now_carries_the_peak_and_drop(self):
+        # Ruling 1: no day-level series at all -- the activity's own stored detail backs the
+        # per-set window instead, through the SAME matcher entreno_sesion.curva already used.
+        _activity(self.conn, 1, "s1", self.DAY, f"{self.DAY}T18:00:00", "strength_training", None, 300.0)
+        db.save_exercise_sets(self.conn, 1, "garmin", "s1", [
+            _watch_set("press banca", 8, 40.0, f"{self.DAY}T18:01:00", 60.0),
+        ])
+        db.guardar_detalle_actividad(self.conn, 1, "garmin", "s1", "detalle",
+                                      _detalle_payload(f"{self.DAY}T18:00:00", [100.0, 130.0, 120.0, 100.0, 90.0]))
+        self.conn.commit()
+        r = client.get(f"/day/{self.DAY}/entreno/s1")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('class="chart-svg"', r.text)
+        t_es = T("es")
+        bpm = t_es("unit.bpm")
+        self.assertIn(t_es("entreno_sesion.pico", valor=f"{t_es.num(130)} {bpm}"), r.text)
+
+    def test_set_times_read_as_gmt_still_match_the_intradia_series(self):
+        # Ruling 2(b): the set's own stored start_local ("23:01:00") fits the activity's own
+        # window ONLY once read as GMT and shifted to the person's zone (America/Bogota, UTC-5,
+        # the demo/test default) -- never guessed, never left unmatched.
+        _activity(self.conn, 1, "s2", self.DAY, f"{self.DAY}T18:00:00", "strength_training", None, 300.0)
+        db.save_exercise_sets(self.conn, 1, "garmin", "s2", [
+            _watch_set("press banca", 8, 40.0, f"{self.DAY}T23:01:00", 60.0),
+        ])
+        self._intradia([(f"{self.DAY}T18:01", 150.0), (f"{self.DAY}T18:03", 100.0)])
+        r = client.get(f"/day/{self.DAY}/entreno/s2")
+        self.assertEqual(r.status_code, 200)
+        t_es = T("es")
+        bpm = t_es("unit.bpm")
+        self.assertIn(t_es("entreno_sesion.pico", valor=f"{t_es.num(150)} {bpm}"), r.text)
+        self.assertIn("18:01", r.text)
+        self.assertNotIn("23:01", r.text)
+
+    def test_set_times_that_fit_neither_reading_show_the_honest_line_never_a_guess(self):
+        # Ruling 2(c): neither "as stored" nor "as GMT" fits the activity's own span -- no set
+        # gets a window, and the page says so once, not per set. The day-level series still
+        # covers the window, so the line itself still draws (just with no per-set shading).
+        _activity(self.conn, 1, "s3", self.DAY, f"{self.DAY}T18:00:00", "strength_training", None, 300.0)
+        db.save_exercise_sets(self.conn, 1, "garmin", "s3", [
+            _watch_set("press banca", 8, 40.0, f"{self.DAY}T10:00:00", 60.0),
+        ])
+        self._intradia([(f"{self.DAY}T18:01", 150.0)])
+        r = client.get(f"/day/{self.DAY}/entreno/s3")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('class="chart-svg"', r.text)
+        t_es = T("es")
+        self.assertIn(t_es("entreno_sesion.sin_ventana_reloj"), r.text)
+        self.assertNotIn("Pico ", r.text)
+
+    def test_untimed_sets_show_the_honest_line_too(self):
+        # Ruling 4: a session whose sets carry no Garmin timing at all -- never silently blank.
+        _activity(self.conn, 1, "s4", self.DAY, None, "strength_training", None, None)
+        db.save_exercise_sets(self.conn, 1, "garmin", "s4", [
+            garmin_adapter.ExerciseSet(set_type="active", category="pecho", exercise="press banca",
+                                        reps=8, weight_value=40.0, weight_unit="kg", duration_s=None,
+                                        start_local=None),
+        ])
+        self.conn.commit()
+        r = client.get(f"/day/{self.DAY}/entreno/s4")
+        self.assertEqual(r.status_code, 200)
+        t_es = T("es")
+        self.assertIn(t_es("entreno_sesion.sin_ventana_series"), r.text)
+        self.assertNotIn("Pico ", r.text)
+
+
 class DescansosCardTest(unittest.TestCase):
     """ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-FUERZA-DESCANSOS-1) ruling 3: the session page's own
     rest card, under the existing set/rest view -- the sets view itself is untouched (covered by

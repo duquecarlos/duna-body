@@ -774,6 +774,66 @@ class BasketEsfuerzoCurvaCoherenteTest(unittest.TestCase):
                 self.assertAlmostEqual(z["total_min"], len(serie), places=3)
 
 
+class VentanaSesionDemoTest(unittest.TestCase):
+    """BODY-ENTRENO-MATCH-VENTANA-1 ruling 7: a second, smaller strength session, 3 days before
+    the anchor, whose HR exists only as the activity's own stored detail -- so the demo exercises
+    ruling 1's fallback path (the day-level series, which this day's own SESSION WINDOW never
+    gets, backs it instead)."""
+
+    ANCHOR = date(2026, 11, 15)
+
+    @classmethod
+    def setUpClass(cls):
+        # Shared with BasketEsfuerzoCurvaCoherenteTest/CheckinSesionDemoTest: same anchor and
+        # dias, read-only in all three.
+        cls.conn = db.connect(Path(_cached_seed_path(cls.ANCHOR, 60)))
+        cls.addClassCleanup(cls.conn.close)
+
+    def test_the_session_matches_through_the_activity_fallback_not_the_day_level_series(self):
+        from body import entreno_sesion, esfuerzo_sesion
+
+        conn = self.conn
+        person_id = conn.execute("SELECT id FROM person LIMIT 1").fetchone()[0]
+        dia_ventana = (self.ANCHOR - timedelta(3)).isoformat()
+        source_id = f"demo-{dia_ventana}-1"
+        a = entreno_sesion.actividad(conn, person_id, dia_ventana, source_id)
+        self.assertIsNotNone(a, "no seeded second strength session 3 days before the anchor")
+        self.assertEqual(a["type"], "strength_training")
+        self.assertEqual(a["source"], "garmin")
+
+        sets = entreno_sesion.series(conn, person_id, a["sets_source"], a["sets_source_id"])
+        self.assertEqual(len(sets), 2)
+        self.assertTrue(all(s["start_local"] and s["duration_s"] is not None for s in sets))
+
+        zona = db.person(conn, person_id)["timezone"]
+        # Ruling 1: the day-level series never covers this session's own window (whatever
+        # intradia_fc this day otherwise holds, e.g. from the night's own sleep hours, falls
+        # outside the evening session) -- the activity's own stored detail backs it instead.
+        self.assertIsNone(entreno_sesion.curva(conn, person_id, dia_ventana, zona,
+                                                 a["start_local"], a["duration_s"], sets))
+        ventana = esfuerzo_sesion.ventana_sets(conn, person_id, zona, a, sets)
+        self.assertEqual(ventana["ventana_fuente"], "actividad")
+        self.assertEqual(ventana["reloj"], "local")
+        self.assertIn(1, ventana["curva"]["picos"])
+        self.assertIn(1, ventana["curva"]["caidas"])
+
+    def test_the_session_page_shows_the_curve_and_the_per_set_peak_and_drop(self):
+        from body import config, identity, web
+        from fastapi.testclient import TestClient
+
+        dia_ventana = (self.ANCHOR - timedelta(3)).isoformat()
+        source_id = f"demo-{dia_ventana}-1"
+        orig = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", orig))
+        config.DB_PATH = Path(_cached_seed_path(self.ANCHOR, 60))
+        web.app.dependency_overrides[identity.current_person_id] = lambda: 1
+        self.addCleanup(web.app.dependency_overrides.clear)
+        client = TestClient(web.app, follow_redirects=False)
+        r = client.get(f"/day/{dia_ventana}/entreno/{source_id}")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('class="chart-svg"', r.text)
+
+
 class CheckinSesionDemoTest(unittest.TestCase):
     """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 7: the anchor basketball game carries saved check-in
     answers (so the "answered" view shows), an earlier basketball game stays unanswered (so the
