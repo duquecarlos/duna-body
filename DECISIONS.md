@@ -44212,3 +44212,70 @@ authorised (a new route on the existing `hogar:escribir` door). Merge policy A's
 pass -- this slice runs in lane 2 and does not merge; an -M slice in lane 1 merges it.
 
 **Open follow-ups.** None raised by this slice; no adjacent work noticed and left undone.
+
+### BODY-HOGAR-DESHACER-1-M -- landed (2026-12-05)
+
+Lane-1 merge of the above. `merge/body-hogar-deshacer-1` cut from `main` at
+`47b93ffb0db950fdd1bf576d0fa67bcde42d2a31` (merge-base with the feature branch:
+`b52c88bfeef689b4c7e1152bb132b955abe91d13`). `git merge --no-ff feat/body-hogar-deshacer-1` (commit
+`2fa529c`) conflicted on `DECISIONS.md` only (both appended blocks kept, main's first, every line
+exactly as written -- `git diff <merge-base> -- DECISIONS.md` shows only added lines, no content
+removed, after resolution). `body/rutas/dispositivos.py`, `docs/CONNECTIONS.md`,
+`tests/test_hogar_deshacer.py` (new), `tests/test_hogar_escribe_rutas.py` and `tests/test_web_entry.py`
+auto-merged with no conflict -- the shared-registry files (`test_hogar_escribe_rutas.py`'s
+`test_exactly_two_tools_no_store`, `test_web_entry.py`'s route-set census) carried the branch's own
+additions (`"deshacer": true`, `POST /api/hogar/deshacer`) cleanly alongside everything main had
+added to those same files since the branch's base.
+
+**The route, as built** (copied from `body/rutas/dispositivos.py`, `api_hogar_deshacer`):
+`POST /api/hogar/deshacer`, `Depends(identity.person_from_device("hogar:escribir"))`, same
+body-size cap and chunked-stream parsing as `api_hogar_registrar`. Body `{"ref": "<string>"}`,
+`ref` validated `isinstance(ref, str)` and `1 <= len(ref) <= MAX_REF_LEN` else 400 (a missing or
+malformed body also answers 400). `db.buscar_escritura_externa(conn, person_id, "hogar", ref)` --
+person-scoped by its own WHERE clause: not found or another person's ref both answer the same 404
+`{"ok": false, "motivo": "no_encontrada"}`, never a 403. Found -> `agente_propuestas.deshacer(conn,
+person_id, existente["propuesta_id"])`, the same writer the assistant's own
+`POST /asistente/propuestas/{id}/deshacer` calls. Answers by `resultado["estado"]`:
+`"deshecha"` -> 200 `{"ok": true, "estado": "deshecha"}`; a repeat where `propuesta_agente.estado`
+reads `"deshecha"` directly -> the same 200 (repeat-safe, no second effect); `"sin_deshacer"` -> 409
+`{"ok": false, "motivo": "sin_deshacer"}`; anything else (the meal changed in Body since, i.e.
+`"propuesta_desactualizada"`) -> 409 `{"ok": false, "motivo": "cambio"}`. Every answer carries
+`Cache-Control: no-store`. `GET /api/hogar/herramientas` carries the new top-level `"deshacer": true`
+discovery flag alongside its unchanged `"herramientas"` array.
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on this merge branch's final tree
+(commit `2fa529c`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7107** (7102 on the feature branch's own tip + 5 tests
+main gained from other merges since the branch's base). All nine groups run, each its own
+foreground call, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 472 | 454.65s |
+| 2/9 | 662 | 268.50s |
+| 3/9 (holds `test_hogar_deshacer`, `test_giro_ventanas_color`) | 793 | 282.41s |
+| 4/9 (holds `test_garmin_host`) | 951 | 305.31s |
+| 5/9 (holds `test_hogar_feed`, `test_i18n_paridad`) | 719 | 282.15s |
+| 6/9 (holds `test_mock_r2_hoy`, `test_hogar_escribe`) | 871 | 307.35s |
+| 7/9 (holds `test_hogar_registrar_idempotente`, `test_privacidad`, `test_seguridad`) | 1069 | 277.23s |
+| 8/9 (holds `test_musculo_detalle`, `test_person_scope`) | 744 | 218.13s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_agente_registro`, `test_giro`) | 826 | 217.66s |
+
+Sum of the nine groups' `corridas`: 472+662+793+951+719+871+1069+744+826 = **7107**, reconciled
+exactly against the discover count above. No group overran the 600s foreground cap. All nine groups
+green, including `test_hogar_deshacer` (the new tests this slice lands) and the shared-registry
+guards `test_hogar_escribe_rutas`, `test_web_entry`. Total wall-clock across the nine foreground
+calls: 2413.39s.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** False -- carried forward unchanged from the lane-2 branch's own entry above: a
+device-key API with no screen, machine-readable state words read only by Hogar's own code. This -M
+slice's own diff adds no commit of its own beyond the merge and this ledger entry. No schema or
+migration change; no cross-repo contract change beyond the one already authorised. Approved under
+`ORCH-CARLOS-DELEGATES-TIER-1-1` ("You may merge"). Merge policy A's three conditions pass.
+
+Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only
+rule.
