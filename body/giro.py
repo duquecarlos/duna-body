@@ -357,9 +357,16 @@ def lectura_sistema(t: T, resultado: dict) -> str | None:
     return _LECTURA_FN[resultado["clave"]](t, resultado)
 
 
-def sin_datos_texto(t: T) -> str:
-    """ruling 4: the one fixed honest-gap line every system shows the same way -- window- and
-    capa-independent, so comun.py reads it once for the whole figure, not once per system."""
+def sin_datos_texto(t: T, resultado: dict | None = None) -> str:
+    """ruling 4: the honest-gap line a system with no level shows. BODY-GIRO-SISTEMAS-VENTANA-1
+    ruling 2: when `resultado` (sistemas.py's own result for that system and window) carries
+    `"motivo": "marcados"` -- the window stored enough days to clear its own floor but the
+    person's own marked days (injury, illness) excluded enough of them -- this names that reason
+    instead of blaming the watch; `resultado` omitted, None, or carrying any other motivo keeps
+    the original window- and capa-independent line comun.py already reads once for the whole
+    figure."""
+    if resultado is not None and resultado.get("motivo") == "marcados":
+        return t("sistemas.estado.sin_datos_marcados")
     return t("sistemas.estado.sin_datos")
 
 

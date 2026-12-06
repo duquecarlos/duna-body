@@ -1954,6 +1954,7 @@
   "musculo.estiramiento.estiramiento_trapecio_lateral": "Lateral trapezius stretch",
   "musculo.estiramiento.estiramiento_gemelo_pared": "Wall calf stretch",
   "sistemas.estado.sin_datos": "No watch data for this period",
+  "sistemas.estado.sin_datos_marcados": "Body leaves out the days you marked (injury, illness), so this period has too few days to read.",
   "sistemas.encendido": "lit {n}%",
   "sistemas.piel.linea": "Body can't measure what helps your skin yet.",
   "sistemas.fuente.corazon": "From your pulse zones and your resting pulse.",
