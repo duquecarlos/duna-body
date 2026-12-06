@@ -47495,3 +47495,162 @@ Merged `--no-ff` into `main` at `f635c9ecd27eedf26997a0ca8e104e6b19f77c7e`; merg
 diff -- the gate above, measured on that same tree, needed no re-run. Branches
 `merge/body-tendencias-coherencia-1`, `feat/body-tendencias-coherencia-1` and
 `feat/body-giro-sistemas-ventana-wiring-1` deleted.
+
+## BODY-RELOJ-DATOS-HASTA-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-reloj-datos-hasta-1`, not merged
+
+**Surface, the desk, 6 Dec at about 12:00, checking `3d2cba8` live:** every minute window after the
+morning came back empty and flagged `dias_parciales`, and `leer_estado_reloj` said only "Syncing
+with Garmin…", so nobody could tell a watch that had not uploaded from a fetch that does not work.
+Body already stored the watch's own last contact (`garmin_cuenta.estado_sync` ->
+`reloj_sincronizo_en`), but `pull.texto_estado_vivo` hid it while a pull ran; the minute readers
+never said the last stored minute; and `actualizar_intradia_si_corresponde` waited 30 minutes after
+its last try even when the watch had uploaded since. Two small fixes rode along (rulings 9/10): the
+Trends night sentence said "after a night block" twice; the closed assistant's 56px rail covered
+the page's right edge on desktop.
+
+**Ruling 1 (`body/pull.py`).** New `_hora_reloj_vivo(t, momento, hoy_local)` pulls the day-aware
+`hora` builder (today -> `HH:MM`; an earlier day -> `"D mon, HH:MM"`) out of `texto_estado_vivo`'s
+own third state so a new second state can reuse it unchanged. `texto_estado_vivo` now reads
+`estado = garmin_cuenta.estado_sync(...)` BEFORE the `_PULL_EN_CURSO` check (one new statement on
+that branch only): while syncing, a known `reloj_sincronizo_en` returns
+`reloj_vivo.sincronizando_desde` (new i18n key, both languages) with that same `hora`; unknown keeps
+the plain `reloj_vivo.sincronizando`. The live card's own JS (`reloj-sync.js`) polls on the
+`data-sincronizando` attribute, never on the sentence text, so nothing there needed a change; no
+template is in this slice's touches (the live card HTML is another lane's), named again as an open
+follow-up below.
+
+**Ruling 2 (`body/agente/herramientas.py`, `_leer_estado_reloj`).** One additive field,
+`reloj_sincronizo_en`: `garmin_cuenta.estado_sync`'s own column, converted to the person's own zone
+and formatted `isoformat(timespec="minutes")` (naive, no offset), or `None`. A second call to
+`estado_sync` (the first already runs inside `texto_estado_vivo`'s own `estado_vivo` field) -- a
+small, deliberate duplication over threading the dict through, since both are single-row point
+lookups on a tiny table and no statement-count guard exists for this `nivel: 'ninguno'` tool.
+
+**Ruling 3, "data up to" (`body/agente/herramientas.py`).** One shared helper, `_datos_hasta(conn,
+person_id, day, zona, *, series=None)`: the last local-ISO minute for a day carrying a REAL
+heart-rate or stress value, never a sleep-array minute, never an empty marker. `series`, when given
+(the caller already read that day's own FULL fc/estres pair via `db.intradia`, unfiltered by any
+window), is reused with NO new statement; left out, it fetches and parses both kinds together in
+ONE combined statement (`raw_payload` by `kind IN (...)`, the same `source != API` precedence
+`db.intradia` applies per kind, applied here to one result set). Wired in:
+  - `_leer_serie_minuto` adds `datos_hasta: {day: ...}` for exactly the days in `dias_parciales` --
+    always the fetching branch, since `_LEER_SERIE_MAX_MIN_PASO_MINUTO` (360 min) is always shorter
+    than a day, so this tool never already holds a partial day's own full series.
+  - `_leer_intradia` captures `fc_dia`/`estres_dia` (the unfiltered `db.intradia` reads it already
+    made, before the `_en_ventana` filter) and reuses them for `datos_hasta` whenever `fecha` is not
+    `db.intradia_almacenado` -- zero new fetch statements, one new completeness-check statement.
+  - `_leer_noche` does the same per day in `dias` (its own 1-2 calendar days) on the main path
+    (`series_por_dia`, captured in the same loop that already reads each day's fc/estres); its own
+    `sin_datos` branch (no sleep session at all) never reads fc/estres, so there `_datos_hasta` runs
+    its combined-statement fetch for `fecha` alone.
+`leer_serie`/`leer_intradia`/`leer_noche`'s own tool "descripcion" strings each gained one sentence
+naming `datos_hasta`; `leer_estado_reloj`'s gained one for `reloj_sincronizo_en`.
+
+**Ruling 4 (`body/pull.py`, `actualizar_intradia_si_corresponde`).** New
+`INTRADIA_FRESCURA_ESPACIO_MIN_TRAS_SYNC = 2`. Inside the existing 30-minute guard, when the stored
+`ultimo` try exists, the elapsed seconds since it are now compared against BOTH thresholds: if under
+30 minutes, a retry is allowed anyway when `garmin_cuenta.estado_sync(...)['reloj_sincronizo_en']` is
+later than `ultimo` AND at least 2 minutes have passed since `ultimo` -- read-only, no Garmin call to
+decide. No upload since, or unknown, keeps the full 30-minute wait unchanged. Aware UTC instants
+throughout (`ultimo`/`ahora` already were; `reloj_sincronizo_en` parsed with `datetime.fromisoformat`
+carries its own offset).
+
+**Ruling 5 (`body/agente/herramientas.py`).** `MOTIVOS_INTRADIA_SIN_DATOS` widened to four:
+`("fuera_de_alcance", "reloj_apagado", "reloj_sin_sincronizar", "no_traido")`.
+`_motivo_intradia_sin_datos` gains `zona`/`desde_local` parameters and now returns `(motivo, extra)`
+-- `extra` the i18n kwargs that motivo's own message needs (`{}` for the first three, `{"hora":
+...}` for the new one). After the existing `fuera_de_alcance`/`reloj_apagado` checks, a KNOWN
+`reloj_sincronizo_en` earlier than `desde_local` returns `reloj_sin_sincronizar`; otherwise
+`no_traido`, unchanged. `_leer_intradia` passes the window's own local start
+(`datetime.combine(dia_d, desde_t)`); `_leer_noche`'s `sin_datos` branch (no real window) passes
+`fecha`'s own midnight. New i18n key `asistente.intradia.sin_datos.reloj_sin_sincronizar` in both
+languages, its es text through `tests/test_registro_tu.py`'s tu-register guard unchanged (no
+`su/sus/tiene/puede` addressed to the reader, no `usted` marker).
+
+**Ruling 9 (`body/i18n/es.json`, `body/i18n/en.json`).** `trends.mover.noches.sube`/`.baja` no
+longer open with "Después de un bloque de noches"/"After a night block" -- the filler phrases that
+already end in it (`trends.patron.vuelta.post_1..4`) made it appear twice whenever `vuelta` was one
+of those. New text: es "Suele subir/bajar más {peor} y vuelve a tu rango {vuelta}."; en "It is
+usually highest/lowest {peor} and back in your range {vuelta}.".
+
+**Ruling 10 (`body/static/assistant.js`).** New `actualizarMargen(px)`, the ONLY writer of
+`--asis-mr`: phone 0; closed on desktop the rail's own `getBoundingClientRect().width` (never a
+second `56` literal); open-docked `px`; open-full-or-overlaid 0 (kept as the exact literal
+`panelAbierto && acoplado && !esCompleto ? px + "px" : "0px"` expression tests/test_asistente_panel.
+py's own static guard greps for, outside this slice's touches -- caught by the full gate's own group
+4/9 and fixed in a second commit). Called from `aplicarTamano()` (both branches), `cerrar()`, the
+resize listener (now unconditionally, not only while open) and the init block's own closed-at-load
+branch.
+
+**Tests (invented demo data, the Garmin adapter faked throughout; counts, never a real figure).**
+New `tests/test_reloj_datos_hasta.py` (31 tests): `TextoEstadoVivoSincronizandoDesdeTest` (ruling
+1 -- syncing with/without a known time, today/an earlier day, both languages);
+`LeerEstadoRelojSincronizoEnTest` (ruling 2 -- known time in a non-default zone, unknown is None);
+`DatosHastaHelperTest`/`DatosHastaWiringTest` (ruling 3 -- the later of fc/estres wins, empty is
+None, the one-combined-statement fetch, a sleep minute later than the last real minute never moves
+it, a day with only an empty marker is None, a complete day carries no key, wired through all three
+tools); `RelojSinSincronizarMotivoTest` (ruling 5 -- chosen/not chosen, never wins over the other
+two reasons); `ActualizarIntradiaNewerUploadSkipsWaitTest` (ruling 4 -- no upload since keeps the
+wait, an upload 2+ minutes after the try lifts it, under 2 minutes still waits, a failed try
+followed by an upload is retried, another person's upload never opens this person's wait).
+`tests/test_leer_serie_minuto.py`'s own `StatementCountTest` re-measured 10 statements (9 before --
+ruling 3's own one combined statement for the window's single partial day) and its comment updated.
+`tests/test_rediseno_2_tendencias.py` gained `NightBlockWordsOnceTest` (ruling 9 -- both directions,
+both languages, `peor=noche_ultima` (no block phrase of its own) + `vuelta=post_2`, the words appear
+exactly once). `tests/test_asistente_aspecto.py` gained `AssistantMarginWriterTest` (ruling 10 --
+`--asis-mr` written only inside `actualizarMargen`, that function measures the rail for the closed
+state, and it runs on close/resize/initial-closed-load). `docs/DESIGN.md` rule 6 gained one sentence
+(ruling 8). No edit was needed in `tests/test_leer_noche.py`, `tests/test_leer_intradia.py`,
+`tests/test_garmin_estado.py`, `tests/test_garmin_dia_vacio.py`, `tests/test_garmin_conectar_vivo.py`,
+`tests/test_sync_vivo.py`, `tests/test_mcp.py`, `tests/test_agente_bucle.py`,
+`tests/test_agente_leer_serie.py`, `tests/test_agente_registro.py`, `tests/test_agente_conformidad.py`
+or `tests/test_despertar_real.py` (all in this slice's own touches): every assertion there checks
+individual keys or relative statement-count equality (never an exact total or a full-dict compare),
+so the new additive fields and the one-statement-per-partial-day cost (constant across each test's
+own compared fixtures) left them green unchanged -- confirmed by running each module directly.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Gate**, `scripts/gate_paralelo.py` (BODY-GATE-RAPIDO-1, unchanged, on `main` since `cb5d995`), all
+nine groups foreground on this branch's own final tree (commit `5db7d4c36794805296fd9a597343b03f5b298f2c`,
+tree `3c6b0a51fbfda7bcf0fa8cd5cc7c957a86f4a02f`). Count: `.venv/Scripts/python.exe -c
+"import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7372**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 441 | 464.86s | green |
+| 2/9 (holds `test_migraciones`) | 674 | 353.92s | green |
+| 3/9 | 792 | 334.03s | green |
+| 4/9 (holds `test_garmin_host`, `test_asistente_panel`) | 912 | 350.61s | green |
+| 5/9 (holds `test_hogar_feed`, `test_despertar_real`, `test_registro_tu`) | 721 | 410.69s | green |
+| 6/9 (holds `test_host_backup`, `test_mock_r2_hoy`, `test_reloj_datos_hasta`) | 886 | 590.96s | green |
+| 7/9 (holds `test_privacidad`, `test_leer_noche`, `test_leer_serie_minuto`, `test_rediseno_2_tendencias`, `test_garmin_dia_vacio`) | 1096 | 578.20s | green |
+| 8/9 (holds `test_asistente_aspecto`, `test_leer_intradia`) | 960 | 451.25s | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_garmin_estado`, `test_agente_leer_serie`) | 890 | 492.76s | green |
+
+Sum: 441+674+792+912+721+886+1096+960+890 = **7372**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN, no group over the 600s foreground cap (two
+groups, 6/9 and 7/9, were moved to the background by the harness past that cap and read back to
+completion from their own artifact, never inferred).
+
+**Customer bytes.** True -- the "Tu reloj" live sentence while syncing (ruling 1), a fourth honest
+empty-window reason's own message (ruling 5), the Trends night sentence (ruling 9), and the closed
+assistant rail's own right margin on desktop (ruling 10) all land in this diff. No schema or
+migration change (every new/changed column, constant and i18n key is additive or a pure text edit);
+no new route; no cross-repo contract or DTO change; reversible. This slice's own `approval-reason`
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim) says twice "Body already stores" and lets a newer watch
+upload shorten one in-process wait; additive fields on tools that already exist; no schema, no
+route, no new Garmin call kind, no data step; reversible. You may merge" -- covering exactly this
+diff's customer-bytes condition; the other two conditions pass on this diff too.
+
+**Open follow-ups.** The live "Tu reloj" card's own HTML template (another lane's touches) may want
+a visual check that the longer `sincronizando_desde` sentence still fits its card without a layout
+regression -- not something this lane's own touches (no template) can confirm; named here for the
+orchestrator's own real-browser pass, the same pattern BODY-TENDENCIAS-COHERENCIA-1-M used for its
+own History-window change above.
+
+Lane 2: committed on `feat/body-reloj-datos-hasta-1` at `5db7d4c36794805296fd9a597343b03f5b298f2c`
+(tree `3c6b0a51fbfda7bcf0fa8cd5cc7c957a86f4a02f`), not merged -- an `-M` slice lands it on `main`.
+`git status --porcelain` empty on this tree.
