@@ -148,13 +148,36 @@
     sizeIconoLeft.hidden = !completo;
   }
 
+  // ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 10: the ONLY writer of --asis-mr (main's own right
+  // margin, body.css), for every state -- phone 0; open and docked the panel's own width; open
+  // full or overlaid 0; closed on desktop the rail's own MEASURED width (never a second 56
+  // literal here), since the rail still shows then and would otherwise sit under the page's own
+  // right edge. Runs on open, on close, on resize and at first load when the saved state is
+  // closed (aplicarTamano/cerrar/the resize listener/the init block below all call this instead
+  // of writing the property themselves).
+  function actualizarMargen(px) {
+    var raiz = document.documentElement.style;
+    if (esMovil()) { raiz.setProperty("--asis-mr", "0px"); return; }
+    if (!panelAbierto) {
+      var anchoRiel = 0;
+      if (rielEl && !rielEl.hidden) {
+        try { anchoRiel = rielEl.getBoundingClientRect().width || 0; } catch (e) {}
+      }
+      raiz.setProperty("--asis-mr", anchoRiel + "px");
+      return;
+    }
+    var esCompleto = tamano === "completo";
+    var acoplado = !esCompleto && cabeAcoplado();
+    raiz.setProperty("--asis-mr", acoplado && !esCompleto && px != null ? px + "px" : "0px");
+  }
+
   function aplicarTamano() {
     var raiz = document.documentElement.style;
     panelEl.setAttribute("data-tamano", esMovil() ? "lado" : tamano);
     if (esMovil()) {
       if (sizeBtn) sizeBtn.hidden = true;
       if (resizeEl) resizeEl.hidden = true;
-      raiz.setProperty("--asis-mr", "0px");
+      actualizarMargen();
       panelEl.removeAttribute("data-superpuesto");
     } else {
       if (sizeBtn) {
@@ -177,7 +200,7 @@
       }
       if (!esCompleto) raiz.setProperty("--asis-w", px + "px");
       // docked: the page beside it reflows; full or overlay: the page keeps its width behind it
-      raiz.setProperty("--asis-mr", panelAbierto && acoplado && !esCompleto ? px + "px" : "0px");
+      actualizarMargen(px);
       if (!esCompleto && !acoplado) panelEl.setAttribute("data-superpuesto", "");
       else panelEl.removeAttribute("data-superpuesto");
     }
@@ -211,7 +234,7 @@
     panelEl.hidden = true;
     if (rielEl && !esMovil()) rielEl.hidden = false;
     btnEl.setAttribute("aria-expanded", "false");
-    document.documentElement.style.setProperty("--asis-mr", "0px");
+    actualizarMargen();
     if (document.body.style.overflow === "hidden") {
       document.body.style.overflow = "";
       try { window.scrollTo(0, scrollGuardado); } catch (e) {}
@@ -240,6 +263,7 @@
   window.addEventListener("resize", function () {
     medirBoton();
     if (panelAbierto) aplicarTamano();
+    else actualizarMargen();
   });
   medirBoton();
 
@@ -1488,6 +1512,7 @@
     var abiertoGuardado = leerLS("body:asistente-abierto");
     if (abiertoGuardado === "0") {
       if (rielEl) rielEl.hidden = false;
+      actualizarMargen();
     } else {
       abrir();
     }

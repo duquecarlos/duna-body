@@ -232,6 +232,25 @@ class MoverNocheFraseTest(unittest.TestCase):
         self.assertIsNone(tendencias._mover_noche_frase(t, {"resting_hr": _PERFIL_NO_VUELVE},
                                                          "resting_hr", hay_noche=True))
 
+
+# ------------------------------------------------------------------ ruling 9 (ORCH-CARLOS-DELEGATES
+# -TIER-1-1): the night sentence no longer opens with its own "after a night block" -- vuelta's own
+# post_N phrases already carry it, so the words must appear exactly once even when peor is a bare
+# moment that carries no block phrase of its own ('noche_ultima').
+
+
+class NightBlockWordsOnceTest(unittest.TestCase):
+    _PALABRAS = {"es": "bloque de noches", "en": "night block"}
+
+    def test_both_directions_both_languages_say_it_exactly_once(self):
+        for lang in ("es", "en"):
+            t = T(lang)
+            peor = t("trends.patron.cuando.noche_ultima")
+            vuelta = t("trends.patron.vuelta.post_2")
+            for direccion in ("sube", "baja"):
+                frase = t(f"trends.mover.noches.{direccion}", peor=peor, vuelta=vuelta)
+                self.assertEqual(frase.lower().count(self._PALABRAS[lang]), 1, f"{lang}/{direccion}: {frase!r}")
+
     def test_mover_ctx_never_appends_the_night_line_to_frase_itself(self):
         t = T("es")
         defs = {"resting_hr": {"better": "lower", "origen": "garmin"}}

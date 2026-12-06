@@ -191,9 +191,12 @@ _PARAM_LEER_INTRADIA = {
     "required": ["fecha", "desde", "hasta"],
     "additionalProperties": False,
 }
-# BODY-DESPERTAR-REAL-2 ruling 1: the three honest reasons an empty window can have -- never a
-# hand-typed list anywhere else (test_i18n_paridad.py's own dynamic-prefix census reads this one).
-MOTIVOS_INTRADIA_SIN_DATOS = ("fuera_de_alcance", "reloj_apagado", "no_traido")
+# BODY-DESPERTAR-REAL-2 ruling 1, widened to four by ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 5: the
+# honest reasons an empty window can have -- never a hand-typed list anywhere else (test_i18n_
+# paridad.py's own dynamic-prefix census reads this one). `reloj_sin_sincronizar` wins over
+# `no_traido` (the watch IS connected but has not synced since before this window), never over
+# `fuera_de_alcance` or `reloj_apagado` -- `_motivo_intradia_sin_datos` checks them in this order.
+MOTIVOS_INTRADIA_SIN_DATOS = ("fuera_de_alcance", "reloj_apagado", "reloj_sin_sincronizar", "no_traido")
 
 # BODY-NOCHE-LECTURA-1 ruling 2: leer_noche's own window around Garmin's own sleep session --
 # enough margin before sleep start and after sleep end to show the fall-asleep and the wake-up,
@@ -1482,6 +1485,45 @@ def _dias_ventana_minuto(desde_dt: datetime, hasta_dt: datetime) -> list[date]:
     return sorted({desde_dt.date(), (hasta_dt - timedelta(minutes=1)).date()})
 
 
+def _datos_hasta(conn: sqlite3.Connection, person_id: int, day: str, zona: str, *,
+                  series: tuple[list, list] | None = None) -> str | None:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 3: the last local-ISO minute, for this one day, that
+    carries a REAL heart-rate or stress value -- never a sleep-array minute (fed to this helper),
+    never an empty/null marker. None when neither kind ever held a real minute for this day.
+
+    `series`, when given, is this day's own already-read (fc, estres) pair -- `db.intradia`'s own
+    (local_iso, value) tuples, UNFILTERED by any reading window -- reused with no new statement
+    (leer_intradia/leer_noche's own main path already reads the whole day this way). Left out
+    (leer_serie's own paso='minuto', whose window is always shorter than a day; leer_noche's own
+    sin_datos branch, which never reads fc/estres at all), this fetches and parses BOTH kinds
+    together in ONE combined statement -- never two -- the same (source != API) precedence
+    db.intradia applies per kind, applied here to the one result set instead of a second query."""
+    if series is not None:
+        fc_dia, estres_dia = series
+    else:
+        filas = conn.execute(
+            "SELECT kind, payload FROM raw_payload WHERE person_id = ? AND day = ? AND kind IN (?, ?) "
+            "ORDER BY (source != ?)",
+            (person_id, day, *db.INTRADIA_KINDS, garmin_adapter.SOURCE),
+        ).fetchall()
+        por_kind: dict[str, list] = {}
+        for fila in filas:
+            if fila["kind"] in por_kind:
+                continue
+            parser = getattr(garmin_adapter, db._INTRADIA_PARSER_NAMES[fila["kind"]])
+            try:
+                por_kind[fila["kind"]] = list(parser(json.loads(fila["payload"]), zona))
+            except (TypeError, ValueError):
+                por_kind[fila["kind"]] = []
+        fc_dia = por_kind.get("intradia_fc", [])
+        estres_dia = por_kind.get("intradia_estres", [])
+    ultimo = None
+    for ts, _ in (*fc_dia, *estres_dia):
+        if ultimo is None or ts > ultimo:
+            ultimo = ts
+    return ultimo
+
+
 def _filas_leer_serie_minuto(conn: sqlite3.Connection, person_id: int, zona: str, metricas: list,
                               desde_dt: datetime, hasta_dt: datetime) -> list[dict]:
     """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: one row per minute in [desde_dt, hasta_dt) that
@@ -1645,6 +1687,10 @@ def _leer_serie_minuto(conn: sqlite3.Connection, person_id: int, nivel: str, met
                        if not db.intradia_almacenado(conn, person_id, d.isoformat())]
     if dias_parciales:
         out["dias_parciales"] = dias_parciales
+        # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 3: this window is always shorter than a day
+        # (_LEER_SERIE_MAX_MIN_PASO_MINUTO), so it never already holds a partial day's own full
+        # series to reuse -- one combined statement per partial day.
+        out["datos_hasta"] = {dia: _datos_hasta(conn, person_id, dia, zona) for dia in dias_parciales}
     return out
 
 
@@ -1676,15 +1722,27 @@ def _hora_local(valor: str):
         raise ToolError(f"{valor!r} debe ser una hora local HH:MM")
 
 
-def _motivo_intradia_sin_datos(conn: sqlite3.Connection, person_id: int, fecha: str, hoy: date) -> str:
-    """BODY-DESPERTAR-REAL-2 ruling 1: the three honest reasons an empty window can have, read-only
-    (never the refresh attempt itself, which `ejecutar()` already ran before this function sees the
-    database -- see `pull.actualizar_intradia_si_corresponde`)."""
+def _motivo_intradia_sin_datos(conn: sqlite3.Connection, person_id: int, fecha: str, hoy: date,
+                                zona: str, desde_local: datetime) -> tuple[str, dict]:
+    """BODY-DESPERTAR-REAL-2 ruling 1, widened to four by ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 5:
+    the honest reasons an empty window can have, read-only (never the refresh attempt itself,
+    which `ejecutar()` already ran before this function sees the database -- see `pull.
+    actualizar_intradia_si_corresponde`). `desde_local` is the window's own start, naive local time
+    in `zona` -- leer_noche's own sin_datos branch has no real window (no sleep session at all), so
+    it passes that day's own midnight. Returns (motivo, extra) -- `extra` is the i18n placeholder(s)
+    that motivo's own message needs ({} for the first three, {"hora": ...} for the new one)."""
     dia_d = date.fromisoformat(fecha)
     if dia_d < hoy - timedelta(days=pull.INTRADIA_ALCANCE_DIAS):
-        return "fuera_de_alcance"
+        return "fuera_de_alcance", {}
     conectado = (garmin_cuenta.leer(conn, person_id) is not None) if cuenta.hosted() else garmin_adapter.has_token()
-    return "no_traido" if conectado else "reloj_apagado"
+    if not conectado:
+        return "reloj_apagado", {}
+    reloj_sincronizo_en = garmin_cuenta.estado_sync(conn, person_id)["reloj_sincronizo_en"]
+    if reloj_sincronizo_en is not None:
+        momento_local = datetime.fromisoformat(reloj_sincronizo_en).astimezone(ZoneInfo(zona)).replace(tzinfo=None)
+        if momento_local < desde_local:
+            return "reloj_sin_sincronizar", {"hora": momento_local.strftime("%H:%M")}
+    return "no_traido", {}
 
 
 def _leer_intradia(conn: sqlite3.Connection, person_id: int, fecha: str, desde: str, hasta: str,
@@ -1727,9 +1785,10 @@ def _leer_intradia(conn: sqlite3.Connection, person_id: int, fecha: str, desde: 
     def _en_ventana(ts: str) -> bool:
         return ts[:10] == fecha and desde <= ts[11:16] < hasta
 
-    fc = [[ts[11:16], v] for ts, v in db.intradia(conn, person_id, fecha, "intradia_fc", zona) if _en_ventana(ts)]
-    estres = [[ts[11:16], v] for ts, v in db.intradia(conn, person_id, fecha, "intradia_estres", zona)
-              if _en_ventana(ts)]
+    fc_dia = db.intradia(conn, person_id, fecha, "intradia_fc", zona)
+    estres_dia = db.intradia(conn, person_id, fecha, "intradia_estres", zona)
+    fc = [[ts[11:16], v] for ts, v in fc_dia if _en_ventana(ts)]
+    estres = [[ts[11:16], v] for ts, v in estres_dia if _en_ventana(ts)]
 
     fila_sueno = conn.execute(
         "SELECT start_local, end_local FROM sleep_session WHERE person_id = ? AND day = ?",
@@ -1752,8 +1811,14 @@ def _leer_intradia(conn: sqlite3.Connection, person_id: int, fecha: str, desde: 
     out = {"dia": fecha, "desde": desde, "hasta": hasta, "zona": zona,
            "frecuencia_cardiaca": fc, "estres": estres, "sueno": sueno}
     if not fc and not estres and sueno is None:
-        motivo = _motivo_intradia_sin_datos(conn, person_id, fecha, hoy)
-        out["sin_datos"] = {"motivo": motivo, "mensaje": t("asistente.intradia.sin_datos." + motivo)}
+        motivo, extra = _motivo_intradia_sin_datos(conn, person_id, fecha, hoy, zona,
+                                                     datetime.combine(dia_d, desde_t))
+        out["sin_datos"] = {"motivo": motivo, "mensaje": t("asistente.intradia.sin_datos." + motivo, **extra)}
+    # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 3: `fc_dia`/`estres_dia` already hold this day's own
+    # WHOLE series (db.intradia, unfiltered by the window above) -- reused here with no new
+    # statement, never a second fetch for the same day.
+    if not db.intradia_almacenado(conn, person_id, fecha):
+        out["datos_hasta"] = {fecha: _datos_hasta(conn, person_id, fecha, zona, series=(fc_dia, estres_dia))}
     if actualizacion_fallo:
         out["actualizacion"] = t("asistente.intradia.no_actualizado")
     return out
@@ -1926,9 +1991,14 @@ def _leer_noche(conn: sqlite3.Connection, person_id: int, fecha: str, actualizac
     it, each with its OWN FULL local timestamp (ruling 1: never just HH:MM, since this window spans
     two calendar dates), the sleep minute arrays, Garmin's own start/end, the person's own
     correction(s), and the derived facts (`_derivados_noche`). No sleep session at all for `fecha`
-    -> `sin_datos`, the SAME three reasons (`MOTIVOS_INTRADIA_SIN_DATOS`) leer_intradia already
+    -> `sin_datos`, the SAME four reasons (`MOTIVOS_INTRADIA_SIN_DATOS`) leer_intradia already
     gives, read by the same `_motivo_intradia_sin_datos`. `actualizacion_fallo` set by `ejecutar()`
-    exactly like leer_intradia's own (never run from here -- a `lectura` tool must never write)."""
+    exactly like leer_intradia's own (never run from here -- a `lectura` tool must never write).
+
+    ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 3: `datos_hasta` names the last stored minute for every
+    day this call touches that is not yet stored complete (`db.intradia_almacenado`) -- the
+    sin_datos branch's own `fecha` alone, or any of `dias` on the main path -- so an empty stretch
+    at the end of a night Body is still mid-sync never reads as a watch that had nothing."""
     person = db.person(conn, person_id)
     zona = person["timezone"]
     t = T(person["language"])
@@ -1945,9 +2015,14 @@ def _leer_noche(conn: sqlite3.Connection, person_id: int, fecha: str, actualizac
         (person_id, fecha),
     ).fetchone()
     if fila_sueno is None or not fila_sueno["start_local"] or not fila_sueno["end_local"]:
-        motivo = _motivo_intradia_sin_datos(conn, person_id, fecha, hoy)
+        motivo, extra = _motivo_intradia_sin_datos(conn, person_id, fecha, hoy, zona,
+                                                     datetime.fromisoformat(fecha))
         out = {"dia": fecha, "zona": zona,
-               "sin_datos": {"motivo": motivo, "mensaje": t("asistente.intradia.sin_datos." + motivo)}}
+               "sin_datos": {"motivo": motivo, "mensaje": t("asistente.intradia.sin_datos." + motivo, **extra)}}
+        # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 3: no fc/estres read at all on this branch (no
+        # sleep session to anchor a window around) -- one combined statement, never two.
+        if not db.intradia_almacenado(conn, person_id, fecha):
+            out["datos_hasta"] = {fecha: _datos_hasta(conn, person_id, fecha, zona)}
         if actualizacion_fallo:
             out["actualizacion"] = t("asistente.intradia.no_actualizado")
         return out
@@ -1967,10 +2042,13 @@ def _leer_noche(conn: sqlite3.Connection, person_id: int, fecha: str, actualizac
     dias = sorted({ventana_inicio_dt.date().isoformat(), ventana_fin_dt.date().isoformat()})
     fc: list = []
     estres: list = []
+    series_por_dia: dict[str, tuple[list, list]] = {}
     for dia in dias:
-        fc.extend([ts, v] for ts, v in db.intradia(conn, person_id, dia, "intradia_fc", zona) if _en_ventana(ts))
-        estres.extend([ts, v] for ts, v in db.intradia(conn, person_id, dia, "intradia_estres", zona)
-                       if _en_ventana(ts))
+        fc_dia = db.intradia(conn, person_id, dia, "intradia_fc", zona)
+        estres_dia = db.intradia(conn, person_id, dia, "intradia_estres", zona)
+        series_por_dia[dia] = (fc_dia, estres_dia)
+        fc.extend([ts, v] for ts, v in fc_dia if _en_ventana(ts))
+        estres.extend([ts, v] for ts, v in estres_dia if _en_ventana(ts))
     fc.sort(key=lambda p: p[0])
     estres.sort(key=lambda p: p[0])
 
@@ -1994,6 +2072,13 @@ def _leer_noche(conn: sqlite3.Connection, person_id: int, fecha: str, actualizac
            # Never entered data -- derived on read, same promise leer_dia's own `contexto` carries.
            "contexto": contexto_dia.contexto_noche(conn, person_id, fecha),
            **_derivados_noche(conn, person_id, fecha, sueno_arrays, sueno_inicio_dt, sueno_fin_dt)}
+    # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 3: one completeness check per day already in `dias`
+    # (constant, never growing with the window); `series_por_dia` reuses the WHOLE-day rows just
+    # read above for any day that is not complete yet -- no new fetch statement either way.
+    datos_hasta = {dia: _datos_hasta(conn, person_id, dia, zona, series=series_por_dia[dia])
+                   for dia in dias if not db.intradia_almacenado(conn, person_id, dia)}
+    if datos_hasta:
+        out["datos_hasta"] = datos_hasta
     if actualizacion_fallo:
         out["actualizacion"] = t("asistente.intradia.no_actualizado")
     return out
@@ -2351,12 +2436,18 @@ def _leer_estado_reloj(conn: sqlite3.Connection, person_id: int) -> dict:
 
     BODY-GARMIN-DIA-VACIO-1 ruling 3: `ultimo_dia_con_datos` is the newest day of
     `garmin_cuenta.dias_garmin_con_valor` (no window -- this person's whole history), never
-    `db.days_with_data`, which counts an all-NULL/empty Garmin day as data."""
+    `db.days_with_data`, which counts an all-NULL/empty Garmin day as data.
+
+    ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: `reloj_sincronizo_en` is the watch's own last-contact
+    instant (`garmin_cuenta.estado_sync`'s own column, local ISO to the minute), or None -- the SAME
+    data `estado_vivo`'s own sentence already carries in words, now also as a plain value the desk
+    or a chart can read without parsing a sentence."""
     estado = garmin_cuenta.estado_conexion(conn, person_id)
     person = db.person(conn, person_id)
     hoy = fechas.hoy_local(person)
     dias_con_valor = garmin_cuenta.dias_garmin_con_valor(conn, person_id)
     tz = ZoneInfo(person.get("timezone") or "America/Bogota")
+    reloj_sincronizo_en = garmin_cuenta.estado_sync(conn, person_id)["reloj_sincronizo_en"]
     return {
         "conectado": estado["conectado"],
         "conectado_desde": (datetime.fromisoformat(estado["conectado_desde"]).date().isoformat()
@@ -2365,6 +2456,9 @@ def _leer_estado_reloj(conn: sqlite3.Connection, person_id: int) -> dict:
         "ultimo_dia_con_datos": max(dias_con_valor) if dias_con_valor else None,
         "dias_sin_datos_14": garmin_cuenta.dias_sin_datos(conn, person_id, hoy),
         "estado_vivo": pull.texto_estado_vivo(T(person.get("language", "es")), conn, person_id, tz, hoy),
+        "reloj_sincronizo_en": (datetime.fromisoformat(reloj_sincronizo_en).astimezone(tz)
+                                 .replace(tzinfo=None).isoformat(timespec="minutes")
+                                 if reloj_sincronizo_en is not None else None),
     }
 
 
@@ -5063,7 +5157,9 @@ HERRAMIENTAS = [
                      "sueño minuto a minuto para la parte de la ventana que cae dentro de esa noche. Para un "
                      "rango de varios días usa leer_serie; para el resto de ese mismo día usa leer_dia. Pasada "
                      f"la ventana de {_LEER_INTRADIA_MAX_MIN // 60} horas se rechaza sin leer nada: divide el "
-                     "rango.",
+                     "rango. 'datos_hasta' aparece cuando ese día aún no está completo, con el último minuto "
+                     "guardado -- un tramo vacío después de ese minuto es un dato que todavía no ha llegado, "
+                     "nunca un reloj callado.",
      "parametros": _PARAM_LEER_INTRADIA, "funcion": _leer_intradia,
      "dias_actualizacion": lambda params: [params["fecha"]]},
     {"nombre": "leer_noche", "tipo": "lectura", "nivel": "completo",
@@ -5089,7 +5185,10 @@ HERRAMIENTAS = [
                      "horas (no una noche completa) usa leer_intradia; para varios días usa leer_dia o "
                      "leer_serie. Para comparar esta misma noche con tu historia usa comparar_noche; para "
                      "encontrar qué "
-                     "noches cumplen una condición (en vez de mirar una sola) usa buscar_noches.",
+                     "noches cumplen una condición (en vez de mirar una sola) usa buscar_noches. 'datos_hasta' "
+                     "aparece cuando algún día de esta noche aún no está completo, con el último minuto "
+                     "guardado de ese día -- un tramo vacío después de ese minuto es un dato que todavía no "
+                     "ha llegado, nunca un reloj callado.",
      "parametros": _PARAM_LEER_NOCHE, "funcion": _leer_noche,
      "dias_actualizacion": lambda params: [params["fecha"]]},
     {"nombre": "comparar_noche", "tipo": "lectura", "nivel": "completo",
@@ -5188,7 +5287,8 @@ HERRAMIENTAS = [
     {"nombre": "leer_estado_reloj", "tipo": "lectura", "nivel": "ninguno",
      "descripcion": "Si tu reloj Garmin está conectado, desde cuándo, el último error de sincronización si "
                      "hay uno, el día más reciente con datos del reloj, y qué días de los últimos 14 no "
-                     "tienen datos. Nunca una cifra de salud: solo el estado de la sincronización.",
+                     "tienen datos. 'reloj_sincronizo_en' es la última vez que el reloj mismo contactó a "
+                     "Garmin, o null. Nunca una cifra de salud: solo el estado de la sincronización.",
      "parametros": _SIN_PARAMETROS, "funcion": _leer_estado_reloj},
     {"nombre": "leer_llegada_sueno", "tipo": "lectura", "nivel": "ninguno",
      "descripcion": "Por cada noche: cuándo terminó según el reloj, cuándo la recibió Body por primera vez "
@@ -5279,7 +5379,10 @@ HERRAMIENTAS = [
                      "ventana) usa buscar_noches. En paso='minuto' intenta traer lo más reciente de cada día "
                      "de la ventana antes de leer; si no lo logra vuelve 'actualizacion', y si un día queda "
                      "guardado pero incompleto (uno antiguo que ese intento no alcanza, o uno cuyo intento "
-                     "falló) aparece en 'dias_parciales' -- nunca lo trates como que el reloj no tuvo datos.",
+                     "falló) aparece en 'dias_parciales' -- nunca lo trates como que el reloj no tuvo datos. "
+                     "'datos_hasta' da, por cada día de 'dias_parciales', el último minuto guardado -- un "
+                     "tramo vacío después de ese minuto es un dato que todavía no ha llegado, nunca un reloj "
+                     "callado.",
      "parametros": _PARAM_LEER_SERIE, "funcion": _leer_serie, "necesita_nivel": True,
      "dias_actualizacion": _dias_actualizacion_leer_serie},
     {"nombre": "proponer_meta", "tipo": "propuesta", "nivel": "ninguno",
