@@ -18,16 +18,32 @@ further statements.
 dated after `dia` is read except the shift week (ruling 4 is explicitly about the days AHEAD of
 `dia`, since a plan needs to look forward).
 
-The verdict (ruling 2) is the first code that applies, in this order: lesion, periodo, recuperando,
-cargado, suave, sin_historial, listo. Every number this module invents on top of what it reads --
-the soreness threshold, how many days make a slot "good", how far `mejor_hoy` looks ahead, the
-balance pair floor and ratio, and the tono (ok/aviso/falta) each reason gets when the spec names the
-figure but not the exact cut -- lives in MODELO below, versioned, never fitted to a real reading.
-`tono` follows one promise everywhere in this module: "falta" means the figure is not known, never
-that it reads badly; "aviso" is the only tone that reads badly.
+The verdict (ruling 2) is the first code that applies, in this order: lesion, periodo, molestia
+(carried as veredicto `suave`), recuperando, cargado, suave, sin_historial, listo. Every number
+this module invents on top of what it reads -- the soreness threshold, how many days make a slot
+"good", how far `mejor_hoy` looks ahead, the balance pair floor and ratio, and the tono
+(ok/aviso/falta) each reason gets when the spec names the figure but not the exact cut -- lives in
+MODELO below, versioned, never fitted to a real reading. `tono` follows one promise everywhere in
+this module: "falta" means the figure is not known, never that it reads badly; "aviso" is the only
+tone that reads badly.
+
+BODY-MUSCULO-LISTO-2 fixed six findings in BODY-MUSCULO-LISTO-1's own reading, before it ever
+shipped (VERSION stays musculo-listo-v1 below -- a correction to an unreleased reader, not a new
+one): (ruling 1) an injury zone now reads anatomia.ZONA_REGIONES/lesion_regiones -- its own wider
+table for "what could hurt", never EJERCICIO_REGIONES' narrower "what this exercise trains" one, so
+a leg injury no longer leaves the calves/shins/adductors/glutes reading "listo"; (ruling 2) `lesion`
+rests only the zones a period actually names, `periodo` (every region) is now only for a row with
+no mapped zone at all, and `molestia` (training through a mild issue) is its own precedence step --
+`suave` with its own reason -- never read as `lesion`; (ruling 3) a walk no longer counts as leg
+training in musculo.ACTIVIDAD_GRUPOS, so a daily walker's legs are not permanently "recuperando";
+(ruling 4) the weekly/balance set counts use `solo_series=True`, so a run or a ride never counts as
+a "set"; (ruling 5) the tibiales-gemelos balance pair is gone (nothing a watch records trains the
+shins); (ruling 6) the `recuperacion`/`semana` reasons' own `tono` now matches what actually decided
+the verdict, not a guess from a different figure.
 """
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import date, timedelta
 
@@ -73,11 +89,14 @@ REGIONES_RANGO_AMPLIO: frozenset[str] = frozenset({
     "pecho", "dorsales", "espalda_alta", "cuadriceps", "isquios", "gluteos", "hombros",
 })
 
-# Ruling 6: opposing-muscle pairs, as data -- built both ways below so either side of a pair finds
-# its own partner with one lookup.
+# Ruling 6 (BODY-MUSCULO-LISTO-1): opposing-muscle pairs, as data -- built both ways below so
+# either side of a pair finds its own partner with one lookup. BODY-MUSCULO-LISTO-2 ruling 5: the
+# tibiales-gemelos pair is gone -- nothing a watch records (EJERCICIO_REGIONES/ACTIVIDAD_GRUPOS)
+# ever trains the shins, so that pair would always read "atras" for tibiales and never mean
+# anything.
 _PARES_BASE: tuple[tuple[str, str], ...] = (
     ("cuadriceps", "isquios"), ("pecho", "espalda_alta"), ("biceps", "triceps"),
-    ("abdomen", "lumbares"), ("tibiales", "gemelos"), ("hombros", "deltoides_post"),
+    ("abdomen", "lumbares"), ("hombros", "deltoides_post"),
 )
 PARES_BALANCE: dict[str, str] = {}
 for _a, _b in _PARES_BASE:
@@ -102,8 +121,13 @@ class Datos:
     dia_date: date
     dia_anterior: str
     estados: dict[str, "musculo.Estado"]
-    lesion_regiones: frozenset[str]
-    marcados_hoy: bool
+    # BODY-MUSCULO-LISTO-2 ruling 2: one period-layer reading, built once in `leer()` from a SINGLE
+    # db.periodos() call -- `periodo_lesion`/`periodo_molestia` are per-region (region -> {"kind",
+    # "start_day"} of the row that named it), `periodo_general` is the single whole-body row (or
+    # None) from a period with excluye_del_rango and no zone that maps to any muscle at all.
+    periodo_lesion: dict[str, dict]
+    periodo_molestia: dict[str, dict]
+    periodo_general: dict | None
     valores_hoy: dict[str, float]
     valores_ayer: dict[str, float]
     bases: dict[str, "baselines.Baseline | None"]
@@ -111,9 +135,11 @@ class Datos:
     semana_dias: list[dict] | None  # None when trabaja_turnos is False (ruling 4)
     proximo_bloque: dict | None  # {"inicio", "fin"} or None -- the next night block within the week
     lunes: date
-    series_semana_por_dia: dict[str, dict[str, float]]
     balance_desde: date
-    series_balance_por_dia: dict[str, dict[str, float]]
+    # BODY-MUSCULO-LISTO-2 ruling 4: ONE solo_series=True read over the 28-day balance window --
+    # the Monday week is always inside it (at most 6 days back, well under the 27-day span), so the
+    # weekly count and the balance both read this SAME dict, never a second series_por_dia call.
+    series_por_dia_28: dict[str, dict[str, float]]
 
 
 @dataclass
@@ -127,6 +153,37 @@ class Resultado:
     version: str = VERSION
 
 
+def _capas_periodo(filas) -> tuple[dict[str, dict], dict[str, dict], dict | None]:
+    """BODY-MUSCULO-LISTO-2 ruling 2: `filas` is one day's own `db.periodos()` rows (open or
+    closed, whichever cover `dia`) -- resolved HERE, once, into the three layers `listo()` reads
+    per region. Each row is judged on its OWN zonas, through the SAME anatomia.lesion_regiones
+    table ruling 1 gives an injury zone (deliberately wider than EJERCICIO_REGIONES): a row that
+    excludes the range and names at least one mapped zone rests only THOSE regions (`lesion`); a
+    row that excludes the range and names no mapped zone at all (no zonas, or only words like
+    "otro" that map to nothing) rests the WHOLE body (`periodo` -- at most one such row is kept,
+    the first found, since the figure is the same whichever row caused it); a row that does NOT
+    exclude the range (molestia) but names a mapped zone lightens just those regions (`molestia`).
+    A region already in `lesion` from an earlier row is never overwritten by a later one -- first
+    row found wins, same for `molestia`."""
+    lesion: dict[str, dict] = {}
+    molestia: dict[str, dict] = {}
+    general: dict | None = None
+    for fila in filas:
+        info = {"kind": fila["kind"], "start_day": fila["start_day"]}
+        zonas = json.loads(fila["zonas"]) if fila["zonas"] else []
+        regiones = anatomia.lesion_regiones(zonas)
+        if fila["_excluye_del_rango"]:
+            if regiones:
+                for r in regiones:
+                    lesion.setdefault(r, info)
+            elif general is None:
+                general = info
+        elif regiones:
+            for r in regiones:
+                molestia.setdefault(r, info)
+    return lesion, molestia, general
+
+
 def leer(conn, person_id: int, dia: str) -> Datos:
     """Ruling 1: one bounded read for all 19 muscles -- every statement below runs exactly once,
     whatever region `listo()` is later asked about."""
@@ -134,9 +191,8 @@ def leer(conn, person_id: int, dia: str) -> Datos:
     dia_anterior = (d - timedelta(1)).isoformat()
 
     estados = musculo.compute(conn, dia, person_id)
-    zonas = db.zonas_en_recuperacion(conn, person_id, dia)
-    lesion_regiones = frozenset(anatomia.objetivo_regiones(zonas) or [])
-    marcados_hoy = dia in db.dias_marcados(conn, person_id, dia, dia)
+    filas_periodo = db.periodos(conn, person_id, dia, dia)
+    periodo_lesion, periodo_molestia, periodo_general = _capas_periodo(filas_periodo)
     valores_hoy = db.day_values(conn, dia, person_id)
     valores_ayer = db.day_values(conn, dia_anterior, person_id)
     bases = baselines.baselines(conn, ["sleep_minutes", "hrv_last_night"], dia, person_id=person_id)
@@ -157,18 +213,16 @@ def leer(conn, person_id: int, dia: str) -> Datos:
             conn, person_id, d, dias=int(MODELO["semana_dias"]) - 1)
 
     lunes = fechas.lunes_de(d)
-    series_semana_por_dia = musculo.series_por_dia(conn, person_id, lunes, d)
-
     balance_desde = d - timedelta(int(MODELO["balance_dias"]) - 1)
-    series_balance_por_dia = musculo.series_por_dia(conn, person_id, balance_desde, d)
+    series_por_dia_28 = musculo.series_por_dia(conn, person_id, balance_desde, d, solo_series=True)
 
     return Datos(
         dia=dia, dia_date=d, dia_anterior=dia_anterior, estados=estados,
-        lesion_regiones=lesion_regiones, marcados_hoy=marcados_hoy,
+        periodo_lesion=periodo_lesion, periodo_molestia=periodo_molestia,
+        periodo_general=periodo_general,
         valores_hoy=valores_hoy, valores_ayer=valores_ayer, bases=bases,
         trabaja_turnos=trabaja_turnos, semana_dias=semana_dias, proximo_bloque=proximo_bloque,
-        lunes=lunes, series_semana_por_dia=series_semana_por_dia,
-        balance_desde=balance_desde, series_balance_por_dia=series_balance_por_dia,
+        lunes=lunes, balance_desde=balance_desde, series_por_dia_28=series_por_dia_28,
     )
 
 
@@ -312,15 +366,28 @@ def _semana_region(datos: Datos, region: str, dias_desde_ultima: int | None, ver
 
 
 def _razones(datos: Datos, dias_desde_ultima: int | None, veredicto: str, recuperacion: dict,
-             noche: dict, semana: dict | None) -> list[dict]:
+             noche: dict, semana: dict | None, capa: tuple[str, dict] | None) -> list[dict]:
     razones: list[dict] = []
-    if veredicto in ("lesion", "periodo"):
-        razones.append({"codigo": veredicto, "tono": "aviso", "figuras": {}})
+    if capa is not None:
+        codigo, fila = capa
+        razones.append({"codigo": codigo, "tono": "aviso",
+                         "figuras": {"kind": fila["kind"], "start_day": fila["start_day"]}})
 
-    tono_r = "falta" if dias_desde_ultima is None else ("aviso" if recuperacion["recuperando"] else "ok")
+    # BODY-MUSCULO-LISTO-2 ruling 6: "aviso" whenever `recuperando` actually decided the verdict
+    # (soreness alone, with no known session, counts) -- "falta" only when NEITHER a session nor a
+    # soreness reading decided it, because the session itself is unknown.
+    if recuperacion["recuperando"]:
+        tono_r = "aviso"
+    elif dias_desde_ultima is None:
+        tono_r = "falta"
+    else:
+        tono_r = "ok"
     razones.append({"codigo": "recuperacion", "tono": tono_r, "figuras": {
         "dias_desde": dias_desde_ultima, "horas_necesarias": recuperacion["horas_necesarias"],
         "soreness": recuperacion["soreness_valor"], "soreness_dia": recuperacion["soreness_dia"],
+        # Ruling 6: musculo.compute's own lookback (its own constants, read not retyped) -- so
+        # "sin_historial" reads as "nothing in these days", never "never".
+        "dias_vistos": musculo._DIAS_ACUTE + musculo._DIAS_BASE,
     }})
 
     falta_noche = (noche["sleep_val"] is None or noche["hrv_val"] is None
@@ -334,7 +401,14 @@ def _razones(datos: Datos, dias_desde_ultima: int | None, veredicto: str, recupe
     }})
 
     if semana is not None:
-        tono_s = "falta" if semana["mejor_hoy"] is None else ("aviso" if semana["antes_de_noches"] is False else "ok")
+        # Ruling 6: a known-bad `antes_de_noches` is "aviso" even when `mejor_hoy` itself could not
+        # be decided -- the one figure that IS known already reads badly.
+        if semana["antes_de_noches"] is False:
+            tono_s = "aviso"
+        elif semana["mejor_hoy"] is None:
+            tono_s = "falta"
+        else:
+            tono_s = "ok"
         razones.append({"codigo": "semana", "tono": tono_s, "figuras": {
             "antes_de_noches": semana["antes_de_noches"], "siguiente": semana["siguiente"],
             "mejor_hoy": semana["mejor_hoy"],
@@ -348,7 +422,7 @@ def _series_semana_region(datos: Datos, region: str, estado: "musculo.Estado") -
     for `dia` (db.objetivo_musculo_por_region, already read once inside that call) -- reused
     here, never re-queried, since a weekly target is the same number whichever 7 days it is shown
     against."""
-    total = sum(datos.series_semana_por_dia[d].get(region, 0.0)
+    total = sum(datos.series_por_dia_28[d].get(region, 0.0)
                 for d in _dias_entre(datos.lunes, datos.dia_date))
     if estado.base_tipo == "meta" and estado.objetivo_series is not None:
         objetivo = {"origen": "plan", "series_semana": estado.objetivo_series}
@@ -366,15 +440,15 @@ def _balance_region(datos: Datos, region: str) -> dict | None:
     if pareja is None:
         return None
     dias = list(_dias_entre(datos.balance_desde, datos.dia_date))
-    propio = sum(datos.series_balance_por_dia[d].get(region, 0.0) for d in dias)
-    de_pareja = sum(datos.series_balance_por_dia[d].get(pareja, 0.0) for d in dias)
+    propio = sum(datos.series_por_dia_28[d].get(region, 0.0) for d in dias)
+    de_pareja = sum(datos.series_por_dia_28[d].get(pareja, 0.0) for d in dias)
 
     atras = None
     if de_pareja >= MODELO["balance_min_series_mayor"] and propio < MODELO["balance_ratio_atras"] * de_pareja:
         atras = region
     elif propio >= MODELO["balance_min_series_mayor"] and de_pareja < MODELO["balance_ratio_atras"] * propio:
         atras = pareja
-    if atras is not None and atras in datos.lesion_regiones:
+    if atras is not None and atras in datos.periodo_lesion:
         atras = None
 
     return {"pareja": pareja, "series_propio": propio, "series_pareja": de_pareja, "atras": atras}
@@ -389,10 +463,21 @@ def listo(datos: Datos, region: str) -> Resultado:
     recuperacion = _datos_recuperacion(datos, region, dias_desde_ultima)
     noche = _datos_noche(datos)
 
-    if region in datos.lesion_regiones:
+    # BODY-MUSCULO-LISTO-2 ruling 2: lesion (this region's own zone) wins, then periodo (a
+    # whole-body excluding row with no mapped zone), then molestia (`suave` with its own reason) --
+    # `capa` carries whichever of the three fired, for `_razones` below; None for none of them.
+    capa: tuple[str, dict] | None = None
+    fila_lesion = datos.periodo_lesion.get(region)
+    fila_molestia = datos.periodo_molestia.get(region)
+    if fila_lesion is not None:
         veredicto = "lesion"
-    elif datos.marcados_hoy:
+        capa = ("lesion", fila_lesion)
+    elif datos.periodo_general is not None:
         veredicto = "periodo"
+        capa = ("periodo", datos.periodo_general)
+    elif fila_molestia is not None:
+        veredicto = "suave"
+        capa = ("molestia", fila_molestia)
     elif recuperacion["recuperando"]:
         veredicto = "recuperando"
     elif estado.estado == "sobrecargado":
@@ -405,7 +490,7 @@ def listo(datos: Datos, region: str) -> Resultado:
         veredicto = "listo"
 
     semana = _semana_region(datos, region, dias_desde_ultima, veredicto)
-    razones = _razones(datos, dias_desde_ultima, veredicto, recuperacion, noche, semana)
+    razones = _razones(datos, dias_desde_ultima, veredicto, recuperacion, noche, semana, capa)
     series_semana = _series_semana_region(datos, region, estado)
     balance = _balance_region(datos, region)
 

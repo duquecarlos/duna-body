@@ -161,6 +161,61 @@ class ActividadSinSeriesTest(unittest.TestCase):
         for e in estados.values():
             self.assertEqual(e.series_7d, 0)
 
+    def test_a_walk_with_no_sets_lights_nothing(self):
+        # BODY-MUSCULO-LISTO-2 ruling 3: "walking" left ACTIVIDAD_GRUPOS -- a walk is everyday
+        # movement, never leg training, unlike a hike (still mapped, below).
+        conn = _mkconn(self)
+        _insert_activity(conn, 1, "w1", ACUTE_START.isoformat(), type_="walking")
+        conn.commit()
+        estados = musculo.compute(conn, DAY.isoformat(), 1)
+        for clave in ("cuadriceps", "isquios", "gluteos"):
+            self.assertEqual(estados[clave].series_7d, 0, clave)
+
+    def test_a_daily_walker_is_never_recuperando_in_the_legs(self):
+        conn = _mkconn(self)
+        d = DAY - timedelta(13)
+        while d <= DAY:
+            _insert_activity(conn, 1, f"w{d.isoformat()}", d.isoformat(), type_="walking")
+            d += timedelta(1)
+        conn.commit()
+        estados = musculo.compute(conn, DAY.isoformat(), 1)
+        for clave in ("cuadriceps", "isquios", "gluteos"):
+            self.assertNotEqual(estados[clave].estado, "recuperando", clave)
+
+    def test_a_hike_yesterday_is_still_recuperando_in_the_legs(self):
+        conn = _mkconn(self)
+        _insert_activity(conn, 1, "h1", (DAY - timedelta(1)).isoformat(), type_="hiking")
+        conn.commit()
+        estados = musculo.compute(conn, DAY.isoformat(), 1)
+        for clave in ("cuadriceps", "isquios", "gluteos"):
+            self.assertEqual(estados[clave].estado, "recuperando", clave)
+
+
+class SeriesPorDiaSoloSeriesTest(unittest.TestCase):
+    """BODY-MUSCULO-LISTO-2 ruling 4: `solo_series=True` leaves out ACTIVIDAD_GRUPOS' own
+    activity-equivalent sets entirely -- the default (False) keeps every caller byte for byte."""
+
+    def test_default_keeps_the_activity_equivalent_sets(self):
+        conn = _mkconn(self)
+        _insert_activity(conn, 1, "run1", ACUTE_START.isoformat(), type_="running")
+        conn.commit()
+        por_dia = musculo.series_por_dia(conn, 1, ACUTE_START, ACUTE_START)
+        self.assertEqual(por_dia[ACUTE_START.isoformat()]["cuadriceps"],
+                          musculo.MODELO["series_equivalentes_actividad"])
+
+    def test_solo_series_true_leaves_the_run_out(self):
+        conn = _mkconn(self)
+        _insert_activity(conn, 1, "run1", ACUTE_START.isoformat(), type_="running")
+        conn.commit()
+        por_dia = musculo.series_por_dia(conn, 1, ACUTE_START, ACUTE_START, solo_series=True)
+        self.assertEqual(por_dia[ACUTE_START.isoformat()], {})
+
+    def test_solo_series_true_still_counts_a_real_set(self):
+        conn = _mkconn(self)
+        _actividad_con_sets(conn, 1, "a1", ACUTE_START.isoformat(), ["pecho"] * 3)
+        por_dia = musculo.series_por_dia(conn, 1, ACUTE_START, ACUTE_START, solo_series=True)
+        self.assertEqual(por_dia[ACUTE_START.isoformat()]["pecho"], 3)
+
 
 class ExcluidasYCorregidasTest(unittest.TestCase):
     def test_excluded_and_non_active_sets_count_for_nothing(self):

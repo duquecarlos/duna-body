@@ -440,7 +440,10 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     good slot, this week's sets against a target, and the opposing muscle that is behind. A missing reason is shown
     as missing (rule 6's "falta" tone), never read as fine -- a reason reads badly only when it actually is one. An
     open injury or a marked illness/travel day always wins over every other reading, for that muscle. This is codes
-    and figures only; never medical advice, and never a recommendation to push through soreness or an injury.*
+    and figures only; never medical advice, and never a recommendation to push through soreness or an injury.
+    BODY-MUSCULO-LISTO-2: an injury rests its own zone -- the muscles its own zone word could actually touch -- and
+    never the whole body; the whole body rests only for an illness/travel day that names no zone at all. A walk is
+    movement, not training: it neither trains a muscle nor starts that muscle's own recovery window.*
 
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,

@@ -77,6 +77,16 @@ def _periodo_abierto(conn, person_id, kind, start_iso, *, zonas=None):
     conn.commit()
 
 
+def _actividad_sin_sets(conn, person_id, source_id, day_iso, type_="running"):
+    """BODY-MUSCULO-LISTO-2 ruling 4: an activity with NO sets of its own -- musculo.ACTIVIDAD_GRUPOS'
+    own activity-equivalent sets, which solo_series=True leaves out of the weekly/balance count."""
+    conn.execute(
+        "INSERT INTO activity (person_id, source_id, day, start_local, type, name, source) "
+        "VALUES (?, ?, ?, ?, ?, NULL, 'garmin')",
+        (person_id, source_id, day_iso, f"{day_iso}T07:00:00", type_))
+    conn.commit()
+
+
 def _insert_shift(conn, person_id, day_iso, kind="night"):
     conn.execute("INSERT INTO shift (person_id, day, kind, source) VALUES (?, ?, ?, 'manual')",
                  (person_id, day_iso, kind))
@@ -176,12 +186,13 @@ class PrecedenciaTest(unittest.TestCase):
         conn = _mkconn(self)
         _escenario_base(conn, region="cuadriceps")
         _escenario_base(conn, region="pecho")
-        # An open lesion period marks the WHOLE day (excluye_del_rango=1) but only names cuadriceps
-        # (zona "pierna") as its own injury zone -- pecho is marked ("periodo") but not injured.
+        # BODY-MUSCULO-LISTO-2 ruling 2: an open lesion period that NAMES a mapped zone ("pierna")
+        # rests only the regions that zone maps to -- pecho is simply untouched by this period, not
+        # "periodo" (that whole-body code is now only for a period with NO mapped zone at all).
         _periodo_abierto(conn, PID, "lesion", DAY_ISO, zonas=["pierna"])
         datos = musculo_listo.leer(conn, PID, DAY_ISO)
         self.assertEqual(musculo_listo.listo(datos, "cuadriceps").veredicto, "lesion")
-        self.assertEqual(musculo_listo.listo(datos, "pecho").veredicto, "periodo")
+        self.assertEqual(musculo_listo.listo(datos, "pecho").veredicto, "listo")
 
     def test_periodo_over_recuperando(self):
         conn = _mkconn(self)
@@ -469,6 +480,130 @@ class BalanceTest(unittest.TestCase):
         _periodo_abierto(conn, PID, "lesion", DAY_ISO, zonas=["core"])
         r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "abdomen")
         self.assertIsNone(r.balance["atras"])
+
+
+class ZonaLesionWidenedTest(unittest.TestCase):
+    """BODY-MUSCULO-LISTO-2 ruling 1: an injury zone reads anatomia.ZONA_REGIONES (wider than the
+    exercise table) -- a leg injury rests the calves too, not only quads/hamstrings."""
+
+    def test_leg_injury_widens_to_calves_chest_stays_listo(self):
+        conn = _mkconn(self)
+        _escenario_base(conn, region="pecho")
+        _escenario_base(conn, region="gemelos")
+        _periodo_abierto(conn, PID, "lesion", DAY_ISO, zonas=["pierna"])
+        datos = musculo_listo.leer(conn, PID, DAY_ISO)
+        self.assertEqual(musculo_listo.listo(datos, "gemelos").veredicto, "lesion")
+        self.assertEqual(musculo_listo.listo(datos, "pecho").veredicto, "listo")
+
+
+class PeriodoGeneralTest(unittest.TestCase):
+    """BODY-MUSCULO-LISTO-2 ruling 2: a row with excluye_del_rango and NO mapped zone (no zonas at
+    all, or only a word with no muscle like "otro") rests the whole body -- never just "lesion"."""
+
+    def test_lesion_with_no_zone_marks_every_region_periodo(self):
+        conn = _mkconn(self)
+        _escenario_base(conn)
+        _periodo_abierto(conn, PID, "lesion", DAY_ISO)
+        r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "pecho")
+        self.assertEqual(r.veredicto, "periodo")
+
+    def test_lesion_with_only_otro_marks_every_region_periodo(self):
+        conn = _mkconn(self)
+        _escenario_base(conn)
+        _periodo_abierto(conn, PID, "lesion", DAY_ISO, zonas=["otro"])
+        r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "pecho")
+        self.assertEqual(r.veredicto, "periodo")
+
+    def test_travel_reason_carries_its_own_kind_and_start_day(self):
+        conn = _mkconn(self)
+        _escenario_base(conn)
+        _periodo_cerrado(conn, PID, "viaje", DAY_ISO)
+        r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "pecho")
+        razon = next(x for x in r.razones if x["codigo"] == "periodo")
+        self.assertEqual(razon["tono"], "aviso")
+        self.assertEqual(razon["figuras"], {"kind": "viaje", "start_day": DAY_ISO})
+
+    def test_closed_past_injury_read_on_a_day_inside_it_is_lesion(self):
+        conn = _mkconn(self)
+        _escenario_base(conn, region="cuadriceps")
+        db.crear_periodo(conn, PID, "lesion", (DAY - timedelta(5)).isoformat(),
+                          (DAY + timedelta(5)).isoformat(), zonas=["pierna"])
+        conn.commit()
+        r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "cuadriceps")
+        self.assertEqual(r.veredicto, "lesion")
+
+
+class MolestiaTest(unittest.TestCase):
+    """BODY-MUSCULO-LISTO-2 ruling 2: molestia (training through a mild issue) is its own
+    precedence step -- veredicto `suave`, reason `molestia` -- and wins over `recuperando`."""
+
+    def test_molestia_zone_is_suave_other_regions_stay_listo(self):
+        conn = _mkconn(self)
+        _escenario_base(conn, region="hombros")
+        _escenario_base(conn, region="pecho")
+        _periodo_abierto(conn, PID, "molestia", DAY_ISO, zonas=["hombro"])
+        datos = musculo_listo.leer(conn, PID, DAY_ISO)
+        r = musculo_listo.listo(datos, "hombros")
+        self.assertEqual(r.veredicto, "suave")
+        razon = next(x for x in r.razones if x["codigo"] == "molestia")
+        self.assertEqual(razon["tono"], "aviso")
+        self.assertEqual(razon["figuras"], {"kind": "molestia", "start_day": DAY_ISO})
+        self.assertEqual(musculo_listo.listo(datos, "pecho").veredicto, "listo")
+
+    def test_molestia_wins_over_recuperando(self):
+        conn = _mkconn(self)
+        _actividad(conn, PID, "a1", (DAY - timedelta(1)).isoformat(), "hombro", 3)  # would be recuperando
+        _sueno_hrv(conn, PID, DAY)
+        _periodo_abierto(conn, PID, "molestia", DAY_ISO, zonas=["hombro"])
+        r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "hombros")
+        self.assertEqual(r.veredicto, "suave")
+        self.assertTrue(any(x["codigo"] == "molestia" for x in r.razones))
+
+
+class SeriesSemanaSoloSeriesTest(unittest.TestCase):
+    """BODY-MUSCULO-LISTO-2 ruling 4: a run (or any ACTIVIDAD_GRUPOS activity) in the week adds no
+    set to series_semana -- only an activity's own counted sets do."""
+
+    def test_a_run_in_the_week_adds_no_set(self):
+        conn = _mkconn(self)
+        _actividad(conn, PID, "real_set", DAY_ISO, "pierna", 2)  # "pierna" categoria -> cuadriceps+isquios
+        _actividad_sin_sets(conn, PID, "run1", DAY_ISO, type_="running")
+        _sueno_hrv(conn, PID, DAY)
+        r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "cuadriceps")
+        self.assertEqual(r.series_semana["series"], 2)
+
+
+class RazonesVeracesTest(unittest.TestCase):
+    """BODY-MUSCULO-LISTO-2 ruling 6: `recuperacion`/`semana`'s own `tono` matches what actually
+    decided the verdict."""
+
+    def test_soreness_with_no_session_is_aviso_not_falta(self):
+        conn = _mkconn(self)
+        _sueno_hrv(conn, PID, DAY)
+        _soreness(conn, PID, DAY_ISO, "soreness_chest", 5)
+        r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "pecho")
+        self.assertEqual(r.veredicto, "recuperando")
+        razon = next(x for x in r.razones if x["codigo"] == "recuperacion")
+        self.assertIsNone(razon["figuras"]["dias_desde"])
+        self.assertEqual(razon["tono"], "aviso")
+
+    def test_recuperacion_carries_dias_vistos(self):
+        conn = _mkconn(self)
+        _escenario_base(conn)
+        r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "pecho")
+        razon = next(x for x in r.razones if x["codigo"] == "recuperacion")
+        self.assertEqual(razon["figuras"]["dias_vistos"], 35)
+
+    def test_semana_aviso_on_a_known_bad_antes_de_noches_even_with_unknown_mejor_hoy(self):
+        conn = _mkconn(self)
+        _escenario_base(conn, dias_atras=10)
+        db.set_trabaja_turnos(conn, True, PID)
+        _insert_shift(conn, PID, (DAY + timedelta(1)).isoformat(), kind="night")
+        r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "pecho")
+        self.assertFalse(r.semana["antes_de_noches"])
+        self.assertIsNone(r.semana["mejor_hoy"])
+        razon = next(x for x in r.razones if x["codigo"] == "semana")
+        self.assertEqual(razon["tono"], "aviso")
 
 
 class LimitesTest(unittest.TestCase):

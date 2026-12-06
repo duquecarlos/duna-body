@@ -31,6 +31,12 @@ a swim) still loads the muscles it clearly works -- ACTIVIDAD_GRUPOS below -- wo
 `series_equivalentes_actividad` sets per region it maps to, SKIPPED entirely when that same
 activity already has its own counted sets (those sets, and only those, count then).
 
+musculo-v5 (BODY-MUSCULO-LISTO-2 ruling 3): "walking" leaves ACTIVIDAD_GRUPOS -- a walk is
+everyday movement, counted in Body's own steps/activity figures, never a leg TRAINING session; it
+neither loads a set of its own nor earns the 48h recovery window every other mapped activity gets.
+Hiking, running and cycling (all of them still real cardio training, not errand-walking) stay
+exactly as they were.
+
 Pure and as-of a `day` parameter -- never "today" specially -- so a past day, or a future time
 slider, calls the same function. compute() is the one entry point; series_por_dia is the one other
 public symbol (reused by horizonte.series_por_musculo_semana); everything else here is data or a
@@ -44,7 +50,7 @@ from datetime import date, timedelta
 
 from . import anatomia, db
 
-VERSION = "musculo-v4"
+VERSION = "musculo-v5"
 # BODY-GIRO-PERIODO-1: the figure's own colours now follow a chosen window (Carlos's own words,
 # relayed 29 Nov -- "show the muscles in different colors depending on the week ... or the month").
 # compute_ventana's own version, separate from VERSION above since dias==7 still returns compute()'s
@@ -55,7 +61,10 @@ VERSION = "musculo-v4"
 # colors"). v3's fallback base is a CHRONIC span that ENDS at `day` and INCLUDES the window
 # (VENTANA['span_cronico']), the same acute:chronic-load shape compute()'s own 7-day/28-day pair
 # already is -- a region with no sets anywhere in that span is the only one still `sin_datos`.
-VERSION_VENTANA = "musculo-ventana-v3"
+# musculo-ventana-v4 (BODY-MUSCULO-LISTO-2 ruling 3): series_por_dia's own "walking" removal above
+# changes compute_ventana's own series_por_dia read too (dias_counts), so this version moves in
+# lockstep with VERSION even though no code in THIS function changed.
+VERSION_VENTANA = "musculo-ventana-v4"
 
 # Every constant the model uses, together, so a later version change changes data here, not code
 # -- the same promise CATEGORIA_GRUPOS makes in anatomia.py.
@@ -96,7 +105,9 @@ ACTIVIDAD_GRUPOS: dict[str, frozenset[str]] = {
     "trail_running": frozenset({"cuadriceps", "isquios", "gluteos"}),
     "treadmill_running": frozenset({"cuadriceps", "isquios", "gluteos"}),
     "track_running": frozenset({"cuadriceps", "isquios", "gluteos"}),
-    "walking": frozenset({"cuadriceps", "isquios", "gluteos"}),
+    # musculo-v5 (BODY-MUSCULO-LISTO-2 ruling 3): "walking" is deliberately absent -- a walk is
+    # everyday movement, counted in Body's own steps/activity figures, never leg TRAINING; it earns
+    # no sets and no 48h recovery window. Hiking stays: a hike is a deliberate, longer effort.
     "hiking": frozenset({"cuadriceps", "isquios", "gluteos"}),
     "cycling": frozenset({"cuadriceps", "gluteos"}),
     "indoor_cycling": frozenset({"cuadriceps", "gluteos"}),
@@ -130,12 +141,18 @@ def _rango(desde: date, hasta: date):
         cur += timedelta(1)
 
 
-def series_por_dia(conn, person_id: int, desde: date, hasta: date) -> dict[str, dict[str, float]]:
+def series_por_dia(conn, person_id: int, desde: date, hasta: date,
+                    solo_series: bool = False) -> dict[str, dict[str, float]]:
     """Effective sets per region, per day, over [desde, hasta] -- two queries total (activities,
     then their sets), never one pair per day. Linking (db.merge_linked_training) only ever pairs
     rows from the SAME day, so rows are grouped by day before merging. Public (BODY-ENTRENO-
     BLOQUE-MUSCULO-1 ruling 3): horizonte.series_por_musculo_semana reuses this exact counting for
-    the plan screen's own muscle card, rather than re-implementing it."""
+    the plan screen's own muscle card, rather than re-implementing it.
+    `solo_series` (BODY-MUSCULO-LISTO-2 ruling 4): False (every caller today, byte for byte) keeps
+    ACTIVIDAD_GRUPOS' own activity-equivalent sets; True leaves those out entirely -- for a reader
+    that means "sets", like musculo_listo's own weekly count and balance, a run or a ride is not a
+    set, whatever ACTIVIDAD_GRUPOS says it is worth for musculo.compute's own recovery/overload
+    judgment."""
     rows = conn.execute(
         "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? ORDER BY day, start_local",
         (person_id, desde.isoformat(), hasta.isoformat())).fetchall()
@@ -175,7 +192,7 @@ def series_por_dia(conn, person_id: int, desde: date, hasta: date) -> dict[str, 
                     mapa = anatomia.EJERCICIO_REGIONES.get(anatomia.normalizar_categoria(c), {})
                     for region, peso in mapa.items():
                         conteo[region] = conteo.get(region, 0) + peso
-            else:
+            elif not solo_series:
                 for region in ACTIVIDAD_GRUPOS.get(a["type"], frozenset()):
                     conteo[region] = conteo.get(region, 0) + MODELO["series_equivalentes_actividad"]
         out[dia] = conteo
