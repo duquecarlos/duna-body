@@ -46869,3 +46869,8 @@ the orchestrator hands this merged sha to the desk with that backup named before
 **Open follow-ups.** `BODY-SUENO-INICIO-DIA-HORA-1` stays open (option 2 of BODY-SUENO-INICIO-1-INV,
 a Día hour-entry path and a model-proposed start -- still not built, named again rather than
 dropped from the ledger).
+
+Merged `--no-ff` into `main` at `9fc93a07050fa35f4cb3f219c7640da30d4e6c71`; merge tree
+`b8b3c7bba270d3423efe7c665defbf291b16e43c` equals the merge branch's own tip tree, confirmed empty
+diff -- the gate above, measured on that same tree, needed no re-run. Branches
+`feat/body-sueno-inicio-2` and `merge/body-sueno-inicio-2` deleted.
