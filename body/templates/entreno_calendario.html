@@ -4,7 +4,11 @@
 {% block main %}
 <div class="top"><div><h1>{{ t('calendario.titulo') }}</h1></div></div>
 
-{{ cuerpo_vista(t, cuerpo, 'hoy-figura hoy-figura-compacta') }}
+{# BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 ruling 1: one DOM order, the calendar column first,
+   the figure column second -- `.cal-layout` places them side by side from 760px (ruling 2) and
+   lets the figure follow the calendar on a phone (ruling 3), never by CSS `order`. #}
+<div class="cal-layout">
+<div class="cal-layout-calendario">
 
 <div class="seg mb-12">
   {% for x in (7, 30, 90) %}
@@ -13,10 +17,19 @@
   {% endfor %}
 </div>
 
-<div class="top mt-0">
-  <a class="taplink" href="/entreno/calendario?m={{ mes_prev }}&dias={{ dias }}" aria-label="{{ t('calendario.mes_anterior') }}">‹</a>
+{# Ruling 4: the month arrows are now real 44x44 icon buttons either side of the title, kept in
+   their own row by `.cal-mes-fila` (never `.top`'s own space-between, which is what spread the
+   old bare glyphs to the card's far edges) -- hrefs and aria-labels unchanged. #}
+<div class="cal-mes-fila">
+  <a class="cal-flecha" href="/entreno/calendario?m={{ mes_prev }}&dias={{ dias }}" aria-label="{{ t('calendario.mes_anterior') }}">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"></polyline></svg>
+  </a>
   <div><h2>{{ mes_label }}</h2>{% if conteo_linea %}<p class="sub mt-0">{{ conteo_linea }}</p>{% endif %}</div>
-  <a class="taplink" href="/entreno/calendario?m={{ mes_next }}&dias={{ dias }}" aria-label="{{ t('calendario.mes_siguiente') }}">›</a>
+  <a class="cal-flecha" href="/entreno/calendario?m={{ mes_next }}&dias={{ dias }}" aria-label="{{ t('calendario.mes_siguiente') }}">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"
+         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"></polyline></svg>
+  </a>
 </div>
 
 <div class="legend mb-6">
@@ -54,6 +67,16 @@
 
 <div class="card cal-panel" id="cal-panel" aria-live="polite" hidden></div>
 
+</div>
+<div class="cal-layout-figura">
+{{ cuerpo_vista(t, cuerpo, 'hoy-figura hoy-figura-compacta') }}
+</div>
+</div>
+
 <script type="application/json" id="cal-colores">{{ colores | tojson }}</script>
+{# Ruling 3: the phone-only "see on your figure" link's own text, read by entreno_calendario.js
+   -- never a literal string in JS, the same data-attribute-then-JS convention giro.js's own
+   legend already follows. #}
+<script type="application/json" id="cal-ver-figura">{{ t('calendario.ver_figura') | tojson }}</script>
 <script src="{{ static_url('entreno_calendario.js') }}" defer></script>
 {% endblock %}

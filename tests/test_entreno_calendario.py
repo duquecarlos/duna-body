@@ -333,9 +333,19 @@ class GiroHighlightStaticTest(unittest.TestCase):
     def test_window_giro_exports_resaltar_and_limpiar(self):
         self.assertIn("window.Giro = { iniciar: iniciar, resaltar: resaltar, limpiar: limpiar };", self.js)
 
-    def test_resaltar_dims_regions_outside_the_chosen_set(self):
-        self.assertIn("RESALTE_DIM", self.js)
+    def test_resaltar_paints_regions_outside_the_chosen_set_quiet_grey_not_darkened(self):
+        """BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 ruling 5: a non-chosen region reads the SAME
+        quiet-grey formula a no-reading region already uses -- never its own state colour
+        darkened (the old RESALTE_DIM factor is gone)."""
+        self.assertNotIn("RESALTE_DIM", self.js)
         self.assertIn("resalteSet[REGION[r]]", self.js)
+        inicio = self.js.index("} else if (oculto) {")
+        fin = self.js.index("} else {", inicio)
+        bloque = self.js[inicio:fin]
+        self.assertIn("g = 0.3 + 0.7 * lum;", bloque)
+        self.assertIn("d[p * 4] = Math.min(255, Math.round(232 * g));", bloque)
+        self.assertIn("d[p * 4 + 1] = Math.min(255, Math.round(226 * g));", bloque)
+        self.assertIn("d[p * 4 + 2] = Math.min(255, Math.round(218 * g));", bloque)
 
     def test_resaltar_outlines_with_the_existing_objetivo_navy_never_a_new_colour(self):
         self.assertIn("RESALTE_BORDE = [34, 40, 52]", self.js)
@@ -349,6 +359,67 @@ class GiroHighlightStaticTest(unittest.TestCase):
         fin = self.js.index("};", inicio)
         bloque = self.js[inicio:fin]
         self.assertNotIn("ir(", bloque)
+
+
+class CalendarioPulidoTest(unittest.TestCase):
+    """BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1: the four defects the orchestrator measured in a
+    browser (375px/1280px layout, the bare-glyph arrows, the darkened highlight), checked against
+    the rendered page and the static CSS/JS source, per the spec's own ruling 6."""
+
+    @classmethod
+    def setUpClass(cls):
+        import pathlib
+        cls.root = pathlib.Path(__file__).resolve().parent.parent
+        cls.css = (cls.root / "body" / "static" / "body.css").read_text(encoding="utf-8")
+        cls.js = (cls.root / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+
+    def setUp(self):
+        self.conn = _conn(self)
+        self.addCleanup(web.app.dependency_overrides.clear)
+        web.app.dependency_overrides[identity.current_person_id] = lambda: 1
+        self.client = TestClient(web.app, follow_redirects=False)
+
+    def test_calendar_column_renders_before_the_figure_column_in_dom_order(self):
+        """Ruling 1: one DOM order, the calendar's own month grid before the figure, placement
+        changed only by grid, never by renders-after-figure DOM order."""
+        r = self.client.get("/entreno/calendario")
+        self.assertEqual(r.status_code, 200)
+        pos_layout = r.text.index("cal-layout-calendario")
+        pos_figura = r.text.index("cal-layout-figura")
+        self.assertLess(pos_layout, pos_figura)
+
+    def test_month_arrows_are_links_with_aria_label_and_an_svg(self):
+        """Ruling 4: real <a> elements, the existing aria-labels kept, the SVG marked aria-hidden."""
+        r = self.client.get("/entreno/calendario")
+        self.assertIn('class="cal-flecha" href="/entreno/calendario?m=', r.text)
+        self.assertIn('aria-hidden="true"><polyline', r.text)
+
+    def test_container_rule_switches_to_two_columns_with_a_sticky_figure_from_760px(self):
+        """Ruling 2: from a 760px container, two columns, the figure column sticky, so a day
+        tapped anywhere in the grid lights a figure that stays on screen."""
+        self.assertIn("@container (min-width:760px){", self.css)
+        inicio = self.css.index("@container (min-width:760px){")
+        fin = self.css.index("@container (max-width:759.98px){", inicio)
+        bloque = self.css[inicio:fin]
+        self.assertIn(".cal-layout{display:grid", bloque)
+        self.assertIn(".cal-layout-figura{position:sticky", bloque)
+
+    def test_month_arrows_are_44_by_44(self):
+        """Ruling 4: real 44x44 tap targets, not the old bare 4x44 glyph links."""
+        self.assertIn(".cal-flecha{", self.css)
+        inicio = self.css.index(".cal-flecha{")
+        fin = self.css.index("}", inicio)
+        bloque = self.css[inicio:fin]
+        self.assertIn("width:44px", bloque)
+        self.assertIn("height:44px", bloque)
+
+    def test_ver_figura_key_exists_in_both_languages(self):
+        """Ruling 3: the new i18n key behind the phone-only "see on your figure" link."""
+        import json
+        for lang in ("es", "en"):
+            data = json.loads((self.root / "body" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+            self.assertIn("calendario.ver_figura", data)
+            self.assertTrue(data["calendario.ver_figura"].strip())
 
 
 if __name__ == "__main__":

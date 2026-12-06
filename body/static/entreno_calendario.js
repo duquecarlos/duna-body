@@ -13,6 +13,7 @@
   }
 
   var colores = leerJson("cal-colores") || {};
+  var textoVerFigura = leerJson("cal-ver-figura") || "";
 
   document.querySelectorAll(".cal-dot[data-estado]").forEach(function (dot) {
     var c = colores[dot.dataset.estado];
@@ -58,6 +59,21 @@
           panel.innerHTML = texto;
           var cerrar = panel.querySelector(".cal-panel-cerrar");
           if (cerrar) cerrar.addEventListener("click", limpiarSeleccion);
+          /* BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 ruling 3: below 760px the figure column
+             sits AFTER the calendar in DOM order (so the month grid is the phone's first
+             screen) -- this link is how a day tap still reaches it, scrolling the figure card
+             into view instead of leaving the connection off screen. */
+          if (textoVerFigura && card && window.matchMedia && window.matchMedia("(max-width: 759.98px)").matches) {
+            var verFigura = document.createElement("button");
+            verFigura.type = "button";
+            verFigura.className = "cal-ver-figura";
+            verFigura.textContent = textoVerFigura;
+            verFigura.addEventListener("click", function () {
+              var reducido = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+              card.scrollIntoView({ block: "start", behavior: reducido ? "auto" : "smooth" });
+            });
+            panel.appendChild(verFigura);
+          }
         })
         .catch(function () { panel.removeAttribute("aria-busy"); });
     });
