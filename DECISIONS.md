@@ -47426,3 +47426,66 @@ slice stops BLOCKED before that question would even arise.
 - The orchestrator's own real-browser verification of the History-window change (opening /trends
   with no range picked and reading the figure's own caption/colour) still needs doing once this
   lands.
+
+### BODY-TENDENCIAS-COHERENCIA-1-M -- landed (2026-12-06)
+
+Lands BODY-TENDENCIAS-COHERENCIA-1 (one shared "what is usual" reference for the figure, the
+Trends tile and the biggest-mover sentence) and, inside it, BODY-GIRO-SISTEMAS-VENTANA-WIRING-1
+(the window's own reading line now prints the marked-days reason, not just the honest-reason map).
+Merged `feat/body-tendencias-coherencia-1` (`020d029`) `--no-ff` into a merge branch cut from
+`main`. Registry files reconciled: DECISIONS.md kept both appended blocks (main's history-mapping-
+report block first, then this branch's own report), the diff against the merge-base showing only
+added lines; body/i18n/en.json and body/i18n/es.json auto-merged to the union of both sides' new
+keys, `trends.vs_prev` staying removed and `trends.vs_usual` added, no key both sides changed to
+different values; docs/DESIGN.md auto-merged to carry both new paragraphs (rule 1's pull-series
+note, rule 33's wiring/coherencia extension, the new rule 43). Only DECISIONS.md conflicted; every
+other touched file merged cleanly.
+
+One commit on the merge branch carries the two fixes the orchestrator's own diff reading found:
+
+1. **The two stale assertions**, per the orchestrator's confirmed ruling (History shows the last
+   30 days): `tests/test_tendencias_arreglo.py`'s `PeriodoGiroDesdeRTest.test_all_and_month_map_to_90`
+   renamed to `test_all_and_month_map_to_30` and its two assertions changed from `"90"` to `"30"`;
+   `PeriodoControlTest.test_trends_carries_the_figures_window_as_a_data_attribute`'s `"all"` case
+   changed from `esperado="90"` to `"30"`. Both now cite BODY-TENDENCIAS-COHERENCIA-1 ruling 3 in
+   a comment. Nothing else in that file touched -- the production code
+   (`tendencias._PERIODO_GIRO.get(r, "30")`) already read "30" for "all"/"month"; only the tests
+   still asserted the retired "90" mapping.
+
+2. **The figure's anchor never calls stale data "the last 7 days".** `comun.construir_sistemas_
+   texto` anchored `sistemas.leer` on `_latest_day` however old that day was, so a person whose
+   watch stopped weeks ago would read genuinely old figures under a "last 7 days" caption on Today
+   and Shifts, where main's own `_sync_status_text` honestly names the gap instead. New module-
+   level constant `comun.ANCLA_MAX_ATRASO_DIAS = 2`: the anchor stays on `_latest_day` only while
+   that day is at most 2 days before `today_local`; older, it anchors on `today_local` itself, so
+   every window's own floor (`sistemas._floor_ventana`) answers with the honest "no data" gap
+   instead of a stale figure dressed as current. The Trends tile and the biggest-mover sentence
+   keep reading `historia`/`last` as before -- their own chart prints its own dates, so staleness
+   there is already visible, not hidden under a "last N days" label. New
+   `tests.test_sistemas.AnclaFrescuraTest` (invented demo data, person_id 1, no real health figure):
+   latest day = today (anchors on today), latest day = today-2 (still anchors on that day, at the
+   boundary), latest day = today-3 (anchors on today instead, 7-day window reads the honest gap),
+   latest day = today-40 (anchors on today; both the 7-day and 30-day windows read the honest gap,
+   never a figure).
+
+Gate: `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, all foreground,
+all green -- group totals 453, 733, 854, 889, 747, 950, 1074, 813, 824, summing to 7337, reconciled
+against `unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` = 7337
+on this same tree. Group 1 (holding `test_demo`) ran 696.54s; the others 620.95s, 334.27s, 459.45s,
+472.53s, 551.90s, 493.63s, 448.37s, 479.56s.
+
+**Customer bytes.** True -- Trends' own tile wording (`vs_usual`/`vs_hist`), the mover's own night
+sentence, and the figure's own History-window mapping and caption, on Trends, Today and Shifts
+alike, land by this merge; the anchor-staleness fix in this slice additionally changes what the
+figure on Today and Shifts reads as "the last 7 days" once a watch has been silent for more than 2
+days. No schema or migration change (ruling 1 reshapes a value already in an existing dict slot;
+`ANCLA_MAX_ATRASO_DIAS` is a pure in-memory constant); no cross-repo contract or DTO change. This
+slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim) covers exactly this: "one
+shared reference for three readers of stored data, versioned models, no schema, route or data step,
+readiness untouched ... plus the two assertions its ruling 3 changes and a limit on how old the
+figure's anchor may be; reversible. You may merge." -- merge policy A's customer-bytes condition is
+covered by that approval; the other two conditions pass on this diff.
+
+Closes BODY-TENDENCIAS-ARREGLO-HISTORY-MAPPING-1 (its own open follow-up above, now done). The
+orchestrator's own real-browser verification of the History-window change, named in that same
+follow-up, is still open -- not something this merge-only slice can do.
