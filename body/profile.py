@@ -6,12 +6,13 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import statistics
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from . import db, graficos_eje
+from . import baselines, db, graficos_eje
 
 
 @dataclass
@@ -220,6 +221,106 @@ def windows(conn, keys: list[str], start: date, end: date, *, person_id: int) ->
         out[k] = Window(start, end, cur, statistics.fmean(cur.values()) if cur else None,
                         statistics.fmean(prev) if prev else None)
     return out
+
+
+@dataclass
+class Referencia:
+    """BODY-TENDENCIAS-COHERENCIA-1 ruling 1: the ONE shared "what is usual" reference for a
+    judged period ending on an anchor day -- the figure (sistemas.py), the trend tile and the
+    biggest-mover sentence (both body/rutas/tendencias.py) all read this SAME rule instead of
+    three different ones (a fixed 30-days-before-today baseline for the figure, a same-length
+    window-before or an all-history mean including the judged period for the tile, an all-history
+    spread with a month-level mean for the mover)."""
+    judged_mean: float
+    ref_mean: float
+    ref_low: float    # reference's own p25
+    ref_high: float   # reference's own p75
+    ref_days: int
+
+
+def ventana_referencia(valores: dict[str, float], ancla: date, dias: int | None,
+                        marcados: frozenset[str] | set[str] = frozenset()) -> "Referencia | None":
+    """Pure (no SQL of its own): `valores` is a metric's own day -> value map, over whatever span
+    the caller already read -- wide enough to cover the judged period AND its reference, or this
+    simply returns fewer days than it needs and reads None, honestly.
+
+    `dias` is None for History: the judged period is the 30 days ending on `ancla`, and the
+    reference is EVERY day strictly before them (the person's own history, unbounded). Otherwise
+    the judged period is the last `dias` days ending on `ancla`, and the reference is the
+    `max(dias, 30)` days strictly before it -- a 7-day window reads against the previous 30 days,
+    not against one possibly night-shift week, never overlapping the judged period itself.
+
+    Marked days (injury, illness, travel) are left out of BOTH periods. None when the reference
+    holds fewer than `baselines.MIN_DAYS` days, or the judged period holds fewer than its own
+    floor (`min(baselines.MIN_DAYS, ceil(0.7*dias))`, sistemas.py's own `_floor_ventana` rule,
+    duplicated here rather than imported -- sistemas.py stays the pure model with no dependency on
+    this module's own read-shaped helpers, the same "no cross dependency" choice its own docstring
+    already keeps for giro.py)."""
+    dias_juzgados = dias if dias is not None else 30
+    piso = min(baselines.MIN_DAYS, math.ceil(0.7 * dias_juzgados))
+    fin_juzgado = ancla
+    inicio_juzgado = ancla - timedelta(dias_juzgados - 1)
+    inicio_juzgado_iso, fin_juzgado_iso = inicio_juzgado.isoformat(), fin_juzgado.isoformat()
+    juzgados = [v for d, v in valores.items()
+                if inicio_juzgado_iso <= d <= fin_juzgado_iso and d not in marcados]
+    if len(juzgados) < piso:
+        return None
+
+    fin_ref = inicio_juzgado - timedelta(1)
+    fin_ref_iso = fin_ref.isoformat()
+    if dias is None:
+        referencia = [v for d, v in valores.items() if d <= fin_ref_iso and d not in marcados]
+    else:
+        inicio_ref_iso = (fin_ref - timedelta(max(dias, 30) - 1)).isoformat()
+        referencia = [v for d, v in valores.items() if inicio_ref_iso <= d <= fin_ref_iso and d not in marcados]
+    if len(referencia) < baselines.MIN_DAYS:
+        return None
+
+    q = statistics.quantiles(referencia, n=4)
+    return Referencia(judged_mean=statistics.fmean(juzgados), ref_mean=statistics.fmean(referencia),
+                       ref_low=q[0], ref_high=q[2], ref_days=len(referencia))
+
+
+def referencias(conn, keys: list[str], ancla: date, dias: int | None, *,
+                 person_id: int) -> dict[str, "Referencia | None"]:
+    """Batched `ventana_referencia`: ONE SELECT across every key's own reference span (the
+    `max(dias, 30)` days before a ranged judged period, or everything before a History one),
+    instead of one per key -- a page whose card count tracks the metric catalogue must not cost a
+    query per catalogue row (BODY-AGUJETAS-1-B, the same reason `metric_profiles`/`windows` above
+    are batched). The marked-days read costs nothing extra either way: `db.dias_marcados` caches
+    this person's own period rows per connection regardless of the date range asked of it."""
+    if not keys:
+        return {}
+    dias_juzgados = dias if dias is not None else 30
+    inicio_juzgado = ancla - timedelta(dias_juzgados - 1)
+    placeholders = ",".join("?" * len(keys))
+    if dias is None:
+        rows = conn.execute(
+            f"SELECT metric_key, day, value FROM daily_metric_efectiva WHERE person_id=? AND "
+            f"metric_key IN ({placeholders}) AND day <= ?",
+            (person_id, *keys, ancla.isoformat())).fetchall()
+    else:
+        inicio_sql = inicio_juzgado - timedelta(max(dias, 30))
+        rows = conn.execute(
+            f"SELECT metric_key, day, value FROM daily_metric_efectiva WHERE person_id=? AND "
+            f"metric_key IN ({placeholders}) AND day BETWEEN ? AND ?",
+            (person_id, *keys, inicio_sql.isoformat(), ancla.isoformat())).fetchall()
+    by_key: dict[str, dict[str, float]] = {k: {} for k in keys}
+    for r in rows:
+        by_key[r["metric_key"]][r["day"]] = r["value"]
+    marcados = frozenset(db.dias_marcados(conn, person_id, "0001-01-01", ancla.isoformat()))
+    return {k: ventana_referencia(by_key[k], ancla, dias, marcados) for k in keys}
+
+
+def es_igual(diff: float, spread: float, decimales: int = 0) -> bool:
+    """Ruling 2's shared "is it different" rule: |diff| under 15% of the REFERENCE spread (ruling
+    1's own ref_high - ref_low), or an amount that rounds to 0 at the metric's own precision --
+    the SAME threshold the trend tile (body/rutas/tendencias.py's `_compare`) and the figure
+    (body/giro.py's four `_comparacion_*` functions) both read now, instead of each rounding to
+    its own, different precision."""
+    if abs(diff) < (spread or 1) * 0.15:
+        return True
+    return round(abs(diff), decimales) == 0
 
 
 def window_svg(w: Window, low: float, high: float, nights: set[str] = frozenset(), width: int = 320,

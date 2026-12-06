@@ -173,6 +173,9 @@ _FIXED_DYNAMIC = {
     # body/rutas/tendencias.py _frase_patron_texto(): turnos_costo.frase_patron's own two directions.
     "trends.patron.vuelve.+": ["baja", "sube"],
     "trends.patron.no_vuelve.+": ["baja", "sube"],
+    # body/rutas/tendencias.py _mover_noche_frase() (BODY-TENDENCIAS-COHERENCIA-1 ruling 5):
+    # turnos_costo.frase_patron's own "direccion", the same two values as the lines above.
+    "trends.mover.noches.+": ["baja", "sube"],
     # body/rutas/turnos.py _perfil_eje_label(): the three OFFSETS that get a translated x-axis label
     # -- post_1..post_4 are rendered as a literal "+1".."+4", the same in both languages, never t().
     "shifts.perfil.eje.+": ["antes", "noche_1", "noche_ultima"],

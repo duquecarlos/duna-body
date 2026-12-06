@@ -20,6 +20,18 @@ higher than `baselines.MIN_DAYS`). When a window still falls under its own floor
 names WHY on the field that asked for it ("motivo": "marcados" when the window stored enough days
 to clear the floor but the person's own marked days -- injury, illness -- excluded enough of them;
 None for a genuine gap in the watch data itself), read by body/giro.py's own `sin_datos_texto`.
+
+sistemas-v3 (BODY-TENDENCIAS-COHERENCIA-1 ruling 3): `_parte_baseline` no longer compares a
+window's own mean to `baselines.baselines()`'s fixed 30-days-before-TODAY baseline (which
+overlapped the judged window itself on all but one day at the 30-day window, and read "same as
+usual" almost by construction) -- it reads body/profile.py's own `ventana_referencia` instead,
+the ONE reference every reader of this app's data now shares: the `max(dias, 30)` days strictly
+BEFORE the judged window (never overlapping it), or, when `leer`'s caller asks for the figure's
+History reading (Tendencias' own r=all/month view, `historia=True` on `calcular`/
+`calcular_todas_ventanas`), the person's whole history before the last 30 days. `leer`'s own read
+for the four baseline-compared metrics and for marked days widens accordingly (unbounded start,
+never just the 90-day span `_zona_minutos_ventana`/`_actividades_en_ventana` still use) -- one
+query each, same six total, just no longer capped at 90 days back.
 """
 from __future__ import annotations
 
@@ -29,9 +41,9 @@ import statistics
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from . import baselines, db, esfuerzo_sesion, garmin_adapter
+from . import baselines, db, esfuerzo_sesion, garmin_adapter, profile
 
-VERSION = "sistemas-v2"
+VERSION = "sistemas-v3"
 
 # Mirrors body/giro.py's own VENTANAS (7/30/90) -- not imported from there, the same "no cross
 # dependency between the pure model and the figure's own data module" choice body/musculo.py and
@@ -89,6 +101,13 @@ MODELO_SISTEMAS: dict = {
 # onto this model's own 0..1 scale: 0.5 is "your usual", +/-0.2 per standard deviation.
 _NIVEL01_CENTRO = 0.5
 _NIVEL01_POR_SD = 0.2
+# sistemas-v3: `_parte_baseline` no longer has a population SD to divide by (ruling 1's own
+# Referencia carries only a mean and a p25/p75 spread) -- a normal distribution's IQR is ~1.349
+# standard deviations (two standard normal quartiles, scipy's own `norm.ppf(0.75) * 2`), so
+# `spread / _IQR_A_SD` estimates the SAME "one standard deviation" unit `_NIVEL01_POR_SD` above
+# was always calibrated against, keeping the figure's painted intensity continuous with sistemas-
+# v2's own, rather than inventing a new, unmeasured constant for this version.
+_IQR_A_SD = 1.349
 
 # The four baseline-compared inputs, each read through body.baselines (WINDOW_DAYS=30, MIN_DAYS=7).
 BASELINE_KEYS: tuple[str, ...] = ("resting_hr", "hrv_last_night", "stress_avg", "sleep_minutes")
@@ -102,9 +121,8 @@ class Datos:
     actividades: list[dict]
     zonas_por_actividad: dict[tuple[str, str], dict]  # (source, source_id) -> esfuerzo_sesion.zonas()
     vo2max_series: dict[str, float]
-    marcados: frozenset[str]
-    valores_ventana: dict[str, dict[str, float]]  # metric -> {day: value}, over the 90-day span
-    baseline_ref: dict[str, "baselines.Baseline | None"]  # the person's own fixed 30-day baseline
+    marcados: frozenset[str]  # unbounded start -- wide enough for ventana_referencia's own reference span
+    valores_ventana: dict[str, dict[str, float]]  # metric -> {day: value}, unbounded start (sistemas-v3)
 
 
 def _ventana(day: str, dias: int) -> tuple[str, str]:
@@ -115,11 +133,18 @@ def _ventana(day: str, dias: int) -> tuple[str, str]:
 def leer(conn, person_id: int, day: str) -> Datos:
     """ONE bounded read, over the widest window any caller's `calcular`/`calcular_todas_ventanas`
     call might slice: the activities and their stored HR-zone detail, the VO2 max series, the four
-    baseline-compared metrics' own daily values, which days are marked (illness/travel/injury/...),
-    and the person's own fixed 30-day baseline for each of the four -- six queries total (activity,
-    activity_detail, vo2max's own daily_metric_efectiva read, the four-metric batched
-    daily_metric_efectiva read, dias_marcados, and baselines.baselines' own two queries), none of
-    them repeated per window and none of them per day."""
+    baseline-compared metrics' own daily values and which days are marked (illness/travel/
+    injury/...) -- six queries total (activity, activity_detail, vo2max's own daily_metric_efectiva
+    read, the four-metric batched daily_metric_efectiva read, and dias_marcados' own two queries),
+    none of them repeated per window and none of them per day.
+
+    sistemas-v3: the four-metric read and the marked-days read have no lower date bound any more
+    (unbounded start, `day` the only upper bound) -- `_parte_baseline` now compares a window to
+    `profile.ventana_referencia`'s own reference, which can reach up to `max(90, 30)` = 90 days
+    before a 90-day window, or the person's WHOLE history before a History reading, neither of
+    which the old 90-day-back `span_start` below would have covered. The activities/vo2max reads
+    stay bounded to that same `span_start`: `_zona_minutos_ventana`/`_actividades_en_ventana`/the
+    pulmones vo2 comparison never read outside the window itself, no reference needed there."""
     span_start = (date.fromisoformat(day) - timedelta(_MAX_VENTANA - 1)).isoformat()
 
     rows = conn.execute(
@@ -148,18 +173,16 @@ def leer(conn, person_id: int, day: str) -> Datos:
     placeholders = ",".join("?" * len(BASELINE_KEYS))
     filas_m = conn.execute(
         f"SELECT metric_key, day, value FROM daily_metric_efectiva WHERE person_id = ? AND "
-        f"metric_key IN ({placeholders}) AND day BETWEEN ? AND ?",
-        (person_id, *BASELINE_KEYS, span_start, day)).fetchall()
+        f"metric_key IN ({placeholders}) AND day <= ?",
+        (person_id, *BASELINE_KEYS, day)).fetchall()
     valores_ventana: dict[str, dict[str, float]] = {k: {} for k in BASELINE_KEYS}
     for f in filas_m:
         valores_ventana[f["metric_key"]][f["day"]] = f["value"]
 
-    marcados = frozenset(db.dias_marcados(conn, person_id, span_start, day))
-    baseline_ref = baselines.baselines(conn, list(BASELINE_KEYS), day, person_id=person_id)
+    marcados = frozenset(db.dias_marcados(conn, person_id, "0001-01-01", day))
 
     return Datos(day=day, actividades=actividades, zonas_por_actividad=zonas_por_actividad,
-                 vo2max_series=vo2max_series, marcados=marcados, valores_ventana=valores_ventana,
-                 baseline_ref=baseline_ref)
+                 vo2max_series=vo2max_series, marcados=marcados, valores_ventana=valores_ventana)
 
 
 def _promedio_semanal(total: float, dias: int) -> float:
@@ -220,35 +243,39 @@ def _motivo_marcados(datos: Datos, dias: int, metric: str) -> str | None:
     return None if len(valores) >= piso else "marcados"
 
 
-def _parte_baseline(datos: Datos, dias: int, metric: str, mejor_es_bajo: bool) -> dict | None:
-    """The window's own mean for `metric` (marked days excluded) compared to the person's own
-    fixed 30-day baseline -- None, honestly, under `_floor_ventana(dias)` valid days in the window
-    or with no baseline of its own yet."""
-    todos = _dias_metric_ventana(datos, dias, metric)
-    valores = [v for dia, v in todos.items() if dia not in datos.marcados]
-    if len(valores) < _floor_ventana(dias):
+def _parte_baseline(datos: Datos, dias: int, metric: str, mejor_es_bajo: bool, *,
+                     historia: bool = False) -> dict | None:
+    """sistemas-v3 (BODY-TENDENCIAS-COHERENCIA-1 ruling 3): the window's own mean for `metric`
+    compared to `profile.ventana_referencia`'s own reference -- the `max(dias, 30)` days strictly
+    before the window (never baselines.baselines()'s fixed 30-days-before-TODAY, which overlapped
+    the window itself), or, when `historia` (Tendencias' own r=all/month figure reading), the
+    person's whole history before the last 30 days. None, honestly, when that reference itself
+    reads None (too few judged or reference days -- the SAME floor `_floor_ventana(dias)` already
+    gave sistemas-v2, now ruling 1's own shared rule) or with a reference spread of zero (no
+    variation to compare against, as flat a gap as no baseline at all)."""
+    ancla = date.fromisoformat(datos.day)
+    ref = profile.ventana_referencia(datos.valores_ventana.get(metric, {}), ancla,
+                                     None if historia else dias, datos.marcados)
+    if ref is None:
         return None
-    base = datos.baseline_ref.get(metric)
-    if base is None or base.sd <= 0:
+    spread = ref.ref_high - ref.ref_low
+    if spread <= 0:
         return None
-    media_ventana = statistics.fmean(valores)
-    z = base.z(media_ventana)
-    if z is None:
-        return None
-    signo = -z if mejor_es_bajo else z
+    diff = ref.judged_mean - ref.ref_mean
+    signo = (-diff if mejor_es_bajo else diff) / (spread / _IQR_A_SD)
     nivel01 = max(0.0, min(1.0, _NIVEL01_CENTRO + _NIVEL01_POR_SD * signo))
-    return {"valor": media_ventana, "base_media": base.mean, "diff": media_ventana - base.mean,
+    return {"valor": ref.judged_mean, "base_media": ref.ref_mean, "diff": diff, "spread": spread,
             "nivel01": nivel01}
 
 
-def _corazon(datos: Datos, dias: int) -> dict:
+def _corazon(datos: Datos, dias: int, *, historia: bool = False) -> dict:
     cfg = MODELO_SISTEMAS["corazon"]
     zonas_tot = _zona_minutos_ventana(datos, dias)
     zona = None
     if zonas_tot is not None:
         minutos_2_a_5 = sum(zonas_tot[z] for z in (2, 3, 4, 5))
         zona = {"minutos_semana": _promedio_semanal(minutos_2_a_5, dias), "referencia": cfg["zona_semanal_min"]}
-    resting = _parte_baseline(datos, dias, "resting_hr", mejor_es_bajo=True)
+    resting = _parte_baseline(datos, dias, "resting_hr", mejor_es_bajo=True, historia=historia)
 
     motivo = None
     if zona is None and resting is None:
@@ -270,7 +297,7 @@ def _nivel01_vo2(cambio: float, cfg: dict) -> float:
     return max(0.0, min(1.0, cfg["vo2_estable"] + (cambio / cfg["vo2_rango_ml_kg_min"]) * (1 - cfg["vo2_estable"])))
 
 
-def _pulmones(datos: Datos, dias: int) -> dict:
+def _pulmones(datos: Datos, dias: int, *, historia: bool = False) -> dict:
     cfg = MODELO_SISTEMAS["pulmones"]
     inicio, fin = _ventana(datos.day, dias)
     puntos = sorted((dia, v) for dia, v in datos.vo2max_series.items() if inicio <= dia <= fin)
@@ -298,7 +325,7 @@ def _pulmones(datos: Datos, dias: int) -> dict:
             "vo2": vo2, "zona2": zona2, "fuente_key": "sistemas.fuente.pulmones"}
 
 
-def _esqueleto(datos: Datos, dias: int) -> dict:
+def _esqueleto(datos: Datos, dias: int, *, historia: bool = False) -> dict:
     """ruling 2's own two inputs: strength sessions/week and impact sessions/week. "No input" here
     means zero of EITHER kind in the window -- the honest gap for what this system tracks, never
     "zero activity rows of any kind" (a quiet week that still logged a swim is a real zero, not a
@@ -320,13 +347,13 @@ def _esqueleto(datos: Datos, dias: int) -> dict:
             "fuente_key": "sistemas.fuente.esqueleto"}
 
 
-def _nervios(datos: Datos, dias: int) -> dict:
+def _nervios(datos: Datos, dias: int, *, historia: bool = False) -> dict:
     """ruling 2's own three inputs -- sleep duration, overnight HRV, stress, each against the
     person's own baseline. Breathwork is NOT an input in v1 (BODY-GIRO-SISTEMAS-1-INV: it exists
     nowhere in this app yet) -- BODY-GIRO-SISTEMA-NERVIOS-RESPIRACION-1 names it as a follow-up."""
-    sueno = _parte_baseline(datos, dias, "sleep_minutes", mejor_es_bajo=False)
-    hrv = _parte_baseline(datos, dias, "hrv_last_night", mejor_es_bajo=False)
-    estres = _parte_baseline(datos, dias, "stress_avg", mejor_es_bajo=True)
+    sueno = _parte_baseline(datos, dias, "sleep_minutes", mejor_es_bajo=False, historia=historia)
+    hrv = _parte_baseline(datos, dias, "hrv_last_night", mejor_es_bajo=False, historia=historia)
+    estres = _parte_baseline(datos, dias, "stress_avg", mejor_es_bajo=True, historia=historia)
     partes = [p["nivel01"] for p in (sueno, hrv, estres) if p is not None]
     nivel = statistics.fmean(partes) if partes else None
     motivo = None
@@ -343,15 +370,25 @@ def _nervios(datos: Datos, dias: int) -> dict:
 _CALCULADORAS = {"corazon": _corazon, "pulmones": _pulmones, "esqueleto": _esqueleto, "nervios": _nervios}
 
 
-def calcular(datos: Datos, capa: str, dias: int) -> dict:
+def calcular(datos: Datos, capa: str, dias: int, *, historia: bool = False) -> dict:
+    """`historia=True` (BODY-TENDENCIAS-COHERENCIA-1 ruling 3) replaces the baseline-compared
+    parts' own reference with History's (the person's whole history before the last 30 days)
+    instead of the ranged `max(dias, 30)`-days-before one -- Tendencias' own call for its r=all/
+    month figure reading, `dias` still 30 either way (the judged period's own length never
+    changes). Never set by Hoy's or Turnos' own periodo control: the same window reads the same
+    reference everywhere else."""
     if capa not in _CALCULADORAS:
         raise ValueError(f"capa: unknown system {capa!r}")
     if dias not in VENTANAS:
         raise ValueError(f"dias: unknown window {dias!r}")
-    return _CALCULADORAS[capa](datos, dias)
+    return _CALCULADORAS[capa](datos, dias, historia=historia)
 
 
-def calcular_todas_ventanas(datos: Datos, capas) -> dict[int, dict[str, dict]]:
+def calcular_todas_ventanas(datos: Datos, capas, *, historia_en: int | None = None) -> dict[int, dict[str, dict]]:
     """{dias: {capa: resultado}} for every window in VENTANAS, restricted to `capas` -- pure
-    slicing of the one read `leer` already did, no further query."""
-    return {dias: {capa: calcular(datos, capa, dias) for capa in capas} for dias in VENTANAS}
+    slicing of the one read `leer` already did, no further query. `historia_en` (30, Tendencias'
+    own r=all/month call), when given, computes THAT one window's baseline-compared parts with
+    `calcular`'s own `historia=True` -- every other window, and every other caller (Hoy, Turnos,
+    `historia_en` left None), stays the ranged reference."""
+    return {dias: {capa: calcular(datos, capa, dias, historia=(dias == historia_en)) for capa in capas}
+            for dias in VENTANAS}

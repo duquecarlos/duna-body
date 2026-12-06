@@ -96,6 +96,82 @@ class EndLabelOverlapGuardTest(unittest.TestCase):
         self.assertIn("<br>", svg)
 
 
+def _serie(ancla: date, dias: int, valor: "float | callable") -> dict[str, float]:
+    """`dias` days ending on `ancla`, `valor` a constant or a per-offset function -- a plain dict
+    of ISO day -> value, the shape `ventana_referencia` reads."""
+    f = valor if callable(valor) else (lambda i: valor)
+    return {(ancla - timedelta(i)).isoformat(): f(i) for i in range(dias)}
+
+
+class VentanaReferenciaTest(unittest.TestCase):
+    """BODY-TENDENCIAS-COHERENCIA-1 ruling 1: the ONE shared "what is usual" reference -- a
+    pure function over a day -> value map, never a database read of its own."""
+
+    ANCLA = date(2026, 11, 15)
+
+    def test_ranged_reference_is_max_dias_30_days_strictly_before_the_window(self):
+        valores = _serie(self.ANCLA, 60, lambda i: 50.0 + (i % 5))
+        ref = profile.ventana_referencia(valores, self.ANCLA, 7)
+        self.assertIsNotNone(ref)
+        self.assertEqual(ref.ref_days, 30)
+
+    def test_history_reference_is_everything_before_the_last_thirty_days(self):
+        valores = _serie(self.ANCLA, 200, lambda i: 50.0 + (i % 5))
+        ref = profile.ventana_referencia(valores, self.ANCLA, None)
+        self.assertIsNotNone(ref)
+        self.assertEqual(ref.ref_days, 170)
+
+    def test_marked_days_are_excluded_from_both_periods(self):
+        valores = _serie(self.ANCLA, 60, 50.0)
+        valores[self.ANCLA.isoformat()] = 70.0  # the judged window's own last day, marked below
+        marcados = frozenset({self.ANCLA.isoformat(), (self.ANCLA - timedelta(10)).isoformat()})
+        ref = profile.ventana_referencia(valores, self.ANCLA, 7, marcados)
+        self.assertIsNotNone(ref)
+        self.assertEqual(ref.judged_mean, 50.0)  # the marked 70.0 day never joins the judged mean
+        self.assertEqual(ref.ref_days, 29)       # one reference day excluded too
+
+    def test_too_few_judged_days_reads_none(self):
+        # _floor_ventana(7) == 5 -- 4 valid days in the window is one short.
+        valores = _serie(self.ANCLA, 60, 50.0)
+        for i in range(4):
+            del valores[(self.ANCLA - timedelta(i)).isoformat()]
+        ref = profile.ventana_referencia(valores, self.ANCLA, 7)
+        self.assertIsNone(ref)
+
+    def test_too_few_reference_days_reads_none(self):
+        valores = _serie(self.ANCLA, 7, 50.0)  # the judged window alone, no reference at all
+        ref = profile.ventana_referencia(valores, self.ANCLA, 7)
+        self.assertIsNone(ref)
+
+    def test_reference_never_overlaps_the_judged_window(self):
+        valores = _serie(self.ANCLA, 60, 50.0)
+        valores[(self.ANCLA - timedelta(3)).isoformat()] = 9999.0  # inside the 7-day window
+        ref = profile.ventana_referencia(valores, self.ANCLA, 7)
+        self.assertIsNotNone(ref)
+        self.assertEqual(ref.ref_low, 50.0)
+        self.assertEqual(ref.ref_high, 50.0)
+
+
+class EsIgualTest(unittest.TestCase):
+    """Ruling 2's shared "is it different" rule, read by both the figure (body/giro.py) and the
+    trend tile (body/rutas/tendencias.py's `_compare`)."""
+
+    def test_under_fifteen_percent_of_the_spread_reads_same(self):
+        self.assertTrue(profile.es_igual(1.0, 10.0))  # 10% of the spread
+
+    def test_at_or_over_fifteen_percent_of_the_spread_reads_different(self):
+        self.assertFalse(profile.es_igual(2.0, 10.0))  # 20% of the spread
+
+    def test_an_amount_that_rounds_to_zero_reads_same_even_over_the_spread_threshold(self):
+        self.assertTrue(profile.es_igual(0.4, 1.0))  # 40% of a tiny spread, but rounds to 0
+
+    def test_decimales_controls_the_rounding_precision(self):
+        # Spread small enough (0.3 * 0.15 = 0.045) that the 0.06 diff clears the spread check
+        # either way -- only the rounding precision decides.
+        self.assertTrue(profile.es_igual(0.06, 0.3))               # rounds to 0 at 0 decimales
+        self.assertFalse(profile.es_igual(0.06, 0.3, decimales=1))  # rounds to 0.1 at 1 decimal
+
+
 class MonthSvgByteIdenticalAfterGraficosEjeMoveTest(unittest.TestCase):
     """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 4: profile.py reaching the wrap rule through
     body/graficos_eje.py (a top-level import) instead of turnos.py's own _perfil_wrap (a

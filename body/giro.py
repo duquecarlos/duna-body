@@ -13,7 +13,7 @@ Only the muscle layer is ever tinted (ruling 5); the other five layers render pl
 """
 from __future__ import annotations
 
-from . import anatomia
+from . import anatomia, profile
 from .i18n import T
 
 N_VISTAS = 16
@@ -239,46 +239,49 @@ def vistas_texto(t: T) -> list[str]:
 
 # BODY-GIRO-SISTEMAS-1: the ONE place that calls t() for a body.sistemas result -- sistemas.py
 # itself stays pure (no t(), the same contract body.musculo.py and body.esfuerzo_sesion.py keep).
-# ruling 4's own three-way phrase (below/above/equal to usual) for a baseline-compared figure --
-# rounds to a whole unit (bpm/ms/min/pts, every baseline-compared input this slice has) and reads
-# as "igual"/"same as usual" once that rounds to zero. Four literal functions, never one taking a
-# runtime-built key -- the same reason anatomia.py's old `_alt()` gave: tests/test_i18n_paridad.py
-# scans the SOURCE TEXT for a literal right after `t(`, so a key only known at a call site (never
-# assembled from a variable) is the one shape its scanner can see.
-def _comparacion_corazon_resting(t: T, diff: float) -> str:
-    entero = round(diff)
-    if entero == 0:
+# ruling 4's own three-way phrase (below/above/equal to usual) for a baseline-compared figure.
+# BODY-TENDENCIAS-COHERENCIA-1 ruling 2: "equal to usual" no longer fires only once a rounded
+# whole-unit diff reaches exactly 0 -- it reads `profile.es_igual`, the SAME "under 15% of the
+# reference spread, or rounds to 0" rule the trend tile (body/rutas/tendencias.py's `_compare`)
+# reads too, over the window's own reference spread (`r["resting"]["spread"]`, sistemas.py's own
+# ruling-1 reference). Four literal functions, never one taking a runtime-built key -- the same
+# reason anatomia.py's old `_alt()` gave: tests/test_i18n_paridad.py scans the SOURCE TEXT for a
+# literal right after `t(`, so a key only known at a call site (never assembled from a variable)
+# is the one shape its scanner can see.
+def _comparacion_corazon_resting(t: T, diff: float, spread: float) -> str:
+    if profile.es_igual(diff, spread):
         return t("sistemas.lectura.corazon.resting_igual")
-    if entero < 0:
-        return t("sistemas.lectura.corazon.resting_debajo", n=abs(entero))
-    return t("sistemas.lectura.corazon.resting_encima", n=abs(entero))
+    n = abs(round(diff))
+    if diff < 0:
+        return t("sistemas.lectura.corazon.resting_debajo", n=n)
+    return t("sistemas.lectura.corazon.resting_encima", n=n)
 
 
-def _comparacion_nervios_sueno(t: T, diff: float) -> str:
-    entero = round(diff)
-    if entero == 0:
+def _comparacion_nervios_sueno(t: T, diff: float, spread: float) -> str:
+    if profile.es_igual(diff, spread):
         return t("sistemas.lectura.nervios.sueno_igual")
-    if entero < 0:
-        return t("sistemas.lectura.nervios.sueno_debajo", n=abs(entero))
-    return t("sistemas.lectura.nervios.sueno_encima", n=abs(entero))
+    n = abs(round(diff))
+    if diff < 0:
+        return t("sistemas.lectura.nervios.sueno_debajo", n=n)
+    return t("sistemas.lectura.nervios.sueno_encima", n=n)
 
 
-def _comparacion_nervios_hrv(t: T, diff: float) -> str:
-    entero = round(diff)
-    if entero == 0:
+def _comparacion_nervios_hrv(t: T, diff: float, spread: float) -> str:
+    if profile.es_igual(diff, spread):
         return t("sistemas.lectura.nervios.hrv_igual")
-    if entero < 0:
-        return t("sistemas.lectura.nervios.hrv_debajo", n=abs(entero))
-    return t("sistemas.lectura.nervios.hrv_encima", n=abs(entero))
+    n = abs(round(diff))
+    if diff < 0:
+        return t("sistemas.lectura.nervios.hrv_debajo", n=n)
+    return t("sistemas.lectura.nervios.hrv_encima", n=n)
 
 
-def _comparacion_nervios_estres(t: T, diff: float) -> str:
-    entero = round(diff)
-    if entero == 0:
+def _comparacion_nervios_estres(t: T, diff: float, spread: float) -> str:
+    if profile.es_igual(diff, spread):
         return t("sistemas.lectura.nervios.estres_igual")
-    if entero < 0:
-        return t("sistemas.lectura.nervios.estres_debajo", n=abs(entero))
-    return t("sistemas.lectura.nervios.estres_encima", n=abs(entero))
+    n = abs(round(diff))
+    if diff < 0:
+        return t("sistemas.lectura.nervios.estres_debajo", n=n)
+    return t("sistemas.lectura.nervios.estres_encima", n=n)
 
 
 # Same reasoning as the four comparison functions above -- a literal t() call per known capa,
@@ -301,7 +304,7 @@ def _lectura_corazon(t: T, r: dict) -> str | None:
         partes.append(t("sistemas.lectura.corazon.zona", min=round(r["zona"]["minutos_semana"]),
                          ref=round(r["zona"]["referencia"])))
     if r["resting"] is not None:
-        partes.append(_comparacion_corazon_resting(t, r["resting"]["diff"]))
+        partes.append(_comparacion_corazon_resting(t, r["resting"]["diff"], r["resting"]["spread"]))
     return " · ".join(partes) if partes else None
 
 
@@ -333,11 +336,11 @@ def _lectura_esqueleto(t: T, r: dict) -> str:
 def _lectura_nervios(t: T, r: dict) -> str | None:
     partes = []
     if r["sueno"] is not None:
-        partes.append(_comparacion_nervios_sueno(t, r["sueno"]["diff"]))
+        partes.append(_comparacion_nervios_sueno(t, r["sueno"]["diff"], r["sueno"]["spread"]))
     if r["hrv"] is not None:
-        partes.append(_comparacion_nervios_hrv(t, r["hrv"]["diff"]))
+        partes.append(_comparacion_nervios_hrv(t, r["hrv"]["diff"], r["hrv"]["spread"]))
     if r["estres"] is not None:
-        partes.append(_comparacion_nervios_estres(t, r["estres"]["diff"]))
+        partes.append(_comparacion_nervios_estres(t, r["estres"]["diff"], r["estres"]["spread"]))
     return " · ".join(partes) if partes else None
 
 
