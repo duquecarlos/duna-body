@@ -44279,3 +44279,8 @@ migration change; no cross-repo contract change beyond the one already authorise
 
 Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only
 rule.
+
+Merged `--no-ff` into `main` at `8881ba96872b659a18c6632d6cb3baeaec264522`; merge tree
+`f451fc6b8e11cf719941562b55996b6a88409e2d` equals the merge branch's own tip tree, proving the merge
+carried the diff with no changes. `feat/body-hogar-deshacer-1` and `merge/body-hogar-deshacer-1`
+deleted; `main` left checked out.
