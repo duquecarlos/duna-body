@@ -1352,6 +1352,8 @@
   "entreno_sesion.leyenda_pulso": "Heart rate",
   "entreno_sesion.leyenda_serie": "Set",
   "entreno_sesion.leyenda_descanso": "Rest",
+  "entreno_sesion.sin_ventana_series": "This session has no time for each set, so heart rate can't be shown set by set.",
+  "entreno_sesion.sin_ventana_reloj": "The set times don't fit the watch session, so they aren't shown set by set.",
   "entreno_sesion.dolor_titulo": "How did your {zona} respond?",
   "entreno_sesion.dolor_durante_label": "During",
   "entreno_sesion.dolor_despues_label": "After",

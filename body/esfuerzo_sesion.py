@@ -273,20 +273,60 @@ def tarjeta(conn, person_id: int, a: dict) -> dict | None:
     }
 
 
-def curva_actividad(conn, person_id: int, a: dict) -> dict | None:
-    """Ruling 7: the activity's own per-minute series (ruling 2), in entreno_sesion.curva's own
-    shape (puntos/inicio/fin/min/max) -- for the page's existing _curva_svg when the day-level
-    series is absent. `picos`/`caidas` are left empty (this slice's own choice, named in
-    DECISIONS.md): this fallback curve carries no per-set annotation, only the raw line."""
+def curva_actividad(conn, person_id: int, a: dict, sets: list[dict], zona: str) -> dict | None:
+    """BODY-ENTRENO-MATCH-VENTANA-1 ruling 1: the activity's own per-minute series (ruling 2 of
+    BODY-PARTIDO-1), in entreno_sesion.curva's own shape (puntos/inicio/fin/min/max) -- for the
+    page's existing _curva_svg when the day-level series is absent. `sets` now gets the SAME
+    per-set annotation entreno_sesion.curva gives the day-level series, through the SAME shared
+    matcher (entreno_sesion.anota_ventanas) and the SAME clock check (entreno_sesion.ajusta_reloj)
+    -- this fallback curve no longer discards it. `picos`/`caidas` stay empty, and `reloj` reads
+    "incoherente", when that check fails; `sets` is [] for a non-strength session (nothing to
+    annotate), the curve itself unaffected either way."""
     if not a["start_local"] or a["duration_s"] is None:
         return None
     muestras = db.detalle_actividad(conn, person_id, a["source"], a["source_id"], "detalle")
     serie = serie_por_minuto(muestras, a["start_local"], a["duration_s"])
     if not serie:
         return None
+    reloj, sets_reloj = entreno_sesion.ajusta_reloj(sets, a["start_local"], a["duration_s"], zona)
+    if reloj == "incoherente":
+        anotado = {"picos": {}, "caidas": {}}
+    else:
+        anotado = entreno_sesion.anota_ventanas(serie, sets_reloj)
     inicio = datetime.fromisoformat(a["start_local"])
     return {
         "puntos": serie, "inicio": inicio, "fin": inicio + timedelta(seconds=a["duration_s"]),
         "min": min(v for _, v in serie), "max": max(v for _, v in serie),
-        "picos": {}, "caidas": {},
+        "picos": anotado["picos"], "caidas": anotado["caidas"], "reloj": reloj,
+        "sets": entreno_sesion.sin_horas_ambiguas(sets) if reloj == "incoherente" else sets_reloj,
     }
+
+
+def ventana_sets(conn, person_id: int, zona: str, a: dict, sets: list[dict]) -> dict:
+    """BODY-ENTRENO-MATCH-VENTANA-1 ruling 1/2/5: the ONE call both the session page
+    (body/rutas/entreno_sesion.py) and the assistant's leer_entreno
+    (body/agente/herramientas.py) make to learn which stored curve backs this session's per-set
+    window -- the day-level intradia_fc series when it covers the session, else the activity's
+    own stored curve, never a second match of either. {"ventana_fuente":
+    "intradia"|"actividad"|"ninguna", "reloj": "local"|"gmt"|"incoherente"|None, "curva": dict|
+    None (entreno_sesion.curva's own shape), "sets": the sets safe to display (start_local
+    corrected under "gmt", cleared under "incoherente" so no shading or clock text draws from an
+    untrustworthy time)}. Ruling 2(c): "incoherente" always forces `ventana_fuente` to "ninguna",
+    whichever source the curve itself came from -- a clock that cannot be trusted never backs a
+    per-set window, even when the line itself still draws."""
+    curva_ctx = entreno_sesion.curva(conn, person_id, a["day"], zona, a["start_local"], a["duration_s"], sets)
+    fuente = "intradia" if curva_ctx is not None else None
+    if curva_ctx is None:
+        curva_ctx = curva_actividad(conn, person_id, a, sets, zona)
+        if curva_ctx is not None:
+            fuente = "actividad"
+    if curva_ctx is not None:
+        reloj, sets_mostradas = curva_ctx["reloj"], curva_ctx["sets"]
+    elif a["start_local"] and a["duration_s"] is not None:
+        reloj, sets_reloj = entreno_sesion.ajusta_reloj(sets, a["start_local"], a["duration_s"], zona)
+        sets_mostradas = entreno_sesion.sin_horas_ambiguas(sets) if reloj == "incoherente" else sets_reloj
+    else:
+        reloj, sets_mostradas = None, sets
+    if reloj == "incoherente":
+        fuente = None
+    return {"ventana_fuente": fuente or "ninguna", "reloj": reloj, "curva": curva_ctx, "sets": sets_mostradas}
