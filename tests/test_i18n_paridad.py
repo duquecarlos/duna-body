@@ -149,6 +149,15 @@ _FIXED_DYNAMIC = {
     # body/rutas/turnos.py _turno_fc_hallazgo_linea(): a lone finding's rank word, off
     # turno_fc.MODELO['rango_orden'] -- "empate" never reaches this prefix (its own key).
     "shifts.pulso.rango.+": list(turnos._PULSO_RANGO_PALABRAS),
+    # BODY-REDISENO-2-TURNOS: body/rutas/turnos.py _figura_estado_ctx()'s own five states.
+    "shifts.figura.chip.+": list(turnos._FIGURA_ESTADOS),
+    # BODY-REDISENO-2-TURNOS: body/rutas/turnos.py _figura_estado_ctx(): the SAME four reasons
+    # turnos_costo._motivo() returns, read here through Python's '+' rather than the template's
+    # '~' the existing "shifts.reason.~" entry already covers.
+    "shifts.reason.+": ["sin_turnos", "sin_noches", "pocos_bloques", "sin_datos_reloj"],
+    # BODY-REDISENO-2-TURNOS: body/rutas/turnos.py _proximos_ctx(): one letter per shift kind a
+    # `shift` row or an expanded pattern day can actually carry (db.SHIFT_KINDS).
+    "shift.kind.letra.+": list(db.SHIFT_KINDS),
     # body/rutas/turnos.py _turno_fc_sueno_lineas(): the fixed corta/normal sleep split (the same
     # one body/turno_fc.py's own estudio() uses).
     "shifts.pulso.sueno_+": ["corta", "normal"],

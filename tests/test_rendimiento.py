@@ -290,7 +290,10 @@ _CEILINGS = {
     "/privacidad/consentimiento": 9,
     "/privacidad/exportar": 77,
     "/settings": 24,
-    "/shifts": 43,
+    "/shifts": 101,  # BODY-REDISENO-2-TURNOS: the figure card's own turno_de_hoy/day_values reads,
+                     # turnos_costo.costo_proximos (its own pattern/confirmed-shift reads plus one
+                     # perfil_por_dia call) and noche_rasgos.comparar (its own bulk range reads) --
+                     # measured 77 statements (43 before), ceil(77 * 1.3) = 101.
     "/shifts/como": 20,
     "/shifts/patron": 16,
     "/sw.js": 3,
@@ -497,9 +500,10 @@ class ManyProposalShiftsCostTest(unittest.TestCase):
     """BODY-TURNOS-DESHACER-LOTE-4 ruling 3: /shifts' many-pending-proposals state, never reached
     by `_CEILINGS`'s own shared sweep (its fixture seeds exactly one pending batch) -- its own
     named ceiling, on the SAME `_seed` fixture plus one extra pending batch. Measured 38
-    statements, ceil(38 * 1.3) = 50."""
+    statements, ceil(38 * 1.3) = 50 -- BODY-REDISENO-2-TURNOS remeasured 82 (the figure card's own
+    reads, costo_proximos and noche_rasgos.comparar), ceil(82 * 1.3) = 107."""
 
-    _CEILING = 50
+    _CEILING = 107
 
     def test_stays_within_its_own_ceiling(self):
         patcher = patch.object(web_comun, "_today_local", return_value=_ANCHOR)
