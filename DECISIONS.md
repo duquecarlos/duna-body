@@ -43952,3 +43952,8 @@ test. No network reached; no push, no fetch.
 
 **Customer bytes.** False -- test file and ledger entry only, no code, markup, string or route
 change.
+
+Merged `--no-ff` into `main` at `0b736d0a9460597efb0af9b9b17a2dee92eed3df`; merge tree
+`0c0159f7c310f3da6f542caaac4ac7e6db0447a2` equals the merge branch's own tip tree, proving the
+merge carried the diff with no changes. `feat/body-giro-ventanas-color-2` and
+`merge/body-giro-ventanas-color-2` deleted; `main` left checked out.
