@@ -559,13 +559,25 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .giro-escena.arrastrando{cursor:grabbing}
 .giro-escena img,.giro-escena canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .giro-escena img.b{opacity:0}
+/* BODY-GIRO-FLUIDO-1 ruling 4: a frame whose own colours are not ready yet (giro.js is still
+   computing or fetching them) shows in greyscale, never the raw green art underneath and never
+   another view's colours -- removed the moment that frame's own paint lands. */
+.giro-cuadro.giro-sin-color{filter:grayscale(1)}
 /* BODY-GIRO-COLOR-1 ruling 3: giro.js now computes each pixel's own colour from the real frame's
    shading (sage green replaced, luminance kept), so the canvas paints that colour normally --
    no `mix-blend-mode` (the old `multiply` turned a red state brown and a yellow one olive over the
    green artwork, and left every untracked muscle in plain green with nothing to mark it as
-   untracked). Still hidden (opacity 0) on every layer but the muscle one. */
+   untracked). Still hidden (opacity 0) on every layer but the muscle one.
+   BODY-GIRO-FLUIDO-1 ruling 3: "giro-tinte-b"/"giro-meta-b" (the incoming crossfade frame's own
+   tint/outline pair) start hidden, the same way `.giro-escena img.b` does -- giro.js sets every
+   pair's own opacity on every paint, mirroring its own frame's opacity exactly. A SEPARATE class
+   from "giro-meta" on purpose: the breathing/highlight rules below name "giro-meta" alone and
+   must stay slot-a-only -- "-b" never breathes and never gets the highlight's own full-opacity
+   override, since its opacity is always the crossfade blend giro.js computes. */
 .giro-tinte{transition:opacity .18s}
+.giro-tinte-b{transition:opacity .18s;opacity:0}
 .giro-meta{opacity:0}
+.giro-meta-b{opacity:0}
 .giro-escena.con-meta .giro-meta{animation:giro-latido 1.6s ease-in-out infinite}
 /* BODY-MUSCULO-ANIMACION-2 ruling 2: a tap highlight's own two-cycle pulse is the only motion
    on the figure -- the ambient breathing turns off for it (full opacity, steady), while a goal

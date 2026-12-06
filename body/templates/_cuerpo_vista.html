@@ -40,10 +40,22 @@
     <button type="button" class="giro-escena" role="slider" aria-label="{{ t('cuerpo.giro.aria') }}"
             aria-valuemin="0" aria-valuemax="338" aria-valuenow="0"
             aria-valuetext="{{ t('cuerpo.giro.vista.frente') }}">
+      {# BODY-GIRO-FLUIDO-1 ruling 3: a second tint/outline canvas pair, "-b", for the crossfading
+         INCOMING frame -- the original "giro-tinte"/"giro-meta" (no suffix) stay `img.a`'s own
+         pair, unchanged, so every existing rule that names them (including the con-meta/con-
+         resalte breathing, which must stay slot-a-only) still applies to exactly the element it
+         always did. "giro-tinte"/"giro-meta" always carry `img.a`'s own view at `img.a`'s own
+         opacity (1); "giro-tinte-b"/"giro-meta-b" carry `img.b`'s own view at `img.b`'s own
+         opacity (the crossfade blend) -- giro.js sets both pairs' opacity with the SAME value its
+         own frame uses, so a blend of two views never shows one view's colours lying over
+         another's picture. Ruling 4: "giro-sin-color" (body.css) is the greyscale giro.js toggles
+         on an `<img>` while its own colours are still being computed. #}
       <img class="giro-cuadro a" alt="{{ t('cuerpo.giro.aria') }}">
       <img class="giro-cuadro b" alt="">
       <canvas class="giro-tinte" aria-hidden="true"></canvas>
+      <canvas class="giro-tinte-b" aria-hidden="true"></canvas>
       <canvas class="giro-meta" aria-hidden="true"></canvas>
+      <canvas class="giro-meta-b" aria-hidden="true"></canvas>
       <div class="giro-cargando">{{ t('cuerpo.giro.cargando') }}</div>
     </button>
     <span class="giro-pista">{{ t('cuerpo.giro.pista') }}</span>
@@ -114,6 +126,9 @@
   <script type="application/json" class="cuerpo3d-sistemas-fuente">{{ cuerpo.giro.sistemas_fuente | tojson }}</script>
   <script type="application/json" class="cuerpo3d-sistemas-sin-datos-texto">{{ (cuerpo.giro.sistemas_sin_datos_texto or none) | tojson }}</script>
   <script type="application/json" class="cuerpo3d-piel-linea">{{ (cuerpo.giro.piel_linea or none) | tojson }}</script>
+  {# BODY-GIRO-FLUIDO-1 ruling 2: the Worker URL, carrying static_url's own cache-busting query --
+     giro.js reads this rather than building the path by hand. #}
+  <script type="application/json" class="cuerpo3d-ruta-pintor">{{ cuerpo.giro.ruta_pintor | tojson }}</script>
   {# BODY-GIRO-PERIODO-1 ruling 2: the 30/90-day alternates, each its own flat blob (never nested
      inside one object -- the 7-day default stays `cuerpo3d-regiones` above, unchanged). #}
   <script type="application/json" class="cuerpo3d-ventana-30">{{ cuerpo.giro.ventana_30 | tojson }}</script>
@@ -131,6 +146,11 @@
   {# BODY-MUSCULO-DETALLE-1 ruling 5: the keyboard control's own label, a fixed non-empty string
      (never bare "" / "[]" / "{}" -- test_estados_vacios.py's leak sweep). #}
   <script type="application/json" class="cuerpo3d-ver-detalle-texto">{{ t('cuerpo.detalle3d.ver_detalle') | tojson }}</script>
+  {# BODY-GIRO-FLUIDO-1 ruling 2: giro_pintor.js loaded as a plain script first -- its own
+     `window.GiroPintor` export, which giro.js calls directly on a browser with no Worker (or
+     once a Worker has errored). Script order matters here (both `defer`, so document order is
+     execution order): giro.js's own top-level code never runs before GiroPintor exists. #}
+  <script src="{{ static_url('giro_pintor.js') }}" defer></script>
   <script src="{{ static_url('giro.js') }}" defer></script>
   {% endif %}
   <p class="cuerpo-caption">{{ cuerpo.caption }}</p>
