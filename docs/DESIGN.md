@@ -405,6 +405,27 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     to the screen's plain title row whenever it is not there yet -- never the mock's own stand-in landscape, and
     never a per-request filesystem check. The title sits over the image's calm side, never centred on a busy one.*
 
+42. **Trends' desktop is three columns, one DOM order for both widths** (ORCH-CARLOS-DELEGATES-TIER-1-1,
+    BODY-REDISENO-2-TENDENCIAS-PULIDO-1: the orchestrator's own measurement against the boards Carlos approved
+    3 Dec found the figure+mover pair alone, at the wrong threshold, and a fasted-vs-fed table the boards never
+    drew). *From an 880px container (Today's own threshold, rule 37's device: `container-type:inline-size` on
+    the parent, the grid on its child -- a container query never styles its own container) the figure centres
+    a middle track bounded 320-360px, with the biggest-mover sentence then what-pulled-readiness-down to its
+    left and the measures grid then fasted-vs-fed to its right, both sides flexible so the figure stays exactly
+    centred regardless of container width. One source order serves every width -- figure, mover, measures,
+    pulldown, fasted-vs-fed -- placed by `grid-column`/`grid-row` alone, never `order`; below 880px (and
+    whenever a docked assistant narrows the container back under it) it falls back to Today's own two-column
+    tablet shape, and below 768px it is plain stacked DOM order. The full metric charts and the strength-session
+    study stay below this block, full width, unmoved.*
+
+    **Fasted vs fed is two dots, one sentence, never a table.** *Two circles on a shared horizontal scale (the
+    state tokens already carry the colour: amber for fasted, the body green for fed), each labelled with its
+    own reading, read the strength-session average heart rate `ayuno_entreno.comparar_tendencias` already
+    returns -- never a second query, never the max-heart-rate/calories rows an earlier pass once drew as a
+    table with no sentence of its own. One sentence underneath says whether fasted sessions ran about the same,
+    higher, or lower, by how much, and over how many sessions each side -- the only place that comparison is
+    worded, in either language.*
+
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
 light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

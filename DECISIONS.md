@@ -46027,6 +46027,141 @@ Sum of the nine groups' `corridas`: 490+728+815+853+749+902+1020+762+871 = **719
 exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
 group over the 600s foreground cap.
 
+## BODY-REDISENO-2-TENDENCIAS-PULIDO-1 (lane 2, BLOCKED -- not merged)
+
+Ran in lane 2 (`feat/body-rediseno-2-tendencias-pulido-1`, cut from `main`, this lane never
+merges). The spec carried the drawing's own numbers directly (the orchestrator's sandbox could
+not read `dev-protocol/research`), so everything below was built from the spec's quoted text, not
+a second reading of the boards.
+
+**Ruling 1, desktop three columns.** `.tendencias-figura-caja`/`.tendencias-figura-grid`
+(figure+mover only, threshold 1024px -- never engaged at a 1280px window, container 965px)
+retired. New `.tendencias-cols-caja` (`container-type:inline-size`) wraps `.tendencias-cols`, the
+grid (a container query never styles its own container, Today's own BODY-HOY-AVATAR-CENTRO-2
+shape). One DOM order for every width -- figure, biggest mover, measures grid (now wrapped in a
+`<section class="tendencias-medidas">` with its own heading), what-pulled-readiness-down
+(`#pulldown`), fasted-vs-fed (`#ayuno`) -- placed into three columns by `grid-column`/`grid-row`
+only, never `order`. <768px: plain stacked DOM order. 768-880px: Today's own two-column tablet
+fallback (figure column 1, everything else column 2, reusing `--hoy-panel-*`). >=880px (Today's
+own threshold, reused): `grid-template-columns:minmax(0,1fr) minmax(320px,360px) minmax(0,1fr)`,
+gap 18px -- left column mover (row 1) then pulldown (row 2), centre the figure, right column
+medidas (row 1) then ayuno (row 2). Measured at a 1280px window (container 965px): sides
+`(965 - 360 - 2*18) / 2` = **284.5px** each (1fr, unbounded, so they absorb whatever the bounded
+360px middle track leaves), figure **360px** (its own ceiling, `minmax(320px,360px)`), figure
+centre at `284.5 + 18 + 180` = **482.5px** = `965/2` exactly -- centred to the pixel, not just
+within the spec's own 4px tolerance. The full metric charts and the strength-session study stay
+below this block, full width, unmoved -- never touched.
+
+**Ruling 2, fasted vs fed redrawn.** The old per-type table (`_ayuno_tipo_ctx`, `_ayuno_valor_txt`,
+`_ayuno_tipo_txt`, `_AYUNO_FIGURA_LABEL_KEY`, all removed from `body/rutas/tendencias.py`) showed
+every type in `ayuno_entreno.comparar_tendencias`'s own `tipos` list, three rows each (avg HR, max
+HR, calories), no sentence. Replaced with `_ayuno_svg`/`_ayuno_frase`, reading the SAME call's
+output (never a second query) but only the `strength_training` entry (the board's own caption
+names "strength sessions", the type the racha study card already tracks) -- an SVG
+(`viewBox="0 0 356 70"`, `role="img"`, two `r="9"` circles on one horizontal line, fasted in
+`.c-amber`, fed in `.c-body`, no new hex) plus one sentence by the rounded difference `d`:
+`|d| < 2` -> same heart rate; `d >= 2` -> "{d} bpm higher, for the same work"; `d <= -2` -> "{d}
+bpm lower" (d as its own absolute value there). Spanish's existing word for bpm is already "lpm"
+(`body/i18n/es.json:828`, `unit.bpm`), matching the spec's own wording -- no deviation. Max-HR and
+calories rows are gone (removed is removed): the old `trends.ayuno.fila_en_ayunas`/
+`trends.ayuno.fila_alimentado` keys (the only two call sites, both inside the retired function)
+are deleted from both `body/i18n/es.json` and `body/i18n/en.json`; `entreno_sesion.max_hr`/
+`entreno_sesion.calorias` themselves stay (used elsewhere). The typical-fast line
+(`trends.ayuno.ventana`) stays, now below the sentence. New keys, both values:
+- `trends.ayuno.caption` -- es "Lpm promedio, sesiones de fuerza" / en "Avg bpm, strength
+  sessions".
+- `trends.ayuno.aria` -- es "Pulso promedio en sesiones de fuerza: en ayunas {ayunas}, comiendo
+  {alimentado}" / en "Average heart rate in strength sessions: fasted {ayunas}, fed {alimentado}".
+- `trends.ayuno.punto_ayunas` -- es "En ayunas {valor}" / en "Fasted {valor}".
+- `trends.ayuno.punto_alimentado` -- es "Comiendo {valor}" / en "Fed {valor}".
+- `trends.ayuno.igual` -- es "Con y sin comer, tus sesiones van con un pulso parecido ({n_ayuno}
+  en ayunas, {n_comido} comiendo)." / en "Fasted and fed sessions run about the same heart rate
+  ({n_ayuno} fasted, {n_comido} fed).".
+- `trends.ayuno.mas_alto` -- es "En ayunas tus sesiones van {d} lpm más arriba por el mismo
+  trabajo ({n_ayuno} en ayunas, {n_comido} comiendo)." / en "Fasted sessions run {d} bpm higher
+  for the same work ({n_ayuno} fasted, {n_comido} fed).".
+- `trends.ayuno.mas_bajo` -- es "En ayunas tus sesiones van {d} lpm más abajo ({n_ayuno} en
+  ayunas, {n_comido} comiendo)." / en "Fasted sessions run {d} bpm lower ({n_ayuno} fasted,
+  {n_comido} fed).".
+
+**Ruling 3, the demo shows a mover and a fasted/fed gap.** Measured first (`body/profile.py`'s own
+quantiles, not touched): `_biggest_mover`'s denominator (`p.high - p.low`, the 25th/75th
+percentile over EVERY day this person ever has) is read over the SAME days `p.last30` averages --
+a flat shift of the whole trailing 30-day window moves both together, capping the ratio at
+`1 - 30/dias` (< 1.0 for any `dias` this demo seeds; verified empirically at several `dias`/shift
+levels before landing on the fix below). A shift confined to FEWER than a quarter of the person's
+whole history decouples the two instead: `body/demo.py`'s new `_seed_tendencias_mover_historial`
+sets `resting_hr` (RANGES' narrowest band, 48-62, so the smallest absolute shift clears the same
+ratio) to a tight, deliberately extreme 29/30/31 bpm on 20 of the trailing 30 days (days
+anchor-29..anchor-10, never the most recent 10, so today's own readiness stays untouched) -- a
+plain `UPDATE` on already-seeded rows, no `rng` call, so nothing else seeded shifts with it.
+Measured distancia: **1.05** at `dias=90` (the SeededContentTest fixture), **1.25** at `dias=120`
+(`DIAS_DEFAULT`, the production default) -- margin on both. New `_seed_entreno_ayuno_historial`
+adds 4 invented early-morning (06:10, fasted since the evening before) `strength_training`
+sessions at days anchor-18..anchor-34 (filtered to skip a "night" shift week, so this never
+depends on which real day the demo runs on), avg_hr ~125 against the naturally-fed ~115-116 --
+measured on the demo fixture: fasted n=6 avg_hr=125.5 (4 invented + 2 that were already
+borderline-fasted in the existing random draw), fed n=23 avg_hr=116.0, d=9.5 (rounds to the
+"higher" sentence) -- visible at both the default page (`r=all`) and `r=30`. Neither function
+consumes the shared `rng`, so no other seeded value in the demo shifted; confirmed by
+`tests/test_demo.py` (50/50 green) including `DeterminismTest` and both `*ReachableTest` classes.
+
+**Tests**, `tests/test_rediseno_2_tendencias.py` (18 new, 53 total): `TendenciasColsDomOrderTest`
+(a combined fixture producing all five blocks -- the DOM order is figure, mover, medidas,
+pulldown, ayuno, and the three-column wrapper closes before the full charts); `TendenciasColsCssTest`
+(the old wrapper is gone; the container sits on the parent, the grid on the child; the 880px
+block places each of the five children in its drawn column, never `order`); `AyunoSvgTest` (role
+img, aria-label with both values, exactly two circles); `AyunoFraseTest` (all three sentence
+branches, a seeded d, both languages, pure); `AyunoOldTableGoneTest` (the max-HR/calories rows,
+the old helper names, and the old i18n keys are gone; the new SVG+sentence render); `DemoMoverTest`
+(a real `demo._seed()` run, `r=30`, shows the mover sentence). Run alone: 53/53 green (23.8s).
+
+**Gate**, `scripts/gate_paralelo.py`, nine foreground groups, on this branch's final tree (commit
+`236b8f41d1ba0926dfd4598fb2400482dcb7e8c8`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7175** (7157 landed + 18 new).
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 422 | 396.55s |
+| 2/9 (holds `test_rediseno_2_tendencias`) | 709 | 163.90s |
+| 3/9 | 764 | 210.89s |
+| 4/9 (holds `test_garmin_host`, `test_ayuno_entreno`) | 938 | 270.83s |
+| 5/9 (holds `test_estados_vacios`, `test_estados_vacios_hosted`, `test_i18n_paridad`, `test_entreno_racha`) | 732 | 236.14s |
+| 6/9 (holds `test_mock_r2_hoy`, `test_tendencias_todas` -- **1 RED**, see below) | 888 | 226.73s |
+| 7/9 (holds `test_privacidad`, `test_pulido_2`, `test_ancho_completo`, `test_tendencias_arreglo`, `test_tendencias_racha`) | 1033 | 290.85s |
+| 8/9 | 830 | 253.59s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_static_version`) | 859 | 252.68s |
+
+Sum: 422+709+764+938+732+888+1033+830+859 = **7175**, reconciled exactly against the discover
+count, every module run exactly once. `/trends`' own statement ceiling (`tests/test_rendimiento.py`,
+39) is unaffected -- no new statement, ruling 2's own "never a second query".
+
+**One RED, outside this slice's `touches`: `tests/test_tendencias_todas.py`,
+`TrendsAyunoCardTest.test_both_buckets_show_rows` (line 335).** That test's own `_seed_pool`
+helper (lines 315-329) seeds six activities through its local `_activity()` helper (line 285),
+whose default `type_` is `"running"` -- never passing `type_="strength_training"`. Ruling 2
+deliberately narrows the ayuno block to the `strength_training` group alone (the board's own
+caption), so a pool of `"running"` sessions no longer qualifies; the test still asserts the
+retired per-row keys `trends.ayuno.fila_en_ayunas`/`trends.ayuno.fila_alimentado` (lines 342-343),
+which this slice deleted (ruling 2, "removed is removed"). The other two tests in the same class
+(`test_only_the_fast_window_when_no_type_qualifies_on_both_buckets`,
+`test_honest_empty_line_when_nothing_qualifies_at_all`) assert the "nothing qualifies" empty
+states, unaffected either way, and stayed green. The exact fix, confined to
+`tests/test_tendencias_todas.py` (not this slice's own `touches`):
+- line 320: `_activity(self.conn, 1, f"ayunas-{i}", day, f"{day}T07:00:00", avg_hr=150 + i)` ->
+  add `type_="strength_training"`.
+- line 326: `_activity(self.conn, 1, f"alim-{i}", day, f"{day}T07:00:00", avg_hr=130 + i)` -> add
+  `type_="strength_training"`.
+- lines 341-343 (the three `assertIn` lines reading `trends.ayuno.fila_en_ayunas`/
+  `trends.ayuno.fila_alimentado`): replace with assertions against the new design -- the pool's
+  own medians are 151 (fasted, n=3) and 131 (fed, n=3), d=20, so the sentence is
+  `t_es("trends.ayuno.mas_alto", d=t_es.num(20), n_ayuno=t_es.num(3), n_comido=t_es.num(3))`
+  ("En ayunas tus sesiones van 20 lpm más arriba por el mismo trabajo (3 en ayunas, 3
+  comiendo)."), and the SVG's aria-label is
+  `t_es("trends.ayuno.aria", ayunas=t_es.num(151), alimentado=t_es.num(131))`. Both should appear
+  in the page; `'class="chart-svg ayuno-svg"'` is a cheaper presence check for the SVG itself.
+
 No health figure, password, token or secret is named anywhere in this entry, any commit, or any
 test. No network reached; no push, no fetch.
 
@@ -46177,3 +46312,21 @@ Merged `--no-ff` into `main` at `0a66e2660f3a31a404d2f7628a4c5adebe472cfa`; merg
 (`feat/body-giro-sistemas-ventana-1`, commit `5a71e6e2d5fb0381e24e317c0d486eeb4ffbec12`), confirmed
 empty diff -- the gate above, measured on that same tree, needed no re-run. Branch
 `feat/body-giro-sistemas-ventana-1` deleted.
+
+**Customer bytes.** True -- the Trends screen (`/trends`): the desktop layout (ruling 1), the
+fasted-vs-fed block's markup and strings (ruling 2), and the demo's own seeded data (ruling 3,
+invented, never a real figure). No schema or migration change; no new route; no cross-repo
+contract or DTO change; reversible (CSS/template/one-module/demo-seed change). Approved under
+`ORCH-CARLOS-DELEGATES-TIER-1-1` for the BUILD (`approved: yes`); the spec's own body says nothing
+about merging past a red, and this lane never merges regardless (lane 2). Stopping BLOCKED here,
+not COMPLETE, because of the one red named above.
+
+**Open follow-ups**:
+- `tests/test_tendencias_todas.py`'s `TrendsAyunoCardTest.test_both_buckets_show_rows` needs the
+  three-line fix named above, in a slice whose `touches` include that file.
+- The orchestrator's own re-measurement at 375/1024/1280px (ruling 6) still needs a real browser
+  once this lands on `main` -- every number in ruling 1 above is CSS arithmetic, not a rendered
+  screenshot.
+- The fasted-vs-fed SVG's two labels can sit close enough to touch when `|d|` is small (no
+  collision-avoidance was built, unlike the racha chart's own month-label spacing) -- worth a
+  look once real Garmin data is behind it.

@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import ayuno_entreno, baselines, db, entreno_racha, fuentes, graficos_eje, history, \
+from .. import ayuno_entreno, baselines, db, entreno_racha, fuentes, graficos_eje, \
     identity, profile, readiness, turnos_costo, viajes
 from ..catalogo_tendencias import TODAS
 from ..desplazamiento_import import FUENTE as _FUENTE_COMMUTE
@@ -506,24 +506,50 @@ def _trend_card(t: T, defs: dict, k: str, start, end, month, nights, marcas, via
 
 
 # BODY-REDISENO-2-TENDENCIAS ruling 2: the figure's own "biggest mover" sentence -- pure, over
-# data `trends()` already read (profiles/windows_by_key, BODY-AGUJETAS-1-B), zero new SQL. MODELO
-# version + minimum spread multiple: a period mean must sit at least a full normal-range width
-# (p.high - p.low, the SAME spread the cards' own band and `_compare`'s "no real change" check
-# read) away from the person's own all-history mean before Trends names it the biggest mover --
-# below that, no sentence at all (the figure stands alone).
-MOVER_VERSION = "v1"
-MOVER_MIN_SPREAD = 1.0
+# data `trends()` already read (profiles/windows_by_key, BODY-AGUJETAS-1-B), zero new SQL.
+#
+# BODY-REDISENO-2-TENDENCIAS-PULIDO-1-M: v1 compared the period to `p.all_mean`, which already
+# includes the period being judged -- for a flat shift of size `delta` held over `p` of a key's
+# `N` history days, v1's own numerator works out to `delta*(1-p/N)`, UNDER `delta` for a shift of
+# any size (measured by PULIDO-1). v2's mean reference never includes the period: the window
+# RIGHT BEFORE the picked one (`windows_by_key[k].prev_mean`, the SAME one query `trends()` already
+# runs for the picked window, never a second query) when a window is picked (r=7/30/90), or the
+# 30 days right before the last-30-days figure (`p.prev30`, already computed building the profile)
+# when none is (r=all). The spread stays `p.high - p.low`, the person's own all-history p25/p75 --
+# ALSO tried restricted to the months from before the period alone (zero new SQL, `p.months` is
+# already read too), but measured UNSTABLE on a short history: a demo fixture's own 2-4 qualifying
+# months make that quartile swing on which two happened to land close, once making an unrelated
+# metric's pure noise read as a bigger "mover" than a real, deliberate shift. All-history spread is
+# many-point and steady, and the period is a small share of it, so restricting the NUMERATOR alone
+# already turns v1's bounded-under-1.0 ratio into one that grows with the shift's real size.
+MOVER_VERSION = "v2"
+MOVER_MIN_SPREAD = 0.5  # half the person's own normal-range width
+
+
+def _antes_dias(months: list[tuple[str, float, int]], antes_de_mes: str) -> int:
+    """Day-count over the months from BEFORE `antes_de_mes` (a "YYYY-MM" string) alone -- `months`
+    is the same (month, mean, days) list `trends()` already reads building the profile (zero new
+    SQL), summed here only to gate `_biggest_mover` on `baselines.MIN_DAYS`, the same honest-gap
+    floor every other model in this app uses, never to compute the mean or spread themselves."""
+    return sum(d for mes, _, d in months if mes < antes_de_mes)
 
 
 def _biggest_mover(defs: dict, profiles: dict, windows_by_key: dict, keys: list[str],
-                    start: date | None) -> dict | None:
-    """The default measure (`keys`, TREND_KEYS) whose period mean moved furthest from the
-    person's own all-history mean, in units of that mean's own spread -- never a 'neutral'-
-    direction metric (no honest better/worse to report) or a self-measured key too sparse for its
-    band to mean anything yet (the same `pocas` gate `_trend_card` uses). `start` picks the same
-    figure `_trend_card` would show: the picked window's mean with a range, the last-30-days mean
-    without one (r=all)."""
+                    start: date | None, last: str | None) -> dict | None:
+    """The default measure (`keys`, TREND_KEYS) whose period mean moved furthest from a
+    BEFORE-the-period mean the period itself never feeds, in units of the person's own all-history
+    spread -- never a 'neutral'-direction metric (no honest better/worse to report), a self-
+    measured key too sparse for its band to mean anything yet (the same `pocas` gate `_trend_card`
+    uses), or a key with fewer than `baselines.MIN_DAYS` days of its own history before the period.
+    `start` picks the same figure `_trend_card` would show: the picked window's mean with a range,
+    the last-30-days mean without one (r=all) -- and, for that same no-range case, the last-30-days
+    window's own start (`last`, the shared latest day with any data `trends()` already reads)
+    picks where 'before' starts instead."""
     mejor = None
+    antes_de = start or (date.fromisoformat(last) - timedelta(29) if last else None)
+    if antes_de is None:
+        return None
+    antes_de_mes = antes_de.strftime("%Y-%m")
     for k in keys:
         p = profiles.get(k)
         if p is None:
@@ -533,24 +559,27 @@ def _biggest_mover(defs: dict, profiles: dict, windows_by_key: dict, keys: list[
             continue
         if d["origen"] == "self" and p.days < baselines.MIN_DAYS:
             continue
-        spread = p.high - p.low
-        if not spread:
+        if _antes_dias(p.months, antes_de_mes) < baselines.MIN_DAYS:
             continue
         w = windows_by_key.get(k) if start else None
         fig = w.mean if w is not None else p.last30
-        if fig is None:
+        before_mean = w.prev_mean if w is not None else p.prev30
+        if fig is None or before_mean is None:
             continue
-        distancia = abs(fig - p.all_mean) / spread
+        spread = p.high - p.low
+        if not spread:
+            continue
+        distancia = abs(fig - before_mean) / spread
         if distancia < MOVER_MIN_SPREAD:
             continue
         if mejor is None or distancia > mejor["distancia"]:
-            mejor = {"key": k, "distancia": distancia, "mejor": (fig > p.all_mean) == (d["better"] == "higher")}
+            mejor = {"key": k, "distancia": distancia, "mejor": (fig > before_mean) == (d["better"] == "higher")}
     return mejor
 
 
 def _mover_ctx(t: T, defs: dict, profiles: dict, windows_by_key: dict, keys: list[str],
-               start: date | None, patrones: dict[str, str]) -> dict | None:
-    mover = _biggest_mover(defs, profiles, windows_by_key, keys, start)
+               start: date | None, last: str | None, patrones: dict[str, str]) -> dict | None:
+    mover = _biggest_mover(defs, profiles, windows_by_key, keys, start, last)
     if mover is None:
         return None
     k = mover["key"]
@@ -678,41 +707,66 @@ def _pulldown_ctx(t: T, conn, person_id: int, start: date | None, end: date | No
     return {"titulo": t("trends.pulldown.titulo"), "frase": _frase_mayus(frase), "barras": barras}
 
 
-# BODY-AYUNO-ENTRENO-1 ruling 3: the aggregate card, "Your fasted sessions vs. fed" -- ayuno_
-# entreno.py (this slice's own model) carries the figures, this module words them, the same split
-# body/rutas/entreno_sesion.py's own ayuno helpers keep (ruling 2) -- neither route module may
-# import the other for one helper, so these are their own small copies.
-def _ayuno_valor_txt(t: T, key: str, valor: float | None) -> str | None:
-    if valor is None:
-        return None
-    if key == "calories":
-        return f"{t.num(round(valor))} kcal"
-    return f"{t.num(round(valor))} {t('unit.bpm')}"  # avg_hr, max_hr
+# BODY-REDISENO-2-TENDENCIAS-PULIDO-1 ruling 2: the aggregate card redrawn as the board shows it --
+# two dots on a shared scale (strength sessions' own average HR, fasted vs fed) and one sentence,
+# never the old per-type table (BODY-AYUNO-ENTRENO-1 ruling 3's own design, retired here: max HR and
+# calories carried no sentence of their own and the mock drops both rows). Reads
+# `ayuno_entreno.comparar_tendencias`'s existing output, never a second query -- only the
+# strength_training group (the board's own caption names "strength sessions"), since that is the
+# session this screen's own study card (racha) already tracks.
+_AYUNO_SVG_W = 356
+_AYUNO_SVG_H = 70
+_AYUNO_SVG_PAD = 42
+_AYUNO_SVG_LINE_Y = 28.0
+_AYUNO_SVG_R = 9
+_AYUNO_SVG_LABEL_Y = _AYUNO_SVG_LINE_Y + _AYUNO_SVG_R + 16
+_AYUNO_SVG_LABEL_LINE_H = 13.0  # BODY-REDISENO-2-TENDENCIAS-PULIDO-1-M ruling: a close pair's
+# second label drops exactly one tick-line lower rather than sideways (both stay centred on their
+# own dot), height within _AYUNO_SVG_H's own floor below.
 
 
-def _ayuno_tipo_txt(t: T, tipo: str | None, nombre: str | None) -> str:
-    if nombre:
-        return nombre[:1].upper() + nombre[1:]
-    if tipo in history.KNOWN_ACTIVITY_TYPES:
-        return t("activity.type." + tipo)
-    return t("activity.generic")
+def _ayuno_svg(t: T, v_ayunas: float, v_comido: float) -> str:
+    lo, hi = min(v_ayunas, v_comido), max(v_ayunas, v_comido)
+    margen = max((hi - lo) * 0.4, 6.0)
+    lo, hi = lo - margen, hi + margen
+    plot_w = _AYUNO_SVG_W - 2 * _AYUNO_SVG_PAD
+
+    def x(v: float) -> float:
+        return _AYUNO_SVG_PAD + (v - lo) / (hi - lo) * plot_w
+
+    x_ayunas, x_comido = x(v_ayunas), x(v_comido)
+    aria = t("trends.ayuno.aria", ayunas=t.num(round(v_ayunas)), alimentado=t.num(round(v_comido)))
+    label_ayunas = t("trends.ayuno.punto_ayunas", valor=t.num(round(v_ayunas)))
+    label_comido = t("trends.ayuno.punto_alimentado", valor=t.num(round(v_comido)))
+    # Ruling: the same character-count width estimate graficos_eje.label_px already gives every
+    # other server-rendered chart's own axis text -- when the two centred labels' own boxes would
+    # touch, the second (comido's) drops one line; the first (ayunas's) never moves, so a reader's
+    # eye keeps the same dot-to-label habit either way.
+    solapan = abs(x_comido - x_ayunas) < (graficos_eje.label_px(label_ayunas) + graficos_eje.label_px(label_comido)) / 2
+    y_comido = _AYUNO_SVG_LABEL_Y + _AYUNO_SVG_LABEL_LINE_H if solapan else _AYUNO_SVG_LABEL_Y
+    return (
+        f'<svg viewBox="0 0 {_AYUNO_SVG_W} {_AYUNO_SVG_H}" width="100%" height="{_AYUNO_SVG_H}" role="img" '
+        f'aria-label="{html.escape(aria)}" class="chart-svg ayuno-svg">'
+        f'<line x1="{_AYUNO_SVG_PAD}" y1="{_AYUNO_SVG_LINE_Y:.0f}" x2="{_AYUNO_SVG_W - _AYUNO_SVG_PAD}" '
+        f'y2="{_AYUNO_SVG_LINE_Y:.0f}" class="stroke-muted" stroke-width="2"/>'
+        f'<circle cx="{x_ayunas:.1f}" cy="{_AYUNO_SVG_LINE_Y:.0f}" r="{_AYUNO_SVG_R}" class="c-amber"/>'
+        f'<circle cx="{x_comido:.1f}" cy="{_AYUNO_SVG_LINE_Y:.0f}" r="{_AYUNO_SVG_R}" class="c-body"/>'
+        f'<text x="{x_ayunas:.1f}" y="{_AYUNO_SVG_LABEL_Y:.0f}" text-anchor="middle" class="tick">'
+        f'{html.escape(label_ayunas)}</text>'
+        f'<text x="{x_comido:.1f}" y="{y_comido:.0f}" text-anchor="middle" class="tick">'
+        f'{html.escape(label_comido)}</text>'
+        f'</svg>'
+    )
 
 
-_AYUNO_FIGURA_LABEL_KEY = {"avg_hr": "entreno_sesion.avg_hr", "max_hr": "entreno_sesion.max_hr",
-                           "calories": "entreno_sesion.calorias"}
-
-
-def _ayuno_tipo_ctx(t: T, grupo: dict) -> dict:
-    figuras = []
-    for key in ("avg_hr", "max_hr", "calories"):
-        v_en = _ayuno_valor_txt(t, key, grupo["en_ayunas"].get(key))
-        v_com = _ayuno_valor_txt(t, key, grupo["alimentado"].get(key))
-        if v_en is None and v_com is None:
-            continue
-        figuras.append({"label": t(_AYUNO_FIGURA_LABEL_KEY[key]),
-                        "en_ayunas": t("trends.ayuno.fila_en_ayunas", valor=v_en or "—"),
-                        "alimentado": t("trends.ayuno.fila_alimentado", valor=v_com or "—")})
-    return {"tipo_txt": _ayuno_tipo_txt(t, grupo["tipo"], grupo["nombre"]), "figuras": figuras}
+def _ayuno_frase(t: T, v_ayunas: float, v_comido: float, n_ayuno: int, n_comido: int) -> str:
+    d = round(v_ayunas - v_comido)
+    n_kwargs = {"n_ayuno": t.num(n_ayuno), "n_comido": t.num(n_comido)}
+    if abs(d) < 2:
+        return t("trends.ayuno.igual", **n_kwargs)
+    if d >= 2:
+        return t("trends.ayuno.mas_alto", d=t.num(d), **n_kwargs)
+    return t("trends.ayuno.mas_bajo", d=t.num(abs(d)), **n_kwargs)
 
 
 def _ayuno_ctx(t: T, conn, person_id: int, desde: date | None, hasta: date | None) -> dict | None:
@@ -720,11 +774,18 @@ def _ayuno_ctx(t: T, conn, person_id: int, desde: date | None, hasta: date | Non
                                              hasta.isoformat() if hasta else None)
     if comp is None:
         return None
-    tipos = [_ayuno_tipo_ctx(t, g) for g in comp["tipos"]]
+    grupo = next((g for g in comp["tipos"] if g["tipo"] == "strength_training"), None)
+    v_ayunas = grupo["en_ayunas"]["avg_hr"] if grupo else None
+    v_comido = grupo["alimentado"]["avg_hr"] if grupo else None
+    svg = frase = None
+    if v_ayunas is not None and v_comido is not None:
+        svg = _ayuno_svg(t, v_ayunas, v_comido)
+        frase = _ayuno_frase(t, v_ayunas, v_comido, grupo["n"]["en_ayunas"], grupo["n"]["alimentado"])
     ventana = (t("trends.ayuno.ventana", horas=t.minutes(round(comp["ventana_horas"] * 60)))
               if comp["ventana_horas"] is not None else None)
-    faltan = t("trends.ayuno.faltan") if not tipos else None
-    return {"titulo": t("trends.ayuno.titulo"), "ventana": ventana, "tipos": tipos, "faltan": faltan}
+    faltan = t("trends.ayuno.faltan") if svg is None else None
+    return {"titulo": t("trends.ayuno.titulo"), "caption": t("trends.ayuno.caption") if svg else None,
+            "svg": svg, "frase": frase, "ventana": ventana, "faltan": faltan}
 
 
 @router.get("/trends")
@@ -857,7 +918,7 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
     racha = _racha_ctx(t, conn, person_id, turnos_on, today_local)
     ayuno = _ayuno_ctx(t, conn, person_id, start, end)
     # BODY-REDISENO-2-TENDENCIAS ruling 2: the figure's own biggest-mover sentence.
-    mover = _mover_ctx(t, defs, profiles, windows_by_key, comun.TREND_KEYS, start, patrones)
+    mover = _mover_ctx(t, defs, profiles, windows_by_key, comun.TREND_KEYS, start, last, patrones)
     # Ruling 3: the measures grid -- one small card per default key that already has a card.
     grid_cards = [_grid_card(t, k, card_by_key[k], profiles[k], windows_by_key.get(k), start, end)
                  for k in comun.TREND_KEYS if k in card_by_key]
