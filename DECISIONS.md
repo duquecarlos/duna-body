@@ -45502,3 +45502,8 @@ cross-repo contract or DTO change.
 
 Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only
 rule.
+
+Merged `--no-ff` into `main` at `0c0d0940cb928fc6fa60a7731023ffd832edd320`; merge tree
+`305687b11447cf86e5db52eba268c5f8f8d08c35` equals the merge branch's own tip tree, proving the
+merge carried the diff with no changes -- the gate above, measured on that same tree, needed no
+re-run. Branches `feat/body-rediseno-2-tendencias` and `merge/body-rediseno-2-tendencias` deleted.
