@@ -46874,3 +46874,113 @@ Merged `--no-ff` into `main` at `9fc93a07050fa35f4cb3f219c7640da30d4e6c71`; merg
 `b8b3c7bba270d3423efe7c665defbf291b16e43c` equals the merge branch's own tip tree, confirmed empty
 diff -- the gate above, measured on that same tree, needed no re-run. Branches
 `feat/body-sueno-inicio-2` and `merge/body-sueno-inicio-2` deleted.
+
+## BODY-LEER-SERIE-MINUTO-FRESCURA-1 -- leer_serie's own paso='minuto' gets the same on-demand
+intraday refresh its siblings already have
+
+**The surface, re-measured on main `1570ce9`** (the orchestrator's own read, confirmed): the desk's
+`leer_serie` paso='minuto' call for 2026-12-05T19:30..2026-12-06T00:30 returned no heart-rate/stress
+row before 23:28, and the desk told Carlos "the watch has no data then"; `leer_intradia` called
+right after, for the same evening, returned full heart rate and stress. Cause: `ejecutar()`
+(`body/agente/herramientas.py`) ran the synchronous on-demand refresh
+(`pull.actualizar_intradia_si_corresponde`) only on the branch registry entries flagged
+`necesita_actualizacion` (leer_intradia, leer_noche) reach; leer_serie's own entry is
+`necesita_nivel`, a branch that RETURNED before the refresh branch was ever checked. So
+`_filas_leer_serie_minuto` read whatever `db.intradia` held for 5 Dec -- a payload fetched before
+the day closed (`db.intradia_almacenado` false) -- and the rows from 23:28 on were the night's own
+sleep-movement array (Garmin starts it about an hour before sleep start), not heart rate.
+`leer_intradia` then refreshed 5 Dec itself, which is why it showed the data a moment later.
+
+**The mechanism.** `ejecutar()`'s refresh now runs in ONE place, right after parameter validation,
+before the `tipo`/`necesita_nivel` branches that used to gate it: a registry entry names which
+calendar day(s) its own read touches, `"dias_actualizacion": params -> list[str]`, and every one of
+them goes through `pull.actualizar_intradia_si_corresponde` unchanged (same today/yesterday guard,
+same 30-minute per-(person, day) throttle). `leer_intradia`/`leer_noche` keep naming their single
+`fecha` (`lambda params: [params["fecha"]]`); `leer_serie` names a NEW `_dias_actualizacion_leer_serie`
+that is `[]` for paso 'dia'/'semana'/'mes' (those read `daily_metric_efectiva`, never `db.intradia`,
+so they must never refresh) and, for paso='minuto', the calendar day(s) the window touches -- via
+the SAME `_dias_ventana_minuto(desde_dt, hasta_dt)` helper `_filas_leer_serie_minuto`'s own read now
+calls too, so the two never carry two copies of that rule. Chose a registry-declared callable over
+widening the existing boolean flag because leer_serie's window can name ONE or TWO days (a
+cross-midnight window), while leer_intradia/leer_noche are always exactly one -- one mechanism,
+both shapes, `dias_fn(params)` either way. `any(...)` is computed over a materialized list
+(`[pull.actualizar_intradia_si_corresponde(...) for dia in dias]`), never a generator passed
+straight to `any()`, which would short-circuit on the first failed day and skip refreshing the
+second (`RefrescoVentanaTest.test_an_earlier_days_failure_never_skips_a_later_days_refresh` guards
+exactly this). A failed refresh for leer_serie's minute window now carries `actualizacion`
+(leer_intradia's own `asistente.intradia.no_actualizado` key, reused, never a new one). A day in the
+window still not `db.intradia_almacenado` after the refresh step -- an older day the refresh never
+reaches, or one whose refresh just failed -- is named in `dias_parciales`
+(`body/agente/herramientas.py` `_leer_serie_minuto`), computed on the TOOL's own connection (a plain
+SELECT, no write), never on a second `db.connect()`: `pull.actualizar_intradia_si_corresponde`'s own
+connection is the only one that must stay separate (ruling 5's statement-count guard), and
+`db.intradia_almacenado` is read-only, so sharing the tool's own `conn` costs exactly one more
+traced statement per window day -- `tests/test_leer_serie_minuto.py`'s own
+`StatementCountTest` moved from 8 to 9 statements for that reason, explained inline. leer_serie's
+own `descripcion` (the tool's natural-language spec the model reads) now says, in one sentence, that
+paso='minuto' tries to refresh first, what `actualizacion` means, and what `dias_parciales` means.
+
+**Ruling 4's finding.** `corregir_despertar`'s own evidence line (`despertar_real.estimar`/
+`estimar_inicio`, called from `_corregir_despertar`) reads the SAME `db.intradia` storage through
+`intradia_horario.leer_dia`'s cache, for the correction's own `fecha` -- the same freshness gap, on
+the exact surface a sleep-start correction (BODY-SUENO-INICIO-2) is judged on. Its registry entry
+(a `propuesta`, never `query_only`) now also names `"dias_actualizacion": lambda params:
+[params["fecha"]]`; `ejecutar()`'s refresh dispatch runs before the `tipo == "propuesta"` branch
+too, so both `lectura` and `propuesta` tools share the one dispatch point. No hook was invented:
+`pull.actualizar_intradia_si_corresponde` already opens its own connection and never touches the
+tool's own `conn`, exactly like the existing leer_intradia/leer_noche call it mirrors.
+`tests/test_despertar_real.py`'s new `RefrescoAlCorregirDespertarTest` patches the refresh and
+asserts it is called with the correction's own `fecha` before `propuestas.crear` runs.
+
+**Tests**, all with the refresh patched (`mock.patch.object(herramientas.pull,
+"actualizar_intradia_si_corresponde", ...)`), invented data, no network:
+`tests/test_leer_serie_minuto.py`'s new `RefrescoVentanaTest` (refresh attempted for both calendar
+days of a cross-midnight window; a day's own rows appear once the patched refresh stores them; a
+failed refresh adds `actualizacion`; no failure carries no `actualizacion` key; paso='dia' never
+calls the refresh; an earlier day's failure never skips a later day's own refresh) and
+`DiasParcialesTest` (a day never stored names itself in `dias_parciales`; a day stored complete is
+absent from it; paso='dia' never carries the key at all); `tests/test_agente_leer_serie.py`'s new
+`FrescuraNuncaParaPasoNoMinutoTest` (paso='dia'/'semana'/'mes', in one call each, never call the
+refresh); `tests/test_despertar_real.py`'s new `RefrescoAlCorregirDespertarTest` (above).
+leer_intradia's/leer_noche's own existing `ActualizacionNotaTest` classes (in
+`tests/test_leer_intradia.py`/`tests/test_leer_noche.py`) ran unmodified and green, confirming their
+refresh wiring is unchanged by the registry generalization.
+
+**Gate**, `scripts/gate_paralelo.py` (unchanged, on `main` since `cb5d995`), measured on the slice
+branch's own tip (`38a7dd6c5c70d26d00b6ed2a85dff9f865ae6698`), whose tree the merge below is proven
+equal to. Count: `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.
+discover('tests', top_level_dir='.').countTestCases())"` == **7262** (7251 + this slice's own 11 new
+test methods). All nine groups, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 491 | 525.78s | green |
+| 2/9 (holds `test_migraciones`, `test_rediseno_2_tendencias`) | 758 | 329.39s | green |
+| 3/9 (holds `test_i18n_paridad`, `test_leer_intradia`) | 815 | 314.32s | green |
+| 4/9 (holds `test_agente_propuestas`, `test_despertar_correccion`, `test_garmin_host`) | 863 | 359.09s | green |
+| 5/9 (holds `test_agente_leer_serie`, `test_despertar_real`) | 751 | 360.78s | green |
+| 6/9 (holds `test_mock_r2_hoy`, `test_horizonte`) | 902 | 397.80s | green |
+| 7/9 (holds `test_agente_registro`, `test_leer_noche`, `test_privacidad`) | 1021 | 416.17s | green |
+| 8/9 (holds `test_corregir_despertar`, `test_mudanza`, `test_mcp_http`) | 780 | 398.90s | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_leer_serie_minuto`) | 881 | 445.45s | green |
+
+Sum of the nine groups' `corridas`: 491+758+815+863+751+902+1021+780+881 = **7262**, reconciled
+exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
+group over the 600s foreground cap.
+
+**Customer bytes.** True -- the assistant's own `leer_serie` minute-window answer now carries
+`actualizacion` on a failed refresh and `dias_parciales` naming an incomplete day, so what Body says
+about a minute window changes the next time a window like 6 Dec's own touches a day that is not yet
+`db.intradia_almacenado`. No schema or migration change; no new route; no cross-repo contract or DTO
+change. This slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim) names exactly
+this build ("Makes a read tool refresh the same incomplete days its sibling already refreshes,
+through the existing refresh function and its existing 30-minute guard, and says so when the refresh
+fails; no schema, no route, no new network path; reversible.") and says "You may merge."
+
+**Open follow-ups.** None named by this slice.
+
+Merged `--no-ff` into `main` at `1419d2983ce99f18fe2606b55e62ed03e3253c68`; merge tree
+`5007b11552d2a6e0fbbacadf692eaa985c96ecd9` equals the branch's own tip tree, confirmed empty diff --
+the gate above, measured on that same tree, needed no re-run. Branch
+`feat/body-leer-serie-minuto-frescura-1` deleted.
