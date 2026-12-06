@@ -361,6 +361,15 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     calendar, capped at 60svh, and a chosen day's panel carries a "see on your figure ↓" link that scrolls to
     it. The month's own `‹`/`›` arrows are real 44x44 targets either side of the title, never a bare glyph.*
 
+39. **Tapping a muscle highlights it, and its pop-up opens with motion** (BODY-MUSCULO-ANIMACION-1, Carlos 5
+    Dec, relayed by the desk: "the muscle distinction is done, but there's no animation in it"). *A tap that
+    resolves to a muscle highlights that one region on the figure at once, with a short two-cycle pulse
+    (~900ms) that then holds steady for as long as the pop-up stays open, and clears the moment it closes --
+    reusing the training calendar's own highlight hook (rule 37 above), never a second one. The pop-up itself
+    opens with a brief fade/rise/scale (~200ms, ease-out) and its backdrop fades in with it; closing stays
+    immediate, so focus returns to the figure without delay. Reduced motion keeps the highlight but drops
+    both the pulse and the pop-up's own motion.*
+
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
 light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

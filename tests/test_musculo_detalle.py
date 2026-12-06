@@ -366,5 +366,71 @@ class GiroJsStaticTest(unittest.TestCase):
         self.assertIn("escena.focus()", self.js)
 
 
+# ---- BODY-MUSCULO-ANIMACION-1: the tap highlight and the pop-up's own motion ----------------------
+
+class MusculoAnimacionStaticTest(unittest.TestCase):
+    """Ruling 1/2/4: the tap highlight reuses the training calendar's own hook and pulse is gated
+    on reduced motion; ruling 3/4: the pop-up opens with a keyframe animation that reduced motion
+    turns off. The suite cannot run a browser, so these are static source checks."""
+
+    def setUp(self):
+        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
+
+    def test_abrir_detalle_highlights_before_the_fetch(self):
+        pos_resaltar = self.js.find("track.__giroResaltar([clave]);")
+        pos_fetch = self.js.find('fetch(url,')
+        self.assertNotEqual(pos_resaltar, -1, "abrirDetalle never calls the existing __giroResaltar hook")
+        self.assertNotEqual(pos_fetch, -1, "abrirDetalle no longer fetches the detail route")
+        self.assertLess(pos_resaltar, pos_fetch,
+                         "the highlight must be called before the fetch starts, not after")
+
+    def test_no_second_highlight_path_is_built(self):
+        # Ruling 1's own PREFLIGHT: reuse track.__giroResaltar/__giroLimpiar, never a new one.
+        self.assertEqual(self.js.count("function iniciarPulso"), 1)
+        self.assertNotIn("function resaltarMusculo", self.js)
+        self.assertNotIn("function limpiarMusculo", self.js)
+
+    def test_failed_fetch_clears_the_highlight(self):
+        self.assertIn("track.__giroLimpiar();", self.js)
+        # the success path's own null-fragment branch and the catch branch each clear it.
+        self.assertIn('if (html === null) { track.__giroLimpiar(); return; }', self.js)
+
+    def test_dialog_close_clears_the_highlight(self):
+        cierre = self.js.find('dialogo.addEventListener("close"')
+        self.assertNotEqual(cierre, -1)
+        tramo = self.js[cierre:cierre + 200]
+        self.assertIn("track.__giroLimpiar();", tramo,
+                       "the dialog's close listener must clear the figure's highlight")
+
+    def test_pulse_is_gated_on_reduced_motion(self):
+        self.assertIn("pulsoPendiente = !!(resaltadas && !(quieto && quieto.matches));", self.js,
+                       "the pulse must be skipped under prefers-reduced-motion (quieto.matches)")
+
+    def test_pulse_runs_two_cycles_about_900ms(self):
+        self.assertIn("PULSO_DURACION_MS = 900", self.js)
+        self.assertIn("PULSO_CICLOS = 2", self.js)
+
+    def test_dialog_open_keyframes_present(self):
+        self.assertIn("@keyframes musculo-dialog-abrir", self.css,
+                       "body.css is missing the pop-up's own entrance keyframes")
+        self.assertIn(".musculo-dialog[open]{animation:musculo-dialog-abrir", self.css,
+                       "the dialog itself must play the entrance keyframes on [open]")
+
+    def test_dialog_backdrop_keyframes_present(self):
+        self.assertIn("@keyframes musculo-dialog-fondo-abrir", self.css,
+                       "body.css is missing the backdrop's own fade-in keyframes")
+        self.assertIn(".musculo-dialog[open]::backdrop{animation:musculo-dialog-fondo-abrir", self.css,
+                       "the ::backdrop must play its own fade-in keyframes on [open]")
+
+    def test_reduced_motion_turns_off_both_animations(self):
+        m = re.search(r"@media \(prefers-reduced-motion:reduce\)\{[^}]*\.musculo-dialog\[open\][^{]*\{([^}]*)\}",
+                      self.css)
+        self.assertIsNotNone(m, "no reduced-motion rule found for .musculo-dialog[open]")
+        self.assertIn("animation:none", m.group(1))
+        self.assertIn(".musculo-dialog[open],.musculo-dialog[open]::backdrop", self.css,
+                       "the dialog AND its ::backdrop must both be named in the reduced-motion rule")
+
+
 if __name__ == "__main__":
     unittest.main()
