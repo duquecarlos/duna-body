@@ -14,6 +14,7 @@ import mimetypes
 import os
 import sys
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs, quote
 
@@ -165,6 +166,21 @@ def _dispositivo_sin_alcance(request: Request, exc: DispositivoSinAlcance) -> JS
     return JSONResponse({"error": "alcance"}, status_code=403)
 
 
+def _reloj_line() -> str:
+    """BODY-RELOJ-BOGOTA-2 ruling 6: the process's own detected clock, logged once at start-up so
+    a host misconfiguration (the wrong system timezone, or a clock not actually set to UTC) shows
+    in the journal -- no person data, no health data, just this process's own offset and zone
+    name. The one deliberate bare `datetime.now()` in this codebase: it reads the HOST's own
+    clock on purpose (`body/fechas.py`'s `hoy_local` is the one used for a PERSON's own date, and
+    stays untouched by this)."""
+    ahora = datetime.now().astimezone()
+    offset = ahora.utcoffset() or timedelta(0)
+    minutos_totales = int(offset.total_seconds() // 60)
+    signo = "+" if minutos_totales >= 0 else "-"
+    horas, minutos = divmod(abs(minutos_totales), 60)
+    return f"reloj: zona={ahora.tzname() or '?'} offset={signo}{horas:02d}:{minutos:02d}"
+
+
 def _ensure_streams() -> None:
     """pythonw has no console, so sys.stdout/sys.stderr are None -- give uvicorn's logging a stream to write to."""
     if sys.stdout is None:
@@ -187,6 +203,11 @@ def main() -> None:
     request_logger.setLevel(logging.INFO)
     request_logger.addHandler(handler)
     request_logger.propagate = False
+    reloj_logger = logging.getLogger("body.web")
+    reloj_logger.setLevel(logging.INFO)
+    reloj_logger.addHandler(handler)
+    reloj_logger.propagate = False
+    reloj_logger.info(_reloj_line())
 
     p = argparse.ArgumentParser(prog="python -m body.web")
     p.add_argument("--lan", action="store_true", help="listen on the home network (for the phone)")
