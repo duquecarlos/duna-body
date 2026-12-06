@@ -46755,8 +46755,11 @@ contract or DTO change; reversible. Not assessed for merge here: lane 2 never me
 slice stops BLOCKED before that question would even arise.
 
 **Open follow-ups:**
-- `tests/test_tendencias_arreglo.py`'s two assertions above need updating to `"30"` once the
-  ruling-3 mapping is confirmed, by a slice with that file in `touches`.
+- BODY-TENDENCIAS-ARREGLO-HISTORY-MAPPING-1: update `tests/test_tendencias_arreglo.py`'s two
+  assertions above (`PeriodoGiroDesdeRTest.test_all_and_month_map_to_90` line 261,
+  `PeriodoControlTest.test_trends_carries_the_figures_window_as_a_data_attribute` lines 242-244)
+  from `"90"` to `"30"`, once ruling 3's History mapping is confirmed, by a slice with that file
+  in `touches`. Not started here -- the file is outside this slice's own `touches`.
 - The orchestrator's own real-browser verification of the History-window change (opening /trends
   with no range picked and reading the figure's own caption/colour) still needs doing once this
   lands.
