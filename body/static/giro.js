@@ -44,6 +44,11 @@
   };
   var VISTA_LADO = { frente: 0, espalda: 8 };
   var RESALTE_BORDE = [34, 40, 52];
+  /* BODY-MUSCULO-ANIMACION-1 ruling 2: the tapped region's own short pulse -- 2 cycles over
+     ~900ms, read off the SAME RESALTE_BORDE colour and its own steady alpha (235, ruling 2's "no
+     new colour token" since the hook already has one), never a CSS animation (this hook draws to
+     a <canvas> raster, not a DOM/SVG layer a stylesheet could reach pixel by pixel). */
+  var PULSO_DURACION_MS = 900, PULSO_CICLOS = 2, PULSO_ALFA_MIN = 90, PULSO_ALFA_MAX = 235;
 
   function mod(a, n) { return ((a % n) + n) % n; }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
@@ -175,6 +180,7 @@
     var cargadas = {}, etiquetas = {};
     var pos = 0, animando = null;
     var resaltadas = null;  // null = no highlight active, else an array of region keys
+    var pulsoAnim = null, pulsoPendiente = false;  // BODY-MUSCULO-ANIMACION-1 ruling 2
 
     function listaDe(c) { return datos.rutasCapas[c] || []; }
 
@@ -463,6 +469,10 @@
            there). */
         var H = L.h, R = 4, j2;
         var r2;
+        /* BODY-MUSCULO-ANIMACION-1 ruling 2: every border pixel the resalte branch below actually
+           draws, by its own flat index -- so the pulse can mutate just THOSE alpha bytes and
+           re-blit, instead of re-running this whole W*H scan on every animation frame. */
+        var indicesResalte = [];
         for (y = R; y < H - R; y++) {
           for (x = R; x < W - R; x++) {
             j2 = y * W + x;
@@ -477,13 +487,39 @@
               dm[j2 * 4] = 34; dm[j2 * 4 + 1] = 40; dm[j2 * 4 + 2] = 52; dm[j2 * 4 + 3] = 235;
             } else if (resalte[r2]) {
               if (resalte[L.a[j2 - R]] && resalte[L.a[j2 + R]] && resalte[L.a[j2 - R * W]] && resalte[L.a[j2 + R * W]]) continue;
-              dm[j2 * 4] = RESALTE_BORDE[0]; dm[j2 * 4 + 1] = RESALTE_BORDE[1]; dm[j2 * 4 + 2] = RESALTE_BORDE[2]; dm[j2 * 4 + 3] = 235;
+              dm[j2 * 4] = RESALTE_BORDE[0]; dm[j2 * 4 + 1] = RESALTE_BORDE[1]; dm[j2 * 4 + 2] = RESALTE_BORDE[2]; dm[j2 * 4 + 3] = PULSO_ALFA_MAX;
+              indicesResalte.push(j2);
             }
           }
         }
         ctxT.putImageData(img, 0, 0);
         ctxM.putImageData(m, 0, 0);
+        if (hayResalte && indicesResalte.length) {
+          if (pulsoPendiente) { pulsoPendiente = false; iniciarPulso(indicesResalte, m, ctxM); }
+        } else if (pulsoAnim) {
+          cancelAnimationFrame(pulsoAnim);
+          pulsoAnim = null;
+        }
       });
+    }
+
+    /* BODY-MUSCULO-ANIMACION-1 ruling 2: 2 cycles over PULSO_DURACION_MS, starting and ending at
+       the border's own steady alpha (PULSO_ALFA_MAX) -- only the resalte pixels' own alpha byte is
+       mutated each frame, then re-blitted; the tint canvas and the rest of the meta canvas (an
+       objetivo ring, a lesion hatch) are never touched by this loop. `pulsoPendiente` (reduced
+       motion never sets it, ruling 4) is what makes this fire once per NEW highlight rather than
+       on every repaint a rotation or resize triggers while the same region stays highlighted. */
+    function iniciarPulso(indices, buffer, ctx) {
+      if (pulsoAnim) cancelAnimationFrame(pulsoAnim);
+      var t0 = performance.now(), d4 = buffer.data, i;
+      (function paso(t) {
+        var u = Math.min(1, (t - t0) / PULSO_DURACION_MS);
+        var onda = (1 + Math.cos(2 * Math.PI * PULSO_CICLOS * u)) / 2;
+        var alfa = u < 1 ? Math.round(PULSO_ALFA_MIN + (PULSO_ALFA_MAX - PULSO_ALFA_MIN) * onda) : PULSO_ALFA_MAX;
+        for (i = 0; i < indices.length; i++) d4[indices[i] * 4 + 3] = alfa;
+        ctx.putImageData(buffer, 0, 0);
+        pulsoAnim = u < 1 ? requestAnimationFrame(paso) : null;
+      })(t0);
     }
 
     /* BODY-GIRO-SISTEMAS-1 ruling 3/3b: a lit system's own mask, tinted by its own CSS colour
@@ -752,13 +788,18 @@
       if (pedidoDetalle && pedidoDetalle.abort) pedidoDetalle.abort();
       var controlador = window.AbortController ? new AbortController() : null;
       pedidoDetalle = controlador;
+      /* BODY-MUSCULO-ANIMACION-1 ruling 1: the figure answers the tap before the network -- the
+         SAME highlight hook the training calendar already uses (track.__giroResaltar/limpiar),
+         never a second path. A newer tap's own call here moves the highlight on its own, since
+         `resaltadas` always holds only the latest region. */
+      track.__giroResaltar([clave]);
       var url = "/cuerpo/musculo/" + encodeURIComponent(clave) + "?dias=" + encodeURIComponent(periodo);
       fetch(url, { credentials: "same-origin", signal: controlador ? controlador.signal : undefined })
         .then(function (r) { return r.ok ? r.text() : null; })
         .then(function (html) {
           if (pedidoDetalle !== controlador) return;
           pedidoDetalle = null;
-          if (html === null) return;
+          if (html === null) { track.__giroLimpiar(); return; }
           dialogoCuerpo.innerHTML = html;
           var chip = dialogoCuerpo.querySelector(".musculo-chip");
           var punto = chip ? chip.querySelector(".musculo-chip-dot") : null;
@@ -766,13 +807,19 @@
           if (punto && rgb) punto.style.background = "rgb(" + rgb + ")";
           if (typeof dialogo.showModal === "function") dialogo.showModal();
         })
-        .catch(function () { pedidoDetalle = null; });
+        .catch(function () {
+          var vigente = pedidoDetalle === controlador;
+          pedidoDetalle = null;
+          if (vigente) track.__giroLimpiar();
+        });
     }
     if (dialogoCerrar && dialogo) {
       dialogoCerrar.addEventListener("click", function () { dialogo.close(); });
     }
     if (dialogo) {
-      dialogo.addEventListener("close", function () { escena.focus(); });
+      /* Ruling 1: every way the dialog closes -- Escape, the close button -- fires this one
+         native `close` event, so clearing the highlight here covers all of them. */
+      dialogo.addEventListener("close", function () { track.__giroLimpiar(); escena.focus(); });
     }
 
     function tocar(cx, cy) {
@@ -828,6 +875,9 @@
        already close to that side; never rotates on limpiar. */
     track.__giroResaltar = function (regiones) {
       resaltadas = (regiones && regiones.length) ? regiones : null;
+      /* Ruling 4: prefers-reduced-motion never sets this, so the region still highlights at once,
+         full strength, with no pulse. */
+      pulsoPendiente = !!(resaltadas && !(quieto && quieto.matches));
       if (resaltadas && capa === CAPA_TINTADA) {
         var cuentaEspalda = 0;
         resaltadas.forEach(function (r) { if (LADO_MUSCULO[r] === "espalda") cuentaEspalda++; });
@@ -841,6 +891,8 @@
     };
     track.__giroLimpiar = function () {
       resaltadas = null;
+      pulsoPendiente = false;
+      if (pulsoAnim) { cancelAnimationFrame(pulsoAnim); pulsoAnim = null; }
       if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
     };
 
