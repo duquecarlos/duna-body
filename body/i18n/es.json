@@ -1144,6 +1144,7 @@
   "trends.mover.mejor": "{metric} es lo que más se movió en este período: mejor que tu habitual.",
   "trends.mover.peor": "{metric} es lo que más se movió en este período: peor que tu habitual.",
   "trends.grid.ver_completo": "Ver gráfico completo",
+  "trends.medidas_titulo": "Frente a tu propio rango",
   "trends.pulldown.titulo": "Qué más bajó tu preparación",
   "trends.pulldown.frase": "{part} fue el motivo principal en {n} de {total} días.",
   "trends.pulldown.turnos": "{n} de esos días llegaron justo después de un turno de noche o de tarde.",

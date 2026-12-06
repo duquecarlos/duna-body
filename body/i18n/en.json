@@ -1144,6 +1144,7 @@
   "trends.mover.mejor": "{metric} moved the most this period: better than usual.",
   "trends.mover.peor": "{metric} moved the most this period: worse than usual.",
   "trends.grid.ver_completo": "See full chart",
+  "trends.medidas_titulo": "Against your own range",
   "trends.pulldown.titulo": "What pulled your readiness down most",
   "trends.pulldown.frase": "{part} was the main reason on {n} of {total} days.",
   "trends.pulldown.turnos": "{n} of those days came right after a night shift or a late one.",

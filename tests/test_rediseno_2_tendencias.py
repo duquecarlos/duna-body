@@ -297,7 +297,12 @@ class PulldownTest(unittest.TestCase):
         page = self.client.get("/trends", params={"r": "7"}).text
         t = T("es")
         self.assertIn('id="pulldown"', page)
-        self.assertIn(t("part.resting_hr"), page)
+        # BODY-REDISENO-2-TENDENCIAS-M: both the bar label and the sentence upper-case only their
+        # own first character; the `part.*` key itself (read mid-sentence on Today) stays lowercase.
+        self.assertEqual(t("part.resting_hr"), "pulso en reposo")
+        block = page[page.index('id="pulldown"'):page.index('id="pulldown"') + 2000]
+        self.assertIn("Pulso en reposo", block)
+        self.assertNotIn("pulso en reposo", block)
         self.assertIn("en 7 de 7 días", page)
 
     def test_turnos_sub_sentence_counts_only_night_and_afternoon_the_day_before(self):
@@ -393,6 +398,94 @@ class RachaChartFigureTest(unittest.TestCase):
         racha = page[page.index('id="racha"'):page.index('id="racha"') + 4000]
         self.assertIn('class="chart"', racha)
         self.assertIn("data-points=", racha)
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-M:
+# sentence-case the readiness sentence and its bar labels; the measures grid gets a heading.
+
+
+class PulldownSentenceCaseTest(unittest.TestCase):
+    """Only the first character is upper-cased -- the `part.*` keys themselves (read mid-sentence
+    on Today) stay lowercase; the fix lives in one small helper, never a second copy of them."""
+
+    DESDE_HISTORIA = HOY - timedelta(8 + 35)
+    DESDE_RANGO = HOY - timedelta(6)
+
+    def _seed(self, conn):
+        d = self.DESDE_HISTORIA
+        fin = self.DESDE_RANGO - timedelta(1)
+        i = 0
+        while d <= fin:
+            db.set_metric(conn, d.isoformat(), "hrv_last_night", 49.0 if i % 2 else 51.0, "garmin", PERSON_A)
+            db.set_metric(conn, d.isoformat(), "resting_hr", 54.0 if i % 2 else 56.0, "garmin", PERSON_A)
+            d += timedelta(1)
+            i += 1
+        d = self.DESDE_RANGO
+        for _ in range(7):
+            db.set_metric(conn, d.isoformat(), "hrv_last_night", 50.0, "garmin", PERSON_A)
+            db.set_metric(conn, d.isoformat(), "resting_hr", 75.0, "garmin", PERSON_A)  # the spike
+            d += timedelta(1)
+
+    def setUp(self):
+        self.conn = _conn(self)
+        _as(PERSON_A)
+        self._seed(self.conn)
+        db.set_trabaja_turnos(self.conn, False, PERSON_A)
+        self.conn.commit()
+        patcher = mock.patch.object(comun, "_today_local", return_value=HOY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = TestClient(web.app, follow_redirects=False)
+
+    @staticmethod
+    def _pulldown_block(page: str) -> str:
+        return page[page.index('id="pulldown"'):page.index('id="pulldown"') + 2000]
+
+    def test_es_sentence_and_bar_label_start_upper_case(self):
+        page = self.client.get("/trends", params={"r": "7"}).text
+        t = T("es")
+        self.assertEqual(t("part.resting_hr"), "pulso en reposo")  # the key itself stays lowercase
+        block = self._pulldown_block(page)
+        self.assertIn("Pulso en reposo fue el motivo principal en 7 de 7 días.", block)
+        self.assertNotIn("pulso en reposo", block)
+
+    def test_en_sentence_and_bar_label_start_upper_case(self):
+        db.set_language(self.conn, "en", PERSON_A)
+        self.conn.commit()
+        page = self.client.get("/trends", params={"r": "7"}).text
+        t = T("en")
+        self.assertEqual(t("part.resting_hr"), "resting heart rate")
+        block = self._pulldown_block(page)
+        self.assertIn("Resting heart rate was the main reason on 7 of 7 days.", block)
+        self.assertNotIn("resting heart rate", block)
+
+
+class MedidasTituloTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = _conn(self)
+        _as(PERSON_A)
+        _fill(self.conn, "resting_hr", HOY - timedelta(29), 30, 55)
+        self.conn.commit()
+        patcher = mock.patch.object(comun, "_today_local", return_value=HOY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = TestClient(web.app, follow_redirects=False)
+
+    def test_heading_present_before_the_grid_in_spanish(self):
+        page = self.client.get("/trends").text
+        self.assertIn("Frente a tu propio rango", page)
+        self.assertLess(page.index("Frente a tu propio rango"), page.index('class="grid2 medidas-grid'))
+
+    def test_heading_present_before_the_grid_in_english(self):
+        db.set_language(self.conn, "en", PERSON_A)
+        self.conn.commit()
+        page = self.client.get("/trends").text
+        self.assertIn("Against your own range", page)
+        self.assertLess(page.index("Against your own range"), page.index('class="grid2 medidas-grid'))
+
+    def test_key_exists_in_both_languages(self):
+        self.assertEqual(T("es")("trends.medidas_titulo"), "Frente a tu propio rango")
+        self.assertEqual(T("en")("trends.medidas_titulo"), "Against your own range")
 
 
 if __name__ == "__main__":

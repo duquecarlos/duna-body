@@ -633,6 +633,13 @@ def _grid_card(t: T, k: str, card: dict, p: "profile.MetricProfile", w: "profile
 _PULLDOWN_TURNOS_KINDS = ("night", "afternoon")
 
 
+# BODY-REDISENO-2-TENDENCIAS-M: the `part.*` keys stay lowercase (Hoy uses them mid-sentence), so
+# this block upper-cases only the one rendered character, on its own output, never a second copy
+# of those strings.
+def _frase_mayus(texto: str) -> str:
+    return texto[:1].upper() + texto[1:]
+
+
 def _pulldown_ctx(t: T, conn, person_id: int, start: date | None, end: date | None,
                   all_days: list[str], turnos_on: bool) -> dict | None:
     if start and end:
@@ -655,7 +662,8 @@ def _pulldown_ctx(t: T, conn, person_id: int, start: date | None, end: date | No
         return None
     conteo = Counter(k for _, k in dias_con_parte)
     total = len(dias_con_parte)
-    barras = [{"key": k, "label": t("part." + k), "n": t.num(n), "pct": round(n / total * 100 / 5) * 5}
+    barras = [{"key": k, "label": _frase_mayus(t("part." + k)), "n": t.num(n),
+              "pct": round(n / total * 100 / 5) * 5}
              for k, n in conteo.most_common(5)]
     top_key = conteo.most_common(1)[0][0]
     frase = t("trends.pulldown.frase", part=t("part." + top_key), n=t.num(conteo[top_key]), total=t.num(total))
@@ -667,7 +675,7 @@ def _pulldown_ctx(t: T, conn, person_id: int, start: date | None, end: date | No
         turnos_n = sum(1 for d, k in dias_con_parte
                       if k == top_key and kind_por_dia.get((d - timedelta(1)).isoformat()) in _PULLDOWN_TURNOS_KINDS)
         frase += " " + t("trends.pulldown.turnos", n=t.num(turnos_n))
-    return {"titulo": t("trends.pulldown.titulo"), "frase": frase, "barras": barras}
+    return {"titulo": t("trends.pulldown.titulo"), "frase": _frase_mayus(frase), "barras": barras}
 
 
 # BODY-AYUNO-ENTRENO-1 ruling 3: the aggregate card, "Your fasted sessions vs. fed" -- ayuno_
