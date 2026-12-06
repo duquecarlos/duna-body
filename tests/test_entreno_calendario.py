@@ -366,13 +366,17 @@ class BloqueSemanasPresetTest(unittest.TestCase):
 
 class GiroHighlightStaticTest(unittest.TestCase):
     """Ruling 3's hook, pinned as giro.js source text -- the same static-check convention
-    tests/test_giro.py already uses for this exact file."""
+    tests/test_giro.py already uses for this exact file. BODY-GIRO-FLUIDO-1 ruling 2 moved the
+    highlight's own quiet-grey/border PAINTING (the per-pixel loop) into
+    body/static/giro_pintor.js, rule for rule -- the hook itself (track.__giroResaltar/limpiar,
+    rotation, exports) stays in giro.js, unaffected."""
 
     @classmethod
     def setUpClass(cls):
         import pathlib
-        cls.js = (pathlib.Path(__file__).resolve().parent.parent / "body" / "static" / "giro.js").read_text(
-            encoding="utf-8")
+        root = pathlib.Path(__file__).resolve().parent.parent
+        cls.js = (root / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        cls.pintor = (root / "body" / "static" / "giro_pintor.js").read_text(encoding="utf-8")
 
     def test_window_giro_exports_resaltar_and_limpiar(self):
         self.assertIn("window.Giro = { iniciar: iniciar, resaltar: resaltar, limpiar: limpiar };", self.js)
@@ -381,18 +385,18 @@ class GiroHighlightStaticTest(unittest.TestCase):
         """BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 ruling 5: a non-chosen region reads the SAME
         quiet-grey formula a no-reading region already uses -- never its own state colour
         darkened (the old RESALTE_DIM factor is gone)."""
-        self.assertNotIn("RESALTE_DIM", self.js)
-        self.assertIn("resalteSet[REGION[r]]", self.js)
-        inicio = self.js.index("} else if (oculto) {")
-        fin = self.js.index("} else {", inicio)
-        bloque = self.js[inicio:fin]
+        self.assertNotIn("RESALTE_DIM", self.pintor)
+        self.assertIn("resalteSet[REGION[r]]", self.pintor)
+        inicio = self.pintor.index("} else if (oculto) {")
+        fin = self.pintor.index("} else {", inicio)
+        bloque = self.pintor[inicio:fin]
         self.assertIn("g = 0.3 + 0.7 * lum;", bloque)
         self.assertIn("d[p * 4] = Math.min(255, Math.round(232 * g));", bloque)
         self.assertIn("d[p * 4 + 1] = Math.min(255, Math.round(226 * g));", bloque)
         self.assertIn("d[p * 4 + 2] = Math.min(255, Math.round(218 * g));", bloque)
 
     def test_resaltar_outlines_with_the_existing_objetivo_navy_never_a_new_colour(self):
-        self.assertIn("RESALTE_BORDE = [34, 40, 52]", self.js)
+        self.assertIn("RESALTE_BORDE = [34, 40, 52]", self.pintor)
 
     def test_resaltar_rotates_toward_the_majority_side(self):
         self.assertIn("LADO_MUSCULO", self.js)

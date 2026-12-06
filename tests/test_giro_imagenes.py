@@ -19,7 +19,7 @@ from body import config, db, giro, identity, web
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GIRO_DIR = ROOT / "body" / "static" / "giro"
 ESTADO_DIR = GIRO_DIR / "estado"
-DIGEST_APROBADO = "8a166d5356998cb27c26bb4762a3f4a8d9cea8bd65384e606f96eac16cb0ba92"
+DIGEST_APROBADO = "ade0fca9aa6f2154e494066422e1fa547f1f2575e1c54ef11c5fd01a39936a96"
 
 client = TestClient(web.app, follow_redirects=False)
 
@@ -121,10 +121,11 @@ class WebpHeaderTest(unittest.TestCase):
 
 
 class ChecksumTest(unittest.TestCase):
-    """Precondition 3 / ruling 1/5: estado/SHA256SUMS is the same 144-line manifest the orchestrator
-    measured against design/giro-arte, carried forward byte for byte -- its own sha256 is the
-    approved digest, and it re-hashes clean against the files as they now sit split across
-    estado/ (the 128 webp) and body/static/giro/ (the 16 v4 masks)."""
+    """Precondition 3 / ruling 1/5: estado/SHA256SUMS is a 144-line manifest, its own sha256 the
+    approved digest, re-hashing clean against the files as they sit split across estado/ (the 128
+    webp) and body/static/giro/ (the 16 v4 masks). BODY-GIRO-FLUIDO-1 rulings 8/9 rewrote this
+    file byte for byte (01/15 swapped in every family it names, 06/10 replaced by the escala fix)
+    -- same 144-line shape, new approved digest, carried forward from here."""
 
     def setUp(self):
         self.ruta = ESTADO_DIR / "SHA256SUMS"
@@ -229,38 +230,40 @@ class ManifestEmptiedFallbackTest(unittest.TestCase):
 class GiroJsAzulConstantsTest(unittest.TestCase):
     """Ruling 0: the system blend's "stay blue" weight lives in one named object, with a comment
     naming the measurement it came from (dev-protocol research/avatar-giro/banana/
-    corazon-venas-azules.jpg) -- checked statically, the way test_giro.py's own JS tests are."""
+    corazon-venas-azules.jpg) -- checked statically, the way test_giro.py's own JS tests are.
+    BODY-GIRO-FLUIDO-1 ruling 2 moved AZUL/azul() and every painter function into
+    body/static/giro_pintor.js, rule for rule."""
 
     def setUp(self):
-        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.pintor = (ROOT / "body" / "static" / "giro_pintor.js").read_text(encoding="utf-8")
 
     def test_source_comment_names_the_measurement(self):
-        self.assertIn("research/avatar-giro/banana/corazon-venas-azules.jpg", self.js)
+        self.assertIn("research/avatar-giro/banana/corazon-venas-azules.jpg", self.pintor)
 
     def test_constants_live_in_one_object(self):
-        self.assertIn("var AZUL = {", self.js)
+        self.assertIn("var AZUL = {", self.pintor)
 
     def test_azul_function_reads_todays_frame_not_the_painting(self):
-        inicio = self.js.index("function azul(r, g, b)")
-        fin = self.js.index("}", self.js.index("}", inicio) + 1)
-        cuerpo = self.js[inicio:fin]
+        inicio = self.pintor.index("function azul(r, g, b)")
+        fin = self.pintor.index("}", self.pintor.index("}", inicio) + 1)
+        cuerpo = self.pintor[inicio:fin]
         self.assertIn("clamp01", cuerpo)
         self.assertIn("AZUL.margenAlto", cuerpo)
         self.assertIn("AZUL.techoVerde", cuerpo)
 
     def test_blend_weight_is_nivel_times_one_minus_azul(self):
-        self.assertIn("peso = nivel * (1 - azul(r, g, b));", self.js)
+        self.assertIn("peso = nivel * (1 - azul(r, g, b));", self.pintor)
 
     def test_vivid_blend_is_never_clipped_to_the_organ_mask(self):
-        inicio = self.js.index("function pintarVivido")
-        fin = self.js.index("function pintarSistema")
-        cuerpo = self.js[inicio:fin]
+        inicio = self.pintor.index("function pintarVivido")
+        fin = self.pintor.index("function pintarSistema")
+        cuerpo = self.pintor[inicio:fin]
         self.assertNotIn("cargarMascaraSistema", cuerpo)
 
     def test_vivid_blend_drops_the_code_tint_and_the_halo(self):
-        inicio = self.js.index("function pintarVivido")
-        fin = self.js.index("function pintarSistema")
-        cuerpo = self.js[inicio:fin]
+        inicio = self.pintor.index("function pintarVivido")
+        fin = self.pintor.index("function pintarSistema")
+        cuerpo = self.pintor[inicio:fin]
         self.assertNotIn("dibujarResplandor", cuerpo)
         self.assertNotIn("leerColorSistema", cuerpo)
 
@@ -268,24 +271,27 @@ class GiroJsAzulConstantsTest(unittest.TestCase):
 class AlphaFromFrameTest(unittest.TestCase):
     """BODY-GIRO-IMAGENES-1 ruling 0b: every painter reads its alpha from the layer frame's own
     alpha channel -- no painter hard-codes 255 for the base fill any more (the hatch overlay
-    still does, on purpose: it is meant to be fully opaque wherever it draws)."""
+    still does, on purpose: it is meant to be fully opaque wherever it draws). BODY-GIRO-FLUIDO-1
+    ruling 2: the painters themselves now live in body/static/giro_pintor.js; `cargarSombraCapa`
+    (the decode that carries the raw pixel buffer alongside the luminance) stays in giro.js."""
 
     def setUp(self):
         self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.pintor = (ROOT / "body" / "static" / "giro_pintor.js").read_text(encoding="utf-8")
 
     def test_muscle_base_fill_alpha_comes_from_the_frame(self):
-        self.assertIn("d[p * 4 + 3] = S.d[p * 4 + 3];", self.js)
+        self.assertIn("d[p * 4 + 3] = S.d[p * 4 + 3];", self.pintor)
 
     def test_system_fallback_alpha_comes_from_the_frame(self):
-        self.assertIn("d[p * 4 + 3] = sd[p * 4 + 3];", self.js)
+        self.assertIn("d[p * 4 + 3] = sd[p * 4 + 3];", self.pintor)
 
     def test_vivid_blend_alpha_comes_from_the_frame(self):
-        self.assertIn("d[p + 3] = sd[p + 3];", self.js)
+        self.assertIn("d[p + 3] = sd[p + 3];", self.pintor)
 
     def test_system_fallback_unlit_pixels_read_the_frames_own_colours(self):
-        inicio = self.js.index("function pintarSistema")
-        fin = self.js.index("function mostrar")
-        cuerpo = self.js[inicio:fin]
+        inicio = self.pintor.index("function pintarSistema")
+        fin = self.pintor.index("var GiroPintor = {")
+        cuerpo = self.pintor[inicio:fin]
         self.assertIn(
             "d[p * 4] = sd[p * 4]; d[p * 4 + 1] = sd[p * 4 + 1]; d[p * 4 + 2] = sd[p * 4 + 2]; "
             "d[p * 4 + 3] = sd[p * 4 + 3];", cuerpo)
@@ -296,18 +302,21 @@ class AlphaFromFrameTest(unittest.TestCase):
 
 class MuscleImageCompositingTest(unittest.TestCase):
     """Ruling 0: a region showing a painted state draws that state's own pixels, clipped to its
-    mask value; the code tint is the fallback for every other region -- checked statically."""
+    mask value; the code tint is the fallback for every other region -- checked statically.
+    BODY-GIRO-FLUIDO-1 ruling 2: the compositing loop itself moved into body/static/giro_pintor.js;
+    the request-building/decode-cache code around it (unaffected) stays in giro.js."""
 
     def setUp(self):
         self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.pintor = (ROOT / "body" / "static" / "giro_pintor.js").read_text(encoding="utf-8")
 
     def test_only_states_some_region_shows_and_this_view_has_art_for_are_requested(self):
         self.assertIn("if (e && datos.rutasImagenesEstado[CAPA_TINTADA", self.js)
 
     def test_painted_pixel_wins_over_the_code_tint(self):
-        inicio = self.js.index("e = r ? estadosPorRegion[r] : null;")
-        fin = self.js.index("ruling 0b fix 1", inicio)
-        cuerpo = self.js[inicio:fin]
+        inicio = self.pintor.index("e = r ? estadosPorRegion[r] : null;")
+        fin = self.pintor.index("ruling 0b fix 1", inicio)
+        cuerpo = self.pintor[inicio:fin]
         self.assertIn("if (IM) {", cuerpo)
         self.assertIn("d[p * 4] = IM[p * 4];", cuerpo)
         self.assertIn("c = colores[r];", cuerpo)

@@ -856,13 +856,16 @@ class LesionTextosTest(unittest.TestCase):
 
 
 class LesionHatchStaticTest(unittest.TestCase):
-    """Ruling 2/3/5: giro.js draws the hatch for `lesion` regions only, inside the same gate the
-    tint is already drawn under (never on a non-muscle layer), the legend gains a hatched entry,
-    and the tap card adds a second line -- checked statically, the way this file already checks
-    the objetivo outline's own markers."""
+    """Ruling 2/3/5: the hatch for `lesion` regions only, inside the same gate the tint is already
+    drawn under (never on a non-muscle layer), the legend gains a hatched entry, and the tap card
+    adds a second line -- checked statically, the way this file already checks the objetivo
+    outline's own markers. BODY-GIRO-FLUIDO-1 ruling 2 moved the per-pixel tint/hatch loop itself
+    into body/static/giro_pintor.js (`pintarMusculo`, rule for rule) -- the two tests that pin its
+    own source text now read that file instead."""
 
     def setUp(self):
         self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.pintor = (ROOT / "body" / "static" / "giro_pintor.js").read_text(encoding="utf-8")
         self.html = (ROOT / "body" / "templates" / "_cuerpo_vista.html").read_text(encoding="utf-8")
 
     def test_lesion_blob_is_read_and_a_set_built_from_it(self):
@@ -873,14 +876,15 @@ class LesionHatchStaticTest(unittest.TestCase):
     def test_hatch_pixels_use_the_pinned_muted_light_value(self):
         # BODY-PALETA-RESTOS-1: read the stage's own --muted override from body.css's
         # `.giro-escena{...}` block rather than a second hard-coded literal here, so the test and
-        # giro.js's literal (a canvas pixel can't read a CSS variable) cannot drift apart again.
+        # giro_pintor.js's literal (a canvas pixel can't read a CSS variable) cannot drift apart
+        # again.
         r, g, b = _giro_escena_muted_rgb()
-        self.assertIn(f"d[p * 4] = {r}; d[p * 4 + 1] = {g}; d[p * 4 + 2] = {b};", self.js)
+        self.assertIn(f"d[p * 4] = {r}; d[p * 4 + 1] = {g}; d[p * 4 + 2] = {b};", self.pintor)
 
     def test_hatch_check_is_inside_the_tint_fill_loop_not_the_objetivo_outline_loop(self):
-        inicio = self.js.index("var colores = REGION.map")
-        fin = self.js.index("var H = L.h, R = 4, j2;")
-        self.assertIn("lesion[r]", self.js[inicio:fin])
+        inicio = self.pintor.index("var colores = REGION.map")
+        fin = self.pintor.index("var H = h, R = 4, j2;")
+        self.assertIn("lesion[r]", self.pintor[inicio:fin])
 
     def test_legend_gains_a_hatched_entry_using_the_lesion_css_class(self):
         self.assertIn('iL.className = "lesion"', self.js)
@@ -946,15 +950,16 @@ class LesionEscalaDinamicaTest(unittest.TestCase):
 
 class LesionHatchFullAlphaTest(unittest.TestCase):
     """Ruling 2: the stripe pixels draw fully opaque now (alpha 255), not the old 140 that read as
-    a faint darkening once multiplied through the tint canvas's own 0.72 opacity."""
+    a faint darkening once multiplied through the tint canvas's own 0.72 opacity. BODY-GIRO-
+    FLUIDO-1 ruling 2: the loop this pins moved into body/static/giro_pintor.js."""
 
     def setUp(self):
-        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.pintor = (ROOT / "body" / "static" / "giro_pintor.js").read_text(encoding="utf-8")
 
     def test_stripe_alpha_is_255_not_140(self):
-        inicio = self.js.index("var colores = REGION.map")
-        fin = self.js.index("var H = L.h, R = 4, j2")
-        bloque = self.js[inicio:fin]
+        inicio = self.pintor.index("var colores = REGION.map")
+        fin = self.pintor.index("var H = h, R = 4, j2")
+        bloque = self.pintor[inicio:fin]
         r, g, b = _giro_escena_muted_rgb()
         self.assertIn(f"d[p * 4] = {r}; d[p * 4 + 1] = {g}; d[p * 4 + 2] = {b}; d[p * 4 + 3] = 255;", bloque)
         self.assertNotIn("140", bloque)
@@ -964,15 +969,18 @@ class LesionOutlineTest(unittest.TestCase):
     """Ruling 3: the injured region's edge is also traced on the outline canvas (.giro-meta),
     dashed, in the same stage --muted value as the hatch -- and that canvas is shown whenever
     either the plan's objetivo or an injury has pixels, not only on an objetivo. Where a region is
-    both, the injury outline wins (checked first, so the objetivo branch never draws there)."""
+    both, the injury outline wins (checked first, so the objetivo branch never draws there).
+    BODY-GIRO-FLUIDO-1 ruling 2: the border loop this pins moved into body/static/giro_pintor.js;
+    the scale/toggle checks below stay in giro.js (a DOM read and a DOM class toggle)."""
 
     def setUp(self):
         self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.pintor = (ROOT / "body" / "static" / "giro_pintor.js").read_text(encoding="utf-8")
 
     def _bloque_borde(self):
-        inicio = self.js.index("var H = L.h, R = 4, j2")
-        fin = self.js.index("ctxT.putImageData")
-        return self.js[inicio:fin]
+        inicio = self.pintor.index("var H = h, R = 4, j2")
+        fin = self.pintor.index("return { tinte: d, meta: dm, indicesResalte: indicesResalte };")
+        return self.pintor[inicio:fin]
 
     def test_outline_loop_also_tests_lesion(self):
         bloque = self._bloque_borde()
@@ -1003,15 +1011,23 @@ class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
     muscles «still don't look like fully well ... right now it looks a bit weird». The measured
     cause was the muscle frame's own sage-green paint read through `mix-blend-mode:multiply` at
     0.72 opacity (red -> brown, yellow -> olive, untracked muscles stayed plain green). Ruling 1/2/3
-    replace that dye with a per-pixel colour giro.js computes itself from the frame's own shading,
-    painted at full opacity with no blend -- checked statically here, the way this file already
-    checks the lesion hatch and the objetivo outline."""
+    replace that dye with a per-pixel colour computed from the frame's own shading, painted at
+    full opacity with no blend -- checked statically here, the way this file already checks the
+    lesion hatch and the objetivo outline. BODY-GIRO-FLUIDO-1 ruling 2 moved the colour loop and
+    the luminance formula into body/static/giro_pintor.js, rule for rule -- the tests that pin
+    their own source text now read that file; the decode/cache plumbing around them (unaffected)
+    still reads giro.js."""
 
     def setUp(self):
         self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+        self.pintor = (ROOT / "body" / "static" / "giro_pintor.js").read_text(encoding="utf-8")
 
     def test_full_opacity_when_tinting_zero_otherwise(self):
-        self.assertIn('tinte.style.opacity = tintar ? "1" : "0";', self.js)
+        # BODY-GIRO-FLUIDO-1 ruling 3: a second tint/outline pair now exists (the crossfading "b"
+        # frame) -- both carry the SAME opacity value their own frame does, through one shared
+        # `pintarEn(slot, k, opacidadObjetivo, estado)`, never a single hard-coded "1"/"0" pair.
+        self.assertIn('v.tinte.style.opacity = estado.tintar ? String(opacidadObjetivo) : "0";', self.js)
+        self.assertIn('v.meta.style.opacity = estado.tintar ? String(opacidadObjetivo) : "0";', self.js)
         self.assertNotIn('"0.72"', self.js)
 
     def test_frame_shading_is_read_and_cached_per_frame_index(self):
@@ -1023,8 +1039,12 @@ class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
         self.assertIn("function cargarSombra(k) { return cargarSombraCapa(CAPA_TINTADA, k); }", self.js)
 
     def test_luminance_formula_matches_the_measured_mock(self):
+        # BODY-GIRO-FLUIDO-1 ruling 2: one copy of the formula, `GiroPintor.luminancia`, called
+        # from giro.js's own decode (test above) and from the Worker's own decode alike.
+        self.assertIn("function luminancia(rgba) {", self.pintor)
         self.assertIn(
-            "a[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;", self.js)
+            "a[i] = (0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2]) / 255;",
+            self.pintor)
 
     def test_painting_waits_on_both_mask_and_shading(self):
         # BODY-GIRO-IMAGENES-1 ruling 0: the Promise.all now also concats any painted state
@@ -1032,14 +1052,14 @@ class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
         # entries, read as L/S the same way, guarded the same way.
         self.assertIn("Promise.all([cargarMascara(k), cargarSombra(k)].concat(", self.js)
         inicio = self.js.index("Promise.all([cargarMascara(k), cargarSombra(k)].concat(")
-        fin = self.js.index("tinte.width = meta.width", inicio)
+        fin = self.js.index("var imagenes = {};", inicio)
         bloque = self.js[inicio:fin]
         self.assertIn("if (!L || !S || pedidoPintura !== k) return;", bloque)
 
     def test_tracked_colour_is_scaled_by_the_pixels_own_shading(self):
-        inicio = self.js.index("var colores = REGION.map")
-        fin = self.js.index("var H = L.h, R = 4, j2;")
-        bloque = self.js[inicio:fin]
+        inicio = self.pintor.index("var colores = REGION.map")
+        fin = self.pintor.index("var H = h, R = 4, j2;")
+        bloque = self.pintor[inicio:fin]
         self.assertIn("s = Math.min(1.1, 0.32 + 0.86 * lum);", bloque)
         self.assertIn("d[p * 4] = Math.min(255, Math.round(c[0] * s));", bloque)
         self.assertIn("d[p * 4 + 1] = Math.min(255, Math.round(c[1] * s));", bloque)
@@ -1049,17 +1069,17 @@ class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
         self.assertIn("d[p * 4 + 3] = S.d[p * 4 + 3];", bloque)
 
     def test_no_reading_reads_as_the_quiet_grey_not_the_green_artwork(self):
-        inicio = self.js.index("var colores = REGION.map")
-        fin = self.js.index("var H = L.h, R = 4, j2;")
-        bloque = self.js[inicio:fin]
+        inicio = self.pintor.index("var colores = REGION.map")
+        fin = self.pintor.index("var H = h, R = 4, j2;")
+        bloque = self.pintor[inicio:fin]
         self.assertIn("g = 0.3 + 0.7 * lum;", bloque)
         self.assertIn("d[p * 4] = Math.min(255, Math.round(232 * g));", bloque)
         self.assertIn("d[p * 4 + 1] = Math.min(255, Math.round(226 * g));", bloque)
         self.assertIn("d[p * 4 + 2] = Math.min(255, Math.round(218 * g));", bloque)
 
     def test_hatch_is_still_drawn_after_the_colour_same_precedence(self):
-        pos_color = self.js.index("s = Math.min(1.1, 0.32 + 0.86 * lum);")
-        pos_hatch = self.js.index("if (lesion[r]) {")
+        pos_color = self.pintor.index("s = Math.min(1.1, 0.32 + 0.86 * lum);")
+        pos_hatch = self.pintor.index("if (lesion[r]) {")
         self.assertLess(pos_color, pos_hatch, "the hatch must still overwrite the colour, not the other way round")
 
 

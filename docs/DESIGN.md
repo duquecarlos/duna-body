@@ -327,7 +327,12 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     for any state this manifest has no frame for. A system layer blends one vivid painting per view over its own
     frame, weighted by its nivel and held back from any pixel already blue in that frame (the heart's own veins),
     dropping rule 33's code tint and halo wherever a painting exists. Loaded lazily, one view and state at a time,
-    the same way every layer's own frames already are.*
+    the same way every layer's own frames already are. BODY-GIRO-FLUIDO-1 (Carlos 6 Dec, relayed by the desk: lag
+    on every turn, colours drifting between views): each view is painted once, keyed by layer, view, period,
+    highlight and hatch scale, and shown again from that key rather than repainted, off the page's own main
+    thread whenever the browser offers a Worker. Its colours always travel with its own picture -- a second tint
+    and outline pair, one per crossfading frame, so a blend of two views never shows one view's colours lying
+    over another's.*
 35. **A strength session compares by body zone, never by sport type** (BODY-FUERZA-DESCANSOS-1, the desk 2 Dec,
     relaying Carlos: "he asked for the rest intervals and a comparison with his other leg days"). *Its rest
     block (median rest, work:rest, recovery drop, volume) is judged against the person's own earlier strength

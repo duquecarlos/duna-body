@@ -154,7 +154,14 @@ def giro_ctx_base(t: T, capas_ids: list[str], *, periodo_control: bool = True,
 
     BODY-GIRO-IMAGENES-1 ruling 0/2: `rutas_imagenes_estado` is the render seam's own manifest
     (giro.IMAGENES_ESTADO), restricted to `capas_ids` the same way `rutas_mascaras_sistema` is --
-    one more flat blob, keyed "capa|estado|NN" (a tuple cannot be a JSON object key)."""
+    one more flat blob, keyed "capa|estado|NN" (a tuple cannot be a JSON object key).
+
+    BODY-GIRO-FLUIDO-1 ruling 2: `ruta_pintor` is `body/static/giro_pintor.js`'s own static_url --
+    the ONE place that builds this URL, so it carries STATIC_HASH's `?v=` like every other script.
+    _cuerpo_vista.html loads that same file twice: once as a plain `<script>` (its own window.
+    GiroPintor export, the main-thread fallback giro.js calls directly) and once passed down here
+    as data, for giro.js to build that same file's own Worker from -- never a URL giro.js builds
+    by hand."""
     rutas_capas = {c: [static_url(f"giro/{giro.nombre_cuadro(c, i)}") for i in range(giro.N_VISTAS)]
                    for c in capas_ids}
     rutas_mascaras = [static_url(f"giro/{giro.nombre_mascara(i)}") for i in range(giro.N_VISTAS)]
@@ -190,7 +197,8 @@ def giro_ctx_base(t: T, capas_ids: list[str], *, periodo_control: bool = True,
             "sistemas_lectura_90": sistemas_texto["lectura"]["90"],
             "sistemas_fuente": sistemas_texto["fuente"],
             "sistemas_sin_datos_texto": giro.sin_datos_texto(t) if any(c in giro.CAPAS_SISTEMA for c in capas_ids) else None,
-            "piel_linea": giro.linea_piel(t) if "piel" in capas_ids else None}
+            "piel_linea": giro.linea_piel(t) if "piel" in capas_ids else None,
+            "ruta_pintor": static_url("giro_pintor.js")}
 
 
 def es_demo() -> bool:

@@ -4,11 +4,29 @@
    BODY-GIRO-SOLO-3D-2: the switch is gone, so this script loads straight off the page (its own
    bottom self-init below wires every `.cuerpo-card` it finds, never a click). REGION mirrors
    body/giro.py's own GIRO_REGIONES byte for byte -- the mask's own grey value, divided by 10, is
-   the index into it (research/avatar-giro/regiones_render.py). */
+   the index into it (research/avatar-giro/regiones_render.py).
+
+   BODY-GIRO-FLUIDO-1: Carlos, 6 Dec, relayed by the desk -- the spin lagged on every turn and the
+   two frames' own colours bled into each other mid-crossfade. Ruling 1: `mostrar()` now asks for
+   a KEY (layer, view, period, highlight, hatch scale) and only ever recomputes a key it has not
+   painted before -- a key already painted is shown from `cachePintura`, never recomputed; a
+   pointer drag is coalesced to at most one `mostrar` per animation frame. Ruling 2: the expensive
+   per-pixel math moved to body/static/giro_pintor.js as pure functions (`GiroPintor`), called
+   directly here on a browser with no Worker/OffscreenCanvas, or offloaded to a Worker built from
+   that same file otherwise -- one copy of the rules, never two. Ruling 3: TWO tint/outline canvas
+   pairs now exist, one per crossfading frame (`.a`/`.b`), each carrying its OWN view's colours at
+   its OWN frame's opacity, so a blend of two views never shows one view's colours over another's
+   picture. Ruling 4: a frame whose colours are not ready yet shows in greyscale
+   (`giro-sin-color`) rather than the raw green art. Ruling 5: at rest, only the view on screen
+   and its two neighbours each side are fetched/decoded; the rest loads lazily, the first time the
+   person's own turn reaches it. Ruling 6: once a view's tint is painted, its raw decode (shading,
+   raw RGBA, the painted state images) is released -- only the finished picture (cached by key)
+   and the 16 muscle masks (`tocar()` needs them) are kept, and switching layer closes the
+   previous layer's own cached pictures. */
 (function () {
   "use strict";
 
-  var N = 16, PASO = 22.5;
+  var N = 16, PASO = 22.5, ANCHO_MASCARA = 816;
   var REGION = [null, "pecho", "hombros", "deltoides_post", "biceps", "triceps", "antebrazos", "abdomen",
                 "oblicuos", "trapecio", "cuello", "espalda_alta", "dorsales", "lumbares", "gluteos",
                 "cuadriceps", "aductores", "isquios", "gemelos", "tibiales"];
@@ -43,16 +61,14 @@
     isquios: "espalda", triceps: "espalda", lumbares: "espalda", trapecio: "espalda", gemelos: "espalda"
   };
   var VISTA_LADO = { frente: 0, espalda: 8 };
-  var RESALTE_BORDE = [34, 40, 52];
   /* BODY-MUSCULO-ANIMACION-1 ruling 2: the tapped region's own short pulse -- 2 cycles over
-     ~900ms, read off the SAME RESALTE_BORDE colour and its own steady alpha (235, ruling 2's "no
-     new colour token" since the hook already has one), never a CSS animation (this hook draws to
-     a <canvas> raster, not a DOM/SVG layer a stylesheet could reach pixel by pixel). */
+     ~900ms, read off the SAME border colour giro_pintor.js paints with and its own steady alpha
+     (ruling 2's "no new colour token" since the hook already has one), never a CSS animation (this
+     hook draws to a <canvas> raster, not a DOM/SVG layer a stylesheet could reach pixel by pixel). */
   var PULSO_DURACION_MS = 900, PULSO_CICLOS = 2, PULSO_ALFA_MIN = 90, PULSO_ALFA_MAX = 235;
 
   function mod(a, n) { return ((a % n) + n) % n; }
   function pad2(n) { return (n < 10 ? "0" : "") + n; }
-  function clamp01(x) { return Math.min(1, Math.max(0, x)); }
   /* BODY-MUSCULO-ANIMACION-2 ruling 1: true when two region lists name the exact same set (order
      ignored) -- how __giroResaltar below tells "the same muscle, called again" (abrirDetalle
      after tocar already highlighted it) from "a new highlight", so the pulse never restarts for
@@ -61,18 +77,6 @@
     if (!a || !b || a.length !== b.length) return false;
     for (var i = 0; i < a.length; i++) if (b.indexOf(a[i]) === -1) return false;
     return true;
-  }
-
-  /* BODY-GIRO-IMAGENES-1 ruling 0: the system blend's own "stay blue" weight -- measured against
-     dev-protocol research/avatar-giro/banana/corazon-venas-azules.jpg, where the heart's painted
-     blue vessels must survive the vivid-painting blend undimmed. `azul(r,g,b)` reads TODAY's own
-     frame pixel (never the vivid painting) and returns how blue it already is, 0..1; the blend
-     weight is nivel*(1-azul), so a fully blue pixel never moves toward the vivid colour. */
-  var AZUL = { margenAlto: 12, anchoAlto: 16, margenBajo: 6, anchoBajo: 12, techoVerde: 195, anchoVerde: 30 };
-  function azul(r, g, b) {
-    return clamp01((b - Math.max(r, g) + AZUL.margenAlto) / AZUL.anchoAlto) *
-      clamp01((Math.max(r, b) - g - AZUL.margenBajo) / AZUL.anchoBajo) *
-      clamp01((AZUL.techoVerde - g) / AZUL.anchoVerde);
   }
 
   function leerPeriodo() {
@@ -122,6 +126,7 @@
       sistemaNivelVentanas: { "30": leerJson(card, "cuerpo3d-sistemas-nivel-30") || {}, "90": leerJson(card, "cuerpo3d-sistemas-nivel-90") || {} },
       sistemaLecturaVentanas: { "30": leerJson(card, "cuerpo3d-sistemas-lectura-30") || {}, "90": leerJson(card, "cuerpo3d-sistemas-lectura-90") || {} },
       pielLinea: leerJson(card, "cuerpo3d-piel-linea") || "",
+      rutaPintor: leerJson(card, "cuerpo3d-ruta-pintor") || "",
     };
     var capasSistemaSet = {};
     CAPAS_SISTEMA.forEach(function (c) { if (datos.rutasMascarasSistema[c]) capasSistemaSet[c] = true; });
@@ -150,7 +155,9 @@
     var ca = track.querySelector(".giro-cuadro.a");
     var cb = track.querySelector(".giro-cuadro.b");
     var tinte = track.querySelector(".giro-tinte");
+    var tinteB = track.querySelector(".giro-tinte-b");
     var meta = track.querySelector(".giro-meta");
+    var metaB = track.querySelector(".giro-meta-b");
     var cargando = track.querySelector(".giro-cargando");
     var esfera = track.querySelector(".giro-esfera");
     var angulo = track.querySelector(".giro-angulo");
@@ -169,9 +176,10 @@
     var botonesCapa = track.querySelectorAll(".giro-capa-btn");
     var botonesVista = track.querySelectorAll("[data-ir]");
     var botonesPeriodo = track.querySelectorAll("[data-periodo]");
-    if (!escena || !ca || !cb || !tinte || !meta) return;
+    if (!escena || !ca || !cb || !tinte || !meta || !tinteB || !metaB) return;
 
     var ctxT = tinte.getContext("2d"), ctxM = meta.getContext("2d");
+    var ctxTB = tinteB.getContext("2d"), ctxMB = metaB.getContext("2d");
     var quieto = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
 
     for (var j = 0; j < N; j++) esfera.appendChild(document.createElement("i"));
@@ -193,18 +201,28 @@
 
     function listaDe(c) { return datos.rutasCapas[c] || []; }
 
-    function precargar(c) {
-      if (!cargadas[c]) {
-        cargadas[c] = Promise.all(listaDe(c).map(function (src) {
-          return new Promise(function (ok) {
-            var img = new Image();
-            img.onload = function () { (img.decode ? img.decode() : Promise.resolve()).then(ok, ok); };
-            img.onerror = ok;
-            img.src = src;
-          });
-        }));
-      }
-      return cargadas[c];
+    /* BODY-GIRO-FLUIDO-1 ruling 5: a single view's frame image, decoded by the browser -- used
+       both for the lazy single-view warm-up (precalentarVista below) and, for the active layer's
+       own frames, by precargarVistas (the at-rest neighbour set). Never the old `precargar(c)`,
+       which fetched a whole layer's 16 frames at once regardless of what was on screen. */
+    function precargarUnaVista(c, i) {
+      return new Promise(function (ok) {
+        var src = listaDe(c)[i];
+        if (!src) { ok(); return; }
+        var img = new Image();
+        img.onload = function () { (img.decode ? img.decode() : Promise.resolve()).then(ok, ok); };
+        img.onerror = ok;
+        img.src = src;
+      });
+    }
+
+    function precargarVistas(c, indices) {
+      return Promise.all(indices.map(function (i) { return precargarUnaVista(c, i); }));
+    }
+
+    /* Ruling 5: "the view on screen, then its two neighbours each side", nearest first. */
+    function vecinos(k) {
+      return [mod(k, N), mod(k - 1, N), mod(k + 1, N), mod(k - 2, N), mod(k + 2, N)];
     }
 
     function cargarMascara(k) {
@@ -218,8 +236,8 @@
           c.width = im.naturalWidth; c.height = im.naturalHeight;
           var x = c.getContext("2d");
           x.drawImage(im, 0, 0);
-          var d = x.getImageData(0, 0, c.width, c.height).data, n = c.width * c.height, a = new Uint8Array(n);
-          for (var i = 0; i < n; i++) a[i] = Math.round(d[i * 4] / 10);
+          var d = x.getImageData(0, 0, c.width, c.height).data;
+          var a = GiroPintor.indicesDesdeMascara(d);
           ok({ a: a, w: c.width, h: c.height });
         };
         im.onerror = function () { ok(null); };
@@ -234,7 +252,10 @@
        like flat stickers. The frame and mask share the same pixel grid (both 816x1432), so index p
        lines up between L.a and S.l without any scaling.
        BODY-GIRO-SISTEMAS-1 ruling 3b: the SAME read, generalised to any layer's own frame (never
-       only CAPA_TINTADA) -- a system layer shades off its own artwork, cached per (capa, k). */
+       only CAPA_TINTADA) -- a system layer shades off its own artwork, cached per (capa, k).
+       BODY-GIRO-FLUIDO-1 ruling 6: released (`delete sombras[clave]`) right after a paint uses it
+       -- a view revisited later just redecodes from the browser's own HTTP cache, rather than this
+       script holding every view's raw shading+RGBA (~9 MB each) for the life of the page. */
     var sombras = {};
     function cargarSombraCapa(capaSombra, k) {
       var clave = capaSombra + ":" + k;
@@ -248,8 +269,8 @@
           c.width = im.naturalWidth; c.height = im.naturalHeight;
           var x = c.getContext("2d");
           x.drawImage(im, 0, 0);
-          var d = x.getImageData(0, 0, c.width, c.height).data, n = c.width * c.height, a = new Float32Array(n);
-          for (var i = 0; i < n; i++) a[i] = (0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]) / 255;
+          var d = x.getImageData(0, 0, c.width, c.height).data;
+          var a = GiroPintor.luminancia(d);
           /* BODY-GIRO-IMAGENES-1 ruling 0b: `d`, the frame's own raw RGBA, travels alongside the
              luminance array now -- every painter reads its alpha channel instead of hard-coding
              255, and the system fallback's unlit pixels read its colour channels instead of the
@@ -264,11 +285,12 @@
     function cargarSombra(k) { return cargarSombraCapa(CAPA_TINTADA, k); }
 
     /* BODY-GIRO-SISTEMAS-1 ruling 1: a system's own 16-mask set, loaded lazily on that layer's
-       first choice -- exactly like a layer's own frames (precargar above), never before. The mask's
-       grey value /10 is 0 (nothing), 1 (primary organ/structure) or 2 (secondary -- vessels for
-       corazon, brain for nervios, mask value 20). The centroid of every primary pixel is computed
-       once here too (cx/cy, pixel space) -- HALO_CAPAS' own radial halo needs no separate anchor
-       table, since the mask already carries where the organ sits at this very rotation frame. */
+       first choice, exactly like a layer's own frames (precargarUnaVista above), never before. The
+       mask's grey value /10 is 0 (nothing), 1 (primary organ/structure) or 2 (secondary -- vessels
+       for corazon, brain for nervios, mask value 20). The centroid of every primary pixel is
+       computed once here too (cx/cy, pixel space) -- HALO_CAPAS' own radial halo needs no separate
+       anchor table, since the mask already carries where the organ sits at this very rotation
+       frame. */
     var mascarasSistema = {};
     function cargarMascaraSistema(capaSistema, k) {
       var clave = capaSistema + ":" + k;
@@ -283,14 +305,9 @@
           c.width = im.naturalWidth; c.height = im.naturalHeight;
           var x = c.getContext("2d");
           x.drawImage(im, 0, 0);
-          var d = x.getImageData(0, 0, c.width, c.height).data, n = c.width * c.height, a = new Uint8Array(n);
-          var sx = 0, sy = 0, cuenta = 0, w = c.width, p, xi, yi, v;
-          for (p = 0; p < n; p++) {
-            v = Math.round(d[p * 4] / 10);
-            a[p] = v;
-            if (v === 1) { xi = p % w; yi = (p - xi) / w; sx += xi; sy += yi; cuenta++; }
-          }
-          ok({ a: a, w: c.width, h: c.height, cx: cuenta ? sx / cuenta : null, cy: cuenta ? sy / cuenta : null });
+          var d = x.getImageData(0, 0, c.width, c.height).data;
+          var m = GiroPintor.indicesDesdeMascaraSistema(d, c.width);
+          ok({ a: m.a, w: c.width, h: c.height, cx: m.cx, cy: m.cy });
         };
         im.onerror = function () { ok(null); };
         im.src = src;
@@ -323,7 +340,19 @@
       return imagenesEstado[clave];
     }
 
-    /* BODY-GIRO-SISTEMAS-1 ruling 4: the lit system's own reading/meter/source line, shown under
+    /* Ruling 5: warms the lazy caches for one view of the CURRENT layer -- the mask always (the
+       tap needs every view's mask eventually, ruling 6), the shading/system-mask only for a
+       tintable layer. Never the frames themselves (precargarUnaVista does that, separately -- a
+       system/piel view needs its frame decoded for the crossfade even though nothing tints it). */
+    function precalentarVista(k) {
+      cargarMascara(k);
+      if (capa === CAPA_TINTADA) cargarSombra(k);
+      else if (capasSistemaSet[capa]) { cargarMascaraSistema(capa, k); cargarSombraCapa(capa, k); }
+    }
+
+    function precalentarVistas(indices) { indices.forEach(precalentarVista); }
+
+    /* BODY-GIRO-SISTEMAS-1 ruling 4: a lit system's own reading/meter/source line, shown under
        the figure in place of the muscle legend -- `piel` gets its own honest "never lit" line
        (ruling 2) through the same block, with no meter and no source.
 
@@ -350,12 +379,45 @@
       if (sistemaFuente) sistemaFuente.textContent = datos.sistemaFuente[capa] || "";
     }
 
-    var pedidoPintura = -1;
-    function pintar(k) {
+    /* BODY-GIRO-FLUIDO-1 ruling 1: every painted view (muscle, system or vivid) is keyed, below, by
+       layer + view + period + highlight + hatch scale -- a key already in `cachePintura` is only
+       shown (`aplicarResultado`), never recomputed. `estadoCompartido()` and `calcularHatch()`
+       below are the only two things `pintar`/`mostrar` compute before dispatching either frame's
+       own paint (ruling 3: two independent canvas pairs, `vistas.a`/`vistas.b`). */
+    var cachePintura = {};
+
+    /* BODY-CUERPO-GIRO-LESION-2 ruling 1: the stripe/dash sizes are the 2D hatch's own CSS pixel
+       sizes, converted into mask pixels through the mask's own scale against its DISPLAYED CSS
+       width -- the fixed 6/2 mask-pixel stripe shrank to under one real pixel on a 375px phone
+       and vanished. tinte.clientWidth is the canvas's displayed CSS width (object-fit:contain
+       fills it exactly, since the mask's own 816/1432 ratio matches .giro-escena's); a width of 0
+       (not yet laid out) falls back to the stage's own width, and if that is 0 too, escala is 1
+       (mask px == CSS px, the old unscaled behaviour). `L` here is a fixed stand-in for the
+       mask's own always-816 width, computed before any view has actually decoded (BODY-GIRO-
+       FLUIDO-1 ruling 1 needs the key, and therefore the hatch scale, before the async decode
+       that used to be the only place L.w came from). Returns a plain object -- `pintar`/`mostrar`
+       compute it once and pass it down to both slots' own `pintarEn`, never a pair of outer
+       variables two sibling closures would otherwise have to share. */
+    function calcularHatch() {
+      var L = { w: ANCHO_MASCARA };
+      var anchoMostrado = tinte.clientWidth || escena.clientWidth || L.w;
+      var escala = L.w / anchoMostrado;
+      var anchoRaya = Math.max(2, Math.round(3 * escala));
+      var periodoRaya = Math.max(anchoRaya + 1, Math.round(7 * escala));
+      var onBorde = Math.max(1, Math.round(4 * escala));
+      var offBorde = Math.max(1, Math.round(3 * escala));
+      var periodoBorde = onBorde + offBorde;
+      return {
+        anchoRaya: anchoRaya, periodoRaya: periodoRaya, onBorde: onBorde, offBorde: offBorde,
+        periodoBorde: periodoBorde,
+        id: anchoRaya + "." + periodoRaya + "." + onBorde + "." + offBorde,
+      };
+    }
+
+    function estadoCompartido() {
       var esMuscle = capa === CAPA_TINTADA;
       var esSistema = !!capasSistemaSet[capa];
       var tintar = esMuscle || esSistema;
-      tinte.style.opacity = tintar ? "1" : "0";
       var hayResalte = esMuscle && !!(resaltadas && resaltadas.length);
       escena.classList.toggle("con-meta", (esMuscle && (datos.objetivo.length > 0 || datos.lesion.length > 0)) ||
         hayResalte || (esSistema && !!HALO_CAPAS[capa]));
@@ -370,156 +432,282 @@
       if (periodoSeg) periodoSeg.hidden = !tintar;
       if (periodoCaption) periodoCaption.hidden = !tintar;
       actualizarSistemaInfo();
-      if (!tintar) { if (!esMuscle) ctxM.clearRect(0, 0, meta.width, meta.height); return; }
-      if (esSistema) { pintarSistema(k, capa); return; }
-      pedidoPintura = k;
-      /* BODY-GIRO-IMAGENES-1 ruling 0: only the states some region is ACTUALLY showing right now,
-         and only if this view has a painted frame for that state, ever get fetched -- never all
-         four states, never every view (ruling 3). */
-      var estadosActivos = estadosActuales();
-      var estadosNecesarios = {};
+      return { esMuscle: esMuscle, esSistema: esSistema, tintar: tintar, hayResalte: hayResalte };
+    }
+
+    /* BODY-GIRO-FLUIDO-1 ruling 2: a Worker built from the SAME giro_pintor.js, when the browser
+       offers both Worker and OffscreenCanvas; a browser missing either falls straight to the
+       plain-script path below, no Worker ever created. A Worker that errors falls back once and
+       stays there (`workerFallo`). */
+    var workerDisponible = (typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && !!datos.rutaPintor);
+    var workerFallo = false, workerInstancia = null, workerIdSeq = 0, workerPendientes = {};
+
+    function obtenerWorker() {
+      if (!workerInstancia) {
+        workerInstancia = new Worker(datos.rutaPintor);
+        workerInstancia.onmessage = function (ev) {
+          var msg = ev.data, p = workerPendientes[msg.id];
+          if (!p) return;
+          delete workerPendientes[msg.id];
+          if (!msg.ok) { p.reject(new Error("pintor")); return; }
+          var resultado = { w: msg.w, h: msg.h, tinteImagen: msg.tinteBitmap, cx: msg.cx, cy: msg.cy };
+          if (msg.metaBuffer) {
+            resultado.metaImageData = new ImageData(new Uint8ClampedArray(msg.metaBuffer), msg.w, msg.h);
+            resultado.indicesResalte = msg.indicesResalte;
+          }
+          p.resolve(resultado);
+        };
+        workerInstancia.onerror = function () {
+          workerFallo = true;
+          Object.keys(workerPendientes).forEach(function (id) { workerPendientes[id].reject(new Error("pintor")); });
+          workerPendientes = {};
+        };
+      }
+      return workerInstancia;
+    }
+
+    function pedirAlWorker(mensaje) {
+      return new Promise(function (resolve, reject) {
+        var id = ++workerIdSeq;
+        mensaje.id = id;
+        workerPendientes[id] = { resolve: resolve, reject: reject };
+        obtenerWorker().postMessage(mensaje);
+      });
+    }
+
+    function listaEstadosNecesariosPares(k, estadosActivos) {
+      var mapa = {};
       REGION.forEach(function (nombre) {
         if (!nombre) return;
         var e = estadosActivos[nombre];
-        if (e && datos.rutasImagenesEstado[CAPA_TINTADA + "|" + e + "|" + pad2(k)]) estadosNecesarios[e] = true;
+        if (e && datos.rutasImagenesEstado[CAPA_TINTADA + "|" + e + "|" + pad2(k)]) mapa[e] = true;
       });
-      var listaEstados = Object.keys(estadosNecesarios);
-      Promise.all([cargarMascara(k), cargarSombra(k)].concat(
-        listaEstados.map(function (e) { return cargarImagenEstado(CAPA_TINTADA, e, k); })
-      )).then(function (res) {
-        var L = res[0], S = res[1];
-        if (!L || !S || pedidoPintura !== k) return;
-        var imagenes = {};
-        listaEstados.forEach(function (e, idx) { imagenes[e] = res[2 + idx]; });
-        tinte.width = meta.width = L.w;
-        tinte.height = meta.height = L.h;
-        /* BODY-CUERPO-GIRO-LESION-2 ruling 1: the stripe/dash sizes are the 2D hatch's own CSS
-           pixel sizes, converted into mask pixels through the mask's own scale against its
-           DISPLAYED CSS width -- the fixed 6/2 mask-pixel stripe shrank to under one real pixel
-           on a 375px phone and vanished. tinte.clientWidth is the canvas's displayed CSS width
-           (object-fit:contain fills it exactly, since the mask's own 816/1432 ratio matches
-           .giro-escena's); a width of 0 (not yet laid out) falls back to the stage's own width,
-           and if that is 0 too, escala is 1 (mask px == CSS px, the old unscaled behaviour). */
-        var anchoMostrado = tinte.clientWidth || escena.clientWidth || L.w;
-        var escala = L.w / anchoMostrado;
-        var anchoRaya = Math.max(2, Math.round(3 * escala));
-        var periodoRaya = Math.max(anchoRaya + 1, Math.round(7 * escala));
-        var onBorde = Math.max(1, Math.round(4 * escala));
-        var offBorde = Math.max(1, Math.round(3 * escala));
-        var periodoBorde = onBorde + offBorde;
-        var img = ctxT.createImageData(L.w, L.h), m = ctxM.createImageData(L.w, L.h), d = img.data, dm = m.data;
-        var estadosPorRegion = REGION.map(function (nombre) { return nombre ? estadosActivos[nombre] : null; });
-        var colores = REGION.map(function (r) {
-          if (!r) return null;
-          var e = estadosActivos[r];
-          return e ? (datos.colores[e] || null) : null;
+      return Object.keys(mapa).map(function (e) {
+        return [e, datos.rutasImagenesEstado[CAPA_TINTADA + "|" + e + "|" + pad2(k)]];
+      });
+    }
+
+    /* Ruling 2: the main-thread fallback, used directly when no Worker is available and as the
+       retry target once a Worker has failed. `pedidoPintura`, per slot (two separate closures
+       below), is the SAME staleness guard the pre-fluido code used -- a resolved decode whose own
+       `k` no longer matches the slot's latest request is dropped rather than painted. */
+    function crearRutaPrincipalMusculo() {
+      var pedidoPintura = -1;
+      return function (k, ctx) {
+        pedidoPintura = k;
+        var estadosNecesarios = {};
+        REGION.forEach(function (nombre) {
+          if (!nombre) return;
+          var e = ctx.estadosActivos[nombre];
+          if (e && datos.rutasImagenesEstado[CAPA_TINTADA + "|" + e + "|" + pad2(k)]) estadosNecesarios[e] = true;
         });
-        var objetivo = REGION.map(function (r) { return !!r && !!objetivoSet[r]; });
-        var lesion = REGION.map(function (r) { return !!r && !!lesionSet[r]; });
-        var resalteSet = {};
-        if (resaltadas && resaltadas.length) resaltadas.forEach(function (rr) { resalteSet[rr] = true; });
-        var resalteActivo = resaltadas && resaltadas.length;
-        var resalte = REGION.map(function (r) { return !!r && resalteActivo && !!resalteSet[r]; });
-        var W = L.w;
-        var p, n = L.a.length, r, c, x, y, lum, s, g, e, IM, oculto;
-        for (p = 0; p < n; p++) {
-          r = L.a[p];
-          lum = S.l[p];
-          /* BODY-GIRO-IMAGENES-1 ruling 0: a region showing a painted state draws that state's own
-             frame, clipped to the region's own mask value (checked first -- the mask's edge is
-             the edge); BODY-GIRO-COLOR-1 rulings 1/2's code tint is the fallback for every other
-             region, a tracked colour painted at the pixel's own shading (c * s, s clamped to a 1.1
-             ceiling so a near-white highlight doesn't blow the colour out); a region with no
-             reading (sin_datos/no_medido, colores[r] null) reads as quiet grey, same as a pixel in
-             NO region at all (r === 0, ruling 0b) -- never the untinted green the real artwork is
-             painted in or the frame's old paint, so an untracked region stands out rather than
-             vanishing into whatever state colour is nearby.
-             BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 ruling 5: a region NOT in the current
-             highlight (`oculto`) reads the SAME quiet grey, checked before the painted-state and
-             tracked-colour paths so neither one ever runs for it -- never a darkened version of
-             either, and only while a highlight is actually active. */
-          e = r ? estadosPorRegion[r] : null;
-          oculto = !!(resalteActivo && r && !resalteSet[REGION[r]]);
-          IM = (!oculto && e && imagenes[e]) ? imagenes[e].data : null;
-          if (IM) {
-            d[p * 4] = IM[p * 4];
-            d[p * 4 + 1] = IM[p * 4 + 1];
-            d[p * 4 + 2] = IM[p * 4 + 2];
-          } else if (oculto) {
-            g = 0.3 + 0.7 * lum;
-            d[p * 4] = Math.min(255, Math.round(232 * g));
-            d[p * 4 + 1] = Math.min(255, Math.round(226 * g));
-            d[p * 4 + 2] = Math.min(255, Math.round(218 * g));
-          } else {
-            c = colores[r];
-            if (c) {
-              s = Math.min(1.1, 0.32 + 0.86 * lum);
-              d[p * 4] = Math.min(255, Math.round(c[0] * s));
-              d[p * 4 + 1] = Math.min(255, Math.round(c[1] * s));
-              d[p * 4 + 2] = Math.min(255, Math.round(c[2] * s));
-            } else {
-              g = 0.3 + 0.7 * lum;
-              d[p * 4] = Math.min(255, Math.round(232 * g));
-              d[p * 4 + 1] = Math.min(255, Math.round(226 * g));
-              d[p * 4 + 2] = Math.min(255, Math.round(218 * g));
-            }
-          }
-          /* ruling 0b fix 1: alpha comes from the layer frame's own alpha channel, never a
-             hard-coded 255 -- outside the figure's own silhouette the frame is transparent, and
-             painting it opaque there is what left a dark rectangle behind the panel (measured on
-             pintarSistema, fixed here too for the same reason). */
-          d[p * 4 + 3] = S.d[p * 4 + 3];
-          /* BODY-CUERPO-GIRO-LESION-2 ruling 1/2: a diagonal hatch sized to read at the same pitch
-             as the 2D `.limitada` hatch beside it, drawn above the tint set just above (overwriting
-             it on its own stripe pixels), fully opaque (ruling 2 -- the old lower alpha read as a
-             faint darkening once multiplied through the tint canvas's own 0.72 opacity) -- the
-             stage's pinned --muted light value (#6B6358), never a CSS variable (a canvas pixel
-             can't read one). */
-          if (lesion[r]) {
-            x = p % W; y = (p - x) / W;
-            if ((x + y) % periodoRaya < anchoRaya) {
-              d[p * 4] = 107; d[p * 4 + 1] = 99; d[p * 4 + 2] = 88; d[p * 4 + 3] = 255;
-            }
-          }
+        var listaEstados = Object.keys(estadosNecesarios);
+        return Promise.all([cargarMascara(k), cargarSombra(k)].concat(
+          listaEstados.map(function (e) { return cargarImagenEstado(CAPA_TINTADA, e, k); })
+        )).then(function (res) {
+          var L = res[0], S = res[1];
+          if (!L || !S || pedidoPintura !== k) return;
+          var imagenes = {};
+          listaEstados.forEach(function (e, idx) { imagenes[e] = res[2 + idx].data; });
+          var resultado = GiroPintor.pintarMusculo({
+            w: L.w, h: L.h, mascara: L.a, lum: S.l, frame: S.d,
+            estadosActivos: ctx.estadosActivos, coloresPorEstado: ctx.coloresPorEstado,
+            objetivoSet: ctx.objetivoSet, lesionSet: ctx.lesionSet, resaltadas: ctx.resaltadas,
+            imagenesEstado: imagenes, anchoRaya: ctx.anchoRaya, periodoRaya: ctx.periodoRaya,
+            onBorde: ctx.onBorde, offBorde: ctx.offBorde, periodoBorde: ctx.periodoBorde,
+          });
+          /* Ruling 6: the raw decode this view just used is released -- a later revisit redecodes
+             from the browser's own cache rather than this script holding it for the page's life. */
+          delete sombras[CAPA_TINTADA + ":" + k];
+          listaEstados.forEach(function (e) { delete imagenesEstado[CAPA_TINTADA + ":" + e + ":" + k]; });
+          return { w: L.w, h: L.h, tinteImagen: new ImageData(resultado.tinte, L.w, L.h),
+                   metaImageData: new ImageData(resultado.meta, L.w, L.h), indicesResalte: resultado.indicesResalte };
+        });
+      };
+    }
+    var rutaPrincipalMusculoA = crearRutaPrincipalMusculo();
+    var rutaPrincipalMusculoB = crearRutaPrincipalMusculo();
+
+    function crearRutaPrincipalSistema() {
+      var pedidoPintura = -1;
+      return function (k, capaSistema) {
+        pedidoPintura = k;
+        var rutaVivido = datos.rutasImagenesEstado[capaSistema + "|alto|" + pad2(k)];
+        if (rutaVivido) {
+          return Promise.all([cargarSombraCapa(capaSistema, k), cargarImagenEstado(capaSistema, "alto", k)]).then(function (res) {
+            var S = res[0], V = res[1];
+            if (!S || !V || pedidoPintura !== k) return;
+            var resultado = GiroPintor.pintarVivido({ w: S.w, h: S.h, frame: S.d, vivido: V.data, nivel: nivelSistemaActual(capaSistema) });
+            delete sombras[capaSistema + ":" + k];
+            delete imagenesEstado[capaSistema + ":alto:" + k];
+            return { w: S.w, h: S.h, tinteImagen: new ImageData(resultado.tinte, S.w, S.h), cx: null, cy: null };
+          });
         }
-        /* Ruling 3: the injured region's edge is also traced on the outline canvas, dashed at the
-           same scale, same colour -- checked first, so a region that is both an objetivo target
-           and an injury draws only the injury's outline (the objetivo's own colour never drawn
-           there). */
-        var H = L.h, R = 4, j2;
-        var r2;
-        /* BODY-MUSCULO-ANIMACION-1 ruling 2: every border pixel the resalte branch below actually
-           draws, by its own flat index -- so the pulse can mutate just THOSE alpha bytes and
-           re-blit, instead of re-running this whole W*H scan on every animation frame. */
-        var indicesResalte = [];
-        for (y = R; y < H - R; y++) {
-          for (x = R; x < W - R; x++) {
-            j2 = y * W + x;
-            r2 = L.a[j2];
-            if (!r2) continue;
-            if (lesion[r2]) {
-              if (lesion[L.a[j2 - R]] && lesion[L.a[j2 + R]] && lesion[L.a[j2 - R * W]] && lesion[L.a[j2 + R * W]]) continue;
-              if ((x + y) % periodoBorde >= onBorde) continue;
-              dm[j2 * 4] = 107; dm[j2 * 4 + 1] = 99; dm[j2 * 4 + 2] = 88; dm[j2 * 4 + 3] = 255;
-            } else if (objetivo[r2]) {
-              if (objetivo[L.a[j2 - R]] && objetivo[L.a[j2 + R]] && objetivo[L.a[j2 - R * W]] && objetivo[L.a[j2 + R * W]]) continue;
-              dm[j2 * 4] = 34; dm[j2 * 4 + 1] = 40; dm[j2 * 4 + 2] = 52; dm[j2 * 4 + 3] = 235;
-            } else if (resalte[r2]) {
-              if (resalte[L.a[j2 - R]] && resalte[L.a[j2 + R]] && resalte[L.a[j2 - R * W]] && resalte[L.a[j2 + R * W]]) continue;
-              dm[j2 * 4] = RESALTE_BORDE[0]; dm[j2 * 4 + 1] = RESALTE_BORDE[1]; dm[j2 * 4 + 2] = RESALTE_BORDE[2]; dm[j2 * 4 + 3] = PULSO_ALFA_MAX;
-              indicesResalte.push(j2);
-            }
-          }
+        return Promise.all([cargarMascaraSistema(capaSistema, k), cargarSombraCapa(capaSistema, k)]).then(function (res) {
+          var L = res[0], S = res[1];
+          if (!L || !S || pedidoPintura !== k) return;
+          var resultado = GiroPintor.pintarSistema({
+            w: L.w, h: L.h, mascara: L.a, lum: S.l, frame: S.d,
+            nivel: nivelSistemaActual(capaSistema), color: leerColorSistema(capaSistema), pesoMascara: PESO_MASCARA,
+          });
+          delete sombras[capaSistema + ":" + k];
+          return { w: L.w, h: L.h, tinteImagen: new ImageData(resultado.tinte, L.w, L.h), cx: L.cx, cy: L.cy };
+        });
+      };
+    }
+    var rutaPrincipalSistemaA = crearRutaPrincipalSistema();
+    var rutaPrincipalSistemaB = crearRutaPrincipalSistema();
+
+    function pintarMusculoEn(slot, k, ctx) {
+      if (workerDisponible && !workerFallo) {
+        return pedirAlWorker({
+          tarea: "musculo", srcMascara: datos.rutasMascaras[k], srcFrame: listaDe(CAPA_TINTADA)[k],
+          estadosNecesarios: listaEstadosNecesariosPares(k, ctx.estadosActivos), estadosActivos: ctx.estadosActivos,
+          coloresPorEstado: ctx.coloresPorEstado, objetivoSet: ctx.objetivoSet, lesionSet: ctx.lesionSet,
+          resaltadas: ctx.resaltadas, anchoRaya: ctx.anchoRaya, periodoRaya: ctx.periodoRaya,
+          onBorde: ctx.onBorde, offBorde: ctx.offBorde, periodoBorde: ctx.periodoBorde,
+        }).catch(function () {
+          workerFallo = true;
+          return (slot === "a" ? rutaPrincipalMusculoA : rutaPrincipalMusculoB)(k, ctx);
+        });
+      }
+      return (slot === "a" ? rutaPrincipalMusculoA : rutaPrincipalMusculoB)(k, ctx);
+    }
+
+    function pintarSistemaEn(slot, k, capaSistema) {
+      if (workerDisponible && !workerFallo) {
+        var rutaVivido = datos.rutasImagenesEstado[capaSistema + "|alto|" + pad2(k)];
+        var mensaje = rutaVivido
+          ? { tarea: "vivido", srcFrame: listaDe(capaSistema)[k], srcVivido: rutaVivido, nivel: nivelSistemaActual(capaSistema) }
+          : { tarea: "sistema", srcMascara: (datos.rutasMascarasSistema[capaSistema] || [])[k], srcFrame: listaDe(capaSistema)[k],
+              nivel: nivelSistemaActual(capaSistema), color: leerColorSistema(capaSistema), pesoMascara: PESO_MASCARA };
+        return pedirAlWorker(mensaje).catch(function () {
+          workerFallo = true;
+          return (slot === "a" ? rutaPrincipalSistemaA : rutaPrincipalSistemaB)(k, capaSistema);
+        });
+      }
+      return (slot === "a" ? rutaPrincipalSistemaA : rutaPrincipalSistemaB)(k, capaSistema);
+    }
+
+    /* BODY-GIRO-SISTEMAS-1 ruling 3/3b: a lit system's own mask, tinted by its own CSS colour
+       (never colour-keying the real artwork). */
+    function leerColorSistema(capaSistema) {
+      var valor = getComputedStyle(document.documentElement).getPropertyValue("--sistema-" + capaSistema).trim();
+      var partes = valor.split(",").map(function (s) { return parseInt(s, 10); });
+      return (partes.length === 3 && partes.every(function (n) { return !isNaN(n); })) ? partes : [140, 140, 140];
+    }
+
+    function dibujarResplandor(v, capaSistema, resultado, nivel, color) {
+      v.ctxM.clearRect(0, 0, v.meta.width, v.meta.height);
+      if (!HALO_CAPAS[capaSistema] || nivel === null || nivel === undefined ||
+          resultado.cx === null || resultado.cx === undefined) return;
+      var radio = Math.max(resultado.w, resultado.h) * (0.07 + 0.11 * nivel);
+      v.ctxM.save();
+      if ("filter" in v.ctxM) v.ctxM.filter = "blur(" + Math.round(radio * 0.35) + "px)";
+      var grad = v.ctxM.createRadialGradient(resultado.cx, resultado.cy, 0, resultado.cx, resultado.cy, radio);
+      grad.addColorStop(0, "rgba(" + color[0] + "," + color[1] + "," + color[2] + "," + (0.5 * nivel).toFixed(2) + ")");
+      grad.addColorStop(1, "rgba(" + color[0] + "," + color[1] + "," + color[2] + ",0)");
+      v.ctxM.fillStyle = grad;
+      v.ctxM.beginPath();
+      v.ctxM.arc(resultado.cx, resultado.cy, radio, 0, Math.PI * 2);
+      v.ctxM.fill();
+      v.ctxM.restore();
+    }
+
+    /* BODY-GIRO-FLUIDO-1 ruling 6: closes every cached picture that belonged to the layer just
+       left -- an ImageBitmap the Worker produced is explicitly `.close()`d (it holds its own
+       off-heap memory the garbage collector would not otherwise reclaim promptly); a plain
+       ImageData is just dropped. */
+    function limpiarCacheCapa(capaVieja) {
+      Object.keys(cachePintura).forEach(function (clave) {
+        var r = cachePintura[clave];
+        if (r.capa === capaVieja) {
+          if (r.tinteImagen && typeof r.tinteImagen.close === "function") r.tinteImagen.close();
+          delete cachePintura[clave];
         }
-        ctxT.putImageData(img, 0, 0);
-        ctxM.putImageData(m, 0, 0);
-        if (hayResalte && indicesResalte.length) {
-          if (pulsoPendiente) { pulsoPendiente = false; iniciarPulso(indicesResalte, m, ctxM); }
-        } else if (pulsoAnim) {
+      });
+    }
+
+    var vistas = {
+      a: { tinte: tinte, meta: meta, ctxT: ctxT, ctxM: ctxM, img: ca, clave: null, pedido: null },
+      b: { tinte: tinteB, meta: metaB, ctxT: ctxTB, ctxM: ctxMB, img: cb, clave: null, pedido: null },
+    };
+
+    function aplicarResultado(slot, clave, resultado) {
+      var v = vistas[slot];
+      v.clave = clave;
+      v.tinte.width = v.meta.width = resultado.w;
+      v.tinte.height = v.meta.height = resultado.h;
+      if (resultado.tinteImagen instanceof ImageData) {
+        v.ctxT.putImageData(resultado.tinteImagen, 0, 0);
+      } else {
+        v.ctxT.clearRect(0, 0, resultado.w, resultado.h);
+        v.ctxT.drawImage(resultado.tinteImagen, 0, 0);
+      }
+      if (resultado.metaImageData) {
+        v.ctxM.putImageData(resultado.metaImageData, 0, 0);
+        var estado = estadoCompartido();
+        if (slot === "a" && estado.hayResalte && resultado.indicesResalte && resultado.indicesResalte.length) {
+          if (pulsoPendiente) { pulsoPendiente = false; iniciarPulso(resultado.indicesResalte, resultado.metaImageData, v.ctxM); }
+        } else if (slot === "a" && pulsoAnim) {
           cancelAnimationFrame(pulsoAnim);
           pulsoAnim = null;
         }
-      });
+      } else {
+        v.ctxM.clearRect(0, 0, resultado.w, resultado.h);
+        if (capasSistemaSet[capa] && HALO_CAPAS[capa] && resultado.cx !== null && resultado.cx !== undefined) {
+          dibujarResplandor(v, capa, resultado, nivelSistemaActual(capa), leerColorSistema(capa));
+        }
+      }
+      v.img.classList.remove("giro-sin-color");
+    }
+
+    /* BODY-GIRO-FLUIDO-1 ruling 1: the key check -- `v.clave === clave` means this exact picture is
+       already showing on this slot (nothing to do at all); a hit in `cachePintura` means it was
+       painted before for a DIFFERENT slot or an earlier visit (shown at once, no recompute); a
+       miss starts exactly one decode+paint, dropped if a newer request for the same slot supersedes
+       it (`v.pedido !== clave`) before it resolves. Ruling 4: a slot's own `<img>` goes grey only
+       while its NEXT picture is still being computed, never while merely re-showing a cached one. */
+    function pintarEn(slot, k, opacidadObjetivo, estado, hatch) {
+      var v = vistas[slot];
+      v.tinte.style.opacity = estado.tintar ? String(opacidadObjetivo) : "0";
+      v.meta.style.opacity = estado.tintar ? String(opacidadObjetivo) : "0";
+      if (!estado.tintar) {
+        v.ctxM.clearRect(0, 0, v.meta.width, v.meta.height);
+        v.clave = null; v.pedido = null;
+        v.img.classList.remove("giro-sin-color");
+        return;
+      }
+      var resaltadoId = (resaltadas && resaltadas.length) ? resaltadas.slice().sort().join(",") : "";
+      var clave = capa + "|" + k + "|" + periodo + "|" + resaltadoId + "|" + hatch.id;
+      v.pedido = clave;
+      if (v.clave === clave) return;
+      var cacheada = cachePintura[clave];
+      if (cacheada) { aplicarResultado(slot, clave, cacheada); return; }
+      v.img.classList.add("giro-sin-color");
+      var promesa;
+      if (estado.esMuscle) {
+        promesa = pintarMusculoEn(slot, k, {
+          estadosActivos: estadosActuales(), coloresPorEstado: datos.colores, objetivoSet: objetivoSet,
+          lesionSet: lesionSet, resaltadas: resaltadas, anchoRaya: hatch.anchoRaya, periodoRaya: hatch.periodoRaya,
+          onBorde: hatch.onBorde, offBorde: hatch.offBorde, periodoBorde: hatch.periodoBorde,
+        });
+      } else {
+        promesa = pintarSistemaEn(slot, k, capa);
+      }
+      promesa.then(function (resultado) {
+        if (v.pedido !== clave || !resultado) return;
+        resultado.capa = capa;
+        cachePintura[clave] = resultado;
+        aplicarResultado(slot, clave, resultado);
+      }).catch(function () { /* a dropped/failed request simply leaves the slot as it was */ });
+    }
+
+    function pintar(k) {
+      var estado = estadoCompartido();
+      var hatch = calcularHatch();
+      pintarEn("a", k, 1, estado, hatch);
+      pintarEn("b", mod(k + 1, N), 0, estado, hatch);
     }
 
     /* BODY-MUSCULO-ANIMACION-1 ruling 2: 2 cycles over PULSO_DURACION_MS, starting and ending at
@@ -541,105 +729,7 @@
       })(t0);
     }
 
-    /* BODY-GIRO-SISTEMAS-1 ruling 3/3b: a lit system's own mask, tinted by its own CSS colour
-       (never colour-keying the real artwork) -- `t` blends the frame's own neutral shading toward
-       that colour, weighted by the mask's own primary/secondary split (PESO_MASCARA) times the
-       system's own `nivel` (0 at no reading, so a sin_datos frame paints exactly like the quiet
-       grey an untracked muscle region already does). The soft blurred glow + organ-centroid halo
-       (HALO_CAPAS) is a second pass, on the separate meta canvas, so the hatch/outline code the
-       muscle layer uses above is never touched. */
-    function leerColorSistema(capaSistema) {
-      var valor = getComputedStyle(document.documentElement).getPropertyValue("--sistema-" + capaSistema).trim();
-      var partes = valor.split(",").map(function (s) { return parseInt(s, 10); });
-      return (partes.length === 3 && partes.every(function (n) { return !isNaN(n); })) ? partes : [140, 140, 140];
-    }
-
-    function dibujarResplandor(capaSistema, L, nivel, color) {
-      ctxM.clearRect(0, 0, meta.width, meta.height);
-      if (!HALO_CAPAS[capaSistema] || nivel === null || nivel === undefined || L.cx === null) return;
-      var radio = Math.max(L.w, L.h) * (0.07 + 0.11 * nivel);
-      ctxM.save();
-      if ("filter" in ctxM) ctxM.filter = "blur(" + Math.round(radio * 0.35) + "px)";
-      var grad = ctxM.createRadialGradient(L.cx, L.cy, 0, L.cx, L.cy, radio);
-      grad.addColorStop(0, "rgba(" + color[0] + "," + color[1] + "," + color[2] + "," + (0.5 * nivel).toFixed(2) + ")");
-      grad.addColorStop(1, "rgba(" + color[0] + "," + color[1] + "," + color[2] + ",0)");
-      ctxM.fillStyle = grad;
-      ctxM.beginPath();
-      ctxM.arc(L.cx, L.cy, radio, 0, Math.PI * 2);
-      ctxM.fill();
-      ctxM.restore();
-    }
-
-    /* BODY-GIRO-IMAGENES-1 ruling 0: when a vivid painting exists for this (capaSistema, view), it
-       -- never the mask/colour tint below -- is the whole layer: a per-pixel blend of today's own
-       frame and the painting, weighted by nivel and held back from any pixel that is already blue
-       in today's frame (azul() above), so the heart's own painted veins survive undimmed. Never
-       clipped to the organ mask (the painting carries its own soft glow); no code tint, no halo. */
-    function pintarVivido(k, capaSistema) {
-      Promise.all([cargarSombraCapa(capaSistema, k), cargarImagenEstado(capaSistema, "alto", k)]).then(function (res) {
-        var S = res[0], V = res[1];
-        if (!S || !V || pedidoPintura !== k) return;
-        tinte.width = meta.width = S.w;
-        tinte.height = meta.height = S.h;
-        var nivelCrudo = nivelSistemaActual(capaSistema);
-        var nivel = (nivelCrudo === null || nivelCrudo === undefined) ? 0 : nivelCrudo;
-        var img = ctxT.createImageData(S.w, S.h), d = img.data;
-        var sd = S.d, vd = V.data, n = sd.length, p, r, g, b, peso;
-        for (p = 0; p < n; p += 4) {
-          r = sd[p]; g = sd[p + 1]; b = sd[p + 2];
-          peso = nivel * (1 - azul(r, g, b));
-          d[p] = Math.round(r * (1 - peso) + vd[p] * peso);
-          d[p + 1] = Math.round(g * (1 - peso) + vd[p + 1] * peso);
-          d[p + 2] = Math.round(b * (1 - peso) + vd[p + 2] * peso);
-          d[p + 3] = sd[p + 3];
-        }
-        ctxT.putImageData(img, 0, 0);
-        ctxM.clearRect(0, 0, meta.width, meta.height);
-      });
-    }
-
-    function pintarSistema(k, capaSistema) {
-      pedidoPintura = k;
-      var rutaVivido = datos.rutasImagenesEstado[capaSistema + "|alto|" + pad2(k)];
-      if (rutaVivido) { pintarVivido(k, capaSistema); return; }
-      Promise.all([cargarMascaraSistema(capaSistema, k), cargarSombraCapa(capaSistema, k)]).then(function (res) {
-        var L = res[0], S = res[1];
-        if (!L || !S || pedidoPintura !== k) return;
-        tinte.width = meta.width = L.w;
-        tinte.height = meta.height = L.h;
-        var nivel = nivelSistemaActual(capaSistema);
-        var color = leerColorSistema(capaSistema);
-        var img = ctxT.createImageData(L.w, L.h), d = img.data, sd = S.d;
-        var n = L.a.length, p, idx, lum, s, g, base0, base1, base2, t, col0, col1, col2;
-        for (p = 0; p < n; p++) {
-          idx = L.a[p];
-          /* ruling 0b fix 2: an unlit pixel (outside the organ, or no reading at all) shows the
-             layer frame's own real colours now, never the grey `base` derived from luminance --
-             that grey was hiding the heart's painted red/blue outside the lit organ (fix 1 reads
-             alpha the same way, from the frame, not a hard-coded 255). */
-          if (!idx || nivel === null) {
-            d[p * 4] = sd[p * 4]; d[p * 4 + 1] = sd[p * 4 + 1]; d[p * 4 + 2] = sd[p * 4 + 2]; d[p * 4 + 3] = sd[p * 4 + 3];
-            continue;
-          }
-          lum = S.l[p];
-          g = 0.3 + 0.7 * lum;
-          base0 = Math.min(255, Math.round(232 * g));
-          base1 = Math.min(255, Math.round(226 * g));
-          base2 = Math.min(255, Math.round(218 * g));
-          t = Math.min(1, PESO_MASCARA[idx] * nivel);
-          s = Math.min(1.1, 0.32 + 0.86 * lum);
-          col0 = Math.min(255, Math.round(color[0] * s));
-          col1 = Math.min(255, Math.round(color[1] * s));
-          col2 = Math.min(255, Math.round(color[2] * s));
-          d[p * 4] = Math.round(base0 + (col0 - base0) * t);
-          d[p * 4 + 1] = Math.round(base1 + (col1 - base1) * t);
-          d[p * 4 + 2] = Math.round(base2 + (col2 - base2) * t);
-          d[p * 4 + 3] = sd[p * 4 + 3];
-        }
-        ctxT.putImageData(img, 0, 0);
-        dibujarResplandor(capaSistema, L, nivel, color);
-      });
-    }
+    var ultimoCerca = null;
 
     function mostrar(p) {
       pos = p;
@@ -650,7 +740,8 @@
       if (srcs[i] && ca.getAttribute("src") !== srcs[i]) ca.src = srcs[i];
       if (srcs[s] && cb.getAttribute("src") !== srcs[s]) cb.src = srcs[s];
       var g = Math.min(1, Math.max(0, (f - 0.25) / 0.5));
-      cb.style.opacity = (g * g * (3 - 2 * g)).toFixed(3);
+      var gSuave = g * g * (3 - 2 * g);
+      cb.style.opacity = gSuave.toFixed(3);
       var cerca = mod(Math.round(q), N);
       [].forEach.call(esfera.children, function (el, k) { el.className = k === cerca ? "on" : ""; });
       var nombre = datos.vistasTexto[cerca] || "";
@@ -665,7 +756,22 @@
         b.setAttribute("aria-checked", String(on));
         b.classList.toggle("on", on);
       });
-      pintar(cerca);
+      /* Ruling 3: TWO tint/outline canvases, one per crossfading frame -- `tinte`/`meta` (slot
+         "a") always carry `ca`'s own view at ca's own opacity (1), `tinteB`/`metaB` (slot "b")
+         `cb`'s own view at cb's own opacity (gSuave) -- the SAME formula `cb.style.opacity` above
+         just used, so a blend of two views always shows each view's own colours over its own
+         picture. */
+      var estado = estadoCompartido();
+      var hatch = calcularHatch();
+      pintarEn("a", i, 1, estado, hatch);
+      pintarEn("b", s, gSuave, estado, hatch);
+      /* Ruling 5: the settle point keeps its own neighbours warm as the person's own turn moves,
+         not only at the very first rest. */
+      if (cerca !== ultimoCerca) {
+        ultimoCerca = cerca;
+        precalentarVistas(vecinos(cerca));
+        precargarVistas(capa, vecinos(cerca));
+      }
     }
 
     function ir(destino) {
@@ -685,7 +791,12 @@
       return pos + d;
     }
 
+    /* BODY-GIRO-FLUIDO-1 ruling 1: a pointer drag fires `pointermove` far more often than the
+       display repaints -- `moveRAF` coalesces every move since the last animation frame into the
+       single latest one, so at most one `mostrar()` (and so at most one paint attempt per slot)
+       runs per frame, however many `pointermove` events arrived in between. */
     var x0 = null, p0 = 0, id = null, toque = null;
+    var moveRAF = null, moveClientX = null;
     escena.addEventListener("pointerdown", function (e) {
       if (animando) { cancelAnimationFrame(animando); animando = null; }
       x0 = e.clientX; p0 = pos; id = e.pointerId;
@@ -695,8 +806,13 @@
     });
     escena.addEventListener("pointermove", function (e) {
       if (x0 === null || e.pointerId !== id) return;
-      var porPaso = Math.max(24, escena.clientWidth / 10);
-      mostrar(p0 - (e.clientX - x0) / porPaso);
+      moveClientX = e.clientX;
+      if (moveRAF) return;
+      moveRAF = requestAnimationFrame(function () {
+        moveRAF = null;
+        var porPaso = Math.max(24, escena.clientWidth / 10);
+        mostrar(p0 - (moveClientX - x0) / porPaso);
+      });
     });
     function soltar(e) {
       if (x0 === null || e.pointerId !== id) return;
@@ -729,9 +845,11 @@
         /* BODY-MUSCULO-ANIMACION-2 ruling 1: leaving the muscle layer clears a tap's own
            highlight -- it has nothing to show on another layer and would otherwise reappear
            stale if the person switches back. */
-        precargar(c).then(function () {
+        precargarVistas(c, vecinos(Math.round(pos))).then(function () {
           if (capaAnterior === CAPA_TINTADA) track.__giroLimpiar();
+          limpiarCacheCapa(capaAnterior);
           capa = c;
+          precalentarVistas(vecinos(Math.round(pos)));
           mostrar(Math.round(pos));
         });
       });
@@ -948,13 +1066,14 @@
       if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
     };
 
-    precargar(capa).then(function () {
+    /* Ruling 5: at rest, only the view on screen and its two neighbours each side -- never the
+       old `precargar(capa)` (that layer's full 16 frames) followed by every OTHER layer's own 16,
+       both gone. Switching layer (botonesCapa above) and the person's own turn (mostrar above)
+       are the only two places that warm anything beyond this set. */
+    precargarVistas(capa, vecinos(0)).then(function () {
       mostrar(0);
       if (cargando) cargando.hidden = true;
-      cargarMascara(0);
-      for (var k = 1; k < N; k++) cargarMascara(k);
-      var resto = Object.keys(datos.rutasCapas).filter(function (c) { return c !== capa; });
-      resto.reduce(function (p, c) { return p.then(function () { return precargar(c); }); }, Promise.resolve());
+      precalentarVistas(vecinos(0));
     });
 
     construirLeyenda();
