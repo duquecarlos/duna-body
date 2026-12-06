@@ -76,6 +76,42 @@ class BatchedProfileTest(unittest.TestCase):
         conn = _mkconn(self)
         self.assertEqual(profile.windows(conn, [], date(2026, 3, 11), date(2026, 3, 20), person_id=1), {})
 
+    def test_referencias_matches_single_key_ventana_referencia(self):
+        conn = _mkconn(self)
+        ancla = date(2026, 3, 30)
+        for i in range(60):
+            d = ancla - timedelta(i)
+            db.set_metric(conn, d.isoformat(), "resting_hr", 50.0 + (i % 5), "garmin", 1)
+            # hrv_last_night only covers the reference span, never the judged window -- None expected.
+            if i >= 7:
+                db.set_metric(conn, d.isoformat(), "hrv_last_night", 60.0 + (i % 5), "garmin", 1)
+        conn.commit()
+        keys = ["resting_hr", "hrv_last_night", "steps"]  # steps: no data at all
+        batch = profile.referencias(conn, keys, ancla, 7, person_id=1)
+        rows = {k: {r["day"]: r["value"] for r in
+                   conn.execute("SELECT day, value FROM daily_metric_efectiva WHERE person_id = 1 AND metric_key = ?",
+                               (k,))} for k in keys}
+        for k in keys:
+            single = profile.ventana_referencia(rows[k], ancla, 7, frozenset())
+            self.assertEqual(batch[k], single)
+        self.assertIsNotNone(batch["resting_hr"])
+        self.assertIsNone(batch["hrv_last_night"])  # too few judged days (none in the window)
+        self.assertIsNone(batch["steps"])
+
+    def test_referencias_empty_keys(self):
+        conn = _mkconn(self)
+        self.assertEqual(profile.referencias(conn, [], date(2026, 3, 30), 7, person_id=1), {})
+
+    def test_referencias_history_mode(self):
+        conn = _mkconn(self)
+        ancla = date(2026, 3, 30)
+        for i in range(200):
+            d = ancla - timedelta(i)
+            db.set_metric(conn, d.isoformat(), "resting_hr", 50.0 + (i % 5), "garmin", 1)
+        conn.commit()
+        batch = profile.referencias(conn, ["resting_hr"], ancla, None, person_id=1)
+        self.assertEqual(batch["resting_hr"].ref_days, 170)
+
 
 if __name__ == "__main__":
     unittest.main()

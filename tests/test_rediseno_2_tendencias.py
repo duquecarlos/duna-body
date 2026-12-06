@@ -97,15 +97,20 @@ class RangoBandaTest(unittest.TestCase):
 # pure -- fake profiles/windows built directly, no database at all.
 
 
-LAST = "2026-02-01"  # the shared "latest day with any data" _biggest_mover's no-window case reads
+LAST = "2026-02-01"  # unused by v3's own pure math, kept as a fixture anchor for the rendered test below
 
 
-def _perfil(all_mean, low, high, last30, prev30=50, months=None, days=30):
-    # "2025-12" sits well before every antes_de_mes these tests pick (LAST - 29 days, or any
-    # window `start` in 2026) -- the default BEFORE history _antes_dias's own MIN_DAYS gate reads.
-    return profile.MetricProfile(key="k", months=months if months is not None else [("2025-12", prev30, 20)],
-                                 all_mean=all_mean, low=low, high=high, last30=last30, prev30=prev30,
-                                 weekday=[None] * 7, days=days, first_day="2025-12-01")
+def _perfil(days=30):
+    """Only `days` (the self-measured sparse gate) still matters to `_biggest_mover` -- v3 reads
+    its own mean/spread from a `profile.Referencia`, never from `MetricProfile`'s month-level
+    fields (BODY-TENDENCIAS-COHERENCIA-1 ruling 4)."""
+    return profile.MetricProfile(key="k", months=[], all_mean=50, low=45, high=55, last30=50,
+                                 prev30=50, weekday=[None] * 7, days=days, first_day="2025-12-01")
+
+
+def _ref(judged_mean, ref_mean, ref_low, ref_high, ref_days=30):
+    return profile.Referencia(judged_mean=judged_mean, ref_mean=ref_mean, ref_low=ref_low,
+                              ref_high=ref_high, ref_days=ref_days)
 
 
 _DEFS = {
@@ -117,83 +122,124 @@ _DEFS = {
 
 
 class BiggestMoverPureTest(unittest.TestCase):
-    """v2: the mean reference is `prev30` (no window) or `w.prev_mean` (a window) -- never
-    `all_mean`, which the period itself feeds (BODY-REDISENO-2-TENDENCIAS-PULIDO-1-M)."""
+    """v3 (BODY-TENDENCIAS-COHERENCIA-1 ruling 4): the mean/spread reference is a
+    `profile.Referencia` (ruling 1's own shared, day-level reference), read once per page as
+    `referencias_por_clave` -- never `MetricProfile`'s month-level `all_mean`/`prev30` or
+    `Window`'s own `prev_mean` (v1/v2's own month-level approximations of it)."""
 
     def test_above_threshold_is_picked_as_better(self):
-        # spread 10 (45-55), last30 65 vs prev30 50 -- 1.5x away, higher is better.
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=65, prev30=50)}
-        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST)
+        # spread 10 (45-55), judged 65 vs ref 50 -- 1.5x away, higher is better.
+        refs = {"a": _ref(65, 50, 45, 55)}
+        mover = tendencias._biggest_mover(_DEFS, {"a": _perfil()}, refs, ["a"])
         self.assertEqual(mover["key"], "a")
         self.assertTrue(mover["mejor"])
 
     def test_above_threshold_is_picked_as_worse_for_a_lower_is_better_metric(self):
-        profiles = {"b": _perfil(all_mean=50, low=45, high=55, last30=65, prev30=50)}  # higher, but lower is better
-        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["b"], None, LAST)
+        refs = {"b": _ref(65, 50, 45, 55)}  # higher, but lower is better
+        mover = tendencias._biggest_mover(_DEFS, {"b": _perfil()}, refs, ["b"])
         self.assertEqual(mover["key"], "b")
         self.assertFalse(mover["mejor"])
 
     def test_below_the_minimum_spread_is_no_mover_at_all(self):
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=52, prev30=50)}  # 0.2x the spread
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST))
+        refs = {"a": _ref(52, 50, 45, 55)}  # 0.2x the spread
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, {"a": _perfil()}, refs, ["a"]))
 
     def test_unchanged_series_stays_silent(self):
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=50, prev30=50)}  # no real change at all
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST))
+        refs = {"a": _ref(50, 50, 45, 55)}  # no real change at all
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, {"a": _perfil()}, refs, ["a"]))
 
     def test_neutral_direction_metric_is_never_a_mover(self):
-        profiles = {"n": _perfil(all_mean=50, low=45, high=55, last30=70, prev30=50)}
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["n"], None, LAST))
+        refs = {"n": _ref(70, 50, 45, 55)}
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, {"n": _perfil()}, refs, ["n"]))
 
     def test_sparse_self_measured_metric_is_excluded(self):
-        profiles = {"s": profile.MetricProfile(key="s", months=[], all_mean=50, low=45, high=55, last30=70,
-                                               prev30=50, weekday=[None] * 7, days=2, first_day="2026-01-01")}
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["s"], None, LAST))
+        refs = {"s": _ref(70, 50, 45, 55)}
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, {"s": _perfil(days=2)}, refs, ["s"]))
 
-    def test_fewer_than_min_days_before_the_period_is_skipped(self):
-        # baselines.MIN_DAYS is 7 -- 5 days of BEFORE history is not enough, however big the move.
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=90, prev30=50,
-                                 months=[("2025-12", 50, 5)])}
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST))
-        # The same figures clear the gate once BEFORE has enough days.
-        profiles["a"] = _perfil(all_mean=50, low=45, high=55, last30=90, prev30=50,
-                                months=[("2025-12", 50, 7)])
-        self.assertIsNotNone(tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST))
+    def test_a_reference_of_none_is_skipped(self):
+        # ventana_referencia's own floor (too few judged or reference days) reads None -- this
+        # replaces v2's own separate BEFORE-history day-count gate, now redundant with it.
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, {"a": _perfil()}, {"a": None}, ["a"]))
 
-    def test_a_period_shift_v1_would_miss_is_named_by_v2(self):
-        # all_mean (diluted by the period, v1's own reference) sits close to last30, so v1's own
-        # ratio (0.4) never even reaches v1's own old 1.0 floor -- a real 10-point shift against
-        # the undiluted prev30 (v2's reference) reads 1.0, comfortably above MOVER_MIN_SPREAD.
-        profiles = {"a": _perfil(all_mean=54, low=45, high=55, last30=50, prev30=60)}
-        v1_ratio = abs(50 - 54) / (55 - 45)
-        self.assertLess(v1_ratio, 1.0)
-        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["a"], None, LAST)
-        self.assertEqual(mover["key"], "a")
+    def test_zero_reference_spread_is_no_mover(self):
+        # a flat reference (no variation to compare against) is as honest a "no comparison" as
+        # too few days -- never a division by zero, never a mover.
+        refs = {"a": _ref(65, 50, 50, 50)}
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, {"a": _perfil()}, refs, ["a"]))
 
     def test_the_largest_distance_among_candidates_wins(self):
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=65, prev30=50),   # 1.5x
-                    "b": _perfil(all_mean=50, low=45, high=55, last30=90, prev30=50)}  # 4.0x
-        mover = tendencias._biggest_mover(_DEFS, profiles, {}, ["a", "b"], None, LAST)
+        refs = {"a": _ref(65, 50, 45, 55), "b": _ref(90, 50, 45, 55)}  # 1.5x vs 4.0x
+        mover = tendencias._biggest_mover(_DEFS, {"a": _perfil(), "b": _perfil()}, refs, ["a", "b"])
         self.assertEqual(mover["key"], "b")
 
-    def test_a_window_mean_is_used_when_start_is_given(self):
-        # last30 alone (50 vs prev30 50) would show no mover -- the picked window's own mean (65)
-        # against the window right before it (prev_mean 50) is what names it instead.
-        w = profile.Window(start=date(2026, 9, 1), end=date(2026, 9, 7), values={}, mean=65, prev_mean=50)
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=50, prev30=50)}
-        mover = tendencias._biggest_mover(_DEFS, profiles, {"a": w}, ["a"], date(2026, 9, 1), LAST)
-        self.assertEqual(mover["key"], "a")
-
-    def test_a_window_with_no_prior_window_mean_is_skipped(self):
-        w = profile.Window(start=date(2026, 9, 1), end=date(2026, 9, 7), values={}, mean=65, prev_mean=None)
-        profiles = {"a": _perfil(all_mean=50, low=45, high=55, last30=50, prev30=50)}
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, profiles, {"a": w}, ["a"], date(2026, 9, 1), LAST))
-
     def test_no_profile_at_all_is_skipped(self):
-        self.assertIsNone(tendencias._biggest_mover(_DEFS, {}, {}, ["a"], None, LAST))
+        self.assertIsNone(tendencias._biggest_mover(_DEFS, {}, {"a": _ref(65, 50, 45, 55)}, ["a"]))
 
-    def test_version_string_is_v2(self):
-        self.assertEqual(tendencias.MOVER_VERSION, "v2")
+    def test_version_string_is_v3(self):
+        self.assertEqual(tendencias.MOVER_VERSION, "v3")
+
+
+# ------------------------------------------------------------------ ruling 5: the night line
+# stands on its own -- never glued onto the mover sentence with no agreement check.
+
+
+_PERFIL_VUELVE_SUBE = {
+    "motivo": None, "banda": {"bajo": -2.0, "alto": 2.0},
+    "offsets": [{"offset": "noche_1", "media": 5.0, "n": 10}, {"offset": "post_1", "media": 1.0, "n": 10}],
+    "mas_alto": "noche_1", "vuelta": "post_1",
+}
+_PERFIL_ESTABLE = {
+    "motivo": None, "banda": {"bajo": -10.0, "alto": 10.0},
+    "offsets": [{"offset": "noche_1", "media": 1.0, "n": 10}],
+    "mas_alto": "noche_1", "vuelta": None,
+}
+_PERFIL_NO_VUELVE = {
+    "motivo": None, "banda": {"bajo": -2.0, "alto": 2.0},
+    "offsets": [{"offset": "noche_1", "media": 5.0, "n": 10}],
+    "mas_alto": "noche_1", "vuelta": None,
+}
+
+
+class MoverNocheFraseTest(unittest.TestCase):
+    """BODY-TENDENCIAS-COHERENCIA-1 ruling 5: a separate sentence, never appended to the mover's
+    own frase -- and only when the judged period itself holds a night block AND the shift-cost
+    model's pattern for that exact metric is "vuelve"."""
+
+    def test_vuelve_sube_builds_the_night_sentence(self):
+        t = T("es")
+        frase = tendencias._mover_noche_frase(t, {"resting_hr": _PERFIL_VUELVE_SUBE}, "resting_hr",
+                                              hay_noche=True)
+        self.assertEqual(frase, t("trends.mover.noches.sube",
+                                  peor=t("trends.patron.cuando.noche_1"),
+                                  vuelta=t("trends.patron.vuelta.post_1")))
+
+    def test_no_night_block_in_the_judged_period_is_none(self):
+        t = T("es")
+        self.assertIsNone(tendencias._mover_noche_frase(t, {"resting_hr": _PERFIL_VUELVE_SUBE},
+                                                         "resting_hr", hay_noche=False))
+
+    def test_no_pattern_for_this_metric_is_none(self):
+        t = T("es")
+        self.assertIsNone(tendencias._mover_noche_frase(t, {}, "resting_hr", hay_noche=True))
+
+    def test_an_estable_pattern_is_none(self):
+        t = T("es")
+        self.assertIsNone(tendencias._mover_noche_frase(t, {"resting_hr": _PERFIL_ESTABLE},
+                                                         "resting_hr", hay_noche=True))
+
+    def test_a_no_vuelve_pattern_is_none(self):
+        t = T("es")
+        self.assertIsNone(tendencias._mover_noche_frase(t, {"resting_hr": _PERFIL_NO_VUELVE},
+                                                         "resting_hr", hay_noche=True))
+
+    def test_mover_ctx_never_appends_the_night_line_to_frase_itself(self):
+        t = T("es")
+        defs = {"resting_hr": {"better": "lower", "origen": "garmin"}}
+        refs = {"resting_hr": _ref(65, 50, 45, 55)}
+        ctx = tendencias._mover_ctx(t, defs, {"resting_hr": _perfil()}, refs, ["resting_hr"],
+                                    {"resting_hr": _PERFIL_VUELVE_SUBE}, True)
+        self.assertNotIn(t("trends.patron.cuando.noche_1"), ctx["frase"])
+        self.assertIsNotNone(ctx["noche"])
 
 
 # ------------------------------------------------------------------ ruling 2: the mover sentence,
@@ -206,10 +252,12 @@ class MoverRenderedTest(unittest.TestCase):
     def setUp(self):
         self.conn = _conn(self)
         _as(PERSON_A)
-        # resting_hr stable (never a mover); hrv_last_night spikes far above its own all-history
-        # mean on the last 30 days -- higher is better, so this reads as "better than usual".
+        # resting_hr stable (never a mover); hrv_last_night spikes far above its own REFERENCE
+        # mean (the 90 days before the last 30, never flat -- BODY-TENDENCIAS-COHERENCIA-1
+        # ruling 1's reference needs a real spread, zero reads as "no comparison") on the last 30
+        # days -- higher is better, so this reads as "better than usual".
         _fill(self.conn, "resting_hr", HOY - timedelta(119), 120, 55)
-        _fill(self.conn, "hrv_last_night", HOY - timedelta(119), 90, 45)
+        _fill(self.conn, "hrv_last_night", HOY - timedelta(119), 90, 40, step=2.0)
         _fill(self.conn, "hrv_last_night", HOY - timedelta(29), 30, 75)
         self.conn.commit()
         patcher = mock.patch.object(comun, "_today_local", return_value=HOY)
@@ -560,9 +608,10 @@ class TendenciasColsDomOrderTest(unittest.TestCase):
     def setUp(self):
         self.conn = _conn(self)
         _as(PERSON_A)
-        # Mover (MoverRenderedTest's own fixture): hrv_last_night spikes on the last 30 days.
+        # Mover (MoverRenderedTest's own fixture): hrv_last_night spikes on the last 30 days,
+        # against a real (non-flat) reference before them.
         _fill(self.conn, "resting_hr", HOY - timedelta(119), 120, 55)
-        _fill(self.conn, "hrv_last_night", HOY - timedelta(119), 90, 45)
+        _fill(self.conn, "hrv_last_night", HOY - timedelta(119), 90, 40, step=2.0)
         _fill(self.conn, "hrv_last_night", HOY - timedelta(29), 30, 75)
         # Pulldown (PulldownTest's own fixture, the resting_hr spike alone): a weakest part every
         # day of the last 7 days.
@@ -776,6 +825,97 @@ class DemoMoverTest(unittest.TestCase):
         page = self._demo_page(120)
         self.assertIn('id="mover-resting_hr"', page)
         self.assertIn("mejor que tu habitual", page)
+
+
+# ------------------------------------------------------------------ ruling 6: the figure, the
+# tile and the mover read the SAME reference -- asserted directly, not just "each looks right".
+
+
+class CoherenciaAgreementTest(unittest.TestCase):
+    """BODY-TENDENCIAS-COHERENCIA-1 ruling 6. The demo's own shape -- a real (non-flat) reference,
+    then a lower last-30-days judged period for resting_hr (lower is better) -- read on one person
+    at 30 days and on History: the figure's own corazon reading, the trend tile's own delta, and
+    the biggest-mover sentence all agree ("below usual" / a down arrow with the good colour /
+    "mejor que tu habitual"), never three different stories about the same drop."""
+
+    HOY = date(2026, 11, 15)
+
+    def _conn_con_caida(self):
+        conn = _conn(self)
+        _as(PERSON_A)
+        _fill(conn, "resting_hr", self.HOY - timedelta(149), 120, 58, step=2.0)
+        _fill(conn, "resting_hr", self.HOY - timedelta(29), 30, 50)
+        conn.commit()
+        return conn
+
+    def _render(self, r: str | None) -> str:
+        with mock.patch.object(comun, "_today_local", return_value=self.HOY):
+            params = {"r": r} if r else {}
+            return TestClient(web.app, follow_redirects=False).get("/trends", params=params).text
+
+    def test_figure_tile_and_mover_agree_at_30_days_and_on_history(self):
+        from body import giro, sistemas
+        conn = self._conn_con_caida()
+        t = T("es")
+        for r in ("30", None):
+            page = self._render(r)
+            self.assertIn("mejor que tu habitual", page, r)
+            tile = page[page.index('id="resting_hr"'):][:400]
+            self.assertIn('class="delta good', tile, r)
+            self.assertIn("↓", tile, r)
+        datos = sistemas.leer(conn, PERSON_A, self.HOY.isoformat())
+        r7 = sistemas.calcular(datos, "corazon", 7)
+        self.assertIn("debajo", giro.lectura_sistema(t, r7))
+
+    def test_a_marked_week_inside_the_judged_period_moves_none_of_the_readings(self):
+        """The judged period's own direction (better/worse, up/down, below/above) is unchanged by
+        marking a week inside it -- the marked days are simply excluded from the judged mean,
+        never from the comparison itself."""
+        from body import giro, sistemas
+        conn = self._conn_con_caida()
+        db.crear_periodo(conn, PERSON_A, "lesion", (self.HOY - timedelta(6)).isoformat(),
+                         self.HOY.isoformat())
+        conn.commit()
+        page = self._render("30")
+        self.assertIn("mejor que tu habitual", page)
+        tile = page[page.index('id="resting_hr"'):][:400]
+        self.assertIn('class="delta good', tile)
+        t = T("es")
+        datos = sistemas.leer(conn, PERSON_A, self.HOY.isoformat())
+        r30 = sistemas.calcular(datos, "corazon", 30)
+        self.assertIn("debajo", giro.lectura_sistema(t, r30))
+
+
+class ReferenceNeverOverlapsTheJudgedPeriodTest(unittest.TestCase):
+    """BODY-TENDENCIAS-COHERENCIA-1 ruling 6: a direct assertion on `ventana_referencia`'s own
+    bounds -- the reference is always strictly BEFORE the judged period, and the 7-day window
+    reads against the 30 days right before it (never 7, ruling 1's own `max(dias, 30)`)."""
+
+    def test_reference_bounds_never_overlap_the_judged_window(self):
+        ancla = date(2026, 11, 15)
+        valores = {(ancla - timedelta(i)).isoformat(): 50.0 + (i % 5) for i in range(60)}
+        ref = profile.ventana_referencia(valores, ancla, 7)
+        self.assertIsNotNone(ref)
+        self.assertEqual(ref.ref_days, 30)  # max(7, 30) days before the 7-day window
+
+    def test_history_reference_is_everything_before_the_last_thirty_days(self):
+        ancla = date(2026, 11, 15)
+        valores = {(ancla - timedelta(i)).isoformat(): 50.0 + (i % 5) for i in range(200)}
+        ref = profile.ventana_referencia(valores, ancla, None)
+        self.assertIsNotNone(ref)
+        self.assertEqual(ref.ref_days, 170)  # every day before the last 30 (200 - 30)
+
+    def test_a_day_inside_the_judged_window_never_counts_toward_the_reference(self):
+        ancla = date(2026, 11, 15)
+        # A single, deliberately different value planted exactly one day INSIDE the 7-day judged
+        # window -- if the reference ever leaked into the window, this flat 50.0 series (p25==
+        # p75==50.0) would read a nonzero spread from it.
+        valores = {(ancla - timedelta(i)).isoformat(): 50.0 for i in range(37)}
+        valores[(ancla - timedelta(3)).isoformat()] = 9999.0
+        ref = profile.ventana_referencia(valores, ancla, 7)
+        self.assertIsNotNone(ref)
+        self.assertEqual(ref.ref_low, 50.0)
+        self.assertEqual(ref.ref_high, 50.0)
 
 
 if __name__ == "__main__":

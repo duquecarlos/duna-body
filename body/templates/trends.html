@@ -36,7 +36,9 @@
 <div class="tendencias-cols-caja">
   <div class="tendencias-cols">
     {{ cuerpo_vista(t, cuerpo, 'hoy-figura hoy-figura-compacta') }}
-    {% if mover %}<p class="read tendencias-mover" id="mover-{{ mover.key }}">{{ mover.frase }}</p>{% endif %}
+    {% if mover %}<p class="read tendencias-mover" id="mover-{{ mover.key }}">{{ mover.frase }}</p>
+    {% if mover.noche %}<p class="note mt-4 mb-0">{{ mover.noche }}</p>{% endif %}
+    {% endif %}
     {% if grid_cards %}
     <section class="tendencias-medidas">
       <div class="q">{{ t('trends.medidas_titulo') }}</div>

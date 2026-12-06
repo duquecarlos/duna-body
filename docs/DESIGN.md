@@ -314,7 +314,12 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     pulmones until BODY-GIRO-IMAGENES-1 gives them generated organ art of their own. BODY-GIRO-SISTEMAS-VENTANA-1:
     the 7-day window reads with 5 of its 7 days, not all 7 (`sistemas._floor_ventana`); when the person's own
     marked days (injury, illness) are what take a window under that floor, the honest line names THEM, never the
-    watch.*
+    watch. BODY-GIRO-SISTEMAS-VENTANA-WIRING-1: that reason now shows on the figure itself -- the window's own
+    reading line, not the one fixed fallback -- since naming it only in the honest-reason map and never printing it
+    still blamed the watch on screen. BODY-TENDENCIAS-COHERENCIA-1: "usual" is always the time BEFORE the period
+    being judged -- at least 30 days, and never including the period itself -- the one reference the figure, the
+    Trends tile and the biggest-mover sentence all read now, instead of each comparing against something slightly
+    different. Marked days are left out of both the judged period and the reference.*
 34. **Painted state colour, with the code tint as fallback** (BODY-GIRO-IMAGENES-1, Carlos 1 Dec, relayed by the
     desk: "the colors there will be matching exactly the muscles"). *A muscle region showing one of the four
     tracked states draws that state's own painted frame, clipped to the region's mask (`body/giro.py`'s
