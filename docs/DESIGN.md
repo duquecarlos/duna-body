@@ -309,7 +309,10 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     organ's centroid for corazon/pulmones. A system with too little input in a window reads `sin_datos`, the same
     honest-gap rule as `musculo.compute` (rule 6), never a guessed level. `piel` carries no model: it is "never
     lit", its own fixed line, distinct from a system's own honest gap. The halo/glow is a stopgap for corazon and
-    pulmones until BODY-GIRO-IMAGENES-1 gives them generated organ art of their own.*
+    pulmones until BODY-GIRO-IMAGENES-1 gives them generated organ art of their own. BODY-GIRO-SISTEMAS-VENTANA-1:
+    the 7-day window reads with 5 of its 7 days, not all 7 (`sistemas._floor_ventana`); when the person's own
+    marked days (injury, illness) are what take a window under that floor, the honest line names THEM, never the
+    watch.*
 34. **Painted state colour, with the code tint as fallback** (BODY-GIRO-IMAGENES-1, Carlos 1 Dec, relayed by the
     desk: "the colors there will be matching exactly the muscles"). *A muscle region showing one of the four
     tracked states draws that state's own painted frame, clipped to the region's mask (`body/giro.py`'s

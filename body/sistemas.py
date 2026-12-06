@@ -11,17 +11,27 @@ that calls t().
 
 No t() here, no request, no web import -- the same contract body/musculo.py and
 body/esfuerzo_sesion.py already keep.
+
+sistemas-v2 (BODY-GIRO-SISTEMAS-VENTANA-1): a window's own floor for `_parte_baseline` is no
+longer the fixed `baselines.MIN_DAYS` regardless of the window's length -- a reading over most of
+the window now qualifies (`MODELO_SISTEMAS["fraccion_floor"]`), so a 7-day window needs 5 of 7
+valid days, not 7 of 7; 30/90-day windows are unchanged by construction (0.7 of either is already
+higher than `baselines.MIN_DAYS`). When a window still falls under its own floor, the result also
+names WHY on the field that asked for it ("motivo": "marcados" when the window stored enough days
+to clear the floor but the person's own marked days -- injury, illness -- excluded enough of them;
+None for a genuine gap in the watch data itself), read by body/giro.py's own `sin_datos_texto`.
 """
 from __future__ import annotations
 
 import json
+import math
 import statistics
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
 from . import baselines, db, esfuerzo_sesion, garmin_adapter
 
-VERSION = "sistemas-v1"
+VERSION = "sistemas-v2"
 
 # Mirrors body/giro.py's own VENTANAS (7/30/90) -- not imported from there, the same "no cross
 # dependency between the pure model and the figure's own data module" choice body/musculo.py and
@@ -46,6 +56,11 @@ IMPACTO_TIPOS: frozenset[str] = frozenset({
 # (ruling 2's own rule) -- data, never a constant buried in a function.
 MODELO_SISTEMAS: dict = {
     "version": VERSION,
+    # BODY-GIRO-SISTEMAS-VENTANA-1 ruling 1: a window needs a reading over MOST of itself, not a
+    # fixed minimum regardless of its length -- for 7 days, 5 of 7 (ceil(0.7*7)); 30 and 90 days
+    # stay at baselines.MIN_DAYS=7 since 0.7 of either is already higher than that (`_floor_ventana`
+    # takes the smaller of the two either way).
+    "fraccion_floor": 0.7,
     "corazon": {
         # WHO 2020 physical activity guideline: at least 150-300 min/week of moderate-to-vigorous
         # activity -- the lower bound, read here as zone 2-5 minutes/week (ruling 2).
@@ -175,15 +190,43 @@ def _zona_minutos_ventana(datos: Datos, dias: int) -> dict[int, float] | None:
     return total if alguna else None
 
 
+def _floor_ventana(dias: int) -> int:
+    """BODY-GIRO-SISTEMAS-VENTANA-1 ruling 1: the ONE floor every `_parte_baseline` call uses --
+    the smaller of baselines.MIN_DAYS and a reading over most (`fraccion_floor`) of the window
+    itself, so a short window does not demand as many absolute days as a long one. The only other
+    place in this module that reads a window's days (`_zona_minutos_ventana`, `_actividades_en_
+    ventana`) never applies MIN_DAYS at all -- neither counts marked days as a gap -- so this is
+    the only floor check sistemas.py has."""
+    return min(baselines.MIN_DAYS, math.ceil(MODELO_SISTEMAS["fraccion_floor"] * dias))
+
+
+def _dias_metric_ventana(datos: Datos, dias: int, metric: str) -> dict[str, float]:
+    """`metric`'s own stored days inside the window, marked or not -- the raw set `_parte_baseline`
+    filters down before comparing to `_floor_ventana`."""
+    inicio, fin = _ventana(datos.day, dias)
+    return {dia: v for dia, v in datos.valores_ventana.get(metric, {}).items() if inicio <= dia <= fin}
+
+
+def _motivo_marcados(datos: Datos, dias: int, metric: str) -> str | None:
+    """BODY-GIRO-SISTEMAS-VENTANA-1 ruling 2: "marcados" when the window stored enough days of
+    `metric` to clear `_floor_ventana` but the person's own marked days (injury, illness) excluded
+    enough of them to fall under it -- the honest reason, distinct from a genuine gap in the watch
+    data itself (never marked at all)."""
+    todos = _dias_metric_ventana(datos, dias, metric)
+    piso = _floor_ventana(dias)
+    if len(todos) < piso:
+        return None
+    valores = [v for dia, v in todos.items() if dia not in datos.marcados]
+    return None if len(valores) >= piso else "marcados"
+
+
 def _parte_baseline(datos: Datos, dias: int, metric: str, mejor_es_bajo: bool) -> dict | None:
     """The window's own mean for `metric` (marked days excluded) compared to the person's own
-    fixed 30-day baseline -- None, honestly, under baselines.MIN_DAYS valid days in the window (a
-    window of exactly MIN_DAYS=7 with even one missing/marked day already falls under it) or with
-    no baseline of its own yet."""
-    inicio, fin = _ventana(datos.day, dias)
-    valores = [v for dia, v in datos.valores_ventana.get(metric, {}).items()
-               if inicio <= dia <= fin and dia not in datos.marcados]
-    if len(valores) < baselines.MIN_DAYS:
+    fixed 30-day baseline -- None, honestly, under `_floor_ventana(dias)` valid days in the window
+    or with no baseline of its own yet."""
+    todos = _dias_metric_ventana(datos, dias, metric)
+    valores = [v for dia, v in todos.items() if dia not in datos.marcados]
+    if len(valores) < _floor_ventana(dias):
         return None
     base = datos.baseline_ref.get(metric)
     if base is None or base.sd <= 0:
@@ -207,8 +250,10 @@ def _corazon(datos: Datos, dias: int) -> dict:
         zona = {"minutos_semana": _promedio_semanal(minutos_2_a_5, dias), "referencia": cfg["zona_semanal_min"]}
     resting = _parte_baseline(datos, dias, "resting_hr", mejor_es_bajo=True)
 
+    motivo = None
     if zona is None and resting is None:
         nivel = None
+        motivo = _motivo_marcados(datos, dias, "resting_hr")
     elif zona is not None and resting is not None:
         nivel = (cfg["peso_zonas"] * _nivel01_ratio(zona["minutos_semana"], cfg["zona_semanal_min"])
                  + cfg["peso_resting"] * resting["nivel01"])
@@ -218,7 +263,7 @@ def _corazon(datos: Datos, dias: int) -> dict:
         nivel = resting["nivel01"]
 
     return {"clave": "corazon", "nivel": nivel, "estado": "sin_datos" if nivel is None else "con_datos",
-            "zona": zona, "resting": resting, "fuente_key": "sistemas.fuente.corazon"}
+            "zona": zona, "resting": resting, "motivo": motivo, "fuente_key": "sistemas.fuente.corazon"}
 
 
 def _nivel01_vo2(cambio: float, cfg: dict) -> float:
@@ -284,8 +329,15 @@ def _nervios(datos: Datos, dias: int) -> dict:
     estres = _parte_baseline(datos, dias, "stress_avg", mejor_es_bajo=True)
     partes = [p["nivel01"] for p in (sueno, hrv, estres) if p is not None]
     nivel = statistics.fmean(partes) if partes else None
+    motivo = None
+    if nivel is None:
+        for metric in ("sleep_minutes", "hrv_last_night", "stress_avg"):
+            motivo = _motivo_marcados(datos, dias, metric)
+            if motivo is not None:
+                break
     return {"clave": "nervios", "nivel": nivel, "estado": "sin_datos" if nivel is None else "con_datos",
-            "sueno": sueno, "hrv": hrv, "estres": estres, "fuente_key": "sistemas.fuente.nervios"}
+            "sueno": sueno, "hrv": hrv, "estres": estres, "motivo": motivo,
+            "fuente_key": "sistemas.fuente.nervios"}
 
 
 _CALCULADORAS = {"corazon": _corazon, "pulmones": _pulmones, "esqueleto": _esqueleto, "nervios": _nervios}

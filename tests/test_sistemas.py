@@ -94,7 +94,8 @@ class CorazonTest(unittest.TestCase):
         datos = sistemas.leer(conn, 1, DAY.isoformat())
         r = sistemas.calcular(datos, "corazon", 7)
         self.assertEqual(r, {"clave": "corazon", "nivel": None, "estado": "sin_datos",
-                              "zona": None, "resting": None, "fuente_key": "sistemas.fuente.corazon"})
+                              "zona": None, "resting": None, "motivo": None,
+                              "fuente_key": "sistemas.fuente.corazon"})
 
     def test_zone_2_to_5_minutes_alone_give_a_level_with_no_baseline(self):
         conn = _mkconn(self)
@@ -121,19 +122,40 @@ class CorazonTest(unittest.TestCase):
         self.assertIsNotNone(r["resting"])
         self.assertGreater(r["nivel"], 0.5)
 
-    def test_a_marked_illness_day_is_excluded_from_the_resting_hr_window(self):
+    def test_a_single_marked_illness_day_still_clears_the_new_seven_day_floor(self):
+        # BODY-GIRO-SISTEMAS-VENTANA-1 ruling 1: _floor_ventana(7) == 5, so 6 of 7 valid days
+        # (one marked) now reads a level -- this used to be the under-the-old-fixed-7 case.
         conn = _mkconn(self)
-        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 55.0)
+        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 60.0)
         for i in range(7):
-            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 55.0, "garmin", 1)
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 50.0, "garmin", 1)
         conn.commit()
         db.crear_periodo(conn, 1, "malestar", DAY.isoformat(), DAY.isoformat())
         conn.commit()
         datos = sistemas.leer(conn, 1, DAY.isoformat())
         self.assertIn(DAY.isoformat(), datos.marcados)
         r = sistemas.calcular(datos, "corazon", 7)
-        # Only 6 valid days left in a 7-day window -- under baselines.MIN_DAYS (7).
+        self.assertIsNotNone(r["resting"])
+        self.assertEqual(r["estado"], "con_datos")
+        self.assertIsNone(r["motivo"])
+
+    def test_three_marked_days_in_seven_fall_under_the_floor_with_motivo_marcados(self):
+        # 7 stored days, 3 marked -- 4 valid, under _floor_ventana(7) == 5. Ruling 2: the window
+        # had enough STORED days to clear the floor, so the honest reason is "marcados", never
+        # the generic "no watch data" line.
+        conn = _mkconn(self)
+        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 60.0)
+        for i in range(7):
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 50.0, "garmin", 1)
+        conn.commit()
+        db.crear_periodo(conn, 1, "lesion", (DAY - timedelta(2)).isoformat(), DAY.isoformat())
+        conn.commit()
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        self.assertEqual(len(datos.marcados & {(DAY - timedelta(i)).isoformat() for i in range(7)}), 3)
+        r = sistemas.calcular(datos, "corazon", 7)
         self.assertIsNone(r["resting"])
+        self.assertEqual(r["estado"], "sin_datos")
+        self.assertEqual(r["motivo"], "marcados")
 
 
 class PulmonesTest(unittest.TestCase):
@@ -199,7 +221,7 @@ class NerviosTest(unittest.TestCase):
         datos = sistemas.leer(conn, 1, DAY.isoformat())
         r = sistemas.calcular(datos, "nervios", 7)
         self.assertEqual(r, {"clave": "nervios", "nivel": None, "estado": "sin_datos",
-                              "sueno": None, "hrv": None, "estres": None,
+                              "sueno": None, "hrv": None, "estres": None, "motivo": None,
                               "fuente_key": "sistemas.fuente.nervios"})
 
     def test_only_one_of_the_three_inputs_still_gives_a_level(self):
@@ -227,6 +249,53 @@ class NerviosTest(unittest.TestCase):
         r = sistemas.calcular(datos, "nervios", 7)
         self.assertEqual(r["estado"], "con_datos")
         self.assertLess(r["nivel"], sistemas._NIVEL01_CENTRO)
+
+
+class FloorVentanaTest(unittest.TestCase):
+    """BODY-GIRO-SISTEMAS-VENTANA-1 ruling 1: the 30/90-day floors are unchanged by construction --
+    min(baselines.MIN_DAYS, ceil(0.7*dias)) is still 7 for either, since 0.7 of 30 or 90 already
+    exceeds baselines.MIN_DAYS."""
+
+    def test_floors_by_window(self):
+        self.assertEqual(sistemas._floor_ventana(7), 5)
+        self.assertEqual(sistemas._floor_ventana(30), 7)
+        self.assertEqual(sistemas._floor_ventana(90), 7)
+
+    def test_thirty_day_window_reads_at_exactly_seven_valid_days(self):
+        conn = _mkconn(self)
+        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 60.0)
+        for i in range(30):
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 50.0, "garmin", 1)
+        conn.commit()
+        # Marks DAY-29..DAY-7 (23 days), leaving DAY-6..DAY (7 days) valid -- exactly the
+        # unchanged 30-day floor.
+        db.crear_periodo(conn, 1, "lesion", (DAY - timedelta(29)).isoformat(), (DAY - timedelta(7)).isoformat())
+        conn.commit()
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "corazon", 30)
+        self.assertIsNotNone(r["resting"])
+        self.assertIsNone(r["motivo"])
+
+    def test_thirty_day_window_with_one_fewer_valid_day_falls_under_the_unchanged_floor(self):
+        conn = _mkconn(self)
+        _fill_metric(conn, 1, "resting_hr", (DAY - timedelta(1)).isoformat(), 30, 60.0)
+        for i in range(30):
+            db.set_metric(conn, (DAY - timedelta(i)).isoformat(), "resting_hr", 50.0, "garmin", 1)
+        conn.commit()
+        # Marks DAY-29..DAY-6 (24 days), leaving DAY-5..DAY (6 days) valid -- one under the
+        # unchanged 30-day floor of 7, with 30 stored days overall (>= the floor).
+        db.crear_periodo(conn, 1, "lesion", (DAY - timedelta(29)).isoformat(), (DAY - timedelta(6)).isoformat())
+        conn.commit()
+        datos = sistemas.leer(conn, 1, DAY.isoformat())
+        r = sistemas.calcular(datos, "corazon", 30)
+        self.assertIsNone(r["resting"])
+        self.assertEqual(r["motivo"], "marcados")
+
+
+class ModeloVersionTest(unittest.TestCase):
+    def test_version_bumped_for_the_new_floor(self):
+        self.assertNotEqual(sistemas.VERSION, "sistemas-v1")
+        self.assertEqual(sistemas.MODELO_SISTEMAS["version"], sistemas.VERSION)
 
 
 class CalcularTodasVentanasTest(unittest.TestCase):

@@ -1954,6 +1954,7 @@
   "musculo.estiramiento.estiramiento_trapecio_lateral": "Estiramiento lateral de trapecio",
   "musculo.estiramiento.estiramiento_gemelo_pared": "Estiramiento de gemelo contra la pared",
   "sistemas.estado.sin_datos": "Sin datos del reloj en este periodo",
+  "sistemas.estado.sin_datos_marcados": "Body deja fuera los días que marcaste (lesión, enfermedad), así que quedan muy pocos días para leer en este periodo.",
   "sistemas.encendido": "encendido {n}%",
   "sistemas.piel.linea": "Body todavía no puede medir lo que ayuda a tu piel.",
   "sistemas.fuente.corazon": "De tus zonas de pulso y tu pulso en reposo.",

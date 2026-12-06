@@ -378,6 +378,20 @@ class SistemaTextoTest(unittest.TestCase):
             self.assertTrue(giro.sin_datos_texto(_T(lang)).strip())
             self.assertTrue(giro.linea_piel(_T(lang)).strip())
 
+    def test_sin_datos_texto_names_marked_days_only_when_the_result_says_so(self):
+        """BODY-GIRO-SISTEMAS-VENTANA-1 ruling 2: the new key fires only off `resultado["motivo"]
+        == "marcados"` -- no `resultado`, a None motivo, or any other motivo keeps the original
+        watch-blaming line, in both languages."""
+        for lang in ("es", "en"):
+            t = _T(lang)
+            generico = t("sistemas.estado.sin_datos")
+            marcados = t("sistemas.estado.sin_datos_marcados")
+            self.assertNotEqual(generico, marcados)
+            self.assertEqual(giro.sin_datos_texto(t), generico)
+            self.assertEqual(giro.sin_datos_texto(t, None), generico)
+            self.assertEqual(giro.sin_datos_texto(t, {"motivo": None}), generico)
+            self.assertEqual(giro.sin_datos_texto(t, {"motivo": "marcados"}), marcados)
+
 
 def _ultimos_dias(day: str, n: int) -> list[str]:
     from datetime import date, timedelta
