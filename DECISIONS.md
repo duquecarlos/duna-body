@@ -43911,3 +43911,44 @@ test. No network reached; no push, no fetch.
 This slice runs in lane 2 (a git worktree) and does not merge, per `ORCH-CARLOS-DELEGATES-TIER-1-1`
 ("this slice runs in lane 2 and does not merge -- an -M slice in lane 1 merges it"). Left on
 `feat/body-giro-ventanas-color-2` for a lane-1 -M slice to merge `--no-ff` into `main`.
+
+### BODY-GIRO-VENTANAS-COLOR-2-M -- landed (2026-12-05)
+
+The answer to the desk's 2 Dec question stands: the 30-day and 90-day colour windows already
+differ (`DosVentanasDifierenTest`, `DosVentanasDifierenEnPaginaTest` in
+`tests/test_giro_ventanas_color.py`) -- no code change was needed in `body/musculo.py`,
+`body/giro.py` or `body/rutas/hoy.py`.
+
+The first BODY-GIRO-VENTANAS-COLOR-2-M worker died on a network outage (5 Dec, ~19:05, API
+unreachable, ENOTFOUND) after cutting `merge/body-giro-ventanas-color-2` from main
+`b52c88bfeef689b4c7e1152bb132b955abe91d13` and committing one merge, `f4e3b51`, of
+`feat/body-giro-ventanas-color-2`, with the tree left clean and no gate, ledger entry or merge
+into `main` done. This continuation (BODY-GIRO-VENTANAS-COLOR-2-M.W) verified the inherited merge
+-- `git diff --stat main HEAD` named only `tests/test_giro_ventanas_color.py` and `DECISIONS.md`,
+and the `DECISIONS.md` diff was all added lines -- found it correct, and gated it as its own tree.
+
+Gate: `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each a
+foreground call. Discover count (`.venv/Scripts/python.exe -c "import
+unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`)
+== **7093** (grown from 7061 by the BODY-HISTORIA-ENTRENO-CALENDARIO-1 merge already on `main`).
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 512 | 470.15s |
+| 2/9 | 716 | 246.99s |
+| 3/9 (holds `test_giro_ventanas_color`) | 782 | 264.95s |
+| 4/9 (holds `test_garmin_host`) | 861 | 307.62s |
+| 5/9 (holds `test_hoy_avatar_centro`) | 742 | 260.56s |
+| 6/9 (holds `test_mock_r2_hoy`) | 850 | 324.43s |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1034 | 345.91s |
+| 8/9 (holds `test_asistente_aspecto`) | 715 | 269.06s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 881 | 275.70s |
+
+Sum: 512+716+782+861+742+850+1034+715+881 = **7093**, reconciled exactly against the discover
+count, every group green, no module split across groups. No group overran the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** False -- test file and ledger entry only, no code, markup, string or route
+change.
