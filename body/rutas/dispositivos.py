@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse, RedirectResponse
 
 from .. import cuenta, db, desplazamiento_import, dispositivo, errores, hogar_feed, identity, mcp, \
     shift_import, vida_export
+from ..agente import propuestas as agente_propuestas
 from ..i18n import T
 from . import comun, mcp_remoto
 
@@ -272,7 +273,11 @@ def api_hogar_herramientas(person_id: int = Depends(identity.person_from_device(
     idioma = person.get("language", "es")
     todas = mcp_remoto.listar_herramientas(conn, person_id, idioma, puede_aplicar=False)
     filtradas = [h for h in todas["herramientas"] if h["name"] in _HOGAR_ESCRIBIR_HERRAMIENTAS]
-    return JSONResponse({"herramientas": filtradas}, headers={"Cache-Control": "no-store"})
+    # BODY-HOGAR-DESHACER-1 ruling 3: a discovery flag, not a fake tool schema -- POST
+    # /api/hogar/deshacer is not one of `herramienta`'s own names, so it cannot live inside
+    # `herramientas` without inventing an inputSchema nothing calls. True on every key this route
+    # authorises today; the flag is what lets Hogar show «Deshacer» only once Body offers it.
+    return JSONResponse({"herramientas": filtradas, "deshacer": True}, headers={"Cache-Control": "no-store"})
 
 
 MAX_HOGAR_REGISTRAR_BODY_BYTES = 64 * 1024
@@ -356,3 +361,59 @@ async def api_hogar_registrar(request: Request,
     return JSONResponse(
         {"ok": True, "propuesta_id": propuesta_id, "resultado": data["salida"]},
         headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/hogar/deshacer")
+@comun._cierra_conexion_async
+async def api_hogar_deshacer(request: Request,
+                              person_id: int = Depends(identity.person_from_device("hogar:escribir"))):
+    """BODY-HOGAR-DESHACER-1 (ORCH-CARLOS-DELEGATES-TIER-1-1): «Deshacer» for a write Hogar itself
+    made through POST /api/hogar/registrar, found again by its own `ref` -- the same
+    escritura_externa row that write recorded, never a second lookup path. The underlying undo is
+    the SAME `agente_propuestas.deshacer` the assistant's own card uses (body/rutas/asistente.py),
+    so a meal undone from Hogar and a meal undone from Body's own UI go through one writer."""
+    content_length = request.headers.get("content-length")
+    if content_length is not None and content_length.isdigit() \
+            and int(content_length) > MAX_HOGAR_REGISTRAR_BODY_BYTES:
+        raise HTTPException(413)
+    chunks = bytearray()
+    async for chunk in request.stream():
+        chunks.extend(chunk)
+        if len(chunks) > MAX_HOGAR_REGISTRAR_BODY_BYTES:
+            raise HTTPException(413)
+    try:
+        cuerpo = json.loads(bytes(chunks).decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise HTTPException(400)
+    if not isinstance(cuerpo, dict):
+        raise HTTPException(400)
+    ref = cuerpo.get("ref")
+    if not (isinstance(ref, str) and 1 <= len(ref) <= MAX_REF_LEN):
+        raise HTTPException(400)
+    conn, _, _ = comun._ctx(person_id)
+    # Ruling 2: person-scoped by this WHERE clause alone -- another person's ref reads as
+    # "not found", never a 403 that would confirm it exists under someone else's key.
+    existente = db.buscar_escritura_externa(conn, person_id, "hogar", ref)
+    if existente is None:
+        return JSONResponse({"ok": False, "motivo": "no_encontrada"}, status_code=404,
+                             headers={"Cache-Control": "no-store"})
+    resultado = agente_propuestas.deshacer(conn, person_id, existente["propuesta_id"])
+    estado = resultado["estado"]
+    if estado == "ya_resuelta":
+        # Ruling 2: `deshacer` reads "ya_resuelta" for ANY state that isn't "aplicada" -- for a
+        # hogar-applied write the only state that can reach here on a repeat is "deshecha" itself
+        # (nothing in this door ever discards or lets one of these proposals expire), so the
+        # proposal's own persisted estado is what tells a true repeat apart from anything else.
+        fila = conn.execute("SELECT estado FROM propuesta_agente WHERE id = ?",
+                             (existente["propuesta_id"],)).fetchone()
+        if fila is not None and fila["estado"] == "deshecha":
+            estado = "deshecha"
+    if estado == "deshecha":
+        return JSONResponse({"ok": True, "estado": "deshecha"}, headers={"Cache-Control": "no-store"})
+    if estado == "sin_deshacer":
+        return JSONResponse({"ok": False, "motivo": "sin_deshacer"}, status_code=409,
+                             headers={"Cache-Control": "no-store"})
+    # "propuesta_desactualizada" (the meal changed in Body since), or any other "ya_resuelta" this
+    # door never expects to reach -- the person decides in Body either way.
+    return JSONResponse({"ok": False, "motivo": "cambio"}, status_code=409,
+                         headers={"Cache-Control": "no-store"})

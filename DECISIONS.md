@@ -44104,3 +44104,111 @@ Merged `--no-ff` into `main` at `e393e4aa6d77e0748270543cc49f2791ee62475e`; merg
 `aa61a4f5f092db101f5f7eba1349c6604635d124` equals the merge branch's own tip tree, proving the merge
 carried the diff with no changes. `feat/body-musculo-detalle-pulido-1` and
 `merge/body-musculo-detalle-pulido-1` deleted; `main` left checked out.
+
+## BODY-HOGAR-DESHACER-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-hogar-deshacer-1`
+
+Hogar logs meals into Body through POST /api/hogar/registrar on its `hogar:escribir` device key
+(BODY-HOGAR-REGISTRAR-IDEMPOTENTE-1); this slice gives it the door for «Deshacer».
+
+**The route.** `POST /api/hogar/deshacer`, `Depends(identity.person_from_device("hogar:escribir"))`,
+in `body/rutas/dispositivos.py` right after `api_hogar_registrar`, same body-size cap
+(`MAX_HOGAR_REGISTRAR_BODY_BYTES`) and chunked-stream parsing. Body `{"ref": "<the ref the original
+/registrar call sent>"}`, `ref` validated exactly as there (`isinstance(ref, str)` and
+`1 <= len(ref) <= MAX_REF_LEN`, else 400 -- a missing `ref` fails this same check).
+
+**What it does.** `db.buscar_escritura_externa(conn, person_id, "hogar", ref)` -- person-scoped by its
+own WHERE clause, so an unknown ref AND another person's ref both read `None` and both answer the
+same 404, never a 403 that would confirm the row exists under someone else's key. Found ->
+`agente_propuestas.deshacer(conn, person_id, existente["propuesta_id"])`, the SAME writer
+`POST /asistente/propuestas/{id}/deshacer` already calls (body/rutas/asistente.py:1597) -- no second
+undo path. Answers, by `resultado["estado"]`:
+- `"deshecha"` -> 200 `{"ok": true, "estado": "deshecha"}`.
+- `"ya_resuelta"` -> `propuestas.deshacer` reads this for ANY state that is not `"aplicada"`. Measured:
+  for a hogar-applied proposal (always auto-applied straight to `"aplicada"`, never left `"propuesta"`
+  to expire or be discarded) the ONLY other state reachable is `"deshecha"` itself, so the route
+  re-reads `propuesta_agente.estado` directly (one plain SQL read, no new column, no db.py change) and
+  answers `"deshecha"` repeat-safe when it reads that; nothing else was found reachable through this
+  door, so the "cannot tell a repeat from a drift refusal" STOP never came up.
+- `"propuesta_desactualizada"` (the meal changed in Body since) -> 409 `{"ok": false, "motivo":
+  "cambio"}`.
+- `"sin_deshacer"` (the tool's own kind has no undo) -> 409 `{"ok": false, "motivo": "sin_deshacer"}` --
+  unreachable through today's two hogar tools (`registrar_comida`, `anotar_sesion` both carry
+  `tiene_deshacer`), kept for the tool table's own future entries.
+- Every answer: `Cache-Control: no-store`. `escritura_externa` is never deleted, so the original `ref`
+  keeps answering `ya_estaba` on a retried `/registrar` call even after undo -- proved by
+  `test_a_retried_write_after_undo_never_recreates_the_meal`.
+
+**Discovery.** `GET /api/hogar/herramientas` gains a top-level `"deshacer": true` flag alongside its
+existing `"herramientas"` list -- a flag, not a third tool: `/api/hogar/deshacer` is not one of
+`herramienta`'s own names, so it cannot live inside the `herramientas` array without inventing an
+`inputSchema` nothing calls. `herramientas` itself (shape and the two existing tool names) is
+unchanged.
+
+**Docs.** `docs/CONNECTIONS.md` gained a new "Hogar → Body (writes, ...)" section -- grepping the repo
+first found `/api/hogar/registrar` and `/api/hogar/herramientas` documented NOWHERE before this slice
+(only the despensa-v1 directions were), so this section documents all three routes' verbatim field
+names and every answer together, not only the new one.
+
+**Tests**, `tests/test_hogar_deshacer.py` (new, 11 tests, `tests/_isolate.py` first): undo removes the
+meal and its amounts and the day total; repeat -> 200 deshecha, nothing touched twice; a retried
+`/registrar` call after undo never recreates the meal; unknown ref -> 404 `no_encontrada`; another
+person's ref -> 404 (never 403); a meal edited in Body first -> 409 `cambio`; no key -> 401;
+`hogar:leer`-only key -> 403; malformed ref (including a missing one) -> 400; malformed JSON body ->
+400. `tests/test_hogar_escribe_rutas.py`'s `test_exactly_two_tools_no_store` updated for the new
+`"deshacer"` key. `tests/test_web_entry.py`'s `RouteSetTest.BEFORE` gained
+`("/api/hogar/deshacer", ("POST",))`.
+
+**Measured: no edit needed** to `tests/test_seguridad.py`, `tests/test_rendimiento.py` or
+`tests/test_person_scope.py` despite being named in `touches` -- all three were run after the route
+landed and stayed green with no change:
+- `test_seguridad.py`'s cross-site-origin guard (`_unsafe_pairs`) walks the LIVE route set for every
+  UNSAFE_METHODS route, so the new POST route is swept automatically.
+- `test_rendimiento.py`'s statement-ceiling sweeps (`_CEILINGS`, `_CEILINGS_REAL_PATH`) are built only
+  from `"GET" in route.methods` (`test_every_get_route_stays_within_its_ceiling`,
+  `test_the_main_sweeps_404_set_matches_this_tables_keys`) -- confirmed no POST route, including the
+  existing sibling `POST /api/hogar/registrar`, has ever carried a statement ceiling in this file; a
+  new POST route fits no table here and breaks none.
+- `test_person_scope.py` carries no hogar-route census at all; its `PersonIdHasNoDefaultTest` lists
+  `db.py`/module functions by name and this slice adds none (no db.py change).
+This is a deviation from the spec's own instruction to add a rendimiento ceiling for the new route:
+measured that no convention for a POST-route ceiling exists anywhere in that file (not even for
+`/api/hogar/registrar` itself), so inventing one here would not be reused by any test and was not
+done; a route-walking guard genuinely in `touches` finding nothing to change is itself the measurement.
+
+**Route-walking guards NOT in `touches`**, run and green with no edit needed: test_persona_fuga.py,
+test_agente_registro.py, test_asistente_panel.py, test_estados_vacios.py, test_estados_vacios_2.py,
+test_estados_vacios_hosted.py, test_get_sin_escritura.py, test_conexiones_cerradas.py,
+test_accesibilidad.py, test_guardia_parches.py, test_host_import.py, test_i18n_paridad.py,
+test_registro_tu.py -- all walk GET routes, routes carrying `identity.current_person_id`, or static
+code shape, none of which this POST device-key route touches.
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on this branch's final tree (commit
+`fedc102b373db695042a522f8dad9c8c5f443f8e`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7102**. All nine groups run, each its own foreground call:
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`, 477.73s alone) | 472 | 477.96s |
+| 2/9 (holds `test_hogar_escribe_rutas`) | 662 | 283.79s |
+| 3/9 (holds `test_hogar_deshacer`, `test_hogar_nota_guard`) | 791 | 280.61s |
+| 4/9 (holds `test_garmin_host`) | 951 | 275.93s |
+| 5/9 (holds `test_i18n_paridad`, `test_estados_vacios_hosted`) | 718 | 255.70s |
+| 6/9 (holds `test_hogar_escribe`, `test_mock_r2_hoy`) | 871 | 232.53s |
+| 7/9 (holds `test_hogar_registrar_idempotente`, `test_privacidad`, `test_seguridad`) | 1069 | 324.16s |
+| 8/9 (holds `test_person_scope`) | 742 | 198.03s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_agente_registro`) | 826 | 238.34s |
+
+Sum of the nine groups' `corridas`: 472+662+791+951+718+871+1069+742+826 = **7102**, reconciled
+exactly against the discover count above. No group overran the 600s foreground cap. All nine groups
+green. Total wall-clock across the nine foreground calls: 2567.05s.
+
+**Customer bytes.** None: the response bodies are machine-readable state words
+(`"estado"`/`"motivo"` values) read only by Hogar's own code, never rendered as person-facing text in
+Body; the `"deshacer": true` discovery flag is the same. No schema or migration change (`body/db.py`
+untouched -- a repeat is told apart by `propuesta_agente`'s own existing `estado` column, read
+directly, never a new one). No cross-repo contract change beyond the one this slice's own approval
+authorised (a new route on the existing `hogar:escribir` door). Merge policy A's three conditions
+pass -- this slice runs in lane 2 and does not merge; an -M slice in lane 1 merges it.
+
+**Open follow-ups.** None raised by this slice; no adjacent work noticed and left undone.
