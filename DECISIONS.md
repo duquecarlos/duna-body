@@ -45387,3 +45387,118 @@ line below this entry, per this file's append-only rule.
 Branch `feat/body-rediseno-2-tendencias`, not merged. Commits: `fbb9793647a398b32ed97060add2dd663fae4b12`
 ("rebuild /trends around the mock's hero, biggest-mover, measures grid and readiness-down blocks")
 and `44892a630d1d73d1b30d71ef69fc73c8d5275f6e` ("append the ledger entry (gate 7092/7092)").
+
+### BODY-REDISENO-2-TENDENCIAS-M -- landed (2026-12-06)
+
+Lane-1 merge of the lane-2 branch above, plus two orchestrator-approved fixes measured in a
+browser against the landed screen on 6 Dec (`ORCH-CARLOS-DELEGATES-TIER-1-1`, same approval as
+BODY-REDISENO-2-TENDENCIAS, "You may merge").
+
+**Merge.** `git merge --no-ff feat/body-rediseno-2-tendencias` into `merge/body-rediseno-2-
+tendencias`, cut from `main` at `e0bc8b88b4e7071d29e25c5be87f8695c755bfb7`. Merge-base
+`47b93ffb0db950fdd1bf576d0fa67bcde42d2a31`. Conflicts:
+- `DECISIONS.md` -- both sides purely appended at the same tail anchor, so git marked the whole
+  region conflicting even though neither side removed a line. Resolved by hand: main's own content
+  first (unchanged, through "...`main` left checked out."), then the lane-2 entry above appended
+  after it verbatim, from its own diff against the merge-base -- `git diff <merge-base> --
+  DECISIONS.md` on the resolved file shows zero removed lines, confirmed by count.
+- `body/i18n/es.json`, `body/i18n/en.json` -- auto-merged, no conflict. The union of keys holds
+  (2035 keys, both files); the only lines removed from either file versus the merge-base are the
+  lane-2 entry's own deliberate `trends.kpi.*`/`trends.week_*`/`trends.short.readiness` removals
+  (ruling 5/shared ruling G) plus `calendario.conteo`/`calendario.aria_sesiones`, already renamed
+  to `_one`/`_other` plural keys by an unrelated main slice before this merge -- neither is a
+  dropped key, both re-measured in the merged file.
+- `body/static/body.css` -- auto-merged, no conflict; main's calendar/Today/muscle-pop-up rules
+  intact, the lane-2 entry's own `.hero-tendencias*`/`.tendencias-figura-*`/`.medida-mini*`/
+  `.pulldown-*` rules present. The only two lines removed versus the merge-base are a comment
+  reworded by an unrelated main slice (BODY-MUSCULO-ANIMACION-1), not a rule.
+- `body/readiness.py`, `body/rutas/tendencias.py`, `body/templates/trends.html`,
+  `tests/test_i18n_paridad.py`, `tests/test_tendencias_arreglo.py` -- auto-merged, no conflict.
+- `tests/test_tendencias_kpi.py` -- deleted, as the lane-2 entry's own ruling 5 describes (its one
+  surviving function's coverage already lives in `tests/test_rediseno_2_tendencias.py`).
+- `docs/DESIGN.md` -- untouched by the lane-2 branch; no conflict, main's own paragraphs carried
+  through unchanged.
+
+**Fix 1, sentence case.** `_pulldown_ctx` (body/rutas/tendencias.py, re-measured at line 636) read
+the `part.*` keys lowercase (correct for Today's own mid-sentence use, body/rutas/hoy.py,
+untouched) straight into the readiness sentence and each bar label, so Trends showed "resting
+heart rate was the main reason on 33 of 120 days." and bar labels like "yesterday's stress" in
+lowercase. A new helper, `_frase_mayus(texto) -> texto[:1].upper() + texto[1:]`, upper-cases only
+the rendered output's own first character -- the `part.*` strings themselves stay lowercase, read
+once, never copied a second time. Applied to the top of `_pulldown_ctx`'s returned `frase` and to
+each bar's own `label`.
+
+**Fix 2, the grid's heading.** `body/templates/trends.html`'s measures grid had no heading, while
+the mock titles it "Against your own range". New key `trends.medidas_titulo` (es "Frente a tu
+propio rango" / en "Against your own range"), rendered in a `<div class="q">` immediately above
+`.grid2.medidas-grid` -- the same element and class the readiness-down block's own "What pulled
+your readiness down most" heading uses, body.css:136's existing `.q` rule, no new CSS.
+
+**Tests**, `tests/test_rediseno_2_tendencias.py` (5 new, 35 total; 2 existing cases' own
+over-broad `assertIn`/`assertNotIn` on the whole page narrowed to the `#pulldown` block, since
+`trends.q.resting_hr`'s own "¿Baja tu pulso en reposo?" also carries the lowercase substring
+elsewhere on the page):
+- `PulldownSentenceCaseTest.test_es_sentence_and_bar_label_start_upper_case` -- on a seeded 7-day
+  range where `resting_hr` is the only weakest part, asserts the `#pulldown` block contains
+  "Pulso en reposo fue el motivo principal en 7 de 7 días." and never lowercase "pulso en reposo",
+  while the raw `part.resting_hr` key itself stays "pulso en reposo".
+- `PulldownSentenceCaseTest.test_en_sentence_and_bar_label_start_upper_case` -- same, in English:
+  "Resting heart rate was the main reason on 7 of 7 days.", never lowercase "resting heart rate".
+- `MedidasTituloTest.test_heading_present_before_the_grid_in_spanish` / `_in_english` -- the
+  heading string appears before `class="grid2 medidas-grid` in the rendered page, both languages.
+- `MedidasTituloTest.test_key_exists_in_both_languages` -- `trends.medidas_titulo` resolves to the
+  exact es/en strings above.
+
+`tests/test_rediseno_2_tendencias.py` run alone: 35/35 green (13.6s). `tests/test_i18n_paridad.py`
++ `tests/test_tendencias_arreglo.py` run alone: 33/33 green (13.0s) -- `tests/test_tendencias_kpi`
+correctly absent as a module (deleted).
+
+**Gate**, `scripts/gate_paralelo.py`, nine foreground groups, on this merge branch's final tree
+(commit `d2e436b15b2c5819bc440ccf383e2ea1d4c75599`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7157**.
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 422 | 344.32s |
+| 2/9 (holds `test_rediseno_2_tendencias`) | 691 | 148.17s |
+| 3/9 | 764 | 163.87s |
+| 4/9 (holds `test_garmin_host`) | 938 | 241.77s |
+| 5/9 (holds `test_estados_vacios`, `test_estados_vacios_hosted`, `test_i18n_paridad`) | 732 | 164.19s |
+| 6/9 (holds `test_mock_r2_hoy`, `test_tendencias_todas`) | 888 | 208.75s |
+| 7/9 (holds `test_privacidad`, `test_pulido_2`, `test_ancho_completo`, `test_tendencias_arreglo`) | 1033 | 244.59s |
+| 8/9 | 830 | 181.92s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_static_version`) | 859 | 229.44s |
+
+Sum: 422+691+764+938+732+888+1033+830+859 = **7157**, reconciled exactly against the discover
+count, every group green, no module split across groups. No group overran the 600s foreground
+cap. Command: `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- the Trends screen (`/trends`): everything the lane-2 entry above
+already named, plus this -M slice's own two fixes (sentence case on the readiness sentence and
+bar labels, the measures grid's new heading in both languages). No schema or migration change; no
+new route; no cross-repo contract or DTO change; reversible (a template/string/CSS/one-function
+change). Approved under `ORCH-CARLOS-DELEGATES-TIER-1-1` -- the approval reason names this exact
+screen and the two fixes, and authorises the merge ("You may merge"). Merge policy A's three
+conditions (schema, customer bytes, cross-repo contract) are judged against this slice's own
+diff: customer bytes is true, as approved for merge by name; no schema or migration change; no
+cross-repo contract or DTO change.
+
+**Open follow-ups**, carried unchanged from the lane-2 entry above (none of the three bear on this
+-M slice's own diff):
+- The external census document could not be updated from the lane-2 sandbox -- left for whichever
+  session has access to `C:/Duna/body/dev-protocol/research/rediseno-2-censo-2026-12-03.md`.
+- The lane-2 entry's own English/Spanish sentence wording was written from the spec's rulings
+  text alone, the mock itself unreadable from that sandbox -- still worth a side-by-side check
+  against the actual mock boards.
+- The desktop container mechanism (lane-2 entry's own point 3) is a reasoned reuse of Hoy's
+  technique under new class names -- still worth a browser check against the mock's own desktop
+  board (1024px+).
+- The desktop three-column layout as drawn, fasted-vs-fed as two dots, and a demo that shows a
+  mover are BODY-REDISENO-2-TENDENCIAS-PULIDO-1, out of scope for this slice.
+
+Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only
+rule.
