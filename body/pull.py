@@ -43,8 +43,17 @@ days to every day in reach, not only its experiments' own windows (_dias_intradi
 todos), and fetches each still-missing activity's full detail (heart-rate curve, laps, zones)
 through _pull_detalle_pendientes, capped at DETALLE_MAX_POR_CORRIDA activities per run. A person
 who has not agreed, and has no active experiment, still costs no extra Garmin call.
+
+BODY-PULL-SERIES-1: the SAME implicit "today" sweep, right after _pull_detalle_pendientes, also
+fetches each still-missing strength activity's own per-set detail (the watch's exerciseSets,
+`traer_series`) through `_pull_series_pendientes`, capped at SERIES_MAX_POR_CORRIDA activities per
+run, over the last SERIES_ALCANCE_DIAS days -- so a strength workout nobody ever logs through the
+assistant still counts its sets. Also wired into the --hoy sweep (`pull_hoy_todos`), for TODAY's
+own activities only, so a workout just finished counts the same day (`_actualizar_series_hoy_si_
+corresponde`).
 """
 import argparse
+import json
 import os
 import statistics
 import sys
@@ -107,6 +116,31 @@ DETALLE_MAX_POR_CORRIDA = 10
 # full detail -- a conservative window well inside Garmin's own activity-detail retention (not
 # measured the way intraday's ~130-140 days was, so kept narrower than INTRADIA_ALCANCE_DIAS).
 DETALLE_ALCANCE_DIAS = 90
+
+# BODY-PULL-SERIES-1 ruling 2: the only Garmin activity type that carries per-set detail in this
+# code's own vocabulary -- grepped across garmin_adapter.py, entreno_sesion.py and demo.py: every
+# "a watch strength session has sets" path (herramientas._registrar_entreno, musculo.py's own
+# gap, demo.py's own seed) keys off this one type alone. A tuple, not a bare string, so a future
+# Garmin type found to carry sets widens this one line, never the query building it.
+SERIES_TIPOS = ("strength_training",)
+
+# BODY-PULL-SERIES-1 ruling 2: at most this many strength activities' per-set detail fetched per
+# person per scheduled-pull run, newest day first -- the same per-run burst limit DETALLE_MAX_POR_
+# CORRIDA already applies to full activity detail, one Garmin call per activity here (vs three for
+# detalle), so a backlog fills in over several runs rather than one big burst.
+SERIES_MAX_POR_CORRIDA = 10
+
+# BODY-PULL-SERIES-1 ruling 2: a watch strength activity older than this many days is never
+# fetched for its sets by the scheduled sweep -- 8 weeks of trend plus its own 4-week baseline
+# (musculo.py's MODELO/VENTANA), the widest window the strength screens ever read.
+SERIES_ALCANCE_DIAS = 84
+
+# BODY-PULL-SERIES-1 ruling 3: raw_payload's own (person_id, day, kind, source) key, a new kind --
+# no schema change, no db.py change (db.guardar_intradia's own kind allowlist would reject it,
+# db.py being outside this slice's own touches) -- marking that Garmin answered THIS activity with
+# zero sets, so the scheduled sweep asks once, never every run. Payload: a JSON list of source
+# ids marked zero on that day, merged (never overwritten) by _marcar_serie_vista.
+SERIES_VISTAS_KIND = "series_vistas"
 
 # BODY-GARMIN-DIA-VACIO-1 ruling 5: garmin_adapter.fetch_day (Tier 1, not edited from here) always
 # attempts exactly this many feed calls (its own `calls` dict) and catches each one separately
@@ -946,6 +980,58 @@ def _en_horas_quietas(ahora_local: datetime, inicio: dtime) -> bool:
     return ahora_local.time() < inicio
 
 
+# BODY-PULL-SERIES-1 ruling 4: an in-process guard only, the same precedent _ULTIMO_INTENTO_
+# FRESCURA_INTRADIA already sets -- a worker restart loses it, which only costs one extra
+# on-demand fetch, never a wrong answer. Keyed per (person, activity), never per person alone, so
+# two strength sessions in one day each get their own 30-minute window.
+_ULTIMO_INTENTO_SERIES_HOY: dict[tuple[int, str], datetime] = {}
+SERIES_FRESCURA_ESPACIO_MIN = 30
+
+
+def _actualizar_series_hoy_si_corresponde(conn, person_id: int, dia: str) -> None:
+    """BODY-PULL-SERIES-1 ruling 4: right after the --hoy sweep has just stored `dia` (today, in
+    this person's own zone) for this person, tries `traer_series` for any of `dia`'s own watch
+    strength activities still missing their sets -- so a workout just finished counts the same
+    day, instead of waiting for the next scheduled pull. Gated by privacidad.guarda_detalle, same
+    as the scheduled sweep's own `_pull_series_pendientes`. At most once per (person, activity)
+    every SERIES_FRESCURA_ESPACIO_MIN minutes (`_ULTIMO_INTENTO_SERIES_HOY`, the exact precedent
+    `actualizar_intradia_si_corresponde` already set for intraday freshness). Never marks
+    `series_vistas` -- that marker is the scheduled window's own (ruling 3), never today's, which
+    is never marked precisely because the watch may still be uploading. Never raises, and never
+    changes the sweep's own result or its backoff columns: the one caller below (`_pull_hoy_
+    persona`, via == 'hoy' only) calls this after it has already recorded its own outcome."""
+    try:
+        if not privacidad.guarda_detalle(conn, person_id):
+            return
+        candidatas = _actividades_sin_series(conn, person_id, dia, dia)
+        if not candidatas:
+            return
+        ahora = datetime.now(timezone.utc)
+        pendientes = []
+        for source_id, _ in candidatas:
+            clave = (person_id, source_id)
+            ultimo = _ULTIMO_INTENTO_SERIES_HOY.get(clave)
+            if ultimo is not None and (ahora - ultimo).total_seconds() < SERIES_FRESCURA_ESPACIO_MIN * 60:
+                continue
+            pendientes.append(source_id)
+        if not pendientes:
+            return
+        token = garmin_cuenta.leer(conn, person_id)
+        if token is None:
+            return
+        token_before = token
+        for source_id in pendientes:
+            _ULTIMO_INTENTO_SERIES_HOY[(person_id, source_id)] = ahora
+            try:
+                _, token = traer_series(conn, person_id, source_id, token_str=token)
+            except Exception as e:
+                print(f"series hoy: fetch failed for one activity: {errores.texto_seguro(e)}", flush=True)
+        if token != token_before:
+            garmin_cuenta.guardar(conn, person_id, token)
+    except Exception as e:
+        print(f"series hoy: unexpected failure: {errores.texto_seguro(e)}", flush=True)
+
+
 def _pull_hoy_persona(conn, person_id: int, ahora_local: datetime, ahora_utc: datetime, via: str
                        ) -> tuple[bool, int]:
     """The fetch+record+recalc sequence for one person's "today" alone -- shared by
@@ -980,6 +1066,8 @@ def _pull_hoy_persona(conn, person_id: int, ahora_local: datetime, ahora_utc: da
     _registrar_intento_persona(conn, person_id, ahora_utc, None)
     _recalcular_sueno_fc_seguro(conn, person_id)
     _recalcular_readiness_seguro(conn, person_id)
+    if via == "hoy":
+        _actualizar_series_hoy_si_corresponde(conn, person_id, dia)
     _, vacios, _ = resultado
     return True, vacios
 
@@ -1241,6 +1329,10 @@ def pull_hosted(conn, *, fecha: str | None = None, n_days: int | None = None) ->
                 # value read above.
                 token = garmin_cuenta.leer(conn, person_id)
                 _pull_detalle_pendientes(conn, person_id, hoy, token_str=token)
+                # Re-read again: _pull_detalle_pendientes may have refreshed and persisted the
+                # token too (BODY-PULL-SERIES-1), same reason as the re-read above.
+                token = garmin_cuenta.leer(conn, person_id)
+                _pull_series_pendientes(conn, person_id, hoy, token_str=token)
     if omitidos:
         print(f"omitido: {omitidos} personas en espera", flush=True)
     _cerrar_semanas_todas(conn)
@@ -1437,9 +1529,12 @@ def traer_series(conn, person_id: int, activity_source_id: str, token_str: str |
     """Pulls one activity's per-set detail through `series_del_reloj` and stores it
     (`db.save_exercise_sets`). Returns the number of sets saved, or `(sets saved, token_after)`
     when `token_str` is given (hosted, per-person token path -- the same dual-return shape
-    `garmin_adapter.fetch_exercise_sets` itself uses). NOT called by `pull_all`, `pull_hosted`,
-    `pull_backfill_hosted` or `main` -- this runs only on demand, when a person logs or corrects a
-    session (the assistant tools, BODY-ENTRENO-1-INV slice 4)."""
+    `garmin_adapter.fetch_exercise_sets` itself uses). Two callers: the assistant tools, when a
+    person logs or corrects a session (the assistant tools, BODY-ENTRENO-1-INV slice 4) --
+    unchanged; and, since BODY-PULL-SERIES-1, `_pull_series_pendientes` (pull_hosted's and main's
+    own scheduled sweeps) and the --hoy sweep's own on-demand freshness refresh (`_actualizar_
+    series_hoy_si_corresponde`), so a strength workout nobody ever logs still gets its sets. NOT
+    called by `pull_all` or `pull_backfill_hosted`, same as before this slice."""
     if token_str is not None:
         sets, token_after = series_del_reloj(activity_source_id, token_str=token_str)
     else:
@@ -1675,6 +1770,113 @@ def _pull_detalle_pendientes(conn, person_id: int, hoy: date, token_str: str | N
     if token_str is not None and token != token_before:
         garmin_cuenta.guardar(conn, person_id, token)
     print(f"detalle: {fetched} actividades traídas, {len(pendientes) - fetched} pendientes", flush=True)
+    return fetched
+
+
+def _actividades_sin_series(conn, person_id: int, desde_dia: str, hasta_dia: str) -> list[tuple[str, str]]:
+    """This person's own watch SERIES_TIPOS activities (source = garmin_adapter.SOURCE -- a
+    manual session is never asked, it has no watch to ask) with day between `desde_dia` and
+    `hasta_dia` (inclusive) and no workout_set row yet, each as (source_id, day), NEWEST day
+    first. A direct query -- the same style _tipos_nombres_de already uses in this module --
+    rather than a new db.py reader: db.py is outside this slice's own touches."""
+    marcadores = ",".join("?" for _ in SERIES_TIPOS)
+    rows = conn.execute(
+        f"SELECT source_id, day FROM activity WHERE person_id = ? AND source = ? AND "
+        f"type IN ({marcadores}) AND day >= ? AND day <= ? AND source_id NOT IN "
+        f"(SELECT DISTINCT activity_source_id FROM workout_set WHERE person_id = ? AND "
+        f"activity_source = ?) ORDER BY day DESC, source_id DESC",
+        (person_id, garmin_adapter.SOURCE, *SERIES_TIPOS, desde_dia, hasta_dia,
+         person_id, garmin_adapter.SOURCE),
+    ).fetchall()
+    return [(r["source_id"], r["day"]) for r in rows]
+
+
+def _series_marcadas_vistas(conn, person_id: int, dias: list[str]) -> dict[str, set[str]]:
+    """Every source_id already marked "Garmin answered zero sets" (ruling 3) for each of `dias`
+    -- day -> that day's own set of marked source ids, read from raw_payload's existing
+    (person_id, day, kind, source) row under kind=SERIES_VISTAS_KIND, source=garmin_adapter.
+    SOURCE. {} for `dias` with no marker row at all."""
+    if not dias:
+        return {}
+    marcadores = ",".join("?" for _ in dias)
+    filas = conn.execute(
+        f"SELECT day, payload FROM raw_payload WHERE person_id = ? AND kind = ? AND source = ? "
+        f"AND day IN ({marcadores})",
+        (person_id, SERIES_VISTAS_KIND, garmin_adapter.SOURCE, *dias),
+    ).fetchall()
+    return {f["day"]: set(json.loads(f["payload"])) for f in filas}
+
+
+def _marcar_serie_vista(conn, person_id: int, day: str, source_id: str) -> None:
+    """Ruling 3: marks `source_id` as "Garmin answered zero sets for this activity" on `day`,
+    merged with whatever this person already has marked that day (never overwritten) -- direct
+    INSERT OR REPLACE under raw_payload's existing key, the same explicit-marker convention
+    guardar_intradia/guardar_detalle_actividad use, done here rather than through db.guardar_
+    intradia since that helper's own kind allowlist (INTRADIA_KINDS) would reject this new kind,
+    and db.py sits outside this slice's own touches."""
+    row = conn.execute(
+        "SELECT payload FROM raw_payload WHERE person_id = ? AND day = ? AND kind = ? AND source = ?",
+        (person_id, day, SERIES_VISTAS_KIND, garmin_adapter.SOURCE),
+    ).fetchone()
+    vistas = set(json.loads(row["payload"])) if row is not None else set()
+    if source_id in vistas:
+        return
+    vistas.add(source_id)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO raw_payload (person_id, day, kind, source, fetched_at, payload) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            (person_id, day, SERIES_VISTAS_KIND, garmin_adapter.SOURCE, now, json.dumps(sorted(vistas))),
+        )
+
+
+def _pull_series_pendientes(conn, person_id: int, hoy: date, token_str: str | None = None) -> int:
+    """BODY-PULL-SERIES-1, the shape of `_pull_detalle_pendientes`: fetches up to SERIES_MAX_POR_
+    CORRIDA of this person's watch strength activities (SERIES_TIPOS) from the last SERIES_
+    ALCANCE_DIAS days with no workout_set row and no "Garmin answered zero" mark yet
+    (_actividades_sin_series / _series_marcadas_vistas, newest day first) through `traer_series`
+    -- never the adapter directly -- but only when privacidad.guarda_detalle agrees for this
+    person (local mode: always; hosted: consentimiento-v4 only). A person who has not agreed
+    makes NO Garmin call here at all, and this returns 0 immediately.
+
+    An activity Garmin answers with zero sets is marked (ruling 3, `_marcar_serie_vista`) so it is
+    asked once, not every run -- UNLESS its own day is `hoy` or the day before it (the watch may
+    still be uploading): that one stays pending, asked again next run. A failure on one activity
+    is logged (counts only, errores.texto_seguro) and neither stops the others nor gets marked.
+    With `token_str` given (hosted), persists the refreshed token (garmin_cuenta.guardar) if
+    traer_series changed it, the same pattern _pull_detalle_pendientes uses. Returns the number
+    of activities actually fetched this run; prints 'series: N actividades traídas, M pendientes'
+    (counts only) when at least one activity was pending."""
+    if not privacidad.guarda_detalle(conn, person_id):
+        return 0
+    desde = (hoy - timedelta(days=SERIES_ALCANCE_DIAS)).isoformat()
+    candidatas = _actividades_sin_series(conn, person_id, desde, hoy.isoformat())
+    if not candidatas:
+        return 0
+    vistas = _series_marcadas_vistas(conn, person_id, sorted({d for _, d in candidatas}))
+    pendientes = [(sid, d) for sid, d in candidatas if sid not in vistas.get(d, set())]
+    if not pendientes:
+        return 0
+    actividades = pendientes[:SERIES_MAX_POR_CORRIDA]
+    hoy_iso, ayer_iso = hoy.isoformat(), (hoy - timedelta(1)).isoformat()
+    token = token_str
+    token_before = token
+    fetched = 0
+    for source_id, dia in actividades:
+        try:
+            if token is not None:
+                sets, token = traer_series(conn, person_id, source_id, token_str=token)
+            else:
+                sets = traer_series(conn, person_id, source_id)
+            fetched += 1
+            if sets == 0 and dia not in (hoy_iso, ayer_iso):
+                _marcar_serie_vista(conn, person_id, dia, source_id)
+        except Exception as e:
+            print(f"series: fetch failed for one activity: {errores.texto_seguro(e)}", flush=True)
+    if token_str is not None and token != token_before:
+        garmin_cuenta.guardar(conn, person_id, token)
+    print(f"series: {fetched} actividades traídas, {len(pendientes) - fetched} pendientes", flush=True)
     return fetched
 
 
@@ -1974,6 +2176,7 @@ def _run(conn, a) -> int:
             # daily pull both use.
             _pull_intradia_pendientes(conn, person_id, date.today())
             _pull_detalle_pendientes(conn, person_id, date.today())
+            _pull_series_pendientes(conn, person_id, date.today())
     # Baselines depend on earlier days, so recompute every stored day in order (cheap, local).
     n = readiness.recompute_all(conn, person_id)
     print(f"Readiness updated for {n} days.")

@@ -14,7 +14,9 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
 
 ## Rules
 1. **Data arrives by itself; you only confirm** (CARLOS-AUTO-INTAKE). *Garmin syncs each morning; shifts arrive from
-   the Personal desk. Nothing is typed by hand except goals and a one-tap confirm.*
+   the Personal desk. Nothing is typed by hand except goals and a one-tap confirm.* Strength sets arrive with the
+   sync too (BODY-PULL-SERIES-1): a watch strength workout gets its per-set detail from the same scheduled sync,
+   whether or not anyone ever logs or corrects that session through the assistant.
 2. **Answer first, context one step away, never deleted** (Finanzas pulido). *One hero per screen; the rest opens.*
 3. **Every figure opens what made it, with a way back** (Paridad #32, Lotes P2). *Resting HR → 30-day trend → the
    nights behind it → that day. Back always returns to the same spot (Paridad #30).* Exception (ORCH-CARLOS-DELEGATES-
