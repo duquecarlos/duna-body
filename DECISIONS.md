@@ -44586,3 +44586,182 @@ carried the diff with no changes -- the gate above, measured on that same tree, 
 
 **Open follow-up**, not attempted here (3b-d of the desk's item 3, waiting on Carlos's answer to a
 mock): a suggested workout, a fuller summary, and an image on the muscle detail pop-up.
+
+## BODY-ENTRENO-MATCH-VENTANA-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch
+`feat/body-entreno-match-ventana-1`, BLOCKED on a red outside touches (2026-12-06)
+
+Carlos, 30 Nov, relayed by the desk: "what about the work to match fully the minute by minute data
+from certain workout with the real activities inside the session." BODY-ENTRENO-SERIES-MINUTO-1-INV
+measured what was left: the per-set matcher (peak per set, HR drop in the following rest) ran only
+against the day-level `intradia_fc` series, fetched only on experiment days; on an ordinary day the
+page fell back to the activity's own stored curve (`esfuerzo_sesion.curva_actividad`), which
+explicitly dropped the per-set annotation. A set with no Garmin timing silently showed no window.
+A clock risk was unconfirmed (set times parsed as already-local vs. the activity curve's samples
+parsed as GMT shifted to the person's zone).
+
+**Ruling 1 (one matcher, two sources).** `body/entreno_sesion.py` gains `anota_ventanas(puntos,
+sets)`, the shared matcher extracted verbatim from `curva()`'s own forward pass -- the ONE
+implementation both `entreno_sesion.curva` (day-level `intradia_fc`) and
+`esfuerzo_sesion.curva_actividad` (the activity's own stored detail, now taking `sets`/`zona`)
+run through alike. `esfuerzo_sesion.ventana_sets(conn, person_id, zona, a, sets)` is the one call
+that tries `curva()` first, else `curva_actividad()`, and returns `{"ventana_fuente":
+"intradia"|"actividad"|"ninguna", "reloj": ..., "curva": ..., "sets": ...}`.
+
+**Ruling 2 (clock consistency, decided once).** `entreno_sesion.ajusta_reloj(sets, inicio_local,
+duracion_s, zona)`: every TIMED set (`start_local` and `duration_s` both present) is checked
+against the activity's own span with 60s slack (`HOLGURA_RELOJ_S`) -- as stored ("local"), else
+read as GMT and shifted to `zona` through `garmin_adapter._gmt_value_to_local_iso` (called, never
+re-implemented) ("gmt"), else "incoherente" (no set gets a window, `ventana_fuente` forced to
+"ninguna" regardless of which curve source would otherwise have matched). Both `curva()` and
+`curva_actividad()` run this same check before matching, so the day-level path carries the
+identical risk-check the activity-level fallback does. `entreno_sesion.sin_horas_ambiguas(sets)`
+clears a TIMED set's own `start_local` under "incoherente", so neither the chart's own per-set
+shading nor the set list's own clock text draws from an untrustworthy time.
+
+**Ruling 3.** Laps are named as an open follow-up (BODY-ENTRENO-MATCH-VUELTAS-1) below, not
+implemented -- the INV found no evidence a lap is one set.
+
+**Ruling 4 (the honest line).** `body/rutas/entreno_sesion.py`'s route now calls
+`esfuerzo_sesion.ventana_sets` once and shows ONE muted line, never one per set, when `es_fuerza`
+and the session's own sets carry no window at all: no timed set at all ->
+`entreno_sesion.sin_ventana_series` ("Esta sesión no tiene la hora de cada serie, así que no se
+puede ver el pulso serie por serie." / "This session has no time for each set, so heart rate can't
+be shown set by set."); `reloj == "incoherente"` -> `entreno_sesion.sin_ventana_reloj` ("Las horas
+de las series no encajan con la sesión del reloj; no se muestran por serie." / "The set times
+don't fit the watch session, so they aren't shown set by set."). Both new es.json/en.json keys,
+`tests/test_registro_tu.py`'s allow-list gained `entreno_sesion.sin_ventana_series` ("se puede" is
+impersonal, same reason three existing entries already carry). When a window exists, the page
+still shows peak/drop exactly as before (`_series_ctx`/`_curva_svg`, now fed `ventana["sets"]`
+instead of the raw list, so a "gmt"-corrected time displays and shades correctly).
+
+**Ruling 5 (the assistant reads the same).** `body/agente/herramientas.py`'s `_leer_entreno`: each
+active series item gains `inicio` (HH:MM:SS local, from `ventana["sets"]` -- the same corrected/
+cleared value the page shows), `duracion_s`, `pico_fc`, `caida_fc` (null without a matched
+window); the session gains `ventana_fuente`/`reloj`, computed by ONE `esfuerzo_sesion.ventana_sets`
+call per session (the already-fetched `sets` paired through `entreno_sesion.series_de_sets`, no
+second `workout_set` query). The tool's own Spanish description gained one clause naming all six
+fields. `tests/test_agente_entreno.py`'s `test_nothing_else_in_the_output_changes` (an exact
+key-set census) gained `"ventana_fuente"`/`"reloj"`; a new `LeerEntrenoVentanaTest` class covers a
+matched set, an unmatched one, and a non-strength session's honest `None`/`None`.
+
+**Ruling 6.** Linked sessions are unchanged (`body/db.py:3049` not touched); a manual+watch pair
+still shows the manual identity's sets, which have no Garmin timing, so ruling 4's line shows.
+BODY-ENTRENO-MATCH-VINCULO-1 named below as an open follow-up.
+
+**Ruling 7 (demo).** `body/demo.py` gains a second, smaller strength session 3 days before the
+anchor (`_sets_sesion_ventana`, `_seed_entreno_ventana_detalle`) whose HR is stored ONLY as
+`activity_detail` (`db.guardar_detalle_actividad`, never `db.guardar_intradia`) -- two sets (90s
+each, a 150s rest between them so the hand-placed per-minute curve catches two different samples
+inside it, `anota_ventanas`' own "needs 2 samples" rule), peak 122/126 bpm, drop 8 bpm, verified
+exactly by `tests/test_demo.py`'s new `VentanaSesionDemoTest` against the cached `ANCHOR =
+2026-11-15, dias=60` fixture (shared with `BasketEsfuerzoCurvaCoherenteTest`/
+`CheckinSesionDemoTest`). **Measured, not literally "no intradia_fc that day" as first read:**
+`_seed_sueno_fc` (unrelated to this slice, called later in `_seed()`) merges a sleep-hours curve
+into whatever intradia the day already holds for the most recent `N_NOCHES_SUENO_FC` nights, and
+this day is recent enough to receive one -- but a sleep-hours curve (overnight) never overlaps
+this EVENING session's own [17:00:30, 17:05:30] window, so `entreno_sesion.curva()` still correctly
+returns `None` for it (verified: `day-level curva is None: True`) and `ventana_fuente` still reads
+"actividad". The functional requirement ruling 7 asks for -- the fallback path exercised -- holds;
+the literal "no intradia_fc row at all for the day" does not, and is not achievable while
+`_seed_sueno_fc` exists. `dia_ventana = anchor - 3 days` (not -2): offset -2 collides with
+`_COMPARAR_HISTORIAL_DIAS_ATRAS`'s own first entry (`demo-comparar-0`, a DIFFERENT strength
+session on the same day, found while building this slice) -- offset -3 is clear of that list and
+of `_BASKET_HISTORIAL_DIAS_ATRAS`, and keeps `_seed_periodo`'s own "most recent strength day
+before today" pick landing on `demo-comparar-0` (2 days back) rather than this session (3 days
+back), so this session's own hand-placed sets are never silently overwritten by the lesion
+correction. `_seed_recuperacion`'s/`_seed_turno_fc`'s own exclusion sets both gained `dia_ventana`.
+Statement ceiling for `/day/{day}/entreno/{source_id}` in `tests/test_rendimiento.py`: measured
+**no change** (156, unchanged) -- `curva_actividad` already paid one `detalle_actividad` read on
+this ceiling's own fixture (a manual "Fuerza" session with no intraday data) before this slice;
+`ajusta_reloj`/`anota_ventanas` are pure Python, no new statement. Ran
+`tests.test_rendimiento` green, unedited.
+
+**Ruling 8 (docs).** `docs/DESIGN.md` gained rule 40 (the two sources, the clock check, the honest
+line), before the `## Look` section. This ledger entry.
+
+**Tests.** `tests/test_entreno_sesion.py` gained `VentanaMatchTest` (4 cases: the activity fallback
+now carries peak/drop; a set's stored time read as GMT still matches; neither reading fits -> the
+honest line, chart still draws with no per-set shading; untimed sets -> the honest line too).
+`tests/test_esfuerzo_sesion.py`'s `CurvaActividadTest` gained a case for the new `sets`/`zona`
+params and its own peak; its two existing cases updated for the new signature (`[]`, `"America/
+Bogota"`). `tests/test_agente_entreno.py` gained `LeerEntrenoVentanaTest` (3 cases) and the
+key-set census fix above.
+
+**Measured: no edit needed** despite being named in `touches` -- `tests/test_agente_esfuerzo.py`,
+`tests/test_agente_registro.py`, `tests/test_mcp.py`, `tests/test_series_orden.py`,
+`tests/test_entreno_vinculo.py`, `tests/test_i18n_paridad.py`, `tests/test_estados_vacios.py`,
+`tests/test_estados_vacios_2.py`, `tests/test_estados_vacios_hosted.py`,
+`tests/test_guardia_parches.py`, `tests/test_host_import.py`, `tests/test_deploy_host.py`: all ran
+green standalone with no change. `body/static/body.css` untouched -- ruling 4's new line reuses
+the existing `.note`/`.m-0` classes already on this page, no new CSS. No schema change anywhere.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on this branch's tip (commit
+`8e45b946d075c1b5c1725b89ba5e8b3c9a6ef312`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7131**. All nine groups run, each its own foreground
+call, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 474 | 459.76s | green |
+| 2/9 | 662 | 249.65s | green |
+| 3/9 | 793 | 218.82s | green |
+| 4/9 (holds `test_garmin_host`) | 951 | 290.47s | green |
+| 5/9 (holds `test_i18n_paridad`, `test_mcp`) | 724 | 238.21s | green |
+| 6/9 (holds `test_agente_entreno`, `test_mock_r2_hoy`) | 874 | 265.24s | green |
+| 7/9 (holds `test_entreno_sesion`, `test_esfuerzo_sesion`, `test_privacidad`) | 1074 | 273.64s | green |
+| 8/9 | 753 | 186.04s | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_agente_registro`) | 826 | 195.49s | **1 red** |
+
+Sum of the nine groups' `corridas`: 474+662+793+951+724+874+1074+753+826 = **7131**, reconciled
+exactly against the discover count above. No group overran the 600s foreground cap. 7130 of 7131
+tests green. Total wall-clock across the nine foreground calls: 2377.32s.
+
+**Where it stopped: group 9/9, one red, OUTSIDE this slice's `touches` and NOT caused by this
+diff.** `tests/test_llegada_sueno.py`, class `PullConectarCaptureTest`, method
+`test_connect_triggered_pull_captures_via_conectar` (lines 193-199):
+`pull.pull_persona_ahora(1)` -- unlike its own sibling `PullHoyTodosCaptureTest`
+(`test_the_sweep_captures_via_hoy`, line 214, which correctly reads `dia_hoy =
+fechas.hoy_local(...)` before building its fixture) -- mocks `fetch_day` for a HARDCODED day,
+`"2026-11-22"` (lines 195/197), while `pull_persona_ahora` itself computes its own pull window from
+the REAL current date (`fechas.hoy_local`, `body/pull.py:783-784`) through
+`_dias_pendientes_relleno`'s 14-day `VENTANA_RELLENO` gap window (`body/pull.py:673-698`). Today's
+real date is 2026-12-06 -- exactly 14 days after 2026-11-22 -- so that hardcoded day now falls just
+outside the window `_dias_pendientes_relleno` computes, the mocked `fetch_day` is never called for
+it, and `db.llegadas_sueno(self.conn, 1, "2026-11-22", "2026-11-22")` reads back empty
+(`AssertionError: 0 != 1`). Reproduces 100% of the time, standalone, with no interaction from this
+slice's own diff (confirmed: this slice touches none of `body/pull.py`, `body/fechas.py`,
+`body/garmin_cuenta.py`, or `tests/test_llegada_sueno.py`; the failure is purely a function of real
+wall-clock time vs. a string literal written when this test was authored, and will recur on `main`
+untouched the same way, worsening by one day every day until fixed). **The exact edit it needs**
+(not applied here -- outside `touches`, and per the dispatch's own rule for a red outside touches):
+in `tests/test_llegada_sueno.py`, `test_connect_triggered_pull_captures_via_conectar`, replace the
+literal `"2026-11-22T06:00"` (line 195) and the two literal `"2026-11-22"` occurrences (line 197)
+with a day computed from `fechas.hoy_local(db.person(self.conn, 1))` the same way line 214 already
+does for its sibling test, so the fixture's own mocked day and the function's own real-time pull
+window can never drift apart again.
+
+**Customer bytes.** True -- the session page's per-set heart rate (peak/drop, now also matched
+against the activity's own stored curve, not only the day-level one) and its new honest line when
+no set has a window. No schema or migration change (every db.py function unchanged); no
+cross-repo contract or DTO change. Merge policy A's customer-bytes condition is the one this diff
+trips; approved under `ORCH-CARLOS-DELEGATES-TIER-1-1` ("The orchestrator approves the new strings
+described in ruling 4... This slice runs in lane 2 and does not merge"). Not merged regardless --
+lane 2 never merges; an -M slice in lane 1 would, but only once the gate is fully green.
+
+**Open follow-ups.**
+- BODY-ENTRENO-MATCH-VUELTAS-1: confirm, on a real payload, whether a lap is one set before
+  treating laps as a matching source (ruling 3).
+- BODY-ENTRENO-MATCH-VINCULO-1: what a linked (manual+watch) session's sets should show once
+  matching exists for the watch side too (ruling 6).
+- The `tests/test_llegada_sueno.py` red above, named with its exact fix, for whichever slice next
+  touches that file (or a dedicated date-rot sweep).
+
+Committed on `feat/body-entreno-match-ventana-1` from base `185dccb92d8b29c8d859f6ba540acd4a1a743c01`
+(current `main` tip at dispatch, unmoved since): one commit,
+`8e45b946d075c1b5c1725b89ba5e8b3c9a6ef312`. `git status --porcelain` is empty. Stopped here,
+BLOCKED, per lane 2's own rule and the dispatch's "a red outside touches: finish the whole gate,
+then STOP BLOCKED naming it" -- not merged, and lane 2 never merges regardless.
