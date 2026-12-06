@@ -39,6 +39,15 @@ def accion(parte_key: str) -> str:
     """Which `today.accion.<word>` this readiness part's own action line should use (ruling 5)."""
     return _ACCION_PARTE[parte_key]
 
+
+def weakest_part(r: "Readiness") -> "Part | None":
+    """BODY-REDISENO-2-TENDENCIAS ruling 4: the part dragging a day's score down most -- the same
+    `min(r.parts, key=lambda p: p.subscore)` body/rutas/hoy.py's own `_reading` computes inline for
+    one day, pulled out here so Tendencias' own per-day aggregation (over many days, through a
+    `Lector`) can call it without a second, drifting copy. None when the day has no computable
+    score at all (`r.parts` is then empty too)."""
+    return min(r.parts, key=lambda p: p.subscore) if r.parts else None
+
 # Every metric a `compute` call can touch, across its own vals and every baseline it looks up --
 # the set a caller builds a Lector with before looping `compute` over many days (BODY-RENDIMIENTO-2).
 METRICS = ("hrv_last_night", "sleep_minutes", "sleep_need_min", "body_battery_wake", "resting_hr", "stress_avg")

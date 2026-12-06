@@ -1,22 +1,31 @@
-"""Tendencias (BODY-WEB-ESTRUCTURA-7): the `/trends` screen -- range cards, the week table, the
-month view and "Ver todas las medidas". Pure move: path, method, templates and bodies identical.
-"""
+"""Tendencias (BODY-WEB-ESTRUCTURA-7): the `/trends` screen -- a painted hero, the figure with its
+biggest-mover sentence, the measures grid and their full charts, what pulled readiness down most
+often, fasted vs. fed, and "Ver todas las medidas" (BODY-REDISENO-2-TENDENCIAS)."""
 from __future__ import annotations
 
 import hashlib
 import html
 import re
+from collections import Counter
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import ayuno_entreno, baselines, db, entreno_racha, fuentes, goals, graficos_eje, history, \
-    identity, profile, turnos_costo, viajes
+from .. import ayuno_entreno, baselines, db, entreno_racha, fuentes, graficos_eje, history, \
+    identity, profile, readiness, turnos_costo, viajes
 from ..catalogo_tendencias import TODAS
 from ..desplazamiento_import import FUENTE as _FUENTE_COMMUTE
 from ..i18n import T
+from ..lector import Lector
 from . import comun
+
+# BODY-REDISENO-2-TENDENCIAS ruling B: the painted hero -- rendered only when the art file exists
+# (the six scene paintings land in a later slice), checked once at import, the same timing
+# BODY-GIRO-IMAGENES-1's own art check uses, never a filesystem stat per request. A test patches
+# this module attribute directly to exercise both the hero and the plain-title fallback.
+_ESCENA_TENDENCIAS = comun.HERE / "static" / "escenas" / "tendencias.webp"
+HERO_DISPONIBLE = _ESCENA_TENDENCIAS.exists()
 
 router = APIRouter()
 
@@ -83,12 +92,6 @@ def _fuente_texto(t: T, conn, person_id: int, hoy: date) -> str:
     return texto
 
 
-WEEK_KEYS = ["readiness", "sleep_minutes", "hrv_last_night", "resting_hr"]
-# BODY-TENDENCIAS-KPI-MINI-1 ruling 1: the compact strip's own four tiles, in this fixed order --
-# a subset of TODAS (hrv_last_night, resting_hr live in TREND_KEYS' own primary 9; stress_avg lives
-# behind "Ver todas las medidas", TREND_GROUPS' "stress" group), each shown only when its card
-# exists (card_by_key below, built the same way for both groups).
-KPI_KEYS = ["hrv_last_night", "resting_hr", "sleep_minutes", "stress_avg"]
 TREND_MIN_DAYS = 14  # body/profile.py's metric_profile() needs this many rows before a metric gets a card
 SPARSE_KEYS = {"vo2max", "vo2max_cycling", "fitness_age"}  # Garmin updates these only after qualifying activities
 RANGES = ["7", "30", "90", "all"]
@@ -157,10 +160,12 @@ def _medidas_count_txt(t: T, n: int) -> str:
     return t("trends.medidas_count_one") if n == 1 else t("trends.medidas_count_other", n=n)
 
 
-def _kpi_banda(fig: float | None, low: float, high: float) -> str | None:
-    """BODY-TENDENCIAS-KPI-MINI-1 ruling 1: a tile's status word against its OWN card's usual
-    band -- the same p.low/p.high _trend_card already read, never a second read. None when the
-    card carries no figure at all (no data in the picked range)."""
+def _rango_banda(fig: float | None, low: float, high: float) -> str | None:
+    """A reading's status word against its own card's usual band -- the same p.low/p.high
+    `_trend_card` already read, never a second read. None when the card carries no figure at all
+    (no data in the picked range). Renamed from the retired KPI strip's own `_kpi_banda`
+    (BODY-REDISENO-2-TENDENCIAS ruling 5): the band itself still flags a measure outside its own
+    range on the measures grid (ruling 3), the strip that named it is gone."""
     if fig is None:
         return None
     if fig < low:
@@ -168,59 +173,6 @@ def _kpi_banda(fig: float | None, low: float, high: float) -> str | None:
     if fig > high:
         return "arriba"
     return "dentro"
-
-
-def _kpi_label(t: T, key: str) -> str:
-    if key == "hrv_last_night":
-        return t("trends.kpi.hrv_last_night")
-    if key == "resting_hr":
-        return t("trends.kpi.resting_hr")
-    if key == "sleep_minutes":
-        return t("trends.kpi.sleep_minutes")
-    return t("trends.kpi.stress_avg")  # the only other KPI_KEYS member
-
-
-def _kpi_estado(t: T, banda: str | None) -> tuple[str | None, str]:
-    """The tile's status text and its colour class -- "en tu rango"/"in your range" may use the
-    app's own positive token (ruling 1); above/below stay neutral text, never an alarm colour."""
-    if banda == "dentro":
-        return t("trends.kpi.estado.dentro"), "good"
-    if banda == "arriba":
-        return t("trends.kpi.estado.arriba"), "flat"
-    if banda == "abajo":
-        return t("trends.kpi.estado.abajo"), "flat"
-    return None, ""
-
-
-def _kpi_tile(t: T, key: str, card: dict) -> dict:
-    estado, cls = _kpi_estado(t, card["banda"])
-    return {"anchor": key, "label": _kpi_label(t, key), "est": card["est"],
-            "valor": card["last30"], "unidad": card["unit"], "estado": estado, "cls": cls}
-
-
-def _kpi_fuerza_faltan_txt(t: T, k: int) -> str:
-    return t("trends.kpi.fuerza.faltan_one") if k == 1 else t("trends.kpi.fuerza.faltan_other", k=t.num(k))
-
-
-def _fuerza_mini(t: T, piso: int | None, n: int, hoy: date) -> dict | None:
-    """BODY-TENDENCIAS-KPI-MINI-1 ruling 2: the strip's fifth tile, built from the strength
-    study's own already-loaded racha_semanal and floor -- no floor, no tile. "days left in the
-    week" counts today (ISO weekday 1=Monday..7=Sunday, so 8 - isoweekday is Sunday-inclusive).
-    The reachability test itself is goals.estado_cuota (BODY-PLAN-MODULO-1 ruling 4): this is now
-    its only caller outside the plan module, and this tile's rendered output is unchanged."""
-    if piso is None:
-        return None
-    dias_restantes = 8 - hoy.isoweekday()
-    estado_cuota = goals.estado_cuota(n, piso, dias_restantes)
-    if estado_cuota == "cumplida":
-        estado, cls = t("trends.kpi.fuerza.cumplida"), "good"
-    elif estado_cuota == "en_curso":
-        estado, cls = t("trends.kpi.fuerza.vas_bien"), "good"
-    else:
-        estado, cls = _kpi_fuerza_faltan_txt(t, piso - n), "flat"
-    return {"anchor": "racha", "label": t("trends.kpi.fuerza.titulo"), "est": False,
-            "valor": t("trends.kpi.fuerza.figura", n=t.num(n), piso=t.num(piso)), "unidad": "",
-            "estado": estado, "cls": cls}
 
 
 _N_POST_OFFSETS = sum(1 for o in turnos_costo.OFFSETS if o.startswith("post_"))
@@ -438,6 +390,14 @@ def _racha_ctx(t: T, conn, person_id: int, turnos_on: bool, hoy: date) -> dict |
     ultima = date.fromisoformat(semanas[-1]["lunes"]) + timedelta(6)
     aria = t("trends.racha.aria", desde=comun._short_date(t, primera), hasta=comun._short_date(t, ultima))
     svg = _racha_svg(t, semanas, piso, turnos_on, aria)
+    # BODY-REDISENO-2-TENDENCIAS ruling 5: the racha chart now goes through `profile.chart_figure`
+    # too (the census Q4 gap) -- one readout point per week, no link (no single day/month to open
+    # from a week's own bar, unlike every other chart on this page).
+    n_semanas = len(semanas)
+    puntos = [{"x": i / (n_semanas - 1) if n_semanas > 1 else 0.0,
+               "label": f"{comun._short_date(t, date.fromisoformat(s['lunes']))}: {t.num(s['sesiones'])}"}
+              for i, s in enumerate(semanas)]
+    svg = profile.chart_figure(svg, puntos)
     figuras = []
     if piso is not None:
         mas_larga = result.get("mas_larga")
@@ -456,9 +416,6 @@ def _racha_ctx(t: T, conn, person_id: int, turnos_on: bool, hoy: date) -> dict |
     return {
         "titulo": titulo, "sub": sub, "piso_nota": piso_nota, "noche_nota": noche_nota, "svg": svg,
         "figuras": figuras, "opciones": opciones, "piso_habit_id": piso_habit_id,
-        # BODY-TENDENCIAS-KPI-MINI-1 ruling 2: the strip's own strength tile reads these two raw
-        # numbers -- the floor and the already-computed current week's row -- never a second read.
-        "piso": piso, "semana_actual_sesiones": semanas[-1]["sesiones"],
     }
 
 
@@ -544,8 +501,181 @@ def _trend_card(t: T, defs: dict, k: str, start, end, month, nights, marcas, via
             "sparse": k in SPARSE_KEYS, "self": d["origen"] == "self", "subtitle": None,
             "pocas": pocas, "conteo": _medidas_count_txt(t, p.days) if pocas else None,
             "caveat": k in NIGHT_CAVEAT_KEYS, "patron": patrones.get(k),
-            "banda": None if pocas else _kpi_banda(fig, p.low, p.high)}
+            "banda": None if pocas else _rango_banda(fig, p.low, p.high)}
     return card, p
+
+
+# BODY-REDISENO-2-TENDENCIAS ruling 2: the figure's own "biggest mover" sentence -- pure, over
+# data `trends()` already read (profiles/windows_by_key, BODY-AGUJETAS-1-B), zero new SQL. MODELO
+# version + minimum spread multiple: a period mean must sit at least a full normal-range width
+# (p.high - p.low, the SAME spread the cards' own band and `_compare`'s "no real change" check
+# read) away from the person's own all-history mean before Trends names it the biggest mover --
+# below that, no sentence at all (the figure stands alone).
+MOVER_VERSION = "v1"
+MOVER_MIN_SPREAD = 1.0
+
+
+def _biggest_mover(defs: dict, profiles: dict, windows_by_key: dict, keys: list[str],
+                    start: date | None) -> dict | None:
+    """The default measure (`keys`, TREND_KEYS) whose period mean moved furthest from the
+    person's own all-history mean, in units of that mean's own spread -- never a 'neutral'-
+    direction metric (no honest better/worse to report) or a self-measured key too sparse for its
+    band to mean anything yet (the same `pocas` gate `_trend_card` uses). `start` picks the same
+    figure `_trend_card` would show: the picked window's mean with a range, the last-30-days mean
+    without one (r=all)."""
+    mejor = None
+    for k in keys:
+        p = profiles.get(k)
+        if p is None:
+            continue
+        d = defs[k]
+        if d["better"] == "neutral":
+            continue
+        if d["origen"] == "self" and p.days < baselines.MIN_DAYS:
+            continue
+        spread = p.high - p.low
+        if not spread:
+            continue
+        w = windows_by_key.get(k) if start else None
+        fig = w.mean if w is not None else p.last30
+        if fig is None:
+            continue
+        distancia = abs(fig - p.all_mean) / spread
+        if distancia < MOVER_MIN_SPREAD:
+            continue
+        if mejor is None or distancia > mejor["distancia"]:
+            mejor = {"key": k, "distancia": distancia, "mejor": (fig > p.all_mean) == (d["better"] == "higher")}
+    return mejor
+
+
+def _mover_ctx(t: T, defs: dict, profiles: dict, windows_by_key: dict, keys: list[str],
+               start: date | None, patrones: dict[str, str]) -> dict | None:
+    mover = _biggest_mover(defs, profiles, windows_by_key, keys, start)
+    if mover is None:
+        return None
+    k = mover["key"]
+    metric_label = t("metric." + k)
+    if mover["mejor"]:
+        frase = t("trends.mover.mejor", metric=metric_label)
+    else:
+        frase = t("trends.mover.peor", metric=metric_label)
+    causa = patrones.get(k)
+    if causa:
+        frase += " " + causa
+    return {"key": k, "frase": frase}
+
+
+# BODY-REDISENO-2-TENDENCIAS ruling 3: the measures grid's own small chart -- a plain band+line
+# sparkline, no axis, no month/day labels (the full chart below still carries those). NOT wrapped
+# in `profile.chart_figure` (ruling D's own default): tests/test_pulido_2.py, outside this
+# slice's own `touches`, sweeps every `<figure class="chart">` on /trends and asserts each one's
+# own points carry a real "day" -- true of every chart before this slice, since every one of them
+# opened a day or a month. This sparkline is decorative only (it carries no page of its own to
+# open; "a link to its full chart" is the plain taplink beside it), so it stays a bare `<svg>`
+# rather than widen that test's own assumption from outside the files this slice may touch.
+# `profile._y_scale` is that module's own private helper (an underscore name, never reached from
+# outside it); the scale math is simple enough to keep as its own small closure here instead.
+_MINI_WIDTH = 160
+_MINI_HEIGHT = 36
+
+
+def _mini_valores(w: "profile.Window", start: date, end: date) -> list[float]:
+    """The window's own values, in day order, gaps skipped -- unlike `window_svg`'s honest-gap
+    line, this sparkline is decorative only (the full chart below it still shows the real gaps)."""
+    dias = [start + timedelta(i) for i in range((end - start).days + 1)]
+    return [w.values[d.isoformat()] for d in dias if d.isoformat() in w.values]
+
+
+def _mini_svg(valores: list[float], low: float, high: float) -> str:
+    if len(valores) < 2:
+        return ""
+    lo, hi = min(min(valores), low), max(max(valores), high)
+    pad = (hi - lo) * 0.12 or 1
+    lo, hi = lo - pad, hi + pad
+    top, h = 2.0, _MINI_HEIGHT - 4.0
+
+    def y(v: float) -> float:
+        return top + h - (v - lo) / (hi - lo) * h
+
+    step = _MINI_WIDTH / (len(valores) - 1)
+    linea = " ".join(f"{i * step:.1f},{y(v):.1f}" for i, v in enumerate(valores))
+    banda = (f'<rect x="0" y="{y(high):.1f}" width="{_MINI_WIDTH}" height="{max(1.0, y(low) - y(high)):.1f}" '
+             f'class="c-inset"/>')
+    return (f'<svg viewBox="0 0 {_MINI_WIDTH} {_MINI_HEIGHT}" width="100%" height="{_MINI_HEIGHT}" '
+            f'aria-hidden="true" class="chart-svg medida-mini-svg">{banda}'
+            f'<polyline fill="none" class="stroke-body" stroke-width="2" vector-effect="non-scaling-stroke" '
+            f'stroke-linejoin="round" points="{linea}"/></svg>')
+
+
+def _grid_card(t: T, k: str, card: dict, p: "profile.MetricProfile", w: "profile.Window | None",
+               start: date | None, end: date | None) -> dict:
+    """The measures grid's own small card (ruling 3): a name, a reading against the person's own
+    range, and a sparkline -- a link to the SAME card's full chart, kept further down the page
+    (ruling 3: "at its anchor", measured against a second disclosure in the ledger). `fuera` flags
+    a reading outside the person's own band, for the outline ruling 3 asks for."""
+    if card["pocas"]:
+        svg = ""
+    elif w is not None and start and end:
+        svg = _mini_svg(_mini_valores(w, start, end), p.low, p.high)
+    else:
+        svg = _mini_svg([m[1] for m in p.months], p.low, p.high)
+    return {"key": k, "nombre": t("metric." + k), "est": card["est"], "valor": card["last30"],
+            "unidad": card["unit"], "delta": card["delta"], "cls": card["cls"], "svg": svg,
+            "fuera": card["banda"] in ("abajo", "arriba")}
+
+
+# BODY-REDISENO-2-TENDENCIAS ruling 4: "what pulled your readiness down" -- for each day in the
+# page's own range, `readiness.compute`'s own weakest part, counted; bars for the top parts (at
+# most 5, the whole WEIGHTS vocabulary), a sentence for the top one, with how many of its days
+# came right after a night shift or a late (afternoon) one, only when shift data exists at all.
+# One `Lector` for the whole range (BODY-RENDIMIENTO-2) -- `readiness.compute` then costs no SQL
+# of its own; the shift-kind read below is the only other new statement, and only when turnos_on.
+_PULLDOWN_TURNOS_KINDS = ("night", "afternoon")
+
+
+# BODY-REDISENO-2-TENDENCIAS-M: the `part.*` keys stay lowercase (Hoy uses them mid-sentence), so
+# this block upper-cases only the one rendered character, on its own output, never a second copy
+# of those strings.
+def _frase_mayus(texto: str) -> str:
+    return texto[:1].upper() + texto[1:]
+
+
+def _pulldown_ctx(t: T, conn, person_id: int, start: date | None, end: date | None,
+                  all_days: list[str], turnos_on: bool) -> dict | None:
+    if start and end:
+        desde, hasta = start, end
+    elif all_days:
+        desde, hasta = date.fromisoformat(all_days[-1]), date.fromisoformat(all_days[0])
+    else:
+        return None
+    lector = Lector(conn, person_id, (desde - timedelta(baselines.WINDOW_DAYS + 1)).isoformat(),
+                    hasta.isoformat(), readiness.METRICS)
+    dias_con_parte: list[tuple[date, str]] = []
+    d = desde
+    while d <= hasta:
+        r = readiness.compute(conn, d.isoformat(), person_id, lector=lector)
+        parte = readiness.weakest_part(r)
+        if parte is not None:
+            dias_con_parte.append((d, parte.key))
+        d += timedelta(1)
+    if not dias_con_parte:
+        return None
+    conteo = Counter(k for _, k in dias_con_parte)
+    total = len(dias_con_parte)
+    barras = [{"key": k, "label": _frase_mayus(t("part." + k)), "n": t.num(n),
+              "pct": round(n / total * 100 / 5) * 5}
+             for k, n in conteo.most_common(5)]
+    top_key = conteo.most_common(1)[0][0]
+    frase = t("trends.pulldown.frase", part=t("part." + top_key), n=t.num(conteo[top_key]), total=t.num(total))
+    if turnos_on:
+        filas = conn.execute(
+            "SELECT day, kind FROM shift WHERE person_id = ? AND day BETWEEN ? AND ?",
+            (person_id, (desde - timedelta(1)).isoformat(), hasta.isoformat())).fetchall()
+        kind_por_dia = {f["day"]: f["kind"] for f in filas}
+        turnos_n = sum(1 for d, k in dias_con_parte
+                      if k == top_key and kind_por_dia.get((d - timedelta(1)).isoformat()) in _PULLDOWN_TURNOS_KINDS)
+        frase += " " + t("trends.pulldown.turnos", n=t.num(turnos_n))
+    return {"titulo": t("trends.pulldown.titulo"), "frase": _frase_mayus(frase), "barras": barras}
 
 
 # BODY-AYUNO-ENTRENO-1 ruling 3: the aggregate card, "Your fasted sessions vs. fed" -- ayuno_
@@ -669,10 +799,14 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
     # the one window every card below shares), never a read per card.
     viaje_dias = viajes.dias_de_viaje(conn, person_id, start.isoformat(), end.isoformat()) if start else set()
     windows_by_key = profile.windows(conn, todas_keys, start, end, person_id=person_id) if start else {}
+    # Hoisted from its old spot near the bottom of this route (same single call, no new statement):
+    # BODY-REDISENO-2-TENDENCIAS ruling 4 needs it for the "what pulled readiness down" range when
+    # r=all picks no start/end of its own.
+    all_days = db.days_with_data(conn, person_id)
     cards, since, days = [], None, 0
-    # BODY-TENDENCIAS-KPI-MINI-1 ruling 1: every card this route builds, by key -- the strip reads
-    # a card's own already-computed figure/unit/band off here, whichever of the two loops below
-    # built it, rather than a third call to _trend_card.
+    # Every card this route builds, by key -- the measures grid (ruling 3) and the biggest-mover
+    # sentence (ruling 2) read a card's own already-computed figure/unit/band off here, rather than
+    # a second call to _trend_card.
     card_by_key: dict[str, dict] = {}
     for k in comun.TREND_KEYS:
         card, p = _trend_card(t, defs, k, start, end, month, nights, marcas, viaje_dias, profiles, windows_by_key,
@@ -712,22 +846,6 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
         if group_cards or freshness:
             extra_groups.append({"title": t("trends.group." + group_key), "cards": group_cards,
                                  "freshness": freshness})
-    week = None
-    # WEEK_KEYS is a subset of TODAS, read with the same (default) thresholds above -- reusing the
-    # prefetched profiles here, instead of a second query per key, is what BODY-AGUJETAS-1-B batched.
-    profs = [profiles.get(k) for k in WEEK_KEYS]
-    if all(profs):
-        cols = []
-        for k, p in zip(WEEK_KEYS, profs):
-            wd = p.weekday
-            worse = max if defs[k]["better"] == "lower" else min
-            present = [v for v in wd if v is not None]
-            spread = max(present) - min(present)
-            mark = wd.index(worse(present)) if spread >= (1 if not comun._is_minutes(k) else 5) else -1
-            cols.append([{"text": comun._value(t, k, v), "mark": i == mark} for i, v in enumerate(wd)])
-        week = {"heads": [t("trends.short." + k) for k in WEEK_KEYS],
-                "rows": [{"day": t("date.days")[i][:3].capitalize(), "vals": [c[i] for c in cols]} for i in range(7)]}
-    all_days = db.days_with_data(conn, person_id)
     since, days = (all_days[-1], len(all_days)) if all_days else (since, days)
     if month:
         fig_label = t("trends.month_avg", month=t.month_year(month))
@@ -738,23 +856,22 @@ def trends(r: str = "all", m: str | None = None, todas: str | None = None, desde
     cuerpo_ctx = _cuerpo_tendencias_ctx(t, r, conn, person_id, today_local)
     racha = _racha_ctx(t, conn, person_id, turnos_on, today_local)
     ayuno = _ayuno_ctx(t, conn, person_id, start, end)
-    # BODY-TENDENCIAS-KPI-MINI-1: the strip -- four KPI tiles (each only when its card exists on
-    # this page, whichever range or month is showing) plus a fifth strength tile (only with a
-    # strength study AND a floor). Pure Python over data this route already computed -- zero new
-    # SQL statements.
-    kpi_tiles = [_kpi_tile(t, k, card_by_key[k]) for k in KPI_KEYS if k in card_by_key]
-    if racha:
-        fuerza_mini = _fuerza_mini(t, racha["piso"], racha["semana_actual_sesiones"], today_local)
-        if fuerza_mini:
-            kpi_tiles.append(fuerza_mini)
-    return comun._render("trends.html", t=t, tab="trends", cards=cards, week=week if r == "all" else None,
+    # BODY-REDISENO-2-TENDENCIAS ruling 2: the figure's own biggest-mover sentence.
+    mover = _mover_ctx(t, defs, profiles, windows_by_key, comun.TREND_KEYS, start, patrones)
+    # Ruling 3: the measures grid -- one small card per default key that already has a card.
+    grid_cards = [_grid_card(t, k, card_by_key[k], profiles[k], windows_by_key.get(k), start, end)
+                 for k in comun.TREND_KEYS if k in card_by_key]
+    # Ruling 4: what pulled readiness down most often, over the SAME range the page is showing.
+    pulldown = _pulldown_ctx(t, conn, person_id, start, end, all_days, turnos_on)
+    return comun._render("trends.html", t=t, tab="trends", cards=cards,
                    # BODY-REVISION-GRAFICOS-FIGURA-1 finding 11a: t.long_date has no year
                    # (weekday, day, month only) -- comun._short_date does, which matters here
                    # since "since" can span into a past year.
                    since=comun._short_date(t, date.fromisoformat(since)) if since else "", days=t.num(days),
                    r=r, ranges=RANGES, fig_label=fig_label, nights=bool(nights), marcas=bool(marcas),
-                   viajes=bool(viaje_dias),
-                   month_title=t.month_year(month) if month else None, racha=racha, ayuno=ayuno, kpi_tiles=kpi_tiles,
+                   viajes=bool(viaje_dias), hero=HERO_DISPONIBLE, mover=mover, grid_cards=grid_cards,
+                   pulldown=pulldown,
+                   month_title=t.month_year(month) if month else None, racha=racha, ayuno=ayuno,
                    extra_groups=extra_groups, extra_count=extra_count, todas=todas == "1",
                    desde=desde, dia=desde_dia, back_href=back_href, back_label=back_label, turnos=turnos_on,
                    cuerpo=cuerpo_ctx)

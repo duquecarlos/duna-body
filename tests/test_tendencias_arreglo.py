@@ -307,7 +307,16 @@ class TrendsWeightCeilingTest(unittest.TestCase):
     # 34907-ish to a re-measured 35139 bytes, over its old ceiling of 34800 -- raised to
     # ceil(35139 * 1.1) = 38700, rounded up to the nearest 100. "7" (37689), "30" (82313) and "90"
     # (189897) stay unchanged, still comfortably under their own ceilings.
-    CEILINGS = {"7": 40700, "30": 83300, "90": 201600, "all": 38700}
+    # BODY-REDISENO-2-TENDENCIAS: the measures grid (one small bare-svg sparkline card per
+    # default key, never through profile.chart_figure -- this test file's own
+    # TrendsWeightCeilingTest sits beside TrendsWindowChartTest, which sweeps every
+    # figure.chart and would catch a sparkline with no "day" on its points), the figure's own
+    # biggest-mover sentence, and the racha chart's new chart_figure wrapping are the same
+    # fixed-ish per-request addition on every range. Re-measured on this test's own `_rich`
+    # fixture: "7" 41155 (ceil(41155*1.1)=45271, rounded up to 45300), "30" 86937
+    # (ceil(*1.1)=95631 -> 95700), "90" 197526 (ceil(*1.1)=217279 -> 217300), "all" 38963
+    # (ceil(*1.1)=42860 -> 42900).
+    CEILINGS = {"7": 45300, "30": 95700, "90": 217300, "all": 42900}
 
     def setUp(self):
         self.conn = _conn(self)

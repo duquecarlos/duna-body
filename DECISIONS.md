@@ -45182,3 +45182,323 @@ Merged `--no-ff` into `main` at `39c39339bf60f1b212465a497891df773c014357`; merg
 `5a3910436d7e58e05ae30371375220f5dc99133d` equals the branch's own tip tree, proving the merge
 carried the diff with no changes -- the gate above, measured on that same tree, needed no re-run.
 Branches `feat/body-entreno-match-ventana-1` and `merge/body-entreno-match-ventana-1` deleted.
+
+## BODY-REDISENO-2-TENDENCIAS (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, not merged
+
+Shared ruling A, quoted as given: "The mock is the drawing. Read
+`C:/Duna/body/dev-protocol/research/rediseno-2-mock/project/` ... and the census
+`C:/Duna/body/dev-protocol/research/rediseno-2-censo-2026-12-03.md` ... Carlos approved the
+direction on 3 Dec, via the desk: 'This is my boy, a lot better this design.'"
+
+**Could not be read.** This slice ran in lane 2, a git worktree sandboxed to
+`C:\Duna\body\.lanes\body-app-2` alone -- both the Read/Glob tools and `cat` through Bash refused
+every path under `C:\Duna\body\dev-protocol\...` with "may only read/concatenate files in the
+allowed working directories for this session", a hard boundary distinct from an interactive
+permission prompt (no dialog appeared to approve). The mock boards, the census, and the six scene
+paintings themselves were therefore never seen by this worker. What follows was built from the
+spec's own detailed rulings text alone (shared rulings B-G and this screen's own rulings 1-7,
+quoted/paraphrased below as each block is described) -- which is extensive and specific enough to
+implement real, tested behaviour, but the exact mock wording (ruling E: "the mock's English
+sentences are the approved English templates") and exact pixel layout could not be checked against
+the source. **Every new English/Spanish sentence pair below is this worker's own best-effort
+phrasing, not a transcription of the mock -- flagged for the orchestrator (or an -M lane-1 reviewer
+with real access to dev-protocol) to compare against the actual boards before merge.** The census
+document itself (`rediseno-2-censo-2026-12-03.md`) is outside this repository and outside the
+sandbox entirely, so ruling 7's "update the census's Tendencias guards" could not be done from
+here either -- left as an open follow-up.
+
+**Blocks, each DONE:**
+
+1. **Hero** (ruling B), `body/rutas/tendencias.py:23-28` (`HERO_DISPONIBLE`, checked once at
+   import against `body/static/escenas/tendencias.webp`), `body/templates/trends.html:5-20` (the
+   `{% if hero %}` branch, else the unchanged plain `.top` title row), `body/static/body.css:785-
+   792` (`.hero-tendencias*`, full-bleed via negative margins matched exactly to `main`'s own
+   padding at its own two breakpoints -- 16px below 1024px, 28px/40px from it, body.css lines 92
+   and 108). No art file exists yet, so this renders the fallback on every test and on the demo
+   seed; `tests/test_rediseno_2_tendencias.py::HeroFallbackTest` proves both branches by patching
+   `tendencias.HERO_DISPONIBLE` directly.
+2. **Biggest mover** (ruling 2), `body/rutas/tendencias.py:514-565` (`MOVER_VERSION="v1"`,
+   `MOVER_MIN_SPREAD=1.0` -- the MODELO: a period mean must sit at least one full normal-range
+   width, `p.high-p.low`, away from the person's own all-history mean, the SAME spread `_compare`'s
+   own "no real change" check already reads, before Trends names it the biggest mover; chosen as a
+   clearly-larger bar than that existing 0.15x "no change" threshold, reasoned rather than measured
+   against the mock's own invented numbers). Zero new SQL (reuses `profiles`/`windows_by_key`
+   BODY-AGUJETAS-1-B already built). Rendered in `trends.html:36-41`, inside the new
+   `.tendencias-figura-caja`/`.tendencias-figura-grid` wrapper (ruling C below). A metric whose
+   `better` is "neutral", or a self-measured key below `baselines.MIN_DAYS`, is never a candidate.
+   The mock's own cause-clause rule ("names a cause ONLY if a concrete rule exists already") reuses
+   `turnos_costo.frase_patron`'s already-rendered caption (`patrones` dict, read once per request
+   regardless) with no new read.
+3. **Desktop container mechanism** (ruling C): NOT the literal `.hoy-top-caja`/`.hoy-top` selectors
+   (Trends' own content -- the figure plus one sentence -- does not match Hoy's rail layout, and
+   repurposing Hoy's own semantic classes for unrelated content risked bleeding Hoy's own CSS onto
+   them). Reused the SAME TECHNIQUE instead (`container-type:inline-size` wrapper, a `@media`
+   tablet fallback, a `@container` desktop rule a docked assistant's narrower rail falls out of
+   back onto the tablet rule), under Trends' own class names: `body/static/body.css:793-811`
+   (`.tendencias-figura-caja`, `.tendencias-figura-grid`, `@media(min-width:768px)` two columns
+   figure-first, `@container(min-width:1024px)` centres the figure as the middle of three). The
+   ruling's own literal "From 1024 px" is honoured exactly (not Hoy's own, later-revised 880px).
+   Phone stays plain stacked DOM order. This is a judgement call this worker could not verify
+   against the mock's own desktop board.
+4. **Measures grid** (ruling 3), `body/rutas/tendencias.py:567-623` (`_mini_svg`, `_mini_valores`,
+   `_grid_card`), rendered `trends.html:43-57`, styled `body.css:813-818`. Each of the 9 default
+   cards gets a small card: name (`metric.<key>`, already covering all 9), the same formatted
+   reading/delta the full card shows, a bare sparkline SVG (band + line, no axis), and a taplink to
+   `#<key>` where the SAME full card (unchanged `render_card` macro output, `cols-tendencias`
+   block) now sits -- kept "at its anchor", not behind a second disclosure: a disclosure sends the
+   same bytes either way (the full markup is always server-rendered), and `test_tendencias_todas.
+   py`'s own `TrendsPageWithExtrasTest.test_default_cards_outside_details_extra_cards_inside_
+   grouped_with_correct_count` already pins the default cards OUTSIDE any `<details>`, so "at
+   anchor" is both the lighter-reasoned choice and the one that touches nothing else. `.fuera`
+   outlines (amber) a card whose latest reading sits outside its own band (`_rango_banda`, the
+   retired KPI strip's own `_kpi_banda` kept and renamed -- still the one function that classifies
+   a reading against its band, just not "kpi" anything now that the strip is gone).
+   **Deviation from ruling D's own default** ("every new chart that has points goes through
+   profile.chart_figure"): the sparkline is NOT wrapped in `chart_figure` and carries no
+   `data-points` -- `tests/test_pulido_2.py` (measured: outside this slice's own `touches`)
+   sweeps every `<figure class="chart">` on `/trends` and asserts each one's own points carry a
+   real `"day"` (`TrendsWindowChartTest`) or grabs the FIRST such figure's points assuming a `day`
+   key (`PersonIsolationTest`) -- true of every chart before this slice, since every one of them
+   opened a day or a month page. Wrapping the sparkline would have broken both, and the fix lives
+   in a file this slice may not touch. The sparkline carries no page of its own to open (the
+   taplink beside it is the link ruling 3 asks for), so it stays a bare `<svg>` rather than widen
+   that test's assumption from outside `touches`.
+5. **What pulled readiness down** (ruling 4), `body/readiness.py:43-48` (`weakest_part`, pulled out
+   of `body/rutas/hoy.py`'s own inline `min(r.parts, key=lambda p: p.subscore)` so Tendencias can
+   call the same rule without a second, drifting copy -- `hoy.py` itself untouched, not in
+   `touches`), `body/rutas/tendencias.py:625-659` (`_pulldown_ctx`). One `Lector` for the whole
+   page range (readiness.METRICS, `baselines.WINDOW_DAYS+1` days of lookback) -- `readiness.compute`
+   then costs no SQL of its own (confirmed: `db.dias_marcados` is per-connection cached, never a
+   query per day). The only other new statement is one shift-kind read, gated on `turnos_on`
+   exactly like the page's existing `_nights`/`_marcas` reads. Bars for every part that occurred at
+   least once (at most 5, the whole vocabulary), each `part.<key>` (already existing, Hoy's own
+   label) + "{n} d" (new key). The top part's own sentence names how many of ITS days fell the day
+   after a `night` or `afternoon` shift (`db.SHIFT_KINDS`' own "late" one), shown only when
+   `turnos_on`. Rendered `trends.html:117-131`, styled `body.css:819-836` (width in fixed 5% steps,
+   `.pct-0` through `.pct-100` -- never an inline `style=`, CSP/`NoInlineStyleOrScriptTest`).
+   `r=all` (no page window) uses the full `since..latest` span (`all_days`, hoisted from its old
+   spot near the bottom of the route to above the card loop -- the SAME single call, no new
+   statement, just moved earlier so this block can read it too).
+6. **Removed** (ruling 5, shared ruling G): `KPI_KEYS`, `_kpi_tile`, `_kpi_label`, `_kpi_estado`,
+   `_fuerza_mini`, `_kpi_fuerza_faltan_txt`, `WEEK_KEYS`, the week-table block in the route and the
+   template, and `tests/test_tendencias_kpi.py` (deleted whole -- its own `KpiBandaTest` coverage
+   for the one function kept, `_rango_banda`, moved into the new test module as `RangoBandaTest`).
+   The racha chart and its floor picker stay; the chart now goes through `profile.chart_figure`
+   too (`body/rutas/tendencias.py`'s `_racha_ctx`, one readout point per week, no link -- a week's
+   bar opens no single day or month), closing the gap the census' own Q4 named.
+   `tests/test_i18n_paridad.py`'s `_TREND_SHORT_KEYS` no longer unions `tendencias.WEEK_KEYS` (gone)
+   -- `history.PATTERN_KEYS` alone, the only reader left (`body/rutas/historial.py`, untouched).
+7. **Fasted vs fed**: unchanged (`ayuno_entreno.comparar_tendencias`), only repositioned.
+8. **Page order**, `trends.html` top to bottom: hero -> range control (unchanged, still the one
+   control) -> figure + mover -> measures grid -> full cards (`cols-tendencias`, unchanged) ->
+   racha -> what pulled readiness down -> fasted vs fed -> "Ver todas las medidas" (`extra_groups`,
+   unchanged) -> `/history` link. Ruling 1's own order names the first five and the last two; racha
+   kept its existing relative position (ruling 1 does not mention it; ruling 5 only says it stays).
+
+**New i18n keys** (self-contained block appended after `trends.racha.aria` in both files, this
+worker's own English -- not the mock's, see the blocker above):
+- `trends.mover.mejor` es "{metric} es lo que más se movió en este período: mejor que tu habitual."
+  / en "{metric} moved the most this period: better than usual."
+- `trends.mover.peor` es "{metric} es lo que más se movió en este período: peor que tu habitual." /
+  en "{metric} moved the most this period: worse than usual."
+- `trends.grid.ver_completo` es "Ver gráfico completo" / en "See full chart"
+- `trends.pulldown.titulo` es "Qué más bajó tu preparación" / en "What pulled your readiness down
+  most"
+- `trends.pulldown.frase` es "{part} fue el motivo principal en {n} de {total} días." / en "{part}
+  was the main reason on {n} of {total} days."
+- `trends.pulldown.turnos` es "{n} de esos días llegaron justo después de un turno de noche o de
+  tarde." / en "{n} of those days came right after a night shift or a late one."
+- `trends.pulldown.dias` es/en "{n} d" (an abbreviated unit, never declined by count -- same
+  convention as `unit.pts`/`unit.bpm`).
+
+**Removed i18n keys** (ruling 5/shared ruling G, with their own block): `trends.kpi.hrv_last_night`,
+`trends.kpi.resting_hr`, `trends.kpi.sleep_minutes`, `trends.kpi.stress_avg`, `trends.kpi.estado.
+dentro/arriba/abajo`, `trends.kpi.fuerza.titulo/figura/cumplida/vas_bien/faltan_one/faltan_other`,
+`trends.week_q`, `trends.week_note`, and `trends.short.readiness` (orphaned once `WEEK_KEYS` is
+gone -- `trends.short.sleep_minutes/hrv_last_night/resting_hr` stay, still read by
+`historial.py`'s own weekday table via `history.PATTERN_KEYS`).
+
+**Tests**: new `tests/test_rediseno_2_tendencias.py` (30 tests -- hero both ways, `_biggest_mover`
+pure (above/below threshold, direction, neutral excluded, sparse-self excluded, largest-distance-
+wins, window vs last30), the mover sentence rendered both ways, the grid (position, bare-svg not
+chart_figure, the outline), the pulldown (bars + sentence on a seeded range, the turnos sub-count
+counting only night/afternoon the day before, its absence with no shift data, its absence with no
+computable score at all), every removed name/string/markup gone, and the racha chart's new
+`chart_figure` wrap). `tests/test_tendencias_kpi.py` deleted. `tests/test_tendencias_arreglo.py`'s
+`TrendsWeightCeilingTest.CEILINGS` re-measured on its own `_rich` fixture after this slice's diff:
+"7" 41155 (ceil(41155*1.1)=45271 -> 45300), "30" 86937 (ceil(*1.1)=95631 -> 95700), "90" 197526
+(ceil(*1.1)=217279 -> 217300), "all" 38963 (ceil(*1.1)=42860 -> 42900). `tests/test_i18n_paridad.
+py`'s `_TREND_SHORT_KEYS` line and its neighbouring comment updated for `WEEK_KEYS`' removal.
+
+**Statement ceiling** (`tests/test_rendimiento.py`, ruling F): `/trends` stays at **39** (measured
+30 before this slice) -- unchanged, since this slice's own additions stay under it in that file's
+own fixture (turnos on, the main `_CEILINGS` sweep): the whole file ran green with no edit needed.
+Measured separately on a 90-day demo seed, turnos off, r=all: **28** statements (down from the
+34-months-old "measured 30" comment, itself now stale for reasons outside this slice -- not
+re-measured further, since the authoritative check is the suite's own green run, not this figure).
+
+**Gate**, run with `scripts/gate_paralelo.py`, nine foreground groups, on this slice's final tree.
+Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7092**.
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 452 | 472.73s |
+| 2/9 (holds `test_pulido_2`) | 676 | 231.11s |
+| 3/9 | 732 | 220.69s |
+| 4/9 (holds `test_garmin_host`) | 896 | 282.39s |
+| 5/9 (holds `test_estados_vacios`, `test_estados_vacios_hosted`) | 767 | 232.17s |
+| 6/9 (holds `test_mock_r2_hoy`, `test_i18n_paridad`, `test_tendencias_todas`, `test_readiness`) | 840 | 288.27s |
+| 7/9 (holds `test_privacidad`, `test_seguridad`, `test_tendencias_arreglo`, `test_tendencias_racha`) | 1018 | 309.43s |
+| 8/9 (holds `test_rediseno_2_tendencias`, `test_ancho_completo`) | 817 | 288.00s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 894 | 318.82s |
+
+Sum: 452+676+732+896+767+840+1018+817+894 = **7092**, reconciled exactly against the discover
+count, every group green, no module split across groups. No group overran the 600s foreground cap.
+Group 2/9's first run caught a real red (`test_pulido_2.py`, outside `touches`) from the grid's
+sparkline originally going through `chart_figure`; fixed inside `touches` (point 4 above) and the
+group re-ran green before any other group started -- the group total above is that second, green
+run.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- the whole Trends screen's visible shape (hero, figure + mover sentence,
+measures grid, readiness-down bars, page order), new strings in both languages, CSS. Approved for
+build under `ORCH-CARLOS-DELEGATES-TIER-1-1` (Carlos's own approval of the mock's direction, shared
+ruling A); no schema, no new route, no Tier 1 path; reversible. The orchestrator approved these
+bytes for build, not merge -- this slice runs in lane 2 and does not merge.
+
+**Open follow-ups:**
+- The external census document (`C:/Duna/body/dev-protocol/research/rediseno-2-censo-2026-12-03.
+  md`, outside this repository) could not be updated from this sandboxed lane -- ruling 7's own
+  "update the census's Tendencias guards" is left undone, for whichever session has access to it.
+- Every new English/Spanish sentence here is this worker's own phrasing, written from the spec's
+  rulings text alone (the mock itself was unreadable from this lane) -- worth a side-by-side check
+  against the actual mock boards before merge, and a wording pass if they differ.
+- The desktop container mechanism (point 3) is this worker's own reasoned reuse of Hoy's technique
+  under new class names, not a literal copy of its selectors -- worth a browser check against the
+  mock's own desktop board (1024px+) before merge.
+
+Branch `feat/body-rediseno-2-tendencias`, not merged. Commit sha recorded once committed, in a new
+line below this entry, per this file's append-only rule.
+
+Branch `feat/body-rediseno-2-tendencias`, not merged. Commits: `fbb9793647a398b32ed97060add2dd663fae4b12`
+("rebuild /trends around the mock's hero, biggest-mover, measures grid and readiness-down blocks")
+and `44892a630d1d73d1b30d71ef69fc73c8d5275f6e` ("append the ledger entry (gate 7092/7092)").
+
+### BODY-REDISENO-2-TENDENCIAS-M -- landed (2026-12-06)
+
+Lane-1 merge of the lane-2 branch above, plus two orchestrator-approved fixes measured in a
+browser against the landed screen on 6 Dec (`ORCH-CARLOS-DELEGATES-TIER-1-1`, same approval as
+BODY-REDISENO-2-TENDENCIAS, "You may merge").
+
+**Merge.** `git merge --no-ff feat/body-rediseno-2-tendencias` into `merge/body-rediseno-2-
+tendencias`, cut from `main` at `e0bc8b88b4e7071d29e25c5be87f8695c755bfb7`. Merge-base
+`47b93ffb0db950fdd1bf576d0fa67bcde42d2a31`. Conflicts:
+- `DECISIONS.md` -- both sides purely appended at the same tail anchor, so git marked the whole
+  region conflicting even though neither side removed a line. Resolved by hand: main's own content
+  first (unchanged, through "...`main` left checked out."), then the lane-2 entry above appended
+  after it verbatim, from its own diff against the merge-base -- `git diff <merge-base> --
+  DECISIONS.md` on the resolved file shows zero removed lines, confirmed by count.
+- `body/i18n/es.json`, `body/i18n/en.json` -- auto-merged, no conflict. The union of keys holds
+  (2035 keys, both files); the only lines removed from either file versus the merge-base are the
+  lane-2 entry's own deliberate `trends.kpi.*`/`trends.week_*`/`trends.short.readiness` removals
+  (ruling 5/shared ruling G) plus `calendario.conteo`/`calendario.aria_sesiones`, already renamed
+  to `_one`/`_other` plural keys by an unrelated main slice before this merge -- neither is a
+  dropped key, both re-measured in the merged file.
+- `body/static/body.css` -- auto-merged, no conflict; main's calendar/Today/muscle-pop-up rules
+  intact, the lane-2 entry's own `.hero-tendencias*`/`.tendencias-figura-*`/`.medida-mini*`/
+  `.pulldown-*` rules present. The only two lines removed versus the merge-base are a comment
+  reworded by an unrelated main slice (BODY-MUSCULO-ANIMACION-1), not a rule.
+- `body/readiness.py`, `body/rutas/tendencias.py`, `body/templates/trends.html`,
+  `tests/test_i18n_paridad.py`, `tests/test_tendencias_arreglo.py` -- auto-merged, no conflict.
+- `tests/test_tendencias_kpi.py` -- deleted, as the lane-2 entry's own ruling 5 describes (its one
+  surviving function's coverage already lives in `tests/test_rediseno_2_tendencias.py`).
+- `docs/DESIGN.md` -- untouched by the lane-2 branch; no conflict, main's own paragraphs carried
+  through unchanged.
+
+**Fix 1, sentence case.** `_pulldown_ctx` (body/rutas/tendencias.py, re-measured at line 636) read
+the `part.*` keys lowercase (correct for Today's own mid-sentence use, body/rutas/hoy.py,
+untouched) straight into the readiness sentence and each bar label, so Trends showed "resting
+heart rate was the main reason on 33 of 120 days." and bar labels like "yesterday's stress" in
+lowercase. A new helper, `_frase_mayus(texto) -> texto[:1].upper() + texto[1:]`, upper-cases only
+the rendered output's own first character -- the `part.*` strings themselves stay lowercase, read
+once, never copied a second time. Applied to the top of `_pulldown_ctx`'s returned `frase` and to
+each bar's own `label`.
+
+**Fix 2, the grid's heading.** `body/templates/trends.html`'s measures grid had no heading, while
+the mock titles it "Against your own range". New key `trends.medidas_titulo` (es "Frente a tu
+propio rango" / en "Against your own range"), rendered in a `<div class="q">` immediately above
+`.grid2.medidas-grid` -- the same element and class the readiness-down block's own "What pulled
+your readiness down most" heading uses, body.css:136's existing `.q` rule, no new CSS.
+
+**Tests**, `tests/test_rediseno_2_tendencias.py` (5 new, 35 total; 2 existing cases' own
+over-broad `assertIn`/`assertNotIn` on the whole page narrowed to the `#pulldown` block, since
+`trends.q.resting_hr`'s own "¿Baja tu pulso en reposo?" also carries the lowercase substring
+elsewhere on the page):
+- `PulldownSentenceCaseTest.test_es_sentence_and_bar_label_start_upper_case` -- on a seeded 7-day
+  range where `resting_hr` is the only weakest part, asserts the `#pulldown` block contains
+  "Pulso en reposo fue el motivo principal en 7 de 7 días." and never lowercase "pulso en reposo",
+  while the raw `part.resting_hr` key itself stays "pulso en reposo".
+- `PulldownSentenceCaseTest.test_en_sentence_and_bar_label_start_upper_case` -- same, in English:
+  "Resting heart rate was the main reason on 7 of 7 days.", never lowercase "resting heart rate".
+- `MedidasTituloTest.test_heading_present_before_the_grid_in_spanish` / `_in_english` -- the
+  heading string appears before `class="grid2 medidas-grid` in the rendered page, both languages.
+- `MedidasTituloTest.test_key_exists_in_both_languages` -- `trends.medidas_titulo` resolves to the
+  exact es/en strings above.
+
+`tests/test_rediseno_2_tendencias.py` run alone: 35/35 green (13.6s). `tests/test_i18n_paridad.py`
++ `tests/test_tendencias_arreglo.py` run alone: 33/33 green (13.0s) -- `tests/test_tendencias_kpi`
+correctly absent as a module (deleted).
+
+**Gate**, `scripts/gate_paralelo.py`, nine foreground groups, on this merge branch's final tree
+(commit `d2e436b15b2c5819bc440ccf383e2ea1d4c75599`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7157**.
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 422 | 344.32s |
+| 2/9 (holds `test_rediseno_2_tendencias`) | 691 | 148.17s |
+| 3/9 | 764 | 163.87s |
+| 4/9 (holds `test_garmin_host`) | 938 | 241.77s |
+| 5/9 (holds `test_estados_vacios`, `test_estados_vacios_hosted`, `test_i18n_paridad`) | 732 | 164.19s |
+| 6/9 (holds `test_mock_r2_hoy`, `test_tendencias_todas`) | 888 | 208.75s |
+| 7/9 (holds `test_privacidad`, `test_pulido_2`, `test_ancho_completo`, `test_tendencias_arreglo`) | 1033 | 244.59s |
+| 8/9 | 830 | 181.92s |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_static_version`) | 859 | 229.44s |
+
+Sum: 422+691+764+938+732+888+1033+830+859 = **7157**, reconciled exactly against the discover
+count, every group green, no module split across groups. No group overran the 600s foreground
+cap. Command: `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- the Trends screen (`/trends`): everything the lane-2 entry above
+already named, plus this -M slice's own two fixes (sentence case on the readiness sentence and
+bar labels, the measures grid's new heading in both languages). No schema or migration change; no
+new route; no cross-repo contract or DTO change; reversible (a template/string/CSS/one-function
+change). Approved under `ORCH-CARLOS-DELEGATES-TIER-1-1` -- the approval reason names this exact
+screen and the two fixes, and authorises the merge ("You may merge"). Merge policy A's three
+conditions (schema, customer bytes, cross-repo contract) are judged against this slice's own
+diff: customer bytes is true, as approved for merge by name; no schema or migration change; no
+cross-repo contract or DTO change.
+
+**Open follow-ups**, carried unchanged from the lane-2 entry above (none of the three bear on this
+-M slice's own diff):
+- The external census document could not be updated from the lane-2 sandbox -- left for whichever
+  session has access to `C:/Duna/body/dev-protocol/research/rediseno-2-censo-2026-12-03.md`.
+- The lane-2 entry's own English/Spanish sentence wording was written from the spec's rulings
+  text alone, the mock itself unreadable from that sandbox -- still worth a side-by-side check
+  against the actual mock boards.
+- The desktop container mechanism (lane-2 entry's own point 3) is a reasoned reuse of Hoy's
+  technique under new class names -- still worth a browser check against the mock's own desktop
+  board (1024px+).
+- The desktop three-column layout as drawn, fasted-vs-fed as two dots, and a demo that shows a
+  mover are BODY-REDISENO-2-TENDENCIAS-PULIDO-1, out of scope for this slice.
+
+Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only
+rule.
