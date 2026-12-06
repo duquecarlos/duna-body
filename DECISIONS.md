@@ -43957,3 +43957,116 @@ Merged `--no-ff` into `main` at `0b736d0a9460597efb0af9b9b17a2dee92eed3df`; merg
 `0c0159f7c310f3da6f542caaac4ac7e6db0447a2` equals the merge branch's own tip tree, proving the
 merge carried the diff with no changes. `feat/body-giro-ventanas-color-2` and
 `merge/body-giro-ventanas-color-2` deleted; `main` left checked out.
+
+## BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 -- the calendar's layout, arrows and highlight, polished (2026-12-05)
+
+The orchestrator measured BODY-HISTORIA-ENTRENO-CALENDARIO-1 (landed `0dc160c`, `main` at
+`b52c88b`) in a browser against the drawing Carlos approved 30 Nov ("Body mock build as drawn and
+also connected with the 3d avatar and its colours") and found four defects: (1) phone 375px --
+the figure card renders first at 853px tall (scene 487 + its controls), pushing the month header
+to y~1058 and the grid to y~1191, 1.5 screens down; (2) desktop 1280px -- the page is one column
+(figure 965x715 on top, grid at y1065, day panel at 1351), so a day tapped in the grid lights a
+figure that is off screen; (3) the month arrows (`body/templates/entreno_calendario.html` ~17/~19
+on `b52c88b`) are bare `‹`/`›` text links measuring 4x44px, under the 44x44 tap rule; (4)
+`Giro.resaltar` (`giro.js` ~28-31 on `b52c88b`) dimmed every non-chosen region to its own state
+colour DARKENED, which on the painted figure read as a near-black brown body around the lit
+muscles -- heavy next to the look Carlos approved the same day ("I now like the avatar and the
+colors").
+
+Lane 2 (worktree), branch `feat/body-historia-entreno-calendario-pulido-1`, cut from `main` at
+`72b9829717124462f5bb6325cdddccbe1922d489`. Does NOT merge -- an -M slice in lane 1 merges it.
+
+**Ruling 1/2/3 (layout), `body/templates/entreno_calendario.html` + `body/static/body.css`.** The
+page now wraps in `.cal-layout` (`container-type:inline-size`) holding two children in DOM order:
+`.cal-layout-calendario` (period control, month header, legend, grid, day panel) first,
+`.cal-layout-figura` (the existing `cuerpo_vista` call) second -- placement changes only by CSS
+grid, never `order`. From a 760px container, `@container (min-width:760px)` makes `.cal-layout` a
+two-column grid (`minmax(420px,1fr) clamp(300px,38%,440px)`, gap 16px) with the figure column
+`position:sticky;top:16px`, so a day tapped anywhere in the grid or panel lights a figure that
+stays on screen. At a 1280px window (container 965px, per `body/static/body.css`'s own measured
+Hoy comment): figure column -> 367px, calendar column -> 582px (965 - 367 - 16 gap). Below 760px
+the figure column sits after the calendar in DOM order (so the month grid is the phone's own
+first screen) and its `.giro-escena` is capped `max-height:60svh` (`@container
+(max-width:759.98px)`, scoped to `.cal-layout-figura` only -- never `.hoy-figura`/`.hoy-top`,
+which this slice measured unchanged across `tests/test_hoy_avatar_centro.py` and
+`tests/test_hoy_escritorio.py`, both still green). A new `.cal-ver-figura` link-button
+(`body/static/entreno_calendario.js`, new i18n key `calendario.ver_figura`) renders into the day
+panel only when `window.matchMedia("(max-width: 759.98px)").matches`, scrolling `.cuerpo-card`
+into view (`scrollIntoView({block:"start"})`, `behavior:"auto"` under
+`prefers-reduced-motion:reduce`, `"smooth"` otherwise) -- the server-rendered day-panel fragment
+(`body/rutas/entreno_calendario.py`, out of `touches`) is never changed; the link is built purely
+client-side off a JSON script tag, the same data-attribute-then-JS convention `giro.js`'s own
+legend already follows.
+
+**Ruling 4 (arrows).** The two bare `‹`/`›` text links are now `<a class="cal-flecha">` elements,
+44x44 (`width:44px;height:44px;flex:0 0 44px`), each wrapping an inline stroke chevron SVG
+(`aria-hidden="true"`), placed either side of the month title inside a new `.cal-mes-fila` row
+(`display:flex;justify-content:center`, replacing `.top`'s own `space-between` -- which is what
+spread the old glyphs to the card's far edges). Hrefs and the existing
+`calendario.mes_anterior`/`calendario.mes_siguiente` aria-labels are unchanged.
+
+**Ruling 5 (highlight), `body/static/giro.js`.** `pintar`'s per-pixel loop now computes `oculto`
+(a region outside the current highlight, while one is active) BEFORE choosing how to paint that
+pixel: `oculto` short-circuits both the painted-state-image path and the tracked-colour path, and
+instead paints the SAME quiet-grey formula a no-reading region already uses (`g = 0.3 + 0.7 *
+lum` on 232/226/218) -- never a darkened version of either. The old `RESALTE_DIM` (0.35)
+post-multiply is gone; the chosen regions still keep their own state colour and the existing navy
+(`RESALTE_BORDE = [34, 40, 52]`) outline, and `limpiar`/the rotate-toward-majority-side behaviour
+are untouched. This kept every literal line `tests/test_giro.py`'s
+`SombraDeLaMalCarnePropiaTest` and `tests/test_giro_imagenes.py`'s `MuscleImageCompositingTest`
+already pin (`s = Math.min(1.1, 0.32 + 0.86 * lum);`, `g = 0.3 + 0.7 * lum;`, the `IM`/`c` branch
+order, the hatch-after-colour precedence) -- both modules passed unmodified. The hook's own
+signature (`Giro.resaltar(card, regiones)` / `Giro.limpiar(card)`) is unchanged, kept for
+BODY-MUSCULO-ANIMACION-1 to reuse.
+
+**Tests.** `tests/test_entreno_calendario.py`'s `GiroHighlightStaticTest` rewritten
+(`test_resaltar_paints_regions_outside_the_chosen_set_quiet_grey_not_darkened`: no `RESALTE_DIM`,
+the `oculto` branch carries the grey formula) and a new `CalendarioPulidoTest` class: DOM order
+(calendar column text position before figure column text position in the rendered page), the
+`@container (min-width:760px)` block contains the grid/sticky rules, the month arrows render as
+`<a class="cal-flecha">` with an SVG marked `aria-hidden`, the arrows' own CSS is 44x44, and
+`calendario.ver_figura` exists non-empty in both `es.json`/`en.json`. `docs/DESIGN.md` rule 37's
+italic gained "painting the rest a quiet grey (never the state colour darkened)" in place of
+"dimming the rest"; a new rule 38 records the layout/arrows ruling.
+
+**Gate.** `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each a
+foreground call. Discover count
+(`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"`) == **7098**.
+
+| grupo | corridas | wall-clock |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 512 | 470.54s |
+| 2/9 (holds `test_accesibilidad`, `test_tap_44`) | 716 | 185.68s |
+| 3/9 (holds `test_hoy_avatar_centro`) | 782 | 195.00s |
+| 4/9 (holds `test_garmin_host`) | 861 | 255.73s |
+| 5/9 (holds `test_entreno_calendario`) | 747 | 258.87s |
+| 6/9 (holds `test_mock_r2_hoy`, `test_i18n_paridad`) | 850 | 326.27s |
+| 7/9 (holds `test_privacidad`) | 1034 | 309.62s |
+| 8/9 (holds `test_css_cascada`, `test_avatar3d`) | 715 | 296.81s |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_static_version`) | 881 | 309.79s |
+
+Sum: 512+716+782+861+747+850+1034+715+881 = **7098**, reconciled exactly against the discover
+count, every group green, no module split across groups. No group overran the 600s foreground cap.
+
+Also run directly (not part of the grouped gate, for faster feedback while building): the full
+`tests.test_entreno_calendario`, `tests.test_giro`, `tests.test_giro_imagenes`,
+`tests.test_css_cascada`, `tests.test_i18n_paridad`, `tests.test_tap_44`, `tests.test_avatar3d`,
+`tests.test_static_version`, `tests.test_accesibilidad`, `tests.test_hoy_avatar_centro`,
+`tests.test_hoy_escritorio` and `tests.test_rendimiento` modules via plain
+`.venv/Scripts/python.exe -m unittest`, all green, before the grouped run above.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. Tests use invented demo data only (`tests/_isolate.py` first in every module touched). No
+network reached; no push, no fetch.
+
+**Customer bytes.** True -- the calendar's layout (phone/desktop), the month arrows' look, one new
+string per language (`calendario.ver_figura`), and the highlight's grey treatment are all visible
+to Carlos. Reviewed against merge policy A: no schema or migration change, no cross-repo contract
+change -- customer-facing bytes is the one condition this diff trips, so this slice stops before
+any merge, as lane 2 already requires.
+
+This slice runs in lane 2 (a git worktree) and does not merge, per `ORCH-CARLOS-DELEGATES-TIER-1-1`
+("this slice runs in lane 2 and does not merge -- an -M slice in lane 1 merges it"). Left on
+`feat/body-historia-entreno-calendario-pulido-1`, commit `4e6f2168b65907a8d253a9a75ca6d304a555bbe7`,
+for a lane-1 -M slice to merge `--no-ff` into `main`.
