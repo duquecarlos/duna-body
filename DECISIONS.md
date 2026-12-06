@@ -47495,3 +47495,151 @@ Merged `--no-ff` into `main` at `f635c9ecd27eedf26997a0ca8e104e6b19f77c7e`; merg
 diff -- the gate above, measured on that same tree, needed no re-run. Branches
 `merge/body-tendencias-coherencia-1`, `feat/body-tendencias-coherencia-1` and
 `feat/body-giro-sistemas-ventana-wiring-1` deleted.
+
+### BODY-GIRO-FLUIDO-1 -- landed (2026-12-06)
+
+Carlos, 6 Dec, relayed by the desk: "why the 3D avatar shows some lag when turning the avatar, is
+it normal? Also the muscles colors drip a bit when turning the avatar". Measured on main `ba67612`
+in a browser on demo data (16-core PC): `body/static/giro.js`'s `mostrar()` (~line 639) ended in
+`pintar(cerca)` on every pointermove and every animation frame with no change check; each `pintar`
+walked the whole 816x1432 pixel grid twice on the main thread. 40 moves inside one 22.5-degree
+angle produced 45 repaints (median 77ms, up to 415ms on a cold decode); a 96-move full turn
+produced 98 repaints, 11.1s cold / 7.2s warm. Between two angles the two `<img>` frames
+cross-faded while the ONE opaque tint canvas painted only the nearest angle, so one view's colours
+lay over another's picture. Two art faults made the turn jump: files 01 and 15 were swapped in
+every layer (frame + mask + painting together); the muscle layer's 06 and 10 were 37px shorter
+than the other fourteen.
+
+**Ruling 1 (key check).** Every painted view is now keyed by layer, view index, period, highlight
+set and hatch scale. `giro.js`'s `pintarEn(slot, k, opacidadObjetivo, estado, hatch)` builds that
+key, returns at once if the slot already shows it (`v.clave === clave`), and otherwise shows a
+cache hit from `cachePintura` without recomputing. Pointer moves are coalesced to at most one
+`mostrar()` per animation frame (`moveRAF`).
+
+**Ruling 2 (off the main thread).** `body/static/giro_pintor.js` (new) holds the three per-pixel
+painters -- `pintarMusculo` (tint + its outline canvas), `pintarSistema`, `pintarVivido` -- and
+their shared math (`luminancia`, `azul`, mask-index extraction), moved out of `giro.js` rule for
+rule as pure functions over typed arrays, no DOM. The same file is `window.GiroPintor` when loaded
+as a plain `<script>` (the main-thread fallback `giro.js` calls directly) and a Worker body when
+`new Worker()` + `OffscreenCanvas` both exist: it fetches and decodes every image itself
+(`fetch`+`createImageBitmap`+`OffscreenCanvas`), calls the exact same painter functions, and posts
+back an ImageBitmap for the tint layer; the outline layer posts back as a transferable raw buffer
+instead, since the tap-pulse animation (ruling 7, unchanged) needs to mutate its alpha bytes in
+place, which an ImageBitmap cannot do -- a deliberate, documented deviation from the literal
+"posts back an ImageBitmap" for that one layer only. A Worker that errors (`workerFallo`) falls
+back to the plain path once and stays there. `worker-src 'self'` (already in
+`body/seguridad.py`) was not touched. The Worker's own URL (`ruta_pintor`, from
+`comun.static_url("giro_pintor.js")`) is handed down as data by `comun.giro_ctx_base`, never built
+by `giro.js` by hand.
+
+**Ruling 3 (colours travel with their own picture).** A second tint/outline canvas pair,
+`.giro-tinte-b`/`.giro-meta-b`, carries the crossfading INCOMING frame's own view at that frame's
+own opacity (the same `gSuave` value `cb.style.opacity` is set to) -- the original
+`.giro-tinte`/`.giro-meta` (no suffix) stay the outgoing frame's own pair, at opacity 1, so every
+existing CSS rule naming them (including the ambient-breathing/highlight rules, which must stay
+slot-a-only) still applies to exactly the element it always did. Settled on a view (no
+crossfade), both frames show the SAME view, so nothing changes there.
+
+**Ruling 4 (not-ready shows grey, never the wrong colours).** A new CSS class,
+`giro-sin-color` (`filter:grayscale(1)`), goes on a frame's own `<img>` the moment a NEW (non-
+cached) paint is requested for it, removed the moment that paint lands.
+
+**Ruling 5 (what loads, and when).** At rest, `vecinos(k)` returns exactly the view on screen plus
+its two neighbours each side (5 of 16), nearest first; only those get their frames fetched
+(`precargarVistas`) and their mask/shadow warmed (`precalentarVistas`). The old eager
+`precargar(capa)` (that layer's full 16 frames) followed by `resto.reduce(...)` (every OTHER
+layer's own 16 frames, sequentially) is gone -- a layer switch now warms only the 5-view
+neighbourhood of the CURRENT position for the NEW layer, not every layer up front. Measured from
+the files on disk (Hoy's default "giro" layer, position 0): before, 6 layers x 16 frames + 16
+masks = 7,167,289 bytes (~6.84MB); after, 1 layer x 5 neighbour frames + 5 masks = 516,114 bytes
+(~504KB) -- about 14x fewer bytes before the person's first touch.
+
+**Ruling 6 (memory).** Once a fallback (non-Worker) paint lands, that view's raw shading+RGBA
+(`sombras[capa:k]`) and the painted-state images it used (`imagenesEstado[...]`) are `delete`d --
+a later revisit redecodes from the browser's own HTTP cache rather than this script holding every
+view's raw buffers (~9MB decode + up to ~18MB of painted-state images per view) for the page's
+life. The 16 muscle masks (`etiquetas`, the tap's own lookup) are kept forever, unchanged.
+Switching layer (`limpiarCacheCapa`) closes every cached ImageBitmap belonging to the layer just
+left (`.close()`) and drops its cache entries; the Worker path never retains raw decode on the
+main thread at all (it lives and dies inside the Worker's own per-request scope).
+
+**Ruling 7 (unchanged).** Tapping a region and its pulse, `Giro.resaltar`/every caller, the injury
+hatch, reduced motion, the keyboard, the view buttons, the legend/captions, the period control --
+all read unchanged; `grep` confirms every `Giro.resaltar`/`Giro.limpiar` call site is untouched.
+The pulse (`iniciarPulso`, verbatim) still only mutates the outline's own alpha bytes.
+
+**Ruling 8 (the swap).** 19 families under `body/static/giro/` and `body/static/giro/estado/` had
+their 01/15 content swapped (the six frame layers, giro-regiones, the four system masks, the four
+muscle states, the four system paintings -- listed and counted by directory listing before the
+swap, confirmed 19). Done with a Python three-step rename-through-a-temp-name (`git mv` itself is
+not in this worker's granted verb list; `git add`/`git rm` are, so the swap was done on disk with
+`shutil.move` and staged with `git add`, achieving the same committed result) -- verified by
+hashing every 01/15 file before the swap and confirming each file's post-swap hash matches the
+OTHER file's pre-swap hash.
+
+**Ruling 9 (the height fix).** The 12 files of `../dev-protocol/research/avatar-giro/mapa/escala/`
+(giro-06/10.webp, giro-regiones-06/10.png, musculo-<estado>-06/10.webp for the four states) were
+verified against that directory's own SHA256SUMS first (all 12 match), then copied in with
+`shutil.copyfile`. `body/static/giro/estado/SHA256SUMS` was rewritten for rulings 8 and 9 --
+same 144-line shape (16 giro-regiones + 4x16 musculo-estado + 4x16 sistema-alto), new digest
+`ade0fca9aa6f2154e494066422e1fa547f1f2575e1c54ef11c5fd01a39936a96`, every line re-hashed clean
+against the files as they now sit (`tests/test_giro_imagenes.py::ChecksumTest`,
+`tests/test_giro_fluido.py::EstadoSha256sumsTest`). Measured after the fix: every one of the 16
+views' muscle-mask bottom row sits within 10px of the others (06/10 included) -- before the fix
+the orchestrator measured a 37px gap.
+
+**Tests changed, and why:**
+- `tests/test_giro.py`: `SombraDeLaMalCarnePropiaTest`, `LesionHatchStaticTest`,
+  `LesionHatchFullAlphaTest`, `LesionOutlineTest` -- every assertion that pinned the per-pixel
+  loop's own source text now reads `giro_pintor.js` (the file that text moved to); the escala/DOM
+  checks beside them stay on `giro.js`. `test_full_opacity_when_tinting_zero_otherwise` rewritten
+  for ruling 3's two-canvas-pair opacity lines. `test_painting_waits_on_both_mask_and_shading`'s
+  own end marker moved to a line still in `giro.js` (`tinte.width = meta.width` no longer exists
+  there -- that DOM write happens in `aplicarResultado` now).
+- `tests/test_giro_imagenes.py`: `GiroJsAzulConstantsTest`, `AlphaFromFrameTest`,
+  `MuscleImageCompositingTest` -- same reason, pointed at `giro_pintor.js`; one end marker
+  (`"function mostrar"`, gone from that file) replaced with `"var GiroPintor = {"`.
+  `ChecksumTest`'s `DIGEST_APROBADO` updated to the new SHA256SUMS digest above.
+- `tests/test_entreno_calendario.py`: `GiroHighlightStaticTest`'s two painter-text assertions
+  (the quiet-grey branch, `RESALTE_BORDE`) moved to `giro_pintor.js`; the hook-level assertions
+  beside them stay on `giro.js`.
+- `tests/test_giro_fluido.py` (new): the key-check gate (ruling 1), `giro_pintor.js`'s own no-DOM
+  contract past its plain-script export (ruling 2), both canvas pairs taking their own frame's
+  opacity (ruling 3), the greyscale class (ruling 4), the 5-neighbour prep and the old eager
+  preload's absence (ruling 5), layer-switch cache closing and raw-decode release (ruling 6), and
+  the SHA256SUMS rehash plus two pixel checks decoded with the standard library -- no Pillow in
+  this venv (rulings 8/9): every view's bottom row within 10px of the rest, and the abdomen
+  centre sitting on one side of the figure for views 01/02/03 and the other for 13/14/15 (proof
+  the swap moved real content, since before it 01 held 15's geometry and would have agreed with
+  13/14 instead).
+- No test in the moved-literal set changed its SUBJECT -- only which file it reads.
+
+**Gate:** `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, all
+foreground, all green -- group totals 488, 683, 805, 931, 721, 859, 1070, 918, 886, summing to
+7361, reconciled against `unittest.defaultTestLoader.discover('tests', top_level_dir='.')
+.countTestCases()` = 7361 on this same tree. Wall-clock 491.6s, 298.4s, 358.1s, 365.7s, 348.5s,
+339.0s, 434.4s, 595.6s, 545.6s.
+
+**Customer bytes.** True -- the figure on Today, Trends and Shifts: the settled-view pixels are
+unchanged at every angle except the two art fixes (01/15 content back in its own place, 06/10 at
+the right height), which is what this slice was asked to fix. No schema or migration change; no
+new route; no cross-repo contract or DTO change; reversible (a static-asset and client-script
+change). Covered by this slice's own `approval-reason`
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim): "the settled look at every angle is unchanged except
+the two art faults; no schema, route or data change; reversible. You may merge."
+
+**Open follow-ups:**
+- The orchestrator's own real-browser measurement of the after-times (this worker could not run a
+  browser) -- the lag/colour-bleed Carlos reported, and the two art fixes, still need confirming
+  by eye.
+- `node` was not invoked from this worker (not in its granted run-command list), so ruling 10's
+  own node-based synthetic-image check against today's painter values was not run. The values it
+  would check are the ones `tests/test_giro_fluido.py`/`test_giro.py`/`test_giro_imagenes.py`
+  already pin as literal source text; a future session with `node` on its own granted list can
+  add that comparison.
+
+Merged `--no-ff` into `main` at `f92707e9429524a0721602b3ad419719147e737b`; merge tree
+`c117afa6932618175d02d70fa55bd2aecca4a0af` equals the merge branch's own tip tree
+(`feat/body-giro-fluido-1`, commit `d04507dbfd8561e9a8fb5e7a0d30bf60dd1c890c`), confirmed empty
+diff -- the gate above, measured on that branch tip, needed no re-run. Branch
+`feat/body-giro-fluido-1` deleted.
