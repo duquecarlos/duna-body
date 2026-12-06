@@ -744,8 +744,8 @@ def _rango_svg(t: T, percentil: float, width: int = 280, height: int = 20) -> st
     """BODY-REDISENO-2-TURNOS ruling 5: a plain range bar -- the person's own usual band is ALWAYS
     the track's middle half (25%-75%), by definition of a percentile rank, so no value-to-pixel
     scaling is needed; the marker sits at `percentil` percent along the track. Server-rendered SVG,
-    never an inline `style="left:...%"` (Body's CSP forbids inline style -- the same reason
-    `_perfil_svg`'s own docstring gives)."""
+    never an inline style attribute for the marker's own left offset (Body's CSP forbids inline
+    style -- the same reason `_perfil_svg`'s own docstring gives)."""
     banda_x = width * 0.25
     banda_w = width * 0.5
     punto_x = max(2.0, min(width - 2.0, width * percentil / 100))
