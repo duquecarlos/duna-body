@@ -47489,3 +47489,9 @@ covered by that approval; the other two conditions pass on this diff.
 Closes BODY-TENDENCIAS-ARREGLO-HISTORY-MAPPING-1 (its own open follow-up above, now done). The
 orchestrator's own real-browser verification of the History-window change, named in that same
 follow-up, is still open -- not something this merge-only slice can do.
+
+Merged `--no-ff` into `main` at `f635c9ecd27eedf26997a0ca8e104e6b19f77c7e`; merge tree
+`eec9bb56c7ce4652006b14921dba29807c223f4c` equals the merge branch's own tip tree, confirmed empty
+diff -- the gate above, measured on that same tree, needed no re-run. Branches
+`merge/body-tendencias-coherencia-1`, `feat/body-tendencias-coherencia-1` and
+`feat/body-giro-sistemas-ventana-wiring-1` deleted.
