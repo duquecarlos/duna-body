@@ -1790,6 +1790,25 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     return conn
 
 
+# BODY-SUENO-INICIO-2 ruling 1: the one literal for `despertar_correccion`'s own columns, read by
+# both the live CREATE (`_migrate` below) and the guarded rebuild (`_rebuild_despertar_correccion_
+# table`) -- never two copies that could drift, the same convention _GOAL_CHECK_COLUMNS above
+# already uses for a table whose own CREATE lives inside SCHEMA's f-string instead.
+_DESPERTAR_CORRECCION_COLUMNS = (
+    "id INTEGER PRIMARY KEY, "
+    "person_id INTEGER NOT NULL REFERENCES person(id), "
+    "day TEXT NOT NULL, "
+    "tipo TEXT NOT NULL CHECK (tipo IN ('sueno', 'levantado', 'dormido')), "
+    "hora_local TEXT NOT NULL, "
+    "dia_offset INTEGER NOT NULL DEFAULT 0 CHECK (dia_offset IN (-1, 0)), "
+    "modelo_version TEXT, "
+    "origen TEXT NOT NULL CHECK (origen IN ('persona', 'asistente')), "
+    "creada_en TEXT NOT NULL, "
+    "UNIQUE (person_id, day, tipo), "
+    "CHECK (tipo = 'dormido' OR dia_offset = 0)"
+)
+
+
 def _migrate(conn: sqlite3.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(metric_def)")}
     if cols and "kind" not in cols:
@@ -2047,18 +2066,16 @@ def _migrate(conn: sqlite3.Connection) -> None:
     # ruling 1 (ORCH-CARLOS-DELEGATES-TIER-1-1): the UNIQUE widens from (person_id, day) to
     # (person_id, day, tipo) -- a morning can hold BOTH a 'sueno' and a 'levantado' row (dozing is
     # sleep, a later rise is the real get-up time) -- through the guarded rebuild below.
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS despertar_correccion ("
-        "id INTEGER PRIMARY KEY, "
-        "person_id INTEGER NOT NULL REFERENCES person(id), "
-        "day TEXT NOT NULL, "
-        "tipo TEXT NOT NULL CHECK (tipo IN ('sueno', 'levantado')), "
-        "hora_local TEXT NOT NULL, "
-        "modelo_version TEXT, "
-        "origen TEXT NOT NULL CHECK (origen IN ('persona', 'asistente')), "
-        "creada_en TEXT NOT NULL, "
-        "UNIQUE (person_id, day, tipo))"
-    )
+    # BODY-SUENO-INICIO-2 ruling 1 (ORCH-CARLOS-DELEGATES-TIER-1-1): `tipo` widens again to add
+    # 'dormido' (a claimed sleep START, strictly BEFORE Garmin's own recorded start -- the mirror
+    # of 'sueno'/'levantado', both strictly after Garmin's own recorded end), and `dia_offset`
+    # names which calendar day `hora_local` falls on relative to `day` (the WAKE day every tipo is
+    # keyed by) -- 0 for every existing tipo, -1 only for a 'dormido' claim that falls the evening
+    # BEFORE `day`. The trailing CHECK (not a Python guard) pins 'sueno'/'levantado' to
+    # dia_offset = 0 at the schema level, so no future writer can drift it. `_DESPERTAR_CORRECCION_
+    # COLUMNS` is the one literal both this live CREATE and `_rebuild_despertar_correccion_table`
+    # below read, never two copies that could drift.
+    conn.execute(f"CREATE TABLE IF NOT EXISTS despertar_correccion ({_DESPERTAR_CORRECCION_COLUMNS})")
     # BODY-SUENO-LLEGADA-1 ruling 1 (ORCH-CARLOS-DELEGATES-TIER-1-1, Carlos's own ruling relayed by
     # the desk): how long it takes Body to see that a night has ended, for multiple days running,
     # before he decides whether a bed-presence sensor is worth buying. One row per night that ever
@@ -2776,32 +2793,29 @@ def _despertar_correccion_needs_rebuild(conn: sqlite3.Connection) -> bool:
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'despertar_correccion'"
     ).fetchone()
-    return row is not None and "UNIQUE (person_id, day, tipo)" not in row[0]
+    # BODY-SUENO-INICIO-2 ruling 1: the same "does the live CHECK already say what the new schema
+    # needs" guard _metric_def_needs_vida_rebuild uses for its own third value -- a table already
+    # rebuilt by THIS slice has 'dormido' in its own CHECK text, so a second init() call is a no-op.
+    return row is not None and "'dormido'" not in row[0]
 
 
 def _rebuild_despertar_correccion_table(conn: sqlite3.Connection) -> None:
     """BODY-DESPERTAR-REAL-6A-R2 ruling 1 (ORCH-CARLOS-DELEGATES-TIER-1-1): widens the UNIQUE from
     (person_id, day) to (person_id, day, tipo) -- a morning can hold BOTH a 'sueno' and a
     'levantado' row. Every existing row is already one-per-day, so the copy is exact -- the same
-    guarded-rebuild shape as precio_modelo/goal above."""
+    guarded-rebuild shape as precio_modelo/goal above.
+
+    BODY-SUENO-INICIO-2 ruling 1: also adds 'dormido' to `tipo` and the new `dia_offset` column --
+    every row this rebuild ever sees predates 'dormido' (the needs-rebuild guard above only fires
+    before 'dormido' exists in the live CHECK), so `dia_offset` is always 0 for a copied row,
+    never backfilled to anything else."""
     def step(conn):
         old_rows = conn.execute("SELECT * FROM despertar_correccion").fetchall()
-        conn.execute(
-            "CREATE TABLE despertar_correccion_nuevo ("
-            "id INTEGER PRIMARY KEY, "
-            "person_id INTEGER NOT NULL REFERENCES person(id), "
-            "day TEXT NOT NULL, "
-            "tipo TEXT NOT NULL CHECK (tipo IN ('sueno', 'levantado')), "
-            "hora_local TEXT NOT NULL, "
-            "modelo_version TEXT, "
-            "origen TEXT NOT NULL CHECK (origen IN ('persona', 'asistente')), "
-            "creada_en TEXT NOT NULL, "
-            "UNIQUE (person_id, day, tipo))"
-        )
+        conn.execute(f"CREATE TABLE despertar_correccion_nuevo ({_DESPERTAR_CORRECCION_COLUMNS})")
         for r in old_rows:
             conn.execute(
                 "INSERT INTO despertar_correccion_nuevo (id, person_id, day, tipo, hora_local, "
-                "modelo_version, origen, creada_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "dia_offset, modelo_version, origen, creada_en) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?)",
                 (r["id"], r["person_id"], r["day"], r["tipo"], r["hora_local"], r["modelo_version"],
                  r["origen"], r["creada_en"]),
             )
@@ -2847,19 +2861,35 @@ def _migrar_vista_daily_metric_efectiva(conn: sqlite3.Connection) -> None:
     conn.execute(
         "CREATE VIEW daily_metric_efectiva AS "
         "SELECT dm.person_id AS person_id, dm.day AS day, dm.metric_key AS metric_key, "
-        "CASE WHEN dm.metric_key = 'sleep_minutes' AND dc.hora_local IS NOT NULL "
-        "          AND ss.end_local IS NOT NULL "
-        "     THEN dm.value + MAX(0, CAST(ROUND("
-        "              (julianday(date(ss.end_local) || ' ' || dc.hora_local) "
-        "               - julianday(ss.end_local)) * 1440.0) AS INTEGER)) "
+        # BODY-SUENO-INICIO-2 ruling 2: a SECOND, independent seam beside the 'sueno' one above --
+        # a 'dormido' correction (dcd, joined separately so a night with BOTH kinds adds both) adds
+        # the minutes from the person's own claimed instant (`day` shifted by its own `dia_offset`,
+        # at `hora_local`) up to Garmin's own recorded START, never negative. A 'levantado'
+        # correction still changes no figure (neither join below ever matches it).
+        "CASE WHEN dm.metric_key = 'sleep_minutes' "
+        "     THEN dm.value "
+        "          + CASE WHEN dc.hora_local IS NOT NULL AND ss.end_local IS NOT NULL "
+        "                 THEN MAX(0, CAST(ROUND("
+        "                          (julianday(date(ss.end_local) || ' ' || dc.hora_local) "
+        "                           - julianday(ss.end_local)) * 1440.0) AS INTEGER)) "
+        "                 ELSE 0 END "
+        "          + CASE WHEN dcd.hora_local IS NOT NULL AND ss.start_local IS NOT NULL "
+        "                 THEN MAX(0, CAST(ROUND("
+        "                          (julianday(ss.start_local) "
+        "                           - julianday(date(dm.day, dcd.dia_offset || ' days') "
+        "                                       || ' ' || dcd.hora_local)) * 1440.0) AS INTEGER)) "
+        "                 ELSE 0 END "
         "     ELSE dm.value END AS value, "
         "dm.source AS source, "
-        "CASE WHEN dm.metric_key = 'sleep_minutes' AND dc.hora_local IS NOT NULL "
-        "          AND ss.end_local IS NOT NULL "
+        "CASE WHEN dm.metric_key = 'sleep_minutes' "
+        "          AND ((dc.hora_local IS NOT NULL AND ss.end_local IS NOT NULL) "
+        "               OR (dcd.hora_local IS NOT NULL AND ss.start_local IS NOT NULL)) "
         "     THEN 1 ELSE 0 END AS corregido "
         "FROM daily_metric dm "
         "LEFT JOIN despertar_correccion dc ON dc.person_id = dm.person_id AND dc.day = dm.day "
         "    AND dc.tipo = 'sueno' AND dm.metric_key = 'sleep_minutes' "
+        "LEFT JOIN despertar_correccion dcd ON dcd.person_id = dm.person_id AND dcd.day = dm.day "
+        "    AND dcd.tipo = 'dormido' AND dm.metric_key = 'sleep_minutes' "
         "LEFT JOIN sleep_session ss ON ss.person_id = dm.person_id AND ss.day = dm.day "
         "LEFT JOIN daily_metric rd ON rd.person_id = dm.person_id AND rd.day = dm.day "
         "    AND rd.metric_key = 'sleep_deep_min' AND dm.metric_key = 'sleep_rem_min' "
@@ -3669,9 +3699,10 @@ def sueno_minuto_a_minuto(conn: sqlite3.Connection, person_id: int, day: str, zo
 def despertar_correcciones(conn: sqlite3.Connection, person_id: int, day: str) -> dict[str, dict]:
     """BODY-DESPERTAR-REAL-6A-R2 ruling 1: both kinds of this person's own correction for one day,
     read beside Garmin's own sleep_session row (never merged into it), in one statement -- keyed
-    by tipo. {} for a day with neither."""
+    by tipo. {} for a day with neither. BODY-SUENO-INICIO-2 ruling 1: `dia_offset` rides along for
+    every tipo (0 except on a 'dormido' row)."""
     rows = conn.execute(
-        "SELECT tipo, hora_local, modelo_version, origen, creada_en FROM despertar_correccion "
+        "SELECT tipo, hora_local, dia_offset, modelo_version, origen, creada_en FROM despertar_correccion "
         "WHERE person_id = ? AND day = ?", (person_id, day),
     ).fetchall()
     return {r["tipo"]: dict(r) for r in rows}
@@ -3682,7 +3713,7 @@ def despertar_correcciones_rango(conn: sqlite3.Connection, person_id: int, desde
     """The same, over a range of days in one statement (BODY-DESPERTAR-REAL-6B's own seam) --
     keyed by day, then by tipo."""
     rows = conn.execute(
-        "SELECT day, tipo, hora_local, modelo_version, origen, creada_en FROM despertar_correccion "
+        "SELECT day, tipo, hora_local, dia_offset, modelo_version, origen, creada_en FROM despertar_correccion "
         "WHERE person_id = ? AND day BETWEEN ? AND ?", (person_id, desde, hasta),
     ).fetchall()
     out: dict[str, dict[str, dict]] = {}
@@ -3692,17 +3723,20 @@ def despertar_correcciones_rango(conn: sqlite3.Connection, person_id: int, desde
 
 
 def guardar_despertar_correccion(conn: sqlite3.Connection, person_id: int, day: str, tipo: str, hora_local: str,
-                                  modelo_version: str | None, origen: str) -> None:
+                                  modelo_version: str | None, origen: str, dia_offset: int = 0) -> None:
     """Replaces this day's own correction for `tipo` only -- one row per (person_id, day, tipo);
-    the OTHER tipo's row (if any) and Garmin's own sleep_session row are both untouched."""
+    the OTHER tipo's row (if any) and Garmin's own sleep_session row are both untouched.
+    BODY-SUENO-INICIO-2 ruling 1: `dia_offset` defaults to 0 -- every existing caller (every tipo
+    but 'dormido') never passes it."""
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with conn:
         conn.execute(
-            "INSERT INTO despertar_correccion (person_id, day, tipo, hora_local, modelo_version, origen, "
-            "creada_en) VALUES (?, ?, ?, ?, ?, ?, ?) "
+            "INSERT INTO despertar_correccion (person_id, day, tipo, hora_local, dia_offset, modelo_version, "
+            "origen, creada_en) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(person_id, day, tipo) DO UPDATE SET hora_local = excluded.hora_local, "
-            "modelo_version = excluded.modelo_version, origen = excluded.origen, creada_en = excluded.creada_en",
-            (person_id, day, tipo, hora_local, modelo_version, origen, now),
+            "dia_offset = excluded.dia_offset, modelo_version = excluded.modelo_version, "
+            "origen = excluded.origen, creada_en = excluded.creada_en",
+            (person_id, day, tipo, hora_local, dia_offset, modelo_version, origen, now),
         )
 
 

@@ -46494,3 +46494,237 @@ Merged `--no-ff` into `main` at `7307f4a62bee784925a8cec674c00f821e0b0ce0`; merg
 diff -- the gate above, measured on that same tree, needed no re-run. Branches
 `feat/body-rediseno-2-tendencias-pulido-1` and `merge/body-rediseno-2-tendencias-pulido-1`
 deleted.
+
+## BODY-SUENO-INICIO-2 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-sueno-inicio-2`, not merged
+
+Carlos, 6 Dec, relayed by the desk: he fell asleep around 20:00-21:00 on 5 Dec, but the watch's own
+sleep session started at 00:28, with no minute data from 19:30 to 23:28 (a gap, not a reading). No
+health figure of his own is named here -- every number below is invented demo data. Only the WAKE
+side of a night could be corrected until now (`corregir_despertar`, tipos 'sueno'/'levantado', both
+strictly after Garmin's own recorded end). BODY-SUENO-INICIO-1-INV mapped it: every daily figure
+reads the VIEW `daily_metric_efectiva`, whose CASE adds a 'sueno' correction's minutes to
+`sleep_minutes`; `despertar_correccion`'s CHECK pinned `tipo IN ('sueno', 'levantado')` in two
+places (the live schema and its own guarded-rebuild copy), so a third tipo needed a Tier 1 rebuild;
+`hora_local` + `day` (the WAKE day) cannot express "20:30 the evening before" without a second
+column. Option (1) of that report, the one it ranked best: widen the CHECK and add `dia_offset`, a
+second symmetric view arm, a backward evidence reader reusing `estimar`'s own `_baseline`/
+`_segmentos`/`MODELO`/`_resultado_vacio`, the SAME assistant tool extended, never a new one.
+
+**Ruling 1, the schema (`body/db.py`).** `despertar_correccion` gains tipo `'dormido'` and a column
+`dia_offset INTEGER NOT NULL DEFAULT 0 CHECK (dia_offset IN (-1, 0))`, plus a table-level
+`CHECK (tipo = 'dormido' OR dia_offset = 0)` -- a CHECK, not a Python guard, so no future writer can
+drift a 'sueno'/'levantado' row's own offset off 0. Both the live `CREATE` (`_migrate`) and the
+guarded rebuild (`_rebuild_despertar_correccion_table`) now read ONE shared literal,
+`_DESPERTAR_CORRECCION_COLUMNS`, the same convention `_GOAL_CHECK_COLUMNS` already uses for a table
+whose own CREATE lives inside `SCHEMA`'s f-string -- never two copies that could drift.
+`_despertar_correccion_needs_rebuild` now tests for `"'dormido'"` in the live table's own
+`sqlite_master.sql`, the same shape `_metric_def_needs_vida_rebuild`'s own third-value guard uses;
+every existing row is copied byte-for-byte with `dia_offset = 0` (there is nothing else it could be
+-- the guard only ever fires on a pre-'dormido' table), the copy raises on a count mismatch, and a
+second `init()` is a no-op (`sqlite_master.sql` already carries `'dormido'`).
+`guardar_despertar_correccion` gains `dia_offset: int = 0` as its last parameter -- every existing
+caller (every tipo but 'dormido') is unchanged; `despertar_correcciones`/`despertar_correcciones_rango`
+now also SELECT it.
+
+**Ruling 2, the view.** `daily_metric_efectiva`'s CASE gains a SECOND, independent LEFT JOIN
+(`dcd`, `tipo = 'dormido'`) and CASE arm beside the existing 'sueno' one: `sleep_minutes` +=
+`MAX(0, ...)` of the minutes from the corrected instant (`date(dm.day, dcd.dia_offset || ' days')`
+at `dcd.hora_local`) up to `sleep_session.start_local`, never negative; `corregido = 1` when
+EITHER join matches. A night with BOTH a 'dormido' and a 'sueno' correction adds both (tested
+directly, invented data, in `tests/test_sueno_corregido.py`). A 'levantado' correction still
+changes no figure -- neither join's own `tipo =` condition ever matches it.
+
+**Ruling 3, the backward evidence reader (`body/despertar_real.py`).** `estimar_inicio(conn,
+person_id, day, inicio_dt)`, the mirror of `estimar`, beside it -- never a second classifier.
+Passing `sleep_start_dt + ventana_base_min` as the window-end argument `_baseline`/
+`_baseline_estres` already take reuses them UNCHANGED to read the FIRST `ventana_base_min` minutes
+of Garmin's own sleep (the mirror of "the last `ventana_base_min` minutes before sleep end");
+`_segmentos` is already generic over its own `[desde, hasta]`, so it tiles `[inicio_dt,
+sleep_start_dt]` with no change either. New `MODELO['horizonte_inicio_horas'] = 6` (Carlos's own
+case is about 4.5h before Garmin's start, a comment on the constant says so); `VERSION` bumped
+`despertar-real-v2` -> `despertar-real-v3` (this file's own rule: a `MODELO` change bumps it).
+Returns the same general shape `estimar` does -- segments, `confianza`, `evidencia` -- plus
+`ventana_sin_datos: bool` (the whole window reads `sin_dato`, covering both "no baseline at all"
+and "every sample in range is a gap"): ruling 4's own "takes your word" signal, never a refusal.
+No `grep` of this file turned up a second copy of any reused helper.
+
+**Ruling 4, the assistant tool (`body/agente/herramientas.py`).** `TIPOS_CORREGIR_DESPERTAR` gains
+`'dormido'`; the comment that used to say a third tipo never exists now says why one does, citing
+this slice. `_resolver_inicio_dormido(fecha, hora_t, start_local_dt)`: `hora` read on `fecha` (the
+wake day, same as 'sueno'/'levantado') at or before Garmin's own start resolves as-is (`dia_offset
+0`; the exact-equality case is deliberately NOT auto-shifted -- it falls through to the caller's
+own `>= start_local_dt` check, which is what makes "hora at or after Garmin's start" a reachable
+refusal at all, recorded as a deviation below); anything later on that same calendar day shifts
+back one day (`dia_offset -1`) -- Carlos's own case: `fecha` 06-Dec, Garmin's start 00:28, `hora`
+20:30 reads later on `fecha` than 00:28, so it shifts to 05-Dec 20:30, 238 minutes before the
+start. Refusals, each its own i18n error: no Garmin sleep that day (`start_local` missing, same key
+`despertar_sin_sueno`); `hora` at or after Garmin's own start (new `despertar_inicio_no_anterior`);
+earlier than `horizonte_inicio_horas` before it (new `despertar_inicio_fuera_horizonte`). An empty
+or gap-only evidence window is explicitly NOT a refusal -- `despues["ventana_sin_datos"]` carries
+it through to the proposal. 'dormido' never calls `_despertar_hora_opuesta` -- it is always before
+Garmin's own start, and 'sueno'/'levantado' are always after Garmin's own end (start <= end
+structurally), so it cannot cross either; an `assert` documents that instead of a third crossing
+rule. The tool's own description (Spanish, read by the model) now explains all three tipos,
+'dormido' explicitly "puede ser la noche anterior".
+
+**Ruling 5, apply/undo (`body/agente/propuestas.py`).** `_aplicar_corregir_despertar`/
+`_deshacer_corregir_despertar` now pass `despues.get("dia_offset", 0)` through to
+`guardar_despertar_correccion`; the readiness recompute trigger widens from `tipo == "sueno"` to
+`tipo != "levantado"` (ORCH-CARLOS-DELEGATES-TIER-1-1 -- 'dormido' changes `sleep_minutes` too, the
+view's own second join). The two drift checks (`_drift_aplicar_corregir_despertar`/
+`_drift_deshacer_corregir_despertar`) now also compare `dia_offset` (defaulting both sides to 0 for
+an old row with none), so a drifted offset is caught the same way a drifted hora already was.
+
+**Ruling 6, what the person sees (`body/rutas/hoy.py`, `body/templates/day.html`, es/en).** Hoy's
+"corrected" mark on the sleep tile now fires for 'sueno' OR 'dormido'. Día's sleep card adds one
+provenance line for a start correction, beside the existing end line, new key
+`day.sueno.incluye_correccion_inicio` -- `garmin_total` (the end line's own disclosed Garmin
+figure) now subtracts BOTH corrections' own added minutes when a night carries both, so it never
+reports a figure that already includes the other correction. Día's night card
+(`_despertar_dia_ctx`) now loops `("sueno", "levantado", "dormido")`: an EXISTING 'dormido'
+correction gets the same `_despertar_correccion_linea`/Deshacer card the other two already have
+(new key `day.despertar.correccion_dormido`), never feeding the curve's own `marcas` (its hora
+falls hours before the curve's forward window and would only clamp to the edge); a PENDING,
+chat-raised 'dormido' proposal (never a model-proposed one -- `estimar`'s own forward model never
+proposes it, so there is no Día button for it, confirming the spec's own "no manual-hour UI exists
+anywhere today") gets an Aplicar/Descartar card too, text from a new, Día-local
+`_despertar_propuesta_txt` branch (new key `asistente.propuesta.despertar_dormido_resumen`) plus a
+new `_despertar_evidencia_sin_datos_txt` helper for the "takes your word" line (new key
+`agente.despertar.evidencia_sin_datos_inicio`) when `ventana_sin_datos` is true. The `resultado =
+despertar_real.estimar(...) if len(correcciones) < 2 else None` gate is now `if not {"sueno",
+"levantado"} <= correcciones.keys()` -- a 'dormido'-only correction must never suppress the
+forward model for the two tipos that still need it. `/day/{day}/despertar/deshacer` now accepts
+any of `TIPOS_CORREGIR_DESPERTAR` and recomputes readiness for `tipo != "levantado"`, the same
+widening as ruling 5. Every new string in both languages; times print HH:MM.
+
+**Ruling 7, every other reader.** `body/privacidad.py`'s export SELECT now also reads
+`dia_offset` -- nothing silently dropped on export. `body/mudanza.py` needed NO code change,
+verified rather than assumed: `_do_insert`/`_needs_update` are already generic over the row's own
+`dict` (`SELECT *` in, column list built FROM the row in `_do_insert`), so `dia_offset` already
+moves with every other column; `match_cols=("person_id", "day", "tipo")` does not need widening
+since `dia_offset` is a property of `tipo`, not part of the natural key. `body/hogar_feed.py`
+needed NO code change either: `_despertar()` reads only the day's own 'sueno' key
+(`db.despertar_correcciones(...).get("sueno")`), so a 'dormido' row never changes what that field
+returns; `_figuras()` is already UNFILTERED over every `daily_metric_efectiva` row for every
+metric_key (Carlos's own 2026-11-15 ruling: "drop every restriction... it's all me"), so
+`sleep_minutes` already carried a 'sueno' correction's own added minutes before this slice and
+simply carries a 'dormido' one too now -- the SAME figure, never a new one Hogar did not already
+receive.
+
+**Tests** (invented data only, `tests/_isolate.py` imported first in every module, as every
+existing module here already does):
+- `tests/test_migraciones.py`, new `DespertarCorreccionDormidoRebuildTest`: a table at TODAY's own
+  shape (UNIQUE(person_id, day, tipo), no `dia_offset`, CHECK without 'dormido') rebuilds with
+  every existing row surviving byte-for-byte with `dia_offset = 0`; the rebuilt table accepts
+  'dormido'; a CHECK violation refuses `dia_offset != 0` on 'sueno'/'levantado'; a second `init()`
+  is a no-op.
+- `tests/test_sueno_corregido.py`, three new `ViewBehaviourTest` cases: a 'dormido' correction adds
+  the minutes from the claimed instant to Garmin's own start (Carlos's own shape, invented day:
+  238 minutes); both kinds together add both; no `sleep_session.start_local` leaves the figure
+  unchanged.
+- `tests/test_corregir_despertar.py`, new `DormidoTest` (9 cases): the evening-before shift
+  (`dia_offset -1`, 238 minutes, applied and read back through `db.despertar_correcciones`/
+  `db.day_values`); a same-night, slightly-early claim (`dia_offset 0`); no sleep that day; `hora`
+  at Garmin's own start refused; `hora` past the 6-hour horizon refused (and just inside it
+  allowed); a gap-only window (no intraday rows at all, this file's own default fixture) proposes
+  with `confianza: "baja"` and `ventana_sin_datos: True`, never refused; 'dormido' never crosses an
+  existing 'levantado'. `test_an_unknown_tipo_is_refused` (pre-existing) now uses `"otro"` instead
+  of `"dormido"`, which is a real tipo now.
+- `tests/test_despertar_correccion.py`: `dia_offset` round-trips through
+  `guardar_despertar_correccion`/`despertar_correcciones` (save, replace, and alongside both other
+  tipos at once); new `DormidoApplyUndoReadinessTest` -- apply/undo through the full
+  `herramientas.ejecutar` -> `propuestas.aplicar`/`deshacer` path restores the row exactly
+  (`dia_offset` included) and calls `readiness.recompute_desde` exactly once each way (mocked and
+  asserted directly), while a plain 'levantado' apply still calls it zero times (ruling 5's own
+  unchanged half).
+- `tests/test_privacidad.py`: the existing export test now also asserts `dia_offset == 0` on a
+  'levantado' row; a new case asserts a 'dormido' row's own `dia_offset == -1` exports.
+- Every OTHER test module this slice's `touches` named for the CHECK/column's own ripple
+  (`test_despertar_pantalla`, `test_leer_intradia`, `test_mudanza`, `test_hogar_feed`,
+  `test_readiness`, `test_vida_dia`, `test_vida_export`, `test_mcp`, `test_i18n_paridad`,
+  `test_rendimiento`, `test_web_entry`) ran GREEN unmodified on the first pass -- no edit was made
+  to any of them, per this slice's own instruction to change one only if it is red.
+
+**docs/DESIGN.md** gains rule 42: a sleep start can be corrected by telling the assistant, Garmin's
+own record is never edited, and a window with no watch data is named as such and disclosed on the
+card.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Gate**, `scripts/gate_paralelo.py`, nine foreground groups, on this branch's own final tree
+(commit `bc15a1f03fe2c489f16f6e88922bb1a21f5a41c9`, base `main`
+`1570ce95864ebe785c6b3f7068a100a79e8729b6`, measured via `git merge-base HEAD main`). Discover
+count: `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover
+('tests', top_level_dir='.').countTestCases())"` == **7217**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 490 | 397.94s | green |
+| 2/9 | 732 | 184.95s | green |
+| 3/9 (holds `test_i18n_paridad`) | 815 | 241.04s | green |
+| 4/9 (holds `test_garmin_host`, `test_despertar_correccion`, `test_registro_tu`) | 863 | 245.84s | green on the SECOND run (first run: 862 green, 1 red -- `test_registro_tu`'s own tu-register guard on the new `agente.despertar.evidencia_sin_datos_inicio` string, fixed per the deviation below with no behaviour change, re-run fully green; the table reports the fixed tree) |
+| 5/9 (holds `test_hogar_feed`, `test_despertar_real`) | 749 | 262.27s | green |
+| 6/9 (holds `test_despertar_pantalla`) | 902 | 272.40s | green |
+| 7/9 (holds `test_privacidad`, `test_vida_export`) | 1021 | 323.24s | green |
+| 8/9 (holds `test_mudanza`, `test_corregir_despertar`, `test_sueno_corregido`) | 773 | 307.04s | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`) | 872 | 319.93s | green |
+
+Sum of the nine groups' `corridas`: 490+732+815+863+749+902+1021+773+872 = **7217**, reconciled
+exactly against the discover count above -- every module ran exactly once, whole gate GREEN (on
+the fixed tree for group 4/9), no group over the 600s foreground cap.
+
+**Customer bytes.** True -- the sleep figure a 'dormido' correction adds to, and the two new
+provenance/evidence lines on Día's card (ruling 6), are both visible to Carlos once he uses this
+in chat. Schema change: yes (ruling 1, Tier 1, built under this slice's own `approved: yes`,
+authorising the BUILD). No cross-repo contract or DTO change. **Lane 2 -- this slice does not
+merge** (ORCH-WORKTREE-LANES-1); an `-M` slice in lane 1 merges this branch into `main`.
+
+**Deviations from the spec's own text:**
+- The spec's ruling 4 reads "an `hora` later than the start's clock time... is refused; an `hora`
+  that would fall on the previous evening gets -1" as if these were two different, separately
+  decided outcomes. Measured against the actual refusal this slice's own ruling 4 also names
+  ("`hora` at or after Garmin's start") being reachable AT ALL: if every same-day-later `hora` were
+  auto-shifted to the evening before (as a first draft of this resolver did), that refusal would be
+  dead code -- no later `hora`, after a blind -1 shift, is ever still `>= start_local_dt` (the
+  shift always subtracts a full 24h from a value already within one calendar day of `start`). This
+  slice resolves the apparent tension by NOT shifting the one `hora` that exactly equals Garmin's
+  own start-of-day clock reading: that single case falls through to the generic `>= start_local_dt`
+  check and is refused directly; every other later `hora` shifts to the evening before, exactly as
+  the second half of the sentence says, and the horizon check (ruling 4's third refusal) is what
+  actually catches an `hora` that is "later" in a way that does not plausibly mean "the evening
+  before" (an early-morning `hora` shifted back a full day lands far outside `horizonte_inicio_
+  horas`). Recorded here rather than guessed past.
+- `agente.despertar.evidencia_sin_datos_inicio`'s first draft ("El reloj no tiene datos...") was
+  reworded to "no registra datos" -- `tests/test_registro_tu.py` (outside this slice's `touches`)
+  flagged "tiene" as a third-person-reads-as-usted hit; its subject is "el reloj" (the watch), the
+  same shape several already-allow-listed entries have, but the allow-list lives in that file. The
+  same precedent BODY-GIRO-SISTEMAS-VENTANA-1 set (reword rather than touch the guard) was
+  followed; no behaviour change.
+- Not a deviation but worth recording plainly: `body/rutas/asistente.py`'s own
+  `_tarjeta_corregir_despertar` (the chat SSE proposal card) is OUTSIDE this slice's `touches` and
+  was NOT extended for 'dormido' -- it still renders a 'dormido' proposal with the 'levantado'
+  wording ("Garmin recorded your wake-up at...") rather than the correct "you fell asleep at..."
+  text, since `despues["tipo"] == "sueno"` is false for 'dormido' and it falls into that function's
+  `else` branch. It never CRASHES (`despues["sueno_fin"]` is always populated, even for 'dormido',
+  specifically so this branch stays safe), but the copy is wrong in the ONE interface this feature
+  actually has (chat) until a follow-up slice extends that file. See the open follow-up below.
+
+**Open follow-ups.**
+- **BODY-SUENO-INICIO-CHAT-TARJETA-1**: extend `body/rutas/asistente.py`'s own
+  `_tarjeta_corregir_despertar` for 'dormido' (new branch keyed off `despues["tipo"] == "dormido"`,
+  using `despues["sueno_inicio"]` instead of `despues["sueno_fin"]`, the SAME
+  `asistente.propuesta.despertar_dormido_resumen`/`agente.despertar.evidencia_sin_datos_inicio` keys
+  this slice already added for Día's own copy of this card) -- the chat SSE card is the ONLY place
+  Carlos will actually see a 'dormido' proposal's own summary today, and it currently reads wrong
+  (see the deviation above). Should be the next slice to touch this feature.
+- **BODY-SUENO-INICIO-DEMO-1** (named in the spec): one invented 'dormido' correction in
+  `body/demo.py` so the line shows in the demo session -- `body/demo.py` is held by the other lane
+  (lane 1) and was not in this slice's `touches`; the column's own `DEFAULT 0` keeps every existing
+  demo seed valid with no change there.
+- A Día hour-entry path and a model-proposed start (option 2 of BODY-SUENO-INICIO-1-INV, ranked
+  below option 1) remain not built -- still true after this slice: no manual-hour UI exists
+  anywhere in Día today, and `despertar_real.estimar_inicio` is read-only evidence attached to a
+  tool-raised proposal, never a model that proposes an hour on its own. Carlos's own ask was to
+  state the time in chat; this stays an explicit future option, not a gap this slice left by
+  accident.

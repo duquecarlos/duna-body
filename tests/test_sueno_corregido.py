@@ -75,6 +75,42 @@ class ViewBehaviourTest(unittest.TestCase):
         self.assertEqual(row["corregido"], 1)
         self.assertEqual(row["source"], "garmin")  # the row's own source column is untouched
 
+    def test_dormido_correction_adds_minutes_from_claimed_instant_to_garmins_start(self):
+        """BODY-SUENO-INICIO-2 ruling 2: Carlos's own surface, invented data -- Garmin's own start
+        00:28 on 2026-12-06, claimed instant 20:30 the evening before (dia_offset -1) -> +238
+        minutes, corregido 1."""
+        conn = _conn(self)
+        dia = "2026-12-06"
+        _sesion(conn, day=dia, start_local=f"{dia}T00:28:00", end_local=f"{dia}T06:00:00")
+        _metrica(conn, 1, dia, "sleep_minutes", 332)
+        db.guardar_despertar_correccion(conn, 1, dia, "dormido", "20:30", "despertar-real-v3", "asistente",
+                                         dia_offset=-1)
+        row = _vista(conn, 1, dia)
+        self.assertEqual(row["value"], 332 + 238)
+        self.assertEqual(row["corregido"], 1)
+        self.assertEqual(row["source"], "garmin")
+
+    def test_dormido_and_sueno_corrections_both_add(self):
+        """Ruling 2: a night may carry BOTH -- both add, never one overriding the other."""
+        conn = _conn(self)
+        dia = "2026-12-06"
+        _sesion(conn, day=dia, start_local=f"{dia}T00:28:00", end_local=f"{dia}T06:00:00")
+        _metrica(conn, 1, dia, "sleep_minutes", 332)
+        db.guardar_despertar_correccion(conn, 1, dia, "dormido", "20:30", "despertar-real-v3", "asistente",
+                                         dia_offset=-1)
+        db.guardar_despertar_correccion(conn, 1, dia, "sueno", "06:30", "despertar-real-v3", "persona")
+        row = _vista(conn, 1, dia)
+        self.assertEqual(row["value"], 332 + 238 + 30)
+        self.assertEqual(row["corregido"], 1)
+
+    def test_dormido_correction_with_no_sleep_session_start_local_changes_nothing(self):
+        conn = _conn(self)
+        _metrica(conn, 1, DIA, "sleep_minutes", 322)
+        db.guardar_despertar_correccion(conn, 1, DIA, "dormido", "20:30", "despertar-real-v3", "asistente",
+                                         dia_offset=-1)
+        row = _vista(conn, 1, DIA)
+        self.assertEqual((row["value"], row["corregido"]), (322, 0))
+
     def test_levantado_only_correction_changes_nothing(self):
         conn = _conn(self)
         _sesion(conn, end_local=f"{DIA}T03:41:00")

@@ -317,9 +317,10 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
     sueno = [dict(r) for r in conn.execute(
         "SELECT * FROM sleep_session WHERE person_id = ? ORDER BY day", (person_id,))]
     # BODY-DESPERTAR-REAL-4 ruling 1: this person's own correction for each day, beside Garmin's
-    # own sleep above -- never merged into it.
+    # own sleep above -- never merged into it. BODY-SUENO-INICIO-2 ruling 7: `dia_offset` rides
+    # along too, so a 'dormido' correction's own evening-before claim exports in full.
     despertar_correcciones = [dict(r) for r in conn.execute(
-        "SELECT day, tipo, hora_local, modelo_version, origen, creada_en FROM despertar_correccion "
+        "SELECT day, tipo, hora_local, dia_offset, modelo_version, origen, creada_en FROM despertar_correccion "
         "WHERE person_id = ? ORDER BY day", (person_id,))]
     # BODY-SUENO-LLEGADA-1.W ruling 2: this person's own nights, beside despertar_correcciones --
     # minute-level timestamps only, never a sleep figure.

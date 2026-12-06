@@ -1291,6 +1291,75 @@ class DespertarCorreccionUniqueWideningRebuildTest(unittest.TestCase):
         self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despertar_correccion").fetchone()[0], 1)
 
 
+class DespertarCorreccionDormidoRebuildTest(unittest.TestCase):
+    """BODY-SUENO-INICIO-2 ruling 1, 8: a database at TODAY's own shape (UNIQUE(person_id, day,
+    tipo), CHECK tipo IN ('sueno', 'levantado'), no dia_offset) rebuilds on its next init() to add
+    'dormido' and dia_offset -- every existing row survives byte-for-byte with dia_offset = 0, the
+    table now accepts 'dormido', and a second init() is a no-op."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        db.init(self.conn)
+        self.conn.execute("DROP TABLE despertar_correccion")
+        self.conn.execute(
+            "CREATE TABLE despertar_correccion (id INTEGER PRIMARY KEY, "
+            "person_id INTEGER NOT NULL REFERENCES person(id), day TEXT NOT NULL, "
+            "tipo TEXT NOT NULL CHECK (tipo IN ('sueno', 'levantado')), hora_local TEXT NOT NULL, "
+            "modelo_version TEXT, origen TEXT NOT NULL CHECK (origen IN ('persona', 'asistente')), "
+            "creada_en TEXT NOT NULL, UNIQUE (person_id, day, tipo))"
+        )
+        self.conn.execute(
+            "INSERT INTO despertar_correccion (person_id, day, tipo, hora_local, modelo_version, origen, "
+            "creada_en) VALUES (1, '2026-12-05', 'sueno', '06:15', 'despertar-real-v2', 'persona', "
+            "'2026-12-05T00:05:00+00:00')"
+        )
+        self.conn.execute(
+            "INSERT INTO despertar_correccion (person_id, day, tipo, hora_local, modelo_version, origen, "
+            "creada_en) VALUES (1, '2026-12-05', 'levantado', '06:30', 'despertar-real-v2', 'asistente', "
+            "'2026-12-05T00:00:00+00:00')"
+        )
+        self.conn.commit()
+
+    def test_rebuild_adds_dormido_and_dia_offset_keeping_rows_byte_for_byte(self):
+        db.init(self.conn)
+        filas = {r["tipo"]: dict(r) for r in self.conn.execute(
+            "SELECT * FROM despertar_correccion WHERE person_id = 1").fetchall()}
+        self.assertEqual(set(filas), {"sueno", "levantado"})
+        for tipo, (hora, version, origen) in (
+            ("sueno", ("06:15", "despertar-real-v2", "persona")),
+            ("levantado", ("06:30", "despertar-real-v2", "asistente")),
+        ):
+            self.assertEqual((filas[tipo]["day"], filas[tipo]["hora_local"], filas[tipo]["modelo_version"],
+                               filas[tipo]["origen"], filas[tipo]["dia_offset"]),
+                              ("2026-12-05", hora, version, origen, 0))
+
+    def test_rebuilt_table_accepts_dormido(self):
+        db.init(self.conn)
+        self.conn.execute(
+            "INSERT INTO despertar_correccion (person_id, day, tipo, hora_local, dia_offset, modelo_version, "
+            "origen, creada_en) VALUES (1, '2026-12-06', 'dormido', '20:30', -1, 'despertar-real-v3', "
+            "'asistente', '2026-12-06T00:00:00+00:00')"
+        )
+        self.conn.commit()
+        fila = dict(self.conn.execute(
+            "SELECT * FROM despertar_correccion WHERE person_id = 1 AND day = '2026-12-06'").fetchone())
+        self.assertEqual((fila["tipo"], fila["hora_local"], fila["dia_offset"]), ("dormido", "20:30", -1))
+
+    def test_dia_offset_other_than_zero_is_refused_for_sueno_or_levantado(self):
+        db.init(self.conn)
+        with self.assertRaises(db.sqlite3.IntegrityError):
+            self.conn.execute(
+                "INSERT INTO despertar_correccion (person_id, day, tipo, hora_local, dia_offset, "
+                "modelo_version, origen, creada_en) VALUES (1, '2026-12-07', 'sueno', '06:00', -1, "
+                "'despertar-real-v3', 'persona', '2026-12-07T00:00:00+00:00')"
+            )
+
+    def test_second_init_is_a_no_op(self):
+        db.init(self.conn)
+        db.init(self.conn)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despertar_correccion").fetchone()[0], 2)
+
+
 class DespertarCorreccionFreshDbTest(unittest.TestCase):
     """A fresh database already carries despertar_correccion -- no migration needed."""
 
