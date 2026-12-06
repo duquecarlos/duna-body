@@ -47101,3 +47101,154 @@ lane-2 contract, this slice does not merge -- it stops COMPLETE on its own branc
 slice lands it.
 
 **Open follow-ups.** None named by this slice.
+
+## BODY-MUSCULO-LISTO-2
+
+The orchestrator's own reading of BODY-MUSCULO-LISTO-1 before it ever shipped (branch
+`feat/body-musculo-listo-1`, tip `b619979b040439ce8a2e18c5eee5de1b7a08c9aa`, gate 7305/7305, not
+merged): the reader itself was sound, but six of its answers would be wrong for a real person --
+three from its own spec, three from the tables it read. This slice merged that branch (`--no-ff`,
+no conflicts) and fixed all six before anyone ever saw a screen built on it.
+
+**The six findings, fixed:**
+
+1. **An open injury in one zone no longer makes every other muscle `periodo`.** The old reader's
+   `periodo` code fired off a plain `db.dias_marcados` boolean -- true for ANY excluye_del_rango
+   period covering the day, zoned or not -- so an open leg injury (which also excludes the day)
+   made every OTHER muscle read `periodo` too, not just the legs. Fixed by reading
+   `db.periodos(conn, person_id, dia, dia)` once and resolving three layers per row in Python
+   (`_capas_periodo`): a row with a mapped zone rests only those regions (`lesion`); a row with NO
+   mapped zone at all rests the whole body (`periodo`); a row that does not exclude the range at all
+   (`molestia`) lightens just its own zones (`suave`, below). `PrecedenciaTest.
+   test_lesion_over_periodo_same_marked_day_different_region` used to assert chest = `periodo`
+   under a leg injury -- it now asserts chest = `listo`.
+2. **The zone word "pierna" now maps to all six leg muscles, not two.** `anatomia.ZONA_REGIONES`
+   is a NEW table, separate from (and deliberately wider than) `EJERCICIO_REGIONES` -- the exercise
+   table answers "what does this exercise train" (pierna -> cuadriceps/isquios only), this one
+   answers "what could hurt": `pierna -> cuadriceps, isquios, gluteos, aductores, tibiales, gemelos`;
+   `gluteo -> gluteos`; `espalda -> dorsales, espalda_alta, deltoides_post, lumbares, trapecio`;
+   `pecho -> pecho`; `hombro -> hombros, deltoides_post`; `brazo -> biceps, triceps, antebrazos`;
+   `core -> abdomen, oblicuos, lumbares`. `cardio`/`movilidad`/`otro` name no muscle
+   (`ZONA_SIN_MUSCULO`) -- `test_anatomia_regiones.ZonaRegionesTest` asserts every
+   `CATEGORIA_ENUM` word is in one or the other. `anatomia.lesion_regiones(zonas)` is the new
+   reader, REGIONES' own order, `None` for nothing mapped -- `hoy.py`'s own `lesion` layer (the 3D
+   spin's `giro_ctx`, ~line 848) now reads it too (it used to read `objetivo_regiones`, the
+   exercise mapping, by mistake), so the figure and musculo_listo's own verdict never disagree.
+   `tests/test_hoy.py`'s three `["hombros"]` asserts in `CuerpoGiroLesionTest` became
+   `["hombros", "deltoides_post"]`.
+3. **`molestia` (training through a mild issue) no longer reads as `lesion`.** It is its own
+   precedence step between `periodo` and `recuperando`: veredicto `suave`, reason code `molestia`
+   (tono `aviso`, figures `kind`/`start_day`) -- wins over `recuperando` even when a session
+   yesterday would otherwise call it that (`MolestiaTest.test_molestia_wins_over_recuperando`).
+4. **A walk no longer counts as leg training.** `"walking"` left `musculo.ACTIVIDAD_GRUPOS`
+   (`musculo-v5`, a comment explains why: everyday movement, counted in steps, never a leg SET,
+   never the 48h recovery window). Hiking/running/cycling/swimming stay. `VERSION_VENTANA` moved
+   in lockstep to `musculo-ventana-v4` (its own `series_por_dia` read changes too, though no line
+   inside `compute_ventana` itself changed) -- `test_bloque_tipo.py`'s `musculo.VERSION ==
+   "musculo-v4"` pin became `"musculo-v5"`. New tests in `test_musculo.py`
+   (`ActividadSinSeriesTest`): a walk with no sets lights nothing; a daily walker's legs are never
+   `recuperando`; a hike yesterday still is.
+5. **"Sets this week" and the balance no longer count a run or a ride as a set.**
+   `musculo.series_por_dia` gained `solo_series: bool = False` (every caller today keeps the
+   default, byte for byte) -- `True` skips `ACTIVIDAD_GRUPOS`' own activity-equivalent sets
+   entirely. `musculo_listo.leer` now makes ONE `solo_series=True` call over the 28-day balance
+   window (the Monday week is always inside it, at most 6 days back against a 27-day span) instead
+   of two separate `series_por_dia` calls -- **measured: `leer()` dropped from 12 to 9 statements
+   for a person who does not work shifts, 14 to 11 for one who does** (both the
+   `zonas_en_recuperacion`+`dias_marcados` pair folding into one `periodos()` call, and the two
+   `series_por_dia` calls folding into one, each save a statement pair).
+   `SeriesSemanaSoloSeriesTest.test_a_run_in_the_week_adds_no_set` pins it. The tibiales-gemelos
+   balance pair is also gone (`PARES_BALANCE`) -- nothing a watch records ever trains the shins, so
+   that pair would always read "behind" and never mean anything.
+6. **The reasons now tell the truth.** `recuperacion`'s own `tono` used to check
+   `dias_desde_ultima is None` FIRST, so soreness deciding `recuperando` with no known session read
+   `falta` (as if nothing was known) instead of `aviso` (the actual reason it reads badly) --
+   `RazonesVeracesTest.test_soreness_with_no_session_is_aviso_not_falta` pins the fix: `aviso`
+   whenever `recuperando` actually fired, `falta` only when truly nothing is known. The same reason
+   now also carries `dias_vistos` (`musculo._DIAS_ACUTE + musculo._DIAS_BASE` == 35, read not
+   retyped), so `sin_historial` reads as "nothing in these 35 days", never "never". `semana`'s own
+   `tono` had the same bug (checked `mejor_hoy is None` first) -- fixed to read `aviso` whenever
+   `antes_de_noches is False`, even when `mejor_hoy` itself could not be decided
+   (`test_semana_aviso_on_a_known_bad_antes_de_noches_even_with_unknown_mejor_hoy`).
+
+**Statement count.** `test_statement_count_is_the_same_for_one_region_and_nineteen` still holds
+(`listo()` costs nothing further for a second region of the same `leer()`); the absolute count for
+`leer()` itself dropped as measured in finding 5 above.
+
+**Tests changed, and why:** `tests/test_anatomia_regiones.py` (+9: `ZonaRegionesTest`,
+`LesionRegionesTest` -- ruling 1's new table and reader); `tests/test_musculo.py` (+6:
+`ActividadSinSeriesTest`'s three walk/hike cases, `SeriesPorDiaSoloSeriesTest`'s three
+`solo_series` cases -- rulings 3/4); `tests/test_bloque_tipo.py` (1 line: the `musculo-v4` ->
+`musculo-v5` version pin); `tests/test_hoy.py` (3 asserts widened `["hombros"]` ->
+`["hombros", "deltoides_post"]` -- ruling 1/2's `hoy.py` fix); `tests/test_musculo_listo.py` (+11,
+1 fixed: `ZonaLesionWidenedTest`, `PeriodoGeneralTest` x4 (no-zone/only-"otro"/travel-carries-kind/
+closed-past-injury), `MolestiaTest` x2, `SeriesSemanaSoloSeriesTest`, `RazonesVeracesTest` x3, and
+`test_lesion_over_periodo_same_marked_day_different_region` corrected from expecting `periodo` to
+expecting `listo` for the untouched region). `tests/test_lesion_zona.py` and
+`tests/test_periodo_molestia.py` (both in `touches`, read, needed no change -- neither tests
+`musculo_listo` or `hoy.py`'s `lesion` layer). `tests/test_musculo_19.py`,
+`tests/test_musculo_detalle.py`, `tests/test_meta_musculo.py`, `tests/test_entreno_calendario.py`,
+`tests/test_despensa_pulido.py`, `tests/test_demo.py`, `tests/test_rendimiento.py` (all in
+`touches`, read, none asserted anything this slice's diff touches -- all run green in the full
+gate below, unchanged).
+
+**The demo.** `body/demo.py` has no coupling to `musculo.ACTIVIDAD_GRUPOS`/`musculo_listo` at all
+(grepped) and generates no assertions in `test_demo.py` about muscle states -- its own 51 tests ran
+green, unchanged, in gate group 1/9 below. Its own muscle-state NUMBERS for the legs may read
+differently now wherever its invented data includes daily walks (finding 4), but nothing in this
+repository's tests pins that number, so there is nothing further to report.
+
+**docs/DESIGN.md** rule 44 (unchanged number, extended): an injury rests its own zone -- the
+muscles its own zone word could actually touch -- and never the whole body; the whole body rests
+only for an illness/travel day that names no zone at all; a walk is movement, not training.
+
+**Gate.** `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.
+discover('tests', top_level_dir='.').countTestCases())"` == **7331** (7305 + 26 new test methods:
+9 in `test_anatomia_regiones.py`, 6 in `test_musculo.py`, 11 in `test_musculo_listo.py`). All nine
+groups, each its own foreground call, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo
+k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 453 | 694.55s | green |
+| 2/9 (holds `test_musculo_listo`, `test_musculo`, `test_migraciones`) | 748 | 554.30s | green |
+| 3/9 (holds `test_installer`, `test_pull`) | 844 | 503.87s | green |
+| 4/9 (holds `test_garmin_host`, `test_meta_musculo`) | 879 | 386.49s | green |
+| 5/9 (holds `test_anatomia_regiones`, `test_bloque_tipo`, `test_entreno_calendario`) | 756 | 405.32s | green |
+| 6/9 (holds `test_despensa_pulido`, `test_mock_r2_hoy`) | 950 | 521.43s | green |
+| 7/9 (holds `test_musculo_19`, `test_lesion_zona`, `test_privacidad`) | 1065 | 480.90s | green (a first run hit a `test_isolate_limpieza` subprocess-spawn timeout under load, re-run clean -- see Deviations) |
+| 8/9 (holds `test_musculo_detalle`, `test_mudanza`) | 813 | 421.78s | green |
+| 9/9 (holds `test_rendimiento`, `test_plan_propuestas`, `test_giro`) | 823 | 407.65s | green |
+
+Sum: 453+748+844+879+756+950+1065+813+823 = **7331**, reconciled exactly against the discover
+count above -- every module ran exactly once, whole gate GREEN, groups 1, 6 and 7 alone ran past
+the 600s foreground cap and were observed to completion in the background, per protocol, never
+polled to exhaustion.
+
+**Deviations.** Group 7/9's first run reported `[ROJO] test_isolate_limpieza` --
+`test_child_process_home_is_gone_after_it_exits` timed out spawning its own 60s-capped child
+`python.exe` subprocess while 34 other modules' own subprocess pools were running concurrently
+under this machine's load; `test_isolate_limpieza` is not in this slice's `touches`, has no
+coupling to anything this slice changed, and passed standalone (`-m unittest
+tests.test_isolate_limpieza -v`, 5/5, 37.3s) immediately after the group failed. A clean re-run of
+the whole group 7/9 (no other groups running concurrently by then) passed 1065/1065, so this is
+recorded as a load-contention flake, not a defect this slice introduced, and the re-run's own
+result is the one reconciled above.
+
+**Customer bytes.** False -- `musculo_listo.py` still has no caller anywhere in the repository
+(BODY-MUSCULO-PANTALLA-2 is its first); `hoy.py`'s own `lesion` key in `giro_ctx` changes which
+REGIONS it names for an open injury (wider, per finding 2), but that key already existed and was
+already read by the same screen before this slice -- no new route, template or screen reads it.
+No schema or migration change; no cross-repo contract or DTO change. This slice's own
+`approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim) names exactly this build:
+"Derivation only: one table for injury zones, one activity type out of the muscle model (its
+version moves), one optional argument on an existing reader, and a module with no screen yet; no
+schema, no route, no data step; reversible."
+
+**Lane.** Built in lane 2 (`C:\Duna\body\.lanes\body-app-2`, `ORCH-WORKTREE-LANES-1`) on
+`feat/body-musculo-listo-2`, cut from `main` at `3d2cba8fdd64f7ee5e0215ed4e32bf2be87913fe`, which
+then merged `feat/body-musculo-listo-1` (`--no-ff`, tip `b619979b040439ce8a2e18c5eee5de1b7a08c9aa`,
+no conflicts) before this slice's own fixes. Per the lane-2 contract, this slice does not merge --
+it stops COMPLETE on its own branch; a later `-M` slice lands both.
+
+**Open follow-ups.** None named by this slice.
