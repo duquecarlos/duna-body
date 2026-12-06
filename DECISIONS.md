@@ -47152,3 +47152,8 @@ workout finished this afternoon gets its sets the same day regardless of how lar
 backlog is.
 
 **Open follow-ups.** None named by this slice.
+
+Merged `--no-ff` into `main` at `b921c0758612d771ec0f39fced93c9ce01d38f3a`; merge tree
+`4c242fdb66cef68cb31a458ab19818cb05f95781` equals the branch's own tip tree, confirmed empty diff --
+the gate above, measured on that same tree, needed no re-run. Branch `feat/body-pull-series-1`
+deleted.
