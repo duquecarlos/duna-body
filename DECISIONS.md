@@ -45088,3 +45088,92 @@ Committed on `feat/body-entreno-match-ventana-1` from base `185dccb92d8b29c8d859
 `8e45b946d075c1b5c1725b89ba5e8b3c9a6ef312`. `git status --porcelain` is empty. Stopped here,
 BLOCKED, per lane 2's own rule and the dispatch's "a red outside touches: finish the whole gate,
 then STOP BLOCKED naming it" -- not merged, and lane 2 never merges regardless.
+
+### BODY-ENTRENO-MATCH-VENTANA-1-M -- landed (2026-12-06)
+
+Lane-1 continuation of the entry above: merges `feat/body-entreno-match-ventana-1`
+(`3535412fc5d4ec15ac5e4ea3e78d617ae220ee65`) into `main`, approved by
+`ORCH-CARLOS-DELEGATES-TIER-1-1`. Built on `merge/body-entreno-match-ventana-1` from base `main`
+`74c23bb544e2d45548174d3c65ac74cec2adb808` (merge-base with the feature branch:
+`185dccb92d8b29c8d859f6ba540acd4a1a743c01`, confirmed unmoved from the lane-2 worker's own base).
+`main` had moved since the cut through `BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-2.W` (the
+`test_llegada_sueno.py` time-bomb fix, `0cdf000`) and `BODY-MUSCULO-ANIMACION-2` (`9286c2f`),
+confirmed by `git log 185dccb..main`.
+
+**The merge.** `git merge --no-ff feat/body-entreno-match-ventana-1`, two conflicts.
+
+**DECISIONS.md.** Both sides are pure appends on the identical 44588-line prefix (confirmed by
+diff against that prefix on both tips before resolving): `main`'s own tail (323 lines: the
+PULIDO-2 blocked entry, the PULIDO-2.W landed entry, the MUSCULO-ANIMACION-2 landed entry) kept
+first, in full, unchanged, followed by the feature branch's own tail (179 lines: the
+BODY-ENTRENO-MATCH-VENTANA-1 lane-2 blocked entry) in full, unchanged. `git diff
+185dccb92d8b29c8d859f6ba540acd4a1a743c01 -- DECISIONS.md` on the resolved file shows only added
+lines (179 insertions, 0 deletions besides the diff header itself).
+
+**docs/DESIGN.md.** One conflict inside the file's numbered list: `main`'s own continuation
+paragraph under rule 39 (the ANIMACION-2 addendum) kept first, followed by the feature branch's
+new rule 40 (the two-source matcher, the clock check, the honest line) -- both paragraphs kept
+verbatim, nothing reworded or dropped.
+
+**body/i18n/es.json, body/i18n/en.json, body/static/body.css.** Auto-merged by git with no
+conflict: the feature branch never touched any of the three (`git diff
+185dccb..feat/body-entreno-match-ventana-1` is empty for `body/static/body.css`), so the i18n
+files carried only the feature branch's two new keys (`entreno_sesion.sin_ventana_series`/
+`sin_ventana_reloj`, both languages) cleanly alongside `main`'s own moves, and `body.css` carried
+`main`'s MUSCULO-ANIMACION-2 CSS untouched.
+
+Every other file in `touches` (body/agente/herramientas.py, body/demo.py, body/entreno_sesion.py,
+body/esfuerzo_sesion.py, body/rutas/entreno_sesion.py, body/templates/entreno_sesion.html, and the
+five touched test modules) carried the feature branch's own diff with no conflict -- `main` never
+touched any of them since the merge-base.
+
+**Gate**, the whole suite, on the merge branch's final tree (this merge commit,
+`b48ca83d5932f48f1d2f7643b17952fb3cd62736`, tree `87b5bcb7d01f18e3ddbb82e2b308886a508f5922`).
+Count: `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover
+('tests', top_level_dir='.').countTestCases())"` == **7156** (main's own 7146 + the feature
+branch's 10 new cases: `VentanaMatchTest` x4 in `test_entreno_sesion.py`, one new
+`CurvaActividadTest` case in `test_esfuerzo_sesion.py`, `LeerEntrenoVentanaTest` x3 in
+`test_agente_entreno.py`, `VentanaSesionDemoTest` x2 in `test_demo.py`). All nine groups run, each
+its own foreground call, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 474 | 438.69s | green |
+| 2/9 | 662 | 204.99s | green |
+| 3/9 (holds `test_static_version`) | 793 | 193.65s | green |
+| 4/9 (holds `test_garmin_host`) | 951 | 261.45s | green |
+| 5/9 (holds `test_entreno_calendario`, `test_i18n_paridad`, `test_mcp`) | 734 | 190.35s | green |
+| 6/9 (holds `test_agente_entreno`, `test_mock_r2_hoy`) | 874 | 245.85s | green |
+| 7/9 (holds `test_entreno_sesion`, `test_esfuerzo_sesion`, `test_privacidad`) | 1074 | 253.95s | green |
+| 8/9 (holds `test_agente_esfuerzo`, `test_musculo_detalle`) | 763 | 182.51s | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_agente_registro`, `test_llegada_sueno`, `test_css_cascada`) | 831 | 209.60s | green |
+
+Sum of the nine groups' `corridas`: 474+662+793+951+734+874+1074+763+831 = **7156**, reconciled
+exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
+group over the 600s foreground cap.
+
+**The time-bomb is now green.** `tests/test_llegada_sueno.py::PullConectarCaptureTest::
+test_connect_triggered_pull_captures_via_conectar`, the one red the lane-2 worker reported outside
+its own `touches`, ran green in group 9/9 on this merged tree -- `main`'s own
+`BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-2.W` fix (anchoring the test's fixed dates to
+`fechas.hoy_local(...)`, merged `0cdf000`) carried through this merge unchanged, confirmed by
+`git diff` touching neither `tests/test_llegada_sueno.py` nor `body/pull.py` in this slice's own
+diff.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- the session page's per-set heart rate (peak/drop, now also matched
+against the activity's own stored curve, not only the day-level one) and its new honest line when
+no set has a window (ruling 4 of the lane-2 entry above); the assistant's own read of a session
+now carries the same per-set window data (ruling 5). No schema or migration change (no `body/db.py`
+function touched); no cross-repo contract or DTO change. Merge policy A's customer-bytes condition
+is the one this diff trips; approved under `ORCH-CARLOS-DELEGATES-TIER-1-1` ("Same approval as
+BODY-ENTRENO-MATCH-VENTANA-1 ... no schema, no Tier 1 path, nothing leaves the PC ... You may
+merge"), the bound this slice's own `approval-reason` states verbatim.
+
+**Open follow-ups**, carried from the lane-2 entry above, unchanged: BODY-ENTRENO-MATCH-VUELTAS-1
+(confirm whether a lap is one set before treating laps as a matching source); BODY-ENTRENO-MATCH-
+VINCULO-1 (what a linked manual+watch session's sets should show once matching exists for the
+watch side too). The `tests/test_llegada_sueno.py` red named above is now closed by `main`'s own
+fix, carried through this merge; no new follow-up needed for it.
