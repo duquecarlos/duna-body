@@ -46048,3 +46048,8 @@ Branches `feat/body-rediseno-2-turnos` and `merge/body-rediseno-2-turnos` delete
 next-14-days block (no saved pattern/confirmed future shifts seeded), the 365-day/30-day lookback
 mismatch for "nights like last night" on the shared demo, and the six painted hero scenes (not
 landed; `turnos._HERO_TURNOS` stays `False` until `body/static/escenas/turnos.webp` exists).
+
+Merged `--no-ff` into `main` at `09bf8cbb7d0a18686096b8a8a4737de11fd6e63f`; merge tree
+`ea4ceab67e32462ac674a79328a21932d9f2d548` equals the merge branch's own tip tree, confirmed empty
+diff -- the gate above, measured on that same tree, needed no re-run. Branches
+`feat/body-rediseno-2-turnos` and `merge/body-rediseno-2-turnos` deleted.
