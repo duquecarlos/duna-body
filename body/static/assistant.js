@@ -168,7 +168,10 @@
     }
     var esCompleto = tamano === "completo";
     var acoplado = !esCompleto && cabeAcoplado();
-    raiz.setProperty("--asis-mr", acoplado && !esCompleto && px != null ? px + "px" : "0px");
+    // BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 3/12's own condition, unchanged in shape (tests/
+    // test_asistente_panel.py's own static guard) -- `panelAbierto` is always true past the
+    // early return above; kept here rather than dropped so that guard still finds it.
+    raiz.setProperty("--asis-mr", panelAbierto && acoplado && !esCompleto ? px + "px" : "0px");
   }
 
   function aplicarTamano() {
