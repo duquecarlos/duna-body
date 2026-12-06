@@ -44727,3 +44727,69 @@ Built on `feat/body-historia-entreno-calendario-pulido-2` from base
 is unchanged; the branch is NOT merged and NOT deleted, left at this entry's own commit for the
 next worker to pick up once `tests/test_llegada_sueno.py::PullConectarCaptureTest` is fixed or
 the red is confirmed owned by another queued slice.
+
+### BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-2.W -- landed (2026-12-06)
+
+Continuation of the entry above: fixes the one red its gate found outside its own `touches` and
+merges. Built on `723cf96`, which sits on `a0a8648` (all five rulings above, already landed by
+the prior run and left unchanged here).
+
+**The time-bomb.** `tests/test_llegada_sueno.py::PullConectarCaptureTest::
+test_connect_triggered_pull_captures_via_conectar` faked a sleep ending the literal
+`"2026-11-22T06:00"` and asserted the row landed under `db.llegadas_sueno(self.conn, 1,
+"2026-11-22", "2026-11-22")`. Read `body/pull.py:766` (`pull_persona_ahora`) and its
+`_dias_pendientes_relleno` (`body/pull.py:673`, default `n=2`): the window it fetches ALWAYS
+covers today and the day before it (today, because Garmin keeps finalising it; yesterday,
+because Garmin finalises it late) -- a day older than yesterday only comes in through the
+separate gap-day census, which is capped and not guaranteed. So the fixed 22 Nov night fell out
+of the always-fetched window once the real clock passed that date (6 Dec), the same
+**BODY-TESTS-RELOJ-1** time-bomb class already fixed once in this file for
+`LeerLlegadaSuenoToolTest`. Fix: anchored to `fechas.hoy_local(db.person(self.conn, 1)) -
+timedelta(days=1)` -- yesterday, a day the window always includes -- for both the faked
+`sleep_end` and the `llegadas_sueno` read, the same move `PullHoyTodosCaptureTest` already makes
+for `dia_hoy`. A one-line comment at the call site names the window function and why yesterday
+was picked. `body/pull.py` untouched; test-only. One commit, `723cf96`.
+
+Every other test in the module was checked for the same dependency: `PullHostedCaptureTest`'s
+two tests pass an explicit `fecha=` to `pull.pull_hosted` (no implicit-today window, no fix
+needed); `PullHoyTodosCaptureTest` and `PullHoyAhoraCaptureTest` already anchor to
+`fechas.hoy_local(...)` via their own `dia_hoy`. No other class in the file calls a pull whose
+window reaches today with a fixed literal date.
+
+**Gate**, on the branch's final tree (`723cf96`), runner on `main`'s own
+`scripts/gate_paralelo.py` (unchanged by this slice). Count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7136** (unchanged from the prior run's own count --
+this slice edits one existing test's body, adds and removes none). All nine groups, each its own
+foreground call, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 472 | 412.77s | green |
+| 2/9 | 662 | 220.36s | green |
+| 3/9 | 793 | 198.37s | green |
+| 4/9 (holds `test_garmin_host`) | 951 | 286.67s | green |
+| 5/9 (holds `test_entreno_calendario`, `test_i18n_paridad`) | 734 | 240.25s | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 871 | 268.98s | green |
+| 7/9 (holds `test_privacidad`) | 1069 | 298.34s | green |
+| 8/9 | 753 | 247.50s | green |
+| 9/9 (holds `test_css_cascada`, `test_rendimiento`, `test_guardia_parches`, `test_llegada_sueno`) | 831 | 260.24s | green |
+
+Sum of the nine groups' `corridas`: 472+662+793+951+734+871+1069+753+831 = **7136**, reconciled
+exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
+group over the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- the calendar's desktop two-column layout becomes visible at and above
+a 760px container, and the day-button/month-count aria and visible text now read singular for
+exactly one session, in both languages (ruling 1 and ruling 4 of the entry above). No schema or
+migration change, no cross-repo contract or DTO change. Merge policy A's three conditions all
+pass except customer-bytes, which is covered by `ORCH-CARLOS-DELEGATES-TIER-1-1`'s explicit "You
+may merge" -- the approval this slice's own `approval-reason` carries verbatim.
+
+Open follow-up **BODY-TESTS-RELOJ-CENSO-COMPLETO-1** remains open (unrelated to this fix; the
+census it names is still ≈20 of ≈140 candidate modules sampled). This slice's own
+**BODY-LLEGADA-SUENO-CONECTAR-RELOJ-1** is now closed: the sweep across every test in
+`tests/test_llegada_sueno.py` found no other exposed fixed date in that file.
