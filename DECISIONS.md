@@ -44037,3 +44037,65 @@ report. Typography only: no new string, no route, no schema change. Approved und
 **Not merged.** Lane 2 does not merge. Branch `feat/body-musculo-detalle-pulido-1`, commit
 `229566aef17f531c675d992e7aff20b054fd9962`, left as is for an -M slice to merge, with the
 `test_turno_dia_plan.py` red named above still open.
+
+### BODY-MUSCULO-DETALLE-PULIDO-1-M -- landed (2026-12-05)
+
+Lane-1 merge of the above. `merge/body-musculo-detalle-pulido-1` cut from `main` at
+`72b9829717124462f5bb6325cdddccbe1922d489` (merge-base with the feature branch:
+`8f66631b64fe1c2213acef2595e3ab7aa47d75f3`). `git merge --no-ff feat/body-musculo-detalle-pulido-1`
+(commit `f8cc14d`) conflicted on DECISIONS.md only (both appended blocks kept, main's first, every
+line exactly as written -- reconstructed by diffing each side's file against the merge-base and
+concatenating main's own tail then the feature's own tail onto the merge-base content, rather than
+hand-resolving the conflict markers; `git diff` against the merge-base shows only added lines).
+`body/i18n/es.json`, `body/i18n/en.json` and `tests/test_i18n_paridad.py` auto-merged with no
+conflict: both JSON files still parse, the branch's three changed values (`musculo.sugerencia.
+mantener`, `asistente.mcp.copia_pc_con_fecha`, `asistente.mcp.copia_pc_sin_fecha`, es and en) carry
+the em dash, and a grep of both files for `" -- "` found zero remaining offenders.
+
+**The one test fix**, its own commit (`b4cfc14c52e57aef8b2c83407e90a6bd6977af6e`), exactly as the
+branch's own ledger entry named it: `tests/test_turno_dia_plan.py` line 260
+(`LeerDiasLibresMcpTest.test_offered_and_callable_through_mcp`) -- `"Body en este PC (no el
+servidor) -- sin datos del reloj"` changed to `"Body en este PC (no el servidor) — sin datos del
+reloj"` (double hyphen to U+2014 em dash, matching the value now in es.json). Grepped `tests/` for
+each of the three keys' old es/en values (the literal rendered strings, not the key names) before
+and after the fix: `tests/test_mcp_copia_pc.py` was already clean (fixed by the lane-2 branch
+itself) and `tests/test_turno_dia_plan.py` was the only other file carrying the old text -- no third
+file needed the same substitution.
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on this merge branch's final tree
+(commit `b4cfc14c52e57aef8b2c83407e90a6bd6977af6e`, tree
+`48b74fa1518911ee95d598d0890c6196a7bdb30e`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7096** (7093 on main before this slice + 2 new
+`test_musculo_detalle.py` methods + 1 new `test_i18n_paridad.py` method). All nine groups run, each
+its own foreground call, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`, 472.00s alone) | 512 | 472.11s | green, incl. `test_turno_dia_plan` |
+| 2/9 (holds `test_persona_fuga`) | 716 | 221.71s | green |
+| 3/9 (holds `test_giro_ventanas_color`) | 782 | 198.12s | green |
+| 4/9 (holds `test_garmin_host`, `test_mcp_copia_pc`) | 861 | 247.51s | green |
+| 5/9 (holds `test_entreno_calendario`) | 742 | 196.58s | green |
+| 6/9 (holds `test_i18n_paridad`, `test_mock_r2_hoy`) | 851 | 225.87s | green |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1034 | 247.24s | green |
+| 8/9 (holds `test_asistente_panel`) | 715 | 244.56s | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_giro`, `test_musculo_detalle`) | 883 | 224.40s | green |
+
+Sum of the nine groups' `corridas`: 512+716+782+861+742+851+1034+715+883 = **7096**, reconciled
+exactly against the discover count above. No group overran the 600s foreground cap. All nine groups
+green, including `test_turno_dia_plan` (the one red this -M slice fixed), `test_musculo_detalle`
+(the heading-capital tests) and `test_i18n_paridad` (the new em-dash guard).
+
+**Customer bytes.** True -- carried forward unchanged from the lane-2 branch's own entry above: the
+muscle dialog heading's capitalisation (`<h1>`) and six i18n string values (` -- ` → ` — `, es and
+en). This -M slice's own diff adds no new customer-facing byte -- the one commit it makes touches
+only a test assertion. Typography only; no schema or migration change; no cross-repo contract or
+DTO change. Approved under `ORCH-CARLOS-DELEGATES-TIER-1-1` ("You may merge"). Merge policy A's
+three conditions pass.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only
+rule.
