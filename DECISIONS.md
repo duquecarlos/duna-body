@@ -44397,3 +44397,68 @@ This slice runs in lane 2 (a git worktree) and does not merge, per `ORCH-CARLOS-
 ("this slice runs in lane 2 and does not merge -- an -M slice in lane 1 merges it"). Left on
 `feat/body-historia-entreno-calendario-pulido-1`, commit `4e6f2168b65907a8d253a9a75ca6d304a555bbe7`,
 for a lane-1 -M slice to merge `--no-ff` into `main`.
+
+### BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1-M -- landed (2026-12-05)
+
+Lane-1 merge of the above. `merge/body-historia-entreno-calendario-pulido-1` cut from `main` at
+`4b3ecbed19b5a91a3d5c12a36711d909dd85b168` (merge-base with the feature branch:
+`72b9829717124462f5bb6325cdddccbe1922d489` -- main had since landed
+`BODY-MUSCULO-DETALLE-PULIDO-1-M` and `BODY-HOGAR-DESHACER-1-M`). `git merge --no-ff
+feat/body-historia-entreno-calendario-pulido-1` (commit `a58a4abbbc036effd6b2233734c6c8a138015553`)
+conflicted on `DECISIONS.md` only (both appended blocks kept, main's first, every line exactly as
+written -- resolved by removing only the three conflict-marker lines, no content changed on either
+side; `git diff <merge-base> -- DECISIONS.md` shows zero removed lines).
+`body/i18n/es.json`, `body/i18n/en.json`, `body/static/body.css`, `body/static/entreno_calendario.js`,
+`body/static/giro.js`, `body/templates/entreno_calendario.html`, `docs/DESIGN.md` and
+`tests/test_entreno_calendario.py` all auto-merged with no conflict: both i18n files still parse as
+valid JSON, the branch's own new key (`calendario.ver_figura`, es and en) is present, and a diff
+against the merge-base shows `docs/DESIGN.md` and `body/static/body.css` carrying only added lines.
+
+**No test fix needed.** The merged tree's gate (below) ran green on the first pass; no red outside
+or inside `touches`.
+
+**Gate**, the whole suite, run with `scripts/gate_paralelo.py` on this merge branch's final tree
+(commit `a58a4abbbc036effd6b2233734c6c8a138015553`, tree
+`40c71f963392244d214e2fa5bfdc60c92bd25ba1`). Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7112** (7098 on the feature branch's own tip + 14 tests
+main gained from `BODY-MUSCULO-DETALLE-PULIDO-1-M` and `BODY-HOGAR-DESHACER-1-M` since the branch's
+base). All nine groups run, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 472 | 379.67s | green |
+| 2/9 (holds `test_hoy_escritorio`, `test_persona_fuga`) | 662 | 190.72s | green |
+| 3/9 (holds `test_hogar_deshacer`, `test_giro_ventanas_color`, `test_static_version`) | 793 | 193.35s | green |
+| 4/9 (holds `test_garmin_host`) | 951 | 248.80s | green |
+| 5/9 (holds `test_entreno_calendario`, `test_i18n_paridad`) | 724 | 177.30s | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 871 | 208.01s | green |
+| 7/9 (holds `test_privacidad`, `test_seguridad`, `test_giro_imagenes`) | 1069 | 241.24s | green |
+| 8/9 (holds `test_avatar3d`, `test_musculo_detalle`, `test_person_scope`) | 744 | 241.43s | green |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_guardia_parches`, `test_css_cascada`, `test_hoy_avatar_centro`, `test_tap_44`) | 826 | 242.59s | green |
+
+Sum of the nine groups' `corridas`: 472+662+793+951+724+871+1069+744+826 = **7112**, reconciled
+exactly against the discover count above. No group overran the 600s foreground cap. All nine groups
+green, including `test_entreno_calendario` (the new `CalendarioPulidoTest` class), `test_giro` and
+`test_giro_imagenes` (the quiet-grey highlight), `test_tap_44` and `test_accesibilidad` (the 44x44
+arrows), `test_css_cascada`, `test_static_version`, `test_hoy_avatar_centro`, `test_hoy_escritorio`
+and `test_avatar3d` (unchanged `.hoy-figura`/`.hoy-top` behaviour), and `test_rendimiento`. Total
+wall-clock across the nine foreground calls: 2123.11s.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- carried forward unchanged from the lane-2 branch's own entry above: the
+calendar's layout (phone/desktop), the month arrows' look, one new string per language
+(`calendario.ver_figura`, es and en), and the highlight's quiet-grey treatment. This -M slice's own
+diff adds no new customer-facing byte beyond the merge itself and this ledger entry. No schema or
+migration change; no cross-repo contract or DTO change. Approved under
+`ORCH-CARLOS-DELEGATES-TIER-1-1` ("You may merge" -- the approval reason names this exact screen and
+authorises the merge). Merge policy A's three conditions pass for this -M slice's own diff (the
+merge commit and the ledger entry carry no new customer bytes of their own; the customer-bytes
+condition was already resolved by the approval that let lane 2's diff be built and this lane-1
+slice merge it).
+
+Merged `--no-ff` into `main`: merge sha recorded in a new line below, per this file's append-only
+rule.
