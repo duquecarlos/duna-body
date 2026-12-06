@@ -2,14 +2,17 @@
 full local timestamps over the minute streams (fc, estres, etapa, vfc, movimiento, body_battery),
 for analysing a short stretch in detail instead of a whole leer_noche or several leer_intradia
 calls. Invented demo data only, no real health figures, no network -- every date here is far
-enough in the past that no on-demand refresh (leer_intradia/leer_noche's own) could ever fire,
-so these tests need no Garmin mock at all.
+enough in the past that pull.actualizar_intradia_si_corresponde's own today-or-yesterday guard
+refuses to attempt anything for it, so these tests need no Garmin mock at all; BODY-LEER-SERIE-
+MINUTO-FRESCURA-1's own RefrescoVentanaTest/DiasParcialesTest below patch it directly to exercise
+ejecutar()'s refresh dispatch itself, never a real fetch.
 """
 import json
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
@@ -277,8 +280,119 @@ class StatementCountTest(unittest.TestCase):
         self.assertEqual(n_corto, n_largo)
         # ejecutar()'s own query_only PRAGMA (2 statements, plus the fetchone that reads the first
         # one back) + person + fc + estres + body_battery + the sleep_session IN-clause lookup --
-        # no night found, so no further sueno_minuto_a_minuto statement either way.
-        self.assertEqual(n_corto, 8)
+        # no night found, so no further sueno_minuto_a_minuto statement either way -- + ONE more
+        # for BODY-LEER-SERIE-MINUTO-FRESCURA-1's own `dias_parciales` check
+        # (db.intradia_almacenado's raw_payload lookup on this single-day window; no raw_payload
+        # row exists here, so it returns before its own person() lookup). The refresh itself
+        # (pull.actualizar_intradia_si_corresponde) opens its OWN connection and is never traced
+        # here -- only this tool's own connection is counted.
+        self.assertEqual(n_corto, 9)
+
+
+class RefrescoVentanaTest(unittest.TestCase):
+    """BODY-LEER-SERIE-MINUTO-FRESCURA-1 ruling 1: ejecutar()'s own refresh dispatch, now reached
+    for paso='minuto' too (it used to RETURN on the `necesita_nivel` branch before ever calling
+    pull.actualizar_intradia_si_corresponde) -- patched here to observe which day(s) it is asked
+    to refresh and to simulate a refresh actually filling in a day's own rows; its own decision
+    logic (today/yesterday, the 30-minute guard) is tests/test_pull.py's."""
+
+    def test_refresh_is_attempted_for_both_calendar_days_of_a_cross_midnight_window(self):
+        conn = _conn(self)
+        conn.commit()
+        vistos = []
+
+        def _parchado(person_id, dia):
+            vistos.append(dia)
+            return False
+
+        with mock.patch.object(herramientas.pull, "actualizar_intradia_si_corresponde", side_effect=_parchado):
+            _ejecutar(conn, 1, f"{PREV}T23:50:00", f"{DIA}T00:30:00", metricas=["fc"])
+        self.assertEqual(sorted(vistos), sorted([PREV, DIA]))
+
+    def test_paso_dia_never_calls_the_refresh(self):
+        conn = _conn(self)
+        conn.commit()
+        with mock.patch.object(herramientas.pull, "actualizar_intradia_si_corresponde") as m:
+            herramientas.ejecutar(
+                conn, 1, "leer_serie",
+                {"metricas": ["resting_hr"], "desde": DIA, "hasta": DIA, "paso": "dia"}, "completo",
+            )
+        m.assert_not_called()
+
+    def test_a_days_rows_appear_once_the_patched_refresh_stores_them(self):
+        conn = _conn(self)
+        conn.commit()
+
+        def _parchado(person_id, dia):
+            if dia == PREV:
+                _guardar_fc(conn, person_id, PREV, [(f"{PREV}T23:55:00", 61)])
+                conn.commit()
+            return False
+
+        with mock.patch.object(herramientas.pull, "actualizar_intradia_si_corresponde", side_effect=_parchado):
+            out = _ejecutar(conn, 1, f"{PREV}T23:50:00", f"{DIA}T00:10:00", metricas=["fc"])
+        filas = {f["ts"]: f.get("fc") for f in out["filas"]}
+        self.assertEqual(filas.get(f"{PREV}T23:55"), 61.0)
+
+    def test_a_failed_refresh_adds_the_localized_note(self):
+        conn = _conn(self)
+        conn.commit()
+        with mock.patch.object(herramientas.pull, "actualizar_intradia_si_corresponde", return_value=True):
+            out = _ejecutar(conn, 1, f"{DIA}T08:00:00", f"{DIA}T08:10:00", metricas=["fc"])
+        self.assertEqual(out["actualizacion"], "No pude traer los datos más recientes justo ahora; "
+                                                 "aquí tienes lo último que ya tengo guardado.")
+
+    def test_no_failure_carries_no_actualizacion_key(self):
+        conn = _conn(self)
+        conn.commit()
+        with mock.patch.object(herramientas.pull, "actualizar_intradia_si_corresponde", return_value=False):
+            out = _ejecutar(conn, 1, f"{DIA}T08:00:00", f"{DIA}T08:10:00", metricas=["fc"])
+        self.assertNotIn("actualizacion", out)
+
+    def test_an_earlier_days_failure_never_skips_a_later_days_refresh(self):
+        # `any(...)` over a generator would short-circuit on the first True and never call the
+        # second day at all -- this is the regression that guards against it.
+        conn = _conn(self)
+        conn.commit()
+        vistos = []
+
+        def _parchado(person_id, dia):
+            vistos.append(dia)
+            return True  # every day "fails", so a short-circuit would stop after the first
+
+        with mock.patch.object(herramientas.pull, "actualizar_intradia_si_corresponde", side_effect=_parchado):
+            _ejecutar(conn, 1, f"{PREV}T23:50:00", f"{DIA}T00:30:00", metricas=["fc"])
+        self.assertEqual(sorted(vistos), sorted([PREV, DIA]))
+
+
+class DiasParcialesTest(unittest.TestCase):
+    """BODY-LEER-SERIE-MINUTO-FRESCURA-1 ruling 3: a day in the window that `db.intradia_almacenado`
+    still calls incomplete after the refresh step is named in `dias_parciales`, so the assistant
+    never reads its missing tail as "the watch had no data" -- the exact surface this slice fixes."""
+
+    def test_a_day_never_stored_appears_in_dias_parciales(self):
+        conn = _conn(self)
+        conn.commit()
+        with mock.patch.object(herramientas.pull, "actualizar_intradia_si_corresponde", return_value=False):
+            out = _ejecutar(conn, 1, f"{DIA}T08:00:00", f"{DIA}T08:10:00", metricas=["fc"])
+        self.assertEqual(out["dias_parciales"], [DIA])
+
+    def test_a_day_stored_complete_is_absent_from_dias_parciales(self):
+        conn = _conn(self)
+        _guardar_fc(conn, 1, DIA, [(f"{DIA}T08:00:00", 58)])
+        conn.commit()
+        with mock.patch.object(herramientas.pull, "actualizar_intradia_si_corresponde", return_value=False):
+            out = _ejecutar(conn, 1, f"{DIA}T08:00:00", f"{DIA}T08:10:00", metricas=["fc"])
+        self.assertNotIn("dias_parciales", out)
+
+    def test_paso_dia_never_carries_dias_parciales(self):
+        conn = _conn(self)
+        conn.commit()
+        out = herramientas.ejecutar(
+            conn, 1, "leer_serie",
+            {"metricas": ["resting_hr"], "desde": DIA, "hasta": DIA, "paso": "dia"}, "completo",
+        )
+        self.assertNotIn("dias_parciales", out)
 
 
 if __name__ == "__main__":

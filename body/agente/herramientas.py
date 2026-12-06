@@ -1347,7 +1347,7 @@ def _agrupar_serie(filas: list, paso: str) -> list[dict]:
 
 
 def _leer_serie(conn: sqlite3.Connection, person_id: int, nivel: str, metricas: list, desde: str, hasta: str,
-                 paso: str) -> dict:
+                 paso: str, actualizacion_fallo: bool = False) -> dict:
     """BODY-AGENTE-LEER-SERIE-1: one bounded range read of day-by-day figures over up to
     `_LEER_SERIE_MAX_METRICAS` metrics at once, so a whole watch history is a handful of calls
     inside bucle.MAX_LECTURAS instead of one leer_dia per day. Ruling 3: 'dia' needs
@@ -1359,9 +1359,13 @@ def _leer_serie(conn: sqlite3.Connection, person_id: int, nivel: str, metricas: 
     exactly ONE statement, whatever `desde`..`hasta` spans. ORCH-CARLOS-DELEGATES-TIER-1-1 ruling
     1: paso='minuto' is a different shape entirely (a window of full timestamps over the minute
     streams, never a day-by-day point), dispatched to `_leer_serie_minuto` before any of the
-    date-only parsing below, which would reject a full timestamp."""
+    date-only parsing below, which would reject a full timestamp. BODY-LEER-SERIE-MINUTO-
+    FRESCURA-1 ruling 1: `actualizacion_fallo` only ever matters to that same paso='minuto'
+    branch (its `dias_actualizacion` registry entry is [] for every other paso, so `ejecutar()`
+    never actually refreshes anything for them) -- paso='dia'/'semana'/'mes' below simply never
+    look at it."""
     if paso == "minuto":
-        return _leer_serie_minuto(conn, person_id, nivel, metricas, desde, hasta)
+        return _leer_serie_minuto(conn, person_id, nivel, metricas, desde, hasta, actualizacion_fallo)
     if desconocidas := [m for m in metricas if m not in TENDENCIA_METRICAS]:
         raise ToolError(f"métrica(s) desconocida(s): {desconocidas}")
     try:
@@ -1470,6 +1474,14 @@ def _mas_cercano_dentro(ts_ordenados: list, muestras: list, minuto: datetime, to
     return valor if abs(ts - minuto) <= timedelta(minutes=tol_min) else None
 
 
+def _dias_ventana_minuto(desde_dt: datetime, hasta_dt: datetime) -> list[date]:
+    """BODY-LEER-SERIE-MINUTO-FRESCURA-1 ruling 1: the calendar day(s) a [desde_dt, hasta_dt)
+    minute window touches -- the ONE place this is computed, so `_filas_leer_serie_minuto`'s own
+    read and `_dias_actualizacion_leer_serie`'s refresh dispatch (ejecutar(), below) always agree
+    on which day(s) a window spans, never two copies of the rule."""
+    return sorted({desde_dt.date(), (hasta_dt - timedelta(minutes=1)).date()})
+
+
 def _filas_leer_serie_minuto(conn: sqlite3.Connection, person_id: int, zona: str, metricas: list,
                               desde_dt: datetime, hasta_dt: datetime) -> list[dict]:
     """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: one row per minute in [desde_dt, hasta_dt) that
@@ -1488,7 +1500,7 @@ def _filas_leer_serie_minuto(conn: sqlite3.Connection, person_id: int, zona: str
     one query per candidate. `db.intradia`/`_bateria_corporal_minuto`/`db.sueno_minuto_a_minuto`
     each cost exactly one statement per calendar day or per overlapping night, never per minute."""
     margen = timedelta(minutes=max(_LEER_SERIE_MINUTO_TOL_VFC_MIN, _LEER_SERIE_MINUTO_TOL_BB_MIN))
-    dias_ventana = sorted({desde_dt.date(), (hasta_dt - timedelta(minutes=1)).date()})
+    dias_ventana = _dias_ventana_minuto(desde_dt, hasta_dt)
     dias_margen = sorted({(desde_dt - margen).date(), (hasta_dt + margen).date()})
 
     fc_por_ts: dict[str, float] = {}
@@ -1587,13 +1599,20 @@ def _filas_leer_serie_minuto(conn: sqlite3.Connection, person_id: int, zona: str
 
 
 def _leer_serie_minuto(conn: sqlite3.Connection, person_id: int, nivel: str, metricas: list, desde: str,
-                        hasta: str) -> dict:
+                        hasta: str, actualizacion_fallo: bool = False) -> dict:
     """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: Carlos's own words, relayed by the desk
     2026-11-20: "I want between you and body design specialized tools to analyze in full detail
     every minute of the metrics." A bounded window of full LOCAL timestamps (never a plain date,
     since the window may cross midnight) over the minute streams in LEER_SERIE_MINUTO_METRICAS --
     see `_filas_leer_serie_minuto`. Needs nivel_datos='completo', the same rule paso='dia' already
-    enforces (the registry's own nivel is 'resumen' so 'semana'/'mes' stay reachable there)."""
+    enforces (the registry's own nivel is 'resumen' so 'semana'/'mes' stay reachable there).
+
+    BODY-LEER-SERIE-MINUTO-FRESCURA-1 ruling 2/3: `actualizacion_fallo` is set by `ejecutar()`,
+    exactly like leer_intradia's/leer_noche's own (never run from here -- a `lectura` tool must
+    never write). `dias_parciales` names every calendar day this window touches that is STILL not
+    `db.intradia_almacenado` after that refresh step -- an older day the refresh never reaches, or
+    one whose refresh just failed -- so a minute window never reads a stored-but-incomplete day's
+    own missing tail as "the watch had no data" (the surface this slice fixes)."""
     if nivel == "resumen":
         raise ToolError("leer_serie con paso='minuto' necesita nivel_datos='completo'; con 'resumen' "
                          "usa paso='semana' o paso='mes'")
@@ -1618,7 +1637,36 @@ def _leer_serie_minuto(conn: sqlite3.Connection, person_id: int, nivel: str, met
     if hasta_dt > ahora:
         raise ToolError("'hasta' no puede ser una fecha-hora futura")
     filas = _filas_leer_serie_minuto(conn, person_id, zona, metricas, desde_dt, hasta_dt)
-    return {"paso": "minuto", "desde": desde, "hasta": hasta, "zona": zona, "filas": filas}
+    t = T(person["language"])
+    out = {"paso": "minuto", "desde": desde, "hasta": hasta, "zona": zona, "filas": filas}
+    if actualizacion_fallo:
+        out["actualizacion"] = t("asistente.intradia.no_actualizado")
+    dias_parciales = [d.isoformat() for d in _dias_ventana_minuto(desde_dt, hasta_dt)
+                       if not db.intradia_almacenado(conn, person_id, d.isoformat())]
+    if dias_parciales:
+        out["dias_parciales"] = dias_parciales
+    return out
+
+
+def _dias_actualizacion_leer_serie(params: dict) -> list[str]:
+    """BODY-LEER-SERIE-MINUTO-FRESCURA-1 ruling 1: leer_serie's on-demand refresh only ever applies
+    to paso='minuto' (paso='dia'/'semana'/'mes' read `daily_metric_efectiva`, never `db.intradia`,
+    so they must never refresh) -- the calendar day(s) that window touches, as ISO strings, via the
+    SAME `_dias_ventana_minuto` rule `_leer_serie_minuto`'s own read applies to its parsed
+    datetimes. [] whenever these raw params don't even parse as a minute window yet (a malformed
+    timestamp, 'hasta' <= 'desde') -- `_leer_serie_minuto`'s own validation raises the real
+    ToolError once `ejecutar()` goes on to call it; this is a refresh pre-check, never a second
+    validator."""
+    if params.get("paso") != "minuto":
+        return []
+    try:
+        desde_dt = experimentos._sin_offset(params["desde"]).replace(second=0, microsecond=0)
+        hasta_dt = experimentos._sin_offset(params["hasta"]).replace(second=0, microsecond=0)
+    except (ValueError, KeyError):
+        return []
+    if hasta_dt <= desde_dt:
+        return []
+    return [d.isoformat() for d in _dias_ventana_minuto(desde_dt, hasta_dt)]
 
 
 def _hora_local(valor: str):
@@ -5016,7 +5064,8 @@ HERRAMIENTAS = [
                      "rango de varios días usa leer_serie; para el resto de ese mismo día usa leer_dia. Pasada "
                      f"la ventana de {_LEER_INTRADIA_MAX_MIN // 60} horas se rechaza sin leer nada: divide el "
                      "rango.",
-     "parametros": _PARAM_LEER_INTRADIA, "funcion": _leer_intradia, "necesita_actualizacion": True},
+     "parametros": _PARAM_LEER_INTRADIA, "funcion": _leer_intradia,
+     "dias_actualizacion": lambda params: [params["fecha"]]},
     {"nombre": "leer_noche", "tipo": "lectura", "nivel": "completo",
      "descripcion": "La noche completa de un día de despertar, en una sola llamada: el pulso y el estrés "
                      "minuto a minuto desde antes de dormirse hasta después de despertar (cruzando la "
@@ -5041,7 +5090,8 @@ HERRAMIENTAS = [
                      "leer_serie. Para comparar esta misma noche con tu historia usa comparar_noche; para "
                      "encontrar qué "
                      "noches cumplen una condición (en vez de mirar una sola) usa buscar_noches.",
-     "parametros": _PARAM_LEER_NOCHE, "funcion": _leer_noche, "necesita_actualizacion": True},
+     "parametros": _PARAM_LEER_NOCHE, "funcion": _leer_noche,
+     "dias_actualizacion": lambda params: [params["fecha"]]},
     {"nombre": "comparar_noche", "tipo": "lectura", "nivel": "completo",
      "descripcion": "Las características de UNA noche (la fecha de despertar) comparadas con tus propias "
                      "noches anteriores -- nunca con otras personas. Dos familias de características, cada "
@@ -5226,8 +5276,12 @@ HERRAMIENTAS = [
                      "entre las 04:30 y las 05:10); para TODA una noche de una sola vez usa leer_noche, y "
                      "para horas de un día que no son de sueño sigue existiendo leer_intradia. Para "
                      "encontrar qué noches comparten una característica o un contexto (en vez de mirar una "
-                     "ventana) usa buscar_noches.",
-     "parametros": _PARAM_LEER_SERIE, "funcion": _leer_serie, "necesita_nivel": True},
+                     "ventana) usa buscar_noches. En paso='minuto' intenta traer lo más reciente de cada día "
+                     "de la ventana antes de leer; si no lo logra vuelve 'actualizacion', y si un día queda "
+                     "guardado pero incompleto (uno antiguo que ese intento no alcanza, o uno cuyo intento "
+                     "falló) aparece en 'dias_parciales' -- nunca lo trates como que el reloj no tuvo datos.",
+     "parametros": _PARAM_LEER_SERIE, "funcion": _leer_serie, "necesita_nivel": True,
+     "dias_actualizacion": _dias_actualizacion_leer_serie},
     {"nombre": "proponer_meta", "tipo": "propuesta", "nivel": "ninguno",
      "descripcion": "Propone crear una meta nueva, de tipo métrica (con metric_key/direction/target_value) "
                      "o de tipo milestone (sin métrica, solo con deadline); puede llevar hábitos y puede "
@@ -5627,7 +5681,8 @@ HERRAMIENTAS = [
                      "mucho antes ni mucho después. No la aplica: registra la propuesta para que la persona "
                      "la apruebe en el chat. Garmin nunca se modifica, esto es la corrección de la persona al "
                      "lado de su dato.",
-     "parametros": _PARAM_CORREGIR_DESPERTAR, "funcion": _corregir_despertar},
+     "parametros": _PARAM_CORREGIR_DESPERTAR, "funcion": _corregir_despertar,
+     "dias_actualizacion": lambda params: [params["fecha"]]},
     {"nombre": "emparejar_tiempos_reloj", "tipo": "propuesta", "nivel": "ninguno",
      "descripcion": "Propone traer las horas del reloj a las series de un día que ya se registraron sin "
                      "ellas -- por ejemplo una sesión de fuerza que la persona le dictó a Body antes de que "
@@ -5746,6 +5801,21 @@ def ejecutar(conn: sqlite3.Connection, person_id: int, nombre: str, params: dict
         raise ToolError(f"{nombre!r} requiere nivel_datos >= {entrada['nivel']!r}; el ajuste actual es {nivel!r}")
     params = params or {}
     _validar_parametros(entrada["parametros"], params)
+    # BODY-LEER-SERIE-MINUTO-FRESCURA-1 ruling 1: the ONE place every intraday reader's on-demand
+    # refresh runs now, SYNCHRONOUS (unlike HERRAMIENTAS_HOY's fire-and-forget thread below) so the
+    # window just asked about is filled before the read runs -- same reason ruling 2's docstring on
+    # pull.actualizar_intradia_si_corresponde gives. No longer hung on the `necesita_nivel` branch,
+    # which used to RETURN before this ever ran (leer_serie's own paso='minuto' bug this slice
+    # fixes). A registry entry names which calendar day(s) its own read touches
+    # (`dias_actualizacion(params) -> list[str]`); `lectura` and `propuesta` tools alike go through
+    # it (corregir_despertar's own evidence line reads the same intraday storage); a tool with no
+    # such entry skips this entirely, at the cost of one empty list comprehension.
+    dias_actualizacion = entrada.get("dias_actualizacion")
+    dias = dias_actualizacion(params) if dias_actualizacion else []
+    # A list comprehension, never `any(... for dia in dias)` directly -- `any` short-circuits on
+    # the first True, which would skip refreshing a later day once an earlier one fails.
+    fallos = [pull.actualizar_intradia_si_corresponde(person_id, dia) for dia in dias]
+    actualizacion_fallo = any(fallos)
     if entrada["tipo"] == "propuesta":
         if conversacion_id is None:
             raise ToolError(f"{nombre!r} requiere una conversación")
@@ -5766,14 +5836,9 @@ def ejecutar(conn: sqlite3.Connection, person_id: int, nombre: str, params: dict
         # own 'dia' vs 'resumen' split) gets it as its third positional argument -- everybody else's
         # call shape is unchanged.
         if entrada.get("necesita_nivel"):
-            return entrada["funcion"](conn, person_id, nivel, **params)
-        # BODY-DESPERTAR-REAL-2 ruling 2: leer_intradia's own on-demand refresh, SYNCHRONOUS (unlike
-        # HERRAMIENTAS_HOY's fire-and-forget thread above) so the window just asked about is filled
-        # before the read below runs -- called here, never from the tool's own body, for the same
-        # reason ruling 2's docstring on pull.actualizar_intradia_si_corresponde gives.
-        if entrada.get("necesita_actualizacion"):
-            fallo = pull.actualizar_intradia_si_corresponde(person_id, params["fecha"])
-            return entrada["funcion"](conn, person_id, actualizacion_fallo=fallo, **params)
+            return entrada["funcion"](conn, person_id, nivel, actualizacion_fallo=actualizacion_fallo, **params)
+        if dias_actualizacion:
+            return entrada["funcion"](conn, person_id, actualizacion_fallo=actualizacion_fallo, **params)
         return entrada["funcion"](conn, person_id, **params)
     except sqlite3.OperationalError as e:
         mensaje = str(e.args[0]) if e.args else ""

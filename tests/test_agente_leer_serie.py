@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from unittest import mock
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
@@ -325,6 +326,24 @@ class StatementCountTest(unittest.TestCase):
             )
 
         self.assertEqual(_contar_statements_daily_metric(conn, llamar), 1)
+
+
+class FrescuraNuncaParaPasoNoMinutoTest(unittest.TestCase):
+    """BODY-LEER-SERIE-MINUTO-FRESCURA-1 ruling 1: paso='dia'/'semana'/'mes' read
+    daily_metric_efectiva, never db.intradia, so ejecutar()'s refresh dispatch must never call
+    pull.actualizar_intradia_si_corresponde for any of them -- only paso='minuto' does."""
+
+    def test_no_paso_ever_calls_the_refresh(self):
+        conn = _conn(self)
+        _seed_diario(conn, "resting_hr", date(2026, 10, 1), 14, 55)
+        with mock.patch.object(herramientas.pull, "actualizar_intradia_si_corresponde") as m:
+            for paso in ("dia", "semana", "mes"):
+                herramientas.ejecutar(
+                    conn, 1, "leer_serie",
+                    {"metricas": ["resting_hr"], "desde": "2026-10-01", "hasta": "2026-10-14", "paso": paso},
+                    "completo",
+                )
+        m.assert_not_called()
 
 
 if __name__ == "__main__":
