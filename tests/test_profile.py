@@ -1,4 +1,5 @@
 """Long-term profile: monthly means, normal range, typical week."""
+import statistics
 import unittest
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
@@ -9,6 +10,25 @@ from pathlib import Path
 from tests._db import open_conn
 
 from body import db, profile
+
+
+class CuartilesTest(unittest.TestCase):
+    """BODY-TENDENCIAS-UN-VALOR-1: one value answers (v, v) on every Python version -- 3.12 (the
+    server's) raises StatisticsError on statistics.quantiles() below two data points, 3.13 (this
+    PC's) does not, so this guards the case directly instead of depending on which one answers."""
+
+    def test_one_value(self):
+        self.assertEqual(profile.cuartiles([42.0]), (42.0, 42.0))
+
+    def test_two_values(self):
+        low, high = profile.cuartiles([10.0, 20.0])
+        self.assertEqual((low, high), tuple(statistics.quantiles([10.0, 20.0], n=4)[::2]))
+
+    def test_many_values(self):
+        vals = [float(i) for i in range(1, 21)]
+        low, high = profile.cuartiles(vals)
+        q = statistics.quantiles(vals, n=4)
+        self.assertEqual((low, high), (q[0], q[2]))
 
 
 class ProfileTest(unittest.TestCase):
