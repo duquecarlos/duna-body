@@ -45694,3 +45694,8 @@ into `main`, merge sha recorded in a new line below per this file's append-only 
 
 No open follow-up beyond BODY-TESTS-RELOJ-CENSO-COMPLETO-1, already open and unrelated to this
 slice.
+
+Merged `--no-ff` into `main` at `e626ab337a66238403af61f17a2296d8ad8d6df9`; merge tree
+`bc8f5f1b59c1fdc602151b8c7ec377654e72dc2d` equals the merge branch's own tip tree, confirmed
+empty diff -- the gate above, measured on that same tree, needed no re-run. Branches
+`feat/body-reloj-bogota-2` and `merge/body-reloj-bogota-2` deleted.
