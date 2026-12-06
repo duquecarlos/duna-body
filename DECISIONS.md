@@ -44586,3 +44586,144 @@ carried the diff with no changes -- the gate above, measured on that same tree, 
 
 **Open follow-up**, not attempted here (3b-d of the desk's item 3, waiting on Carlos's answer to a
 mock): a suggested workout, a fuller summary, and an image on the muscle detail pop-up.
+
+### BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-2 -- blocked, finished but not merged (2026-12-06)
+
+The orchestrator measured BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-1 (landed `0d27c11`, main
+`fede83e`) at DESKTOP 1280 and found it had NOT fixed ruling 2's own defect: `.cal-layout`
+`{display:grid;...}` -- a tapped day lit a figure that was off screen below the calendar, on one
+column, because `.cal-layout` itself was both the `container-type` declaration and a selector
+styled inside its own `@container (min-width:760px)` block, and a container query never styles
+its own container, only its descendants. PHONE 375 was already correct and untouched by this
+slice. This worker resumed a dead run (the first worker died to a network outage with nothing
+committed); its uncommitted edits were read against the rulings below, kept where right, and one
+test was fixed.
+
+**Ruling 1 (fixed, as left by the dead run).** `body/templates/entreno_calendario.html` wraps the
+existing `<div class="cal-layout">...</div>` in a new `<div class="cal-layout-caja">`, nothing
+else in the markup moved. `body/static/body.css`: `container-type:inline-size` moved from
+`.cal-layout` to `.cal-layout-caja` (the `.hoy-top-caja`/`.hoy-top` shape); `.cal-layout` itself
+now carries no `container-type`. Both `@container` blocks (`min-width:760px` with the grid and
+the sticky figure; `max-width:759.98px` with the 60svh cap) are unchanged, their selectors now
+resolving against the wrapper. The comment's old «`.cal-layout` is the container» sentence is
+replaced with the new one naming `.cal-layout-caja` as the container and the cause (a container
+query never styling its own container). The expected widths are unchanged (container 965px ->
+figure column `clamp(300px,38%,440px)` -> 367px, calendar column -> 582px). Today's `.hoy-*`
+layout is untouched, confirmed by `git diff` carrying no bytes in that selector family.
+
+**Ruling 2 (fixed, as left by the dead run; one test bug found and fixed here).** A new guard in
+`tests/test_css_cascada.py`, `find_self_referencing_container_rules` +
+`SelfReferencingContainerGuardTest`/`SelfReferencingContainerDetectorUnitTest`: parses body.css,
+collects every selector whose own rule declares `container-type`, then walks every `@container`
+block (any nesting depth) and reports any leaf rule inside one whose selector (comma-split,
+whitespace-normalised) names one of those container selectors -- a rule that can never apply.
+Run against `fede83e`'s own `body/static/body.css` (fetched with `git show
+fede83e:body/static/body.css`, never checked out): **RED, exactly one hit**, `.cal-layout` at
+line 792 (`fede83e`'s own line number) -- the sole offender; no other selector in that file
+declares `container-type` and is also targeted inside its own `@container` block. Green on the
+fixed tree (`SelfReferencingContainerGuardTest.test_no_rule_targets_its_own_container`, 0 hits).
+One bug in the dead run's own unit test: `test_detects_a_selector_styled_inside_its_own_container_
+block` expected line 3 on its synthetic `DEFECT_SHAPE_CSS` but the detector reported line 2 --
+`head_start` (from `_split_top_level_blocks`) points at the START of the raw, unstripped head
+text, which for a nested rule includes the leading `\n  ` carried over from the parent block's
+body, so `_line_of` undercounted by one newline. Fixed in the detector itself (the correct target
+for a line a person will read): skip the selector's own leading whitespace
+(`re.match(r"\s*", css[head_start:])`) before computing the line, so the reported line is the
+rule's own first character, not the whitespace before it. Confirmed: the four
+`SelfReferencingContainerDetectorUnitTest` cases and the real-file guard all green after the fix;
+no other test in the file depends on the old (wrong) line-attribution behaviour.
+
+**Ruling 3 (fixed, as left by the dead run).** `tests/test_entreno_calendario.py`:
+`test_cal_layout_caja_wraps_cal_layout_before_the_two_columns` asserts the render order
+`cal-layout-caja` < `cal-layout` < `cal-layout-calendario` < `cal-layout-figura`;
+`test_cal_layout_caja_is_the_container_not_cal_layout` asserts `.cal-layout-caja{container-
+type:inline-size}` is present and `.cal-layout{container-type` is not. PULIDO-1's own
+`test_container_rule_switches_to_two_columns_with_a_sticky_figure_from_760px` and
+`test_calendar_column_renders_before_the_figure_column_in_dom_order` were read and needed no
+change -- neither pins the old container selector by name, only the `@container` block's own
+content and the calendar-before-figure DOM order, both unchanged by this slice.
+
+**Ruling 4 (fixed, as left by the dead run).** The day buttons' aria and the month count line now
+use the repository's own `_one`/`_other` plural-key mechanism (the same shape `vence.py:183` and
+`body/rutas/tendencias.py:157` already use): `calendario.aria_sesiones_one`/`_other` and
+`calendario.conteo_one`/`_other`, both es and en, `body/i18n/es.json` and `body/i18n/en.json`.
+`body/rutas/entreno_calendario.py`: `_dia_cell_ctx` and `_mes_ctx` each pick `_one` for n==1,
+`_other` otherwise, the `_other` text unchanged from the old unconditional key. Eight new tests in
+`tests/test_entreno_calendario.py` (`SingularesTest`), n=1 and n=2, es and en, both call sites:
+all green. `tests/test_i18n_paridad.py` (unchanged, not in `touches`): all 9 tests green --
+`test_same_key_set` and `test_placeholders_and_shapes_match` confirm the new keys exist in both
+languages with matching placeholders.
+
+**Ruling 5 (fixed, as left by the dead run).** `docs/DESIGN.md`'s calendar paragraph (item from
+PULIDO-1) gets one new sentence appended, its own existing words untouched: the container is a
+wrapper, never the grid element itself, naming the container-query-never-styles-itself cause and
+this slice's ledger ID.
+
+**Gate.** Discover count on this branch's own tip:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7136** (7121 + 15 new: 8 `SingularesTest`, 1
+`SelfReferencingContainerGuardTest`, 4 `SelfReferencingContainerDetectorUnitTest`, 2
+`cal-layout-caja` DOM/CSS tests). All nine groups run, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 472 | 436.95s | green |
+| 2/9 | 662 | 197.88s | green |
+| 3/9 | 793 | 170.22s | green |
+| 4/9 (holds `test_garmin_host`) | 951 | 239.93s | green |
+| 5/9 (holds `test_entreno_calendario`, `test_i18n_paridad`) | 734 | 206.41s | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 871 | 231.55s | green |
+| 7/9 (holds `test_privacidad`) | 1069 | 259.58s | green |
+| 8/9 | 753 | 186.17s | green |
+| 9/9 (holds `test_css_cascada`, `test_rendimiento`, `test_guardia_parches`) | 831 | 210.80s | **1 RED** |
+
+Sum of the nine groups' `corridas`: 472+662+793+951+734+871+1069+753+831 = **7136**, reconciled
+exactly against the discover count above -- every module ran exactly once. No group overran the
+600s foreground cap.
+
+**The one red: `tests/test_llegada_sueno.py::PullConectarCaptureTest::
+test_connect_triggered_pull_captures_via_conectar` (`:198`, `AssertionError: 0 != 1`), a file this
+slice's `touches` does not cover.** Re-run alone (`.venv/Scripts/python.exe -m unittest
+tests.test_llegada_sueno -v`): same single failure, same way -- not a chunking artifact. Read the
+test and `body/pull.py:766` (`pull_persona_ahora`): it calls `fechas.hoy_local(...)` for the real
+wall-clock today, but the test's mock fetch always returns a fixed `sleep_end="2026-11-22T06:00"`
+and then asserts the row landed under `db.llegadas_sueno(self.conn, 1, "2026-11-22",
+"2026-11-22")` -- a literal date that was presumably near "today" when the test was written
+(around 20-22 Nov 2026) and has now drifted 14+ days stale against the real clock (6 Dec 2026),
+so the row the pull actually wrote (keyed by today's date) never falls in that fixed window. This
+is the SAME time-bomb class **BODY-TESTS-RELOJ-1** (ledger, 4 Dec 2026) already fixed once in this
+exact file (`LeerLlegadaSuenoToolTest`, by anchoring the fixture to `fechas.hoy_local(...)`
+instead of a literal date) -- `PullConectarCaptureTest` is a different class in the same module
+that ruling 2's own census sample did not reach (its open follow-up,
+**BODY-TESTS-RELOJ-CENSO-COMPLETO-1**, says explicitly that only ≈20 of ≈140 candidate modules
+were sampled). None of this slice's eight touched files can reach `body/pull.py` or
+`tests/test_llegada_sueno.py`'s runtime behaviour -- `git diff` against this slice's own base
+touches none of them -- so this red pre-exists this slice and its fix (anchoring
+`PullConectarCaptureTest`'s fixed dates to `fechas.hoy_local(...)`, the same move BODY-TESTS-RELOJ-1
+already made for the sibling class) needs a file outside `touches`. Per this spec's own
+instruction ("A red whose fix needs a file outside touches -> STOP BLOCKED naming it and the
+line, after running the WHOLE gate"), this slice stops BLOCKED.
+
+Open follow-up coined here: **BODY-LLEGADA-SUENO-CONECTAR-RELOJ-1** -- anchor
+`PullConectarCaptureTest`'s (and, while in that file, `PullHostedCaptureTest`'s/
+`PullHoyAhoraCaptureTest`'s/`PullHoyTodosCaptureTest`'s, if the same sweep finds them exposed) own
+fixed 2026-11-2x dates to `fechas.hoy_local(...)` the way BODY-TESTS-RELOJ-1 already did for
+`LeerLlegadaSuenoToolTest` in the same module, folding toward the still-open
+**BODY-TESTS-RELOJ-CENSO-COMPLETO-1** rather than tracked as fully separate.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True if merged -- the calendar's desktop two-column layout becomes visible at
+and above a 760px container, and the day-button/month-count aria and visible text now read
+singular for exactly one session, in both languages. No schema or migration change, no
+cross-repo contract or DTO change. Approved under `ORCH-CARLOS-DELEGATES-TIER-1-1` ("You may
+merge"), but this slice's own gate is not whole-green, so the merge did not happen; the approval
+is unused, not exercised.
+
+Built on `feat/body-historia-entreno-calendario-pulido-2` from base
+`185dccb92d8b29c8d859f6ba540acd4a1a743c01` (current `main` tip at dispatch, unmoved since). `main`
+is unchanged; the branch is NOT merged and NOT deleted, left at this entry's own commit for the
+next worker to pick up once `tests/test_llegada_sueno.py::PullConectarCaptureTest` is fixed or
+the red is confirmed owned by another queued slice.

@@ -12,6 +12,7 @@ from tests._db import open_conn
 from fastapi.testclient import TestClient
 
 from body import db, entreno_calendario, garmin_adapter, giro, identity, web
+from body.i18n import T
 from body.rutas import entreno_calendario as ec_rutas
 
 
@@ -195,6 +196,49 @@ class ConteosTest(unittest.TestCase):
         self.assertEqual(datos["conteos"]["sesiones"], 1)
         self.assertEqual(datos["conteos"]["cardio"], 1)
         self.assertEqual(datos["conteos"]["fuerza"], 0)
+
+
+def _dia_ctx(n: int) -> dict:
+    return {"day": "2026-12-01", "sesiones": [{"familia": "fuerza", "regiones": []} for _ in range(n)],
+            "planeadas": [], "noche": False, "en_mes": True}
+
+
+def _mes_datos(n_sesiones: int, fuerza=0, cardio=0, planeadas=0) -> dict:
+    return {"conteos": {"sesiones": n_sesiones, "fuerza": fuerza, "cardio": cardio, "planeadas": planeadas},
+            "dias": []}
+
+
+class SingularesTest(unittest.TestCase):
+    """PULIDO-2 ruling 4: the day buttons' aria and the month count line use the repository's own
+    _one/_other plural-key mechanism for a single session, in both languages."""
+
+    def test_aria_sesiones_singular_es(self):
+        self.assertIn("1 sesión", ec_rutas._dia_cell_ctx(T("es"), _dia_ctx(1))["aria"])
+
+    def test_aria_sesiones_plural_es(self):
+        self.assertIn("2 sesiones", ec_rutas._dia_cell_ctx(T("es"), _dia_ctx(2))["aria"])
+
+    def test_aria_sesiones_singular_en(self):
+        self.assertIn("1 session", ec_rutas._dia_cell_ctx(T("en"), _dia_ctx(1))["aria"])
+
+    def test_aria_sesiones_plural_en(self):
+        self.assertIn("2 sessions", ec_rutas._dia_cell_ctx(T("en"), _dia_ctx(2))["aria"])
+
+    def test_conteo_singular_es(self):
+        linea = ec_rutas._mes_ctx(T("es"), _mes_datos(1, fuerza=1), 2026, 12)["conteo_linea"]
+        self.assertIn("1 sesión", linea)
+
+    def test_conteo_plural_es(self):
+        linea = ec_rutas._mes_ctx(T("es"), _mes_datos(2, fuerza=1, cardio=1), 2026, 12)["conteo_linea"]
+        self.assertIn("2 sesiones", linea)
+
+    def test_conteo_singular_en(self):
+        linea = ec_rutas._mes_ctx(T("en"), _mes_datos(1, fuerza=1), 2026, 12)["conteo_linea"]
+        self.assertIn("1 session", linea)
+
+    def test_conteo_plural_en(self):
+        linea = ec_rutas._mes_ctx(T("en"), _mes_datos(2, fuerza=1, cardio=1), 2026, 12)["conteo_linea"]
+        self.assertIn("2 sessions", linea)
 
 
 class DiaPanelTest(unittest.TestCase):
@@ -388,6 +432,19 @@ class CalendarioPulidoTest(unittest.TestCase):
         pos_figura = r.text.index("cal-layout-figura")
         self.assertLess(pos_layout, pos_figura)
 
+    def test_cal_layout_caja_wraps_cal_layout_before_the_two_columns(self):
+        """PULIDO-2 ruling 3: `cal-layout-caja` (the actual container) renders before `cal-layout`
+        (the grid), before `cal-layout-calendario`, before `cal-layout-figura`."""
+        r = self.client.get("/entreno/calendario")
+        self.assertEqual(r.status_code, 200)
+        pos_caja = r.text.index('class="cal-layout-caja"')
+        pos_layout = r.text.index('class="cal-layout"')
+        pos_calendario = r.text.index('class="cal-layout-calendario"')
+        pos_figura = r.text.index('class="cal-layout-figura"')
+        self.assertLess(pos_caja, pos_layout)
+        self.assertLess(pos_layout, pos_calendario)
+        self.assertLess(pos_calendario, pos_figura)
+
     def test_month_arrows_are_links_with_aria_label_and_an_svg(self):
         """Ruling 4: real <a> elements, the existing aria-labels kept, the SVG marked aria-hidden."""
         r = self.client.get("/entreno/calendario")
@@ -403,6 +460,13 @@ class CalendarioPulidoTest(unittest.TestCase):
         bloque = self.css[inicio:fin]
         self.assertIn(".cal-layout{display:grid", bloque)
         self.assertIn(".cal-layout-figura{position:sticky", bloque)
+
+    def test_cal_layout_caja_is_the_container_not_cal_layout(self):
+        """PULIDO-2 ruling 1: a container query never styles its own container, so
+        `container-type` sits on the wrapper `.cal-layout-caja`, never on `.cal-layout` itself
+        (the defect PULIDO-1 left in place, measured at 1280px: still one column)."""
+        self.assertIn(".cal-layout-caja{container-type:inline-size}", self.css)
+        self.assertNotIn(".cal-layout{container-type", self.css)
 
     def test_month_arrows_are_44_by_44(self):
         """Ruling 4: real 44x44 tap targets, not the old bare 4x44 glyph links."""

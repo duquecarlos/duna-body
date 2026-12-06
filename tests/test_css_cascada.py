@@ -447,6 +447,124 @@ class CoClassCollisionGuardTest(unittest.TestCase):
         self.assertEqual(stale, set(), f"allow-listed but no longer a real hit: {stale}")
 
 
+# ---------------------------------------------------------------------------
+# BODY-HISTORIA-ENTRENO-CALENDARIO-PULIDO-2 ruling 2: a guard against a THIRD shape of the same
+# cascade-ignorance class -- a selector that declares `container-type` and is then ALSO targeted
+# by its own `@container` block. A container query never styles its own container, only its
+# descendants, so such a rule can never apply (measured: `.cal-layout{container-type:inline-size}`
+# with `@container (min-width:760px){.cal-layout{display:grid;...}}` right after it -- the grid
+# never actually switched on, which is why DESKTOP 1280 stayed one column while the static tests,
+# which only check the CSS text exists, passed).
+# ---------------------------------------------------------------------------
+_CONTAINER_TYPE_DECL_RE = re.compile(r"(?<![\w-])container-type\s*:")
+
+
+def find_self_referencing_container_rules(css: str):
+    """Collects every selector whose OWN (non-`@`) rule declares `container-type`, split on `,`
+    into its comma-separated parts, each compared exactly after whitespace normalisation. Then
+    walks every `@container` block in the file (at any nesting depth) and reports any leaf rule
+    in there whose selector (split and normalised the same way) names one of those container
+    selectors -- a rule that can never apply, because a container query never styles its own
+    container. Returns a list of dicts: selector, line (the offending rule's own line)."""
+    css = _strip_comments_keep_positions(css)
+    container_selectors: set[str] = set()
+
+    def collect(blocks):
+        for head, body, head_start, body_start, body_end in blocks:
+            if head.startswith("@"):
+                collect(_split_top_level_blocks(body, body_start))
+                continue
+            if _CONTAINER_TYPE_DECL_RE.search(body):
+                for part in head.split(","):
+                    container_selectors.add(_normalize_selector(part))
+
+    collect(_split_top_level_blocks(css, 0))
+
+    hits = []
+
+    def walk(blocks, inside_container):
+        for head, body, head_start, body_start, body_end in blocks:
+            if head.startswith("@"):
+                walk(_split_top_level_blocks(body, body_start),
+                     inside_container or head.startswith("@container"))
+                continue
+            if inside_container:
+                for part in head.split(","):
+                    selector = _normalize_selector(part)
+                    if selector in container_selectors:
+                        leading = re.match(r"\s*", css[head_start:])
+                        hits.append({"selector": selector,
+                                     "line": _line_of(css, head_start + leading.end())})
+
+    walk(_split_top_level_blocks(css, 0), False)
+    return hits
+
+
+class SelfReferencingContainerGuardTest(unittest.TestCase):
+    """Runs the guard on the real body.css -- it must find nothing, because a rule that can
+    never apply has no reviewed-exception list; the only fix is always the same wrapper move."""
+
+    def setUp(self):
+        self.css = CSS_PATH.read_text(encoding="utf-8")
+
+    def test_no_rule_targets_its_own_container(self):
+        hits = find_self_referencing_container_rules(self.css)
+        self.assertEqual(hits, [], "\n".join(
+            f"{h['selector']} (line {h['line']}): a rule inside this selector's own @container "
+            "block can never apply -- a container query never styles its own container, only "
+            "its descendants" for h in hits))
+
+
+class SelfReferencingContainerDetectorUnitTest(unittest.TestCase):
+    """Proves the guard on the EXACT shape measured at fede83e/main before PULIDO-2's wrapper
+    fix -- `.cal-layout` was both the container and a selector inside its own `@container`
+    block -- and that the wrapper fix (the container moved to a distinct ancestor selector)
+    clears it."""
+
+    DEFECT_SHAPE_CSS = (
+        ".cal-layout{container-type:inline-size}\n"
+        "@container (min-width:760px){\n"
+        "  .cal-layout{display:grid;grid-template-columns:1fr 1fr}\n"
+        "  .cal-layout-figura{position:sticky;top:16px}\n"
+        "}\n"
+    )
+
+    def test_detects_a_selector_styled_inside_its_own_container_block(self):
+        hits = find_self_referencing_container_rules(self.DEFECT_SHAPE_CSS)
+        self.assertEqual(len(hits), 1, hits)
+        self.assertEqual(hits[0]["selector"], ".cal-layout")
+        self.assertEqual(hits[0]["line"], 3)
+
+    def test_the_wrapper_fix_clears_it(self):
+        fixed_css = (
+            ".cal-layout-caja{container-type:inline-size}\n"
+            "@container (min-width:760px){\n"
+            "  .cal-layout{display:grid;grid-template-columns:1fr 1fr}\n"
+            "  .cal-layout-figura{position:sticky;top:16px}\n"
+            "}\n"
+        )
+        self.assertEqual(find_self_referencing_container_rules(fixed_css), [])
+
+    def test_a_comma_separated_selector_is_matched_per_part(self):
+        css = (
+            ".a,.b{container-type:inline-size}\n"
+            "@container (min-width:10px){.b{display:block}}\n"
+        )
+        hits = find_self_referencing_container_rules(css)
+        self.assertEqual(len(hits), 1, hits)
+        self.assertEqual(hits[0]["selector"], ".b")
+
+    def test_a_comment_quoting_braces_does_not_desync_the_parser(self):
+        css = (
+            "/* some note quoting `@container (x){*{y:z}}` for illustration */\n"
+            ".cal-layout{container-type:inline-size}\n"
+            "@container (min-width:760px){.cal-layout{display:grid}}\n"
+        )
+        hits = find_self_referencing_container_rules(css)
+        self.assertEqual(len(hits), 1, hits)
+        self.assertEqual(hits[0]["line"], 3)
+
+
 class CoClassCheckerCatchesTheMeasuredDefectTest(unittest.TestCase):
     """Proves the checker on a MINIMAL synthetic reproduction of the exact shape measured at
     d658b79 (body.css there: the unconditional `.grid2` rule at line 107, and `.hoy-tiles`'
