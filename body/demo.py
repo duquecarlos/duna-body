@@ -286,6 +286,74 @@ def _seed_entreno_comparar_historial(conn, db, anchor: date, person_id: int, idi
     conn.commit()
 
 
+# ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-REDISENO-2-TENDENCIAS-PULIDO-1) ruling 3: a handful of
+# invented early-morning (fasted) strength sessions, so the redrawn "training fasted vs fed" block
+# has a real gap to draw on the demo instead of nothing -- every other invented strength session
+# (`_day_activity`) starts at 18:xx, always soon after the evening meal slot (_COMIDA_MINUTOS), so
+# `ayuno_entreno.comparar_tendencias` never saw a single fasted-bucket session before this. Candidate
+# offsets stay past the lesion correction's own 15-day lookback (_LESION_MAX_DIAS_ATRAS, so this is
+# never its "most recent strength day before today" pick) and are filtered to a non-night shift week
+# (`_shift_kind_for`, the same rule `_day_activity` itself follows) so the pick never depends on which
+# real calendar day the demo happens to run on -- two calendar weeks can never both land on "night"
+# in the 4-week cycle, so this 17-day candidate span always has enough. Each kept day starts at
+# 06:10, hours past the 8-hour fasted threshold from the evening before (the earliest a meal can
+# start the same morning is 07:00, `_COMIDA_MINUTOS[0]`). avg_hr sits well above the fed sessions'
+# own ~115 (a fasted session often runs hotter for the same effort), so the sentence this draws
+# reads "higher", never a coin flip. No exercise_sets rows (bare activity only): entreno_comparar.py's
+# own `_similares` pool skips a set-less candidate once the focal session has its own dominant zone
+# (today's own bench-press session does), so this never leaks into that comparison.
+_AYUNO_FASTED_CANDIDATOS_DIAS_ATRAS = tuple(range(18, 35))
+_AYUNO_FASTED_N = 4
+_AYUNO_FASTED_AVG_HR = (126, 124, 128, 125)
+
+
+# ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-REDISENO-2-TENDENCIAS-PULIDO-1) ruling 3: the figure's own
+# "biggest mover" sentence (BODY-REDISENO-2-TENDENCIAS ruling 2, MOVER_MIN_SPREAD) never fires on
+# the demo today -- every default measure's last-30-day mean already sits within MOVER_MIN_SPREAD
+# of its own all-history mean. Firing it needs more than "a few bpm": `_biggest_mover`'s own
+# denominator (profile.py's p25/p75 over EVERY day this person ever has, the SAME days the last-30
+# mean is drawn from) moves almost in step with a flat shift of the WHOLE 30-day window -- measured
+# here, that caps the ratio at (1 - 30/dias), under 1.0 for any dias this demo ever seeds. Shifting
+# FEWER than a quarter of this person's whole history (so the 25th/75th percentile stays anchored
+# to the unshifted majority) decouples the two instead: resting_hr (RANGES' narrowest catalogue
+# band, 48-62, so the smallest absolute shift clears the same ratio) at 20 of the trailing 30 days
+# -- days anchor-29..anchor-10, never the most recent 10, so today's own readiness and every "this
+# week" reading stay exactly as they were -- moved to a tight, deliberately extreme 29-31 bpm (an
+# elite-athlete floor; invented, never a real figure): the minimum this slice measured to clear
+# MOVER_MIN_SPREAD with margin on both of this demo's own fixtures (distancia 1.05 at dias=90,
+# 1.25 at dias=120). Lower is better for resting_hr, so the sentence reads "better than usual". A
+# plain UPDATE on already-seeded rows, no rng call, so no other seeded value shifts with it.
+_MOVER_RESTING_HR_DIAS_ATRAS = tuple(range(10, 30))
+_MOVER_RESTING_HR_NIVELES = (29.0, 30.0, 31.0)
+
+
+def _seed_tendencias_mover_historial(conn, anchor: date, person_id: int) -> None:
+    for i, dias_atras in enumerate(_MOVER_RESTING_HR_DIAS_ATRAS):
+        dia = anchor - timedelta(dias_atras)
+        conn.execute(
+            "UPDATE daily_metric SET value = ? WHERE person_id = ? AND metric_key = 'resting_hr' AND day = ?",
+            (_MOVER_RESTING_HR_NIVELES[i % 3], person_id, dia.isoformat()),
+        )
+    conn.commit()
+
+
+def _seed_entreno_ayuno_historial(conn, anchor: date, person_id: int) -> None:
+    elegidos = [d for d in _AYUNO_FASTED_CANDIDATOS_DIAS_ATRAS
+                if _shift_kind_for(anchor - timedelta(d)) != "night"][:_AYUNO_FASTED_N]
+    for i, dias_atras in enumerate(elegidos):
+        dia = anchor - timedelta(dias_atras)
+        t = datetime.combine(dia, datetime.min.time()) + timedelta(hours=6, minutes=10)
+        avg_hr = _AYUNO_FASTED_AVG_HR[i]
+        conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, duration_s, "
+            "distance_m, avg_hr, max_hr, calories, source) "
+            "VALUES (?, ?, ?, ?, 'strength_training', NULL, ?, NULL, ?, ?, ?, 'garmin')",
+            (person_id, f"demo-ayuno-{i}", dia.isoformat(), t.isoformat(), 2100.0,
+             avg_hr, avg_hr + 14, 220.0 + i * 5),
+        )
+    conn.commit()
+
+
 # BODY-ENTRENO-VINCULO-1 ruling 8: the manual session's own title on the one demo day seeded
 # already linked to its watch session, so Día shows ruling 3's "joined" line without the person
 # needing to do anything.
@@ -2216,6 +2284,8 @@ def _seed(conn, *, dias: int, idioma: str, today: date | None = None) -> dict[st
     # why its timing matters.
     _seed_entreno_piernas_historial(conn, db, anchor, person_id, idioma)
     _seed_entreno_comparar_historial(conn, db, anchor, person_id, idioma)
+    _seed_entreno_ayuno_historial(conn, anchor, person_id)
+    _seed_tendencias_mover_historial(conn, anchor, person_id)
 
     return {
         "personas": 2, "dias_sembrados": dias, "valores_diarios": metric_rows, "actividades": activity_rows,

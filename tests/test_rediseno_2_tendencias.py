@@ -4,6 +4,7 @@ figure's own biggest-mover sentence (ruling 2), the measures grid (ruling 3), wh
 readiness down most often (ruling 4), and the blocks the mock drops (ruling 5/shared ruling G).
 Invented demo data only, no real health figures.
 """
+import json
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -486,6 +487,221 @@ class MedidasTituloTest(unittest.TestCase):
     def test_key_exists_in_both_languages(self):
         self.assertEqual(T("es")("trends.medidas_titulo"), "Frente a tu propio rango")
         self.assertEqual(T("en")("trends.medidas_titulo"), "Against your own range")
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
+# PULIDO-1 ruling 1: desktop three columns, one DOM order for both widths.
+
+
+def _ayuno_sesiones(conn, person_id: int, n: int, dias_atras_base: int, hora: str, avg_hr: float,
+                    hora_comida: str) -> None:
+    """A handful of strength sessions plus one meal each, HISTORIAL_MIN (3) or more per side --
+    tests/test_ayuno_entreno.py's own `_activity`/`_meal` helpers, reused rather than copied."""
+    from tests.test_ayuno_entreno import _activity, _meal
+    for i in range(n):
+        dia = (HOY - timedelta(dias_atras_base + i)).isoformat()
+        _activity(conn, person_id, f"pulido-ayuno-{dias_atras_base}-{i}", dia, f"{dia}T{hora}",
+                  type_="strength_training", avg_hr=avg_hr)
+        _meal(conn, person_id, dia, f"{dia}T{hora_comida}")
+
+
+class TendenciasColsDomOrderTest(unittest.TestCase):
+    """Ruling 1: figure, biggest mover, measures grid, what pulled readiness down, fasted vs fed --
+    one source order; the desktop columns (ruling 1's own CSS) place them by grid-column/grid-row,
+    never `order`, so this same order is what every width (and a screen reader) gets."""
+
+    DESDE_HISTORIA = HOY - timedelta(8 + 35)
+    DESDE_RANGO = HOY - timedelta(6)
+
+    def setUp(self):
+        self.conn = _conn(self)
+        _as(PERSON_A)
+        # Mover (MoverRenderedTest's own fixture): hrv_last_night spikes on the last 30 days.
+        _fill(self.conn, "resting_hr", HOY - timedelta(119), 120, 55)
+        _fill(self.conn, "hrv_last_night", HOY - timedelta(119), 90, 45)
+        _fill(self.conn, "hrv_last_night", HOY - timedelta(29), 30, 75)
+        # Pulldown (PulldownTest's own fixture, the resting_hr spike alone): a weakest part every
+        # day of the last 7 days.
+        d = self.DESDE_HISTORIA
+        fin = self.DESDE_RANGO - timedelta(1)
+        i = 0
+        while d <= fin:
+            db.set_metric(self.conn, d.isoformat(), "stress_avg", 24.0 if i % 2 else 26.0, "garmin", PERSON_A)
+            d += timedelta(1)
+            i += 1
+        d = self.DESDE_RANGO
+        for _ in range(7):
+            db.set_metric(self.conn, d.isoformat(), "resting_hr", 95.0, "garmin", PERSON_A)
+            d += timedelta(1)
+        db.set_trabaja_turnos(self.conn, False, PERSON_A)
+        # Ayuno: a strength pool split fasted (gap 17h, well past the 8h threshold) / fed (gap 1.5h).
+        _ayuno_sesiones(self.conn, PERSON_A, 4, 40, "06:00:00", 125.0, "13:00:00")
+        _ayuno_sesiones(self.conn, PERSON_A, 4, 50, "13:30:00", 115.0, "12:00:00")
+        self.conn.commit()
+        patcher = mock.patch.object(comun, "_today_local", return_value=HOY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = TestClient(web.app, follow_redirects=False)
+
+    def test_every_block_is_present(self):
+        page = self.client.get("/trends").text
+        for marker in ('class="read tendencias-mover"', 'class="tendencias-medidas"', 'id="pulldown"', 'id="ayuno"'):
+            self.assertIn(marker, page, marker)
+
+    def test_phone_order_is_figure_mover_medidas_pulldown_ayuno(self):
+        page = self.client.get("/trends").text
+        i_caja = page.index('class="tendencias-cols-caja"')
+        i_figura = page.index("cuerpo-card", i_caja)
+        i_mover = page.index('class="read tendencias-mover"', i_caja)
+        i_medidas = page.index('class="tendencias-medidas"', i_caja)
+        i_pulldown = page.index('id="pulldown"', i_caja)
+        i_ayuno = page.index('id="ayuno"', i_caja)
+        self.assertLess(i_figura, i_mover)
+        self.assertLess(i_mover, i_medidas)
+        self.assertLess(i_medidas, i_pulldown)
+        self.assertLess(i_pulldown, i_ayuno)
+
+    def test_the_three_column_wrapper_closes_before_the_full_charts(self):
+        page = self.client.get("/trends").text
+        i_ayuno = page.index('id="ayuno"')
+        i_full = page.index('class="cols-tendencias"')
+        self.assertLess(i_ayuno, i_full)
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
+# PULIDO-1 ruling 1: the retired wrapper and the new container/grid CSS shape.
+
+
+class TendenciasColsCssTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.css = (Path(__file__).resolve().parent.parent / "body" / "static" / "body.css").read_text(
+            encoding="utf-8")
+
+    def test_old_figura_grid_rules_are_gone(self):
+        self.assertNotIn(".tendencias-figura-caja", self.css)
+        self.assertNotIn(".tendencias-figura-grid", self.css)
+
+    def test_the_container_is_on_the_parent_the_grid_on_its_child(self):
+        self.assertIn(".tendencias-cols-caja{container-type:inline-size}", self.css.replace(" ", ""))
+        caja_idx = self.css.index(".tendencias-cols-caja")
+        cols_rule_idx = self.css.index(".tendencias-cols{display:grid", caja_idx)
+        self.assertGreater(cols_rule_idx, caja_idx)
+
+    def test_880px_threshold_places_each_block_in_its_drawn_column(self):
+        caja_idx = self.css.index(".tendencias-cols-caja")
+        block = self.css[self.css.index("@container (min-width:880px)", caja_idx):]
+        block = block[:block.index("\n\n")]
+        self.assertIn(".tendencias-cols>.cuerpo-card{grid-column:2", block)
+        self.assertIn(".tendencias-cols>.tendencias-mover{grid-column:1", block)
+        self.assertIn(".tendencias-cols>#pulldown{grid-column:1", block)
+        self.assertIn(".tendencias-cols>.tendencias-medidas{grid-column:3", block)
+        self.assertIn(".tendencias-cols>#ayuno{grid-column:3", block)
+        self.assertNotIn("order:", block)
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
+# PULIDO-1 ruling 2: the fasted-vs-fed SVG and its three sentence branches, pure.
+
+
+class AyunoSvgTest(unittest.TestCase):
+    def test_role_img_aria_label_with_both_values_two_circles(self):
+        svg = tendencias._ayuno_svg(T("en"), 118.0, 112.0)
+        self.assertIn('role="img"', svg)
+        self.assertIn("fasted 118", svg)
+        self.assertIn("fed 112", svg)
+        self.assertEqual(svg.count("<circle"), 2)
+
+
+class AyunoFraseTest(unittest.TestCase):
+    """The three sentence branches (ruling 2), each with a seeded d, in both languages. d is
+    rounded in the function itself, so 118.0/112.0 (d=6) and 118.0/117.0 (d=1, under the |d|<2
+    floor) and 112.0/118.0 (d=-6) exercise all three without relying on real session data."""
+
+    def test_es_same(self):
+        frase = tendencias._ayuno_frase(T("es"), 118.0, 117.0, 5, 9)
+        self.assertEqual(frase, "Con y sin comer, tus sesiones van con un pulso parecido (5 en ayunas, 9 comiendo).")
+
+    def test_es_higher(self):
+        frase = tendencias._ayuno_frase(T("es"), 118.0, 112.0, 9, 14)
+        self.assertEqual(frase,
+                         "En ayunas tus sesiones van 6 lpm más arriba por el mismo trabajo (9 en ayunas, 14 comiendo).")
+
+    def test_es_lower(self):
+        frase = tendencias._ayuno_frase(T("es"), 112.0, 118.0, 9, 14)
+        self.assertEqual(frase, "En ayunas tus sesiones van 6 lpm más abajo (9 en ayunas, 14 comiendo).")
+
+    def test_en_same(self):
+        frase = tendencias._ayuno_frase(T("en"), 118.0, 117.0, 5, 9)
+        self.assertEqual(frase, "Fasted and fed sessions run about the same heart rate (5 fasted, 9 fed).")
+
+    def test_en_higher(self):
+        frase = tendencias._ayuno_frase(T("en"), 118.0, 112.0, 9, 14)
+        self.assertEqual(frase, "Fasted sessions run 6 bpm higher for the same work (9 fasted, 14 fed).")
+
+    def test_en_lower(self):
+        frase = tendencias._ayuno_frase(T("en"), 112.0, 118.0, 9, 14)
+        self.assertEqual(frase, "Fasted sessions run 6 bpm lower (9 fasted, 14 fed).")
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
+# PULIDO-1 ruling 2: the old per-type table is gone.
+
+
+class AyunoOldTableGoneTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = _conn(self)
+        _as(PERSON_A)
+        _fill(self.conn, "resting_hr", HOY - timedelta(29), 30, 55)
+        _ayuno_sesiones(self.conn, PERSON_A, 4, 40, "06:00:00", 125.0, "13:00:00")
+        _ayuno_sesiones(self.conn, PERSON_A, 4, 50, "13:30:00", 115.0, "12:00:00")
+        self.conn.commit()
+        patcher = mock.patch.object(comun, "_today_local", return_value=HOY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.client = TestClient(web.app, follow_redirects=False)
+
+    def test_max_hr_and_calories_rows_are_gone_from_the_rendered_block(self):
+        page = self.client.get("/trends").text
+        block = page[page.index('id="ayuno"'):page.index('id="ayuno"') + 2000]
+        self.assertNotIn("entreno_sesion.max_hr", block)
+        self.assertNotIn("Max heart rate", block)
+        self.assertNotIn("Calories", block)
+        self.assertNotIn("kcal", block)
+
+    def test_old_names_are_gone_from_the_module(self):
+        for name in ("_ayuno_valor_txt", "_ayuno_tipo_txt", "_ayuno_tipo_ctx", "_AYUNO_FIGURA_LABEL_KEY"):
+            self.assertFalse(hasattr(tendencias, name), name)
+
+    def test_old_fila_keys_are_gone_from_i18n(self):
+        es = json.loads((Path(__file__).resolve().parent.parent / "body" / "i18n" / "es.json")
+                        .read_text(encoding="utf-8"))
+        for key in ("trends.ayuno.fila_en_ayunas", "trends.ayuno.fila_alimentado"):
+            self.assertNotIn(key, es)
+
+    def test_svg_and_sentence_render(self):
+        page = self.client.get("/trends").text
+        block = page[page.index('id="ayuno"'):page.index('id="ayuno"') + 2000]
+        self.assertIn('class="chart-svg ayuno-svg"', block)
+        self.assertIn('role="img"', block)
+        self.assertIn("lpm más arriba", block)
+
+
+# ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
+# PULIDO-1 ruling 3: the demo shows the mover.
+
+
+class DemoMoverTest(unittest.TestCase):
+    def test_default_demo_seed_shows_the_mover_sentence(self):
+        from body import demo
+        conn = _conn(self)
+        _as(PERSON_A)
+        hoy = date(2026, 11, 15)
+        with mock.patch.object(demo, "date", type("F", (date,), {"today": classmethod(lambda cls: hoy)})):
+            demo._seed(conn, dias=90, idioma="es", today=hoy)
+        with mock.patch.object(comun, "_today_local", return_value=hoy):
+            page = TestClient(web.app, follow_redirects=False).get("/trends", params={"r": "30"}).text
+        self.assertIn('class="read tendencias-mover"', page)
 
 
 if __name__ == "__main__":

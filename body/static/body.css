@@ -806,24 +806,48 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .hero-tendencias-texto h1,.hero-tendencias-texto .sub{margin:0}
 @media (min-width:1024px){.hero-tendencias{margin:-28px -40px 20px;height:280px}}
 
-/* Ruling C: the SAME container-query technique BODY-HOY-AVATAR-CENTRO-1/2 give `.hoy-top-caja`
-   (a `container-type:inline-size` wrapper, a `@media` tablet fallback, a `@container` desktop
-   rule that a docked assistant's own narrower rail falls out of back onto the tablet rule) --
-   under Trends' own class names, since this block's only two children (the figure, the mover
-   sentence) are not Hoy's rail content. Phone (<768px) is plain stacked DOM order (ruling C). */
-.tendencias-figura-caja{container-type:inline-size}
+/* BODY-REDISENO-2-TENDENCIAS-PULIDO-1 ruling 1: the SAME container-query technique BODY-HOY-
+   AVATAR-CENTRO-1/2 give `.hoy-top-caja` (`container-type:inline-size` on the parent, the grid on
+   its own child -- a container query never styles its own container -- a `@media` tablet
+   fallback, a `@container` desktop rule a docked assistant's own narrower rail falls out of back
+   onto), now carrying the drawing's own three BLOCKS, never figure+mover alone: left = biggest
+   mover, then what pulled readiness down; centre = the figure; right = the measures grid (with
+   its own heading), then fasted vs fed. Phone (<768px) is plain stacked DOM order, the same order
+   every wider column reads top to bottom: figure, mover, medidas, pulldown, ayuno -- CSS grid
+   placement only, never `order`, so a screen reader gets this same order at every width. Retires
+   the old two-child figure/mover wrapper (BODY-REDISENO-2-TENDENCIAS ruling 2) and its own 1024px
+   threshold -- the same threshold defect BODY-HOY-AVATAR-CENTRO-2 fixed on Today: at a 1280px
+   window the container is 965px, already past that 1024px query, so its three-column variant
+   never even engaged there -- the figure sat at 596px wide beside the mover sentence alone, the
+   surface this slice measured. */
+.tendencias-cols-caja{container-type:inline-size}
 @media (min-width:768px){
-  .tendencias-figura-grid{display:grid;grid-template-columns:minmax(220px,1fr) minmax(220px,320px);
-    gap:16px;align-items:start}
-  .tendencias-figura-grid>.cuerpo-card{grid-column:1}
-  .tendencias-figura-grid>.tendencias-mover{grid-column:2}
+  .tendencias-cols{display:grid;
+    grid-template-columns:minmax(320px,1fr) clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max));
+    gap:18px;align-items:start}
+  .tendencias-cols>.cuerpo-card{grid-column:1}
+  .tendencias-cols>.tendencias-mover,.tendencias-cols>.tendencias-medidas,
+  .tendencias-cols>#pulldown,.tendencias-cols>#ayuno{grid-column:2}
 }
-@container (min-width:1024px){
-  .tendencias-figura-grid{grid-template-columns:minmax(220px,1fr) minmax(360px,560px) minmax(220px,1fr)}
-  .tendencias-figura-grid>.cuerpo-card{grid-column:2}
-  .tendencias-figura-grid>.tendencias-mover{grid-column:2}
+/* Ruling 1's own threshold is Today's 880px (BODY-HOY-AVATAR-CENTRO-2), not a new number. Tracks
+   minmax(0,1fr) minmax(320px,360px) minmax(0,1fr): the figure is the BOUNDED middle track here
+   (never the flexible one -- the opposite of Today's own figure-is-1fr shape), so it grows to its
+   360px ceiling first and the two equal 1fr sides share whatever is left, which keeps the figure
+   centred regardless of container width. Measured at a 1280px window (container 965px): sides
+   (965 - 360 - 2*18) / 2 = 284.5px each, figure 360px, figure centre at 284.5 + 18 + 180 = 482.5px
+   = 965/2 exactly -- centred to the pixel, not just within 4px. */
+@container (min-width:880px){
+  .tendencias-cols{grid-template-columns:minmax(0,1fr) minmax(320px,360px) minmax(0,1fr)}
+  .tendencias-cols>.cuerpo-card{grid-column:2;grid-row:1}
+  .tendencias-cols>.tendencias-mover{grid-column:1;grid-row:1}
+  .tendencias-cols>#pulldown{grid-column:1;grid-row:2}
+  .tendencias-cols>.tendencias-medidas{grid-column:3;grid-row:1}
+  .tendencias-cols>#ayuno{grid-column:3;grid-row:2}
 }
-.tendencias-mover{align-self:center}
+
+/* Ruling 2: the fasted-vs-fed SVG (two dots on a shared scale, body/rutas/tendencias.py's
+   `_ayuno_svg`) -- state colours only (.c-amber/.c-body already carry fill), no new hex. */
+.ayuno-svg{margin-top:4px}
 
 /* Ruling 3: the measures grid -- small cards on the existing `.grid2` two-column grid, each with
    a bare sparkline SVG (same `.chart-svg` sizing as every other chart, never wrapped in

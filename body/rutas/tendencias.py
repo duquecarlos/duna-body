@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import ayuno_entreno, baselines, db, entreno_racha, fuentes, graficos_eje, history, \
+from .. import ayuno_entreno, baselines, db, entreno_racha, fuentes, graficos_eje, \
     identity, profile, readiness, turnos_costo, viajes
 from ..catalogo_tendencias import TODAS
 from ..desplazamiento_import import FUENTE as _FUENTE_COMMUTE
@@ -678,41 +678,57 @@ def _pulldown_ctx(t: T, conn, person_id: int, start: date | None, end: date | No
     return {"titulo": t("trends.pulldown.titulo"), "frase": _frase_mayus(frase), "barras": barras}
 
 
-# BODY-AYUNO-ENTRENO-1 ruling 3: the aggregate card, "Your fasted sessions vs. fed" -- ayuno_
-# entreno.py (this slice's own model) carries the figures, this module words them, the same split
-# body/rutas/entreno_sesion.py's own ayuno helpers keep (ruling 2) -- neither route module may
-# import the other for one helper, so these are their own small copies.
-def _ayuno_valor_txt(t: T, key: str, valor: float | None) -> str | None:
-    if valor is None:
-        return None
-    if key == "calories":
-        return f"{t.num(round(valor))} kcal"
-    return f"{t.num(round(valor))} {t('unit.bpm')}"  # avg_hr, max_hr
+# BODY-REDISENO-2-TENDENCIAS-PULIDO-1 ruling 2: the aggregate card redrawn as the board shows it --
+# two dots on a shared scale (strength sessions' own average HR, fasted vs fed) and one sentence,
+# never the old per-type table (BODY-AYUNO-ENTRENO-1 ruling 3's own design, retired here: max HR and
+# calories carried no sentence of their own and the mock drops both rows). Reads
+# `ayuno_entreno.comparar_tendencias`'s existing output, never a second query -- only the
+# strength_training group (the board's own caption names "strength sessions"), since that is the
+# session this screen's own study card (racha) already tracks.
+_AYUNO_SVG_W = 356
+_AYUNO_SVG_H = 70
+_AYUNO_SVG_PAD = 42
+_AYUNO_SVG_LINE_Y = 28.0
+_AYUNO_SVG_R = 9
+_AYUNO_SVG_LABEL_Y = _AYUNO_SVG_LINE_Y + _AYUNO_SVG_R + 16
 
 
-def _ayuno_tipo_txt(t: T, tipo: str | None, nombre: str | None) -> str:
-    if nombre:
-        return nombre[:1].upper() + nombre[1:]
-    if tipo in history.KNOWN_ACTIVITY_TYPES:
-        return t("activity.type." + tipo)
-    return t("activity.generic")
+def _ayuno_svg(t: T, v_ayunas: float, v_comido: float) -> str:
+    lo, hi = min(v_ayunas, v_comido), max(v_ayunas, v_comido)
+    margen = max((hi - lo) * 0.4, 6.0)
+    lo, hi = lo - margen, hi + margen
+    plot_w = _AYUNO_SVG_W - 2 * _AYUNO_SVG_PAD
+
+    def x(v: float) -> float:
+        return _AYUNO_SVG_PAD + (v - lo) / (hi - lo) * plot_w
+
+    x_ayunas, x_comido = x(v_ayunas), x(v_comido)
+    aria = t("trends.ayuno.aria", ayunas=t.num(round(v_ayunas)), alimentado=t.num(round(v_comido)))
+    label_ayunas = t("trends.ayuno.punto_ayunas", valor=t.num(round(v_ayunas)))
+    label_comido = t("trends.ayuno.punto_alimentado", valor=t.num(round(v_comido)))
+    return (
+        f'<svg viewBox="0 0 {_AYUNO_SVG_W} {_AYUNO_SVG_H}" width="100%" height="{_AYUNO_SVG_H}" role="img" '
+        f'aria-label="{html.escape(aria)}" class="chart-svg ayuno-svg">'
+        f'<line x1="{_AYUNO_SVG_PAD}" y1="{_AYUNO_SVG_LINE_Y:.0f}" x2="{_AYUNO_SVG_W - _AYUNO_SVG_PAD}" '
+        f'y2="{_AYUNO_SVG_LINE_Y:.0f}" class="stroke-muted" stroke-width="2"/>'
+        f'<circle cx="{x_ayunas:.1f}" cy="{_AYUNO_SVG_LINE_Y:.0f}" r="{_AYUNO_SVG_R}" class="c-amber"/>'
+        f'<circle cx="{x_comido:.1f}" cy="{_AYUNO_SVG_LINE_Y:.0f}" r="{_AYUNO_SVG_R}" class="c-body"/>'
+        f'<text x="{x_ayunas:.1f}" y="{_AYUNO_SVG_LABEL_Y:.0f}" text-anchor="middle" class="tick">'
+        f'{html.escape(label_ayunas)}</text>'
+        f'<text x="{x_comido:.1f}" y="{_AYUNO_SVG_LABEL_Y:.0f}" text-anchor="middle" class="tick">'
+        f'{html.escape(label_comido)}</text>'
+        f'</svg>'
+    )
 
 
-_AYUNO_FIGURA_LABEL_KEY = {"avg_hr": "entreno_sesion.avg_hr", "max_hr": "entreno_sesion.max_hr",
-                           "calories": "entreno_sesion.calorias"}
-
-
-def _ayuno_tipo_ctx(t: T, grupo: dict) -> dict:
-    figuras = []
-    for key in ("avg_hr", "max_hr", "calories"):
-        v_en = _ayuno_valor_txt(t, key, grupo["en_ayunas"].get(key))
-        v_com = _ayuno_valor_txt(t, key, grupo["alimentado"].get(key))
-        if v_en is None and v_com is None:
-            continue
-        figuras.append({"label": t(_AYUNO_FIGURA_LABEL_KEY[key]),
-                        "en_ayunas": t("trends.ayuno.fila_en_ayunas", valor=v_en or "—"),
-                        "alimentado": t("trends.ayuno.fila_alimentado", valor=v_com or "—")})
-    return {"tipo_txt": _ayuno_tipo_txt(t, grupo["tipo"], grupo["nombre"]), "figuras": figuras}
+def _ayuno_frase(t: T, v_ayunas: float, v_comido: float, n_ayuno: int, n_comido: int) -> str:
+    d = round(v_ayunas - v_comido)
+    n_kwargs = {"n_ayuno": t.num(n_ayuno), "n_comido": t.num(n_comido)}
+    if abs(d) < 2:
+        return t("trends.ayuno.igual", **n_kwargs)
+    if d >= 2:
+        return t("trends.ayuno.mas_alto", d=t.num(d), **n_kwargs)
+    return t("trends.ayuno.mas_bajo", d=t.num(abs(d)), **n_kwargs)
 
 
 def _ayuno_ctx(t: T, conn, person_id: int, desde: date | None, hasta: date | None) -> dict | None:
@@ -720,11 +736,18 @@ def _ayuno_ctx(t: T, conn, person_id: int, desde: date | None, hasta: date | Non
                                              hasta.isoformat() if hasta else None)
     if comp is None:
         return None
-    tipos = [_ayuno_tipo_ctx(t, g) for g in comp["tipos"]]
+    grupo = next((g for g in comp["tipos"] if g["tipo"] == "strength_training"), None)
+    v_ayunas = grupo["en_ayunas"]["avg_hr"] if grupo else None
+    v_comido = grupo["alimentado"]["avg_hr"] if grupo else None
+    svg = frase = None
+    if v_ayunas is not None and v_comido is not None:
+        svg = _ayuno_svg(t, v_ayunas, v_comido)
+        frase = _ayuno_frase(t, v_ayunas, v_comido, grupo["n"]["en_ayunas"], grupo["n"]["alimentado"])
     ventana = (t("trends.ayuno.ventana", horas=t.minutes(round(comp["ventana_horas"] * 60)))
               if comp["ventana_horas"] is not None else None)
-    faltan = t("trends.ayuno.faltan") if not tipos else None
-    return {"titulo": t("trends.ayuno.titulo"), "ventana": ventana, "tipos": tipos, "faltan": faltan}
+    faltan = t("trends.ayuno.faltan") if svg is None else None
+    return {"titulo": t("trends.ayuno.titulo"), "caption": t("trends.ayuno.caption") if svg else None,
+            "svg": svg, "frase": frase, "ventana": ventana, "faltan": faltan}
 
 
 @router.get("/trends")
