@@ -45630,3 +45630,67 @@ No open follow-up: the census guard's own allowlist shows every remaining naive 
 either a default-parameter fallback every real caller overrides, a bookkeeping instant never shown
 to a person as a date, or code already guarded by `cuenta.hosted()` -- none of the 25 allowlisted
 pairs is a live bug a real caller actually reaches un-overridden.
+
+### BODY-RELOJ-BOGOTA-2-M -- landed (2026-12-06)
+
+Lane-1 merge of lane 2's BODY-RELOJ-BOGOTA-2 (above), on `ORCH-CARLOS-DELEGATES-TIER-1-1`'s
+delegation -- "same approval as BODY-RELOJ-BOGOTA-2 ... You may merge." Base `main` had moved
+under the lane-2 branch (BODY-MUSCULO-ANIMACION-2, BODY-ENTRENO-MATCH-VENTANA-1-M,
+BODY-REDISENO-2-TENDENCIAS-M), so this slice re-ran the merge and the whole gate on the merged
+tree rather than trusting the lane-2 report's own gate figure.
+
+**Two-stage merge.** `git merge --no-ff feat/body-reloj-bogota-2` (tip `778edd0`, from base
+`f50a3f6`) into `merge/body-reloj-bogota-2` (cut at `main`'s tip `0dbec10`) conflicted in exactly
+one file, `DECISIONS.md`, both sides appending at the same point; resolved by keeping both
+appended blocks, main's three landed entries first, then BODY-RELOJ-BOGOTA-2's entry, with no
+line from either side dropped (`git diff f50a3f6..HEAD -- DECISIONS.md` shows only added lines
+once the markers were removed). Every other changed file (`body/dispositivo.py`,
+`body/rutas/dispositivos.py`, `body/rutas/privacidad.py`, `body/web.py`,
+`tests/test_dispositivo.py`, `tests/test_privacidad.py`, new `tests/test_reloj_bogota.py`) merged
+clean, no conflict.
+
+**The census guard on the merged tree.** `tests/test_reloj_bogota.py`'s `NaiveClockCensusTest`
+(and the other three tests in that module) run green on the tree that also carries
+BODY-MUSCULO-ANIMACION-2, BODY-ENTRENO-MATCH-VENTANA-1-M and BODY-REDISENO-2-TENDENCIAS-M: none of
+those three slices added a naive `date.today()`/bare `datetime.now()`/`datetime.today()` call
+under `body/` outside the lane-2 allowlist. No allowlist edit was needed.
+
+**Gate**, on the merge branch's final tree (merge commit `63ac287`), runner on `main`'s own
+`scripts/gate_paralelo.py` (unchanged). Count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7167** (7146 lane-2 count + 21 new from the three
+slices main gained in between). All nine groups, each its own foreground call,
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 517 | 452.28s | green |
+| 2/9 | 665 | 211.01s | green |
+| 3/9 | 802 | 200.22s | green |
+| 4/9 (holds `test_garmin_host`, `test_web_entry`) | 888 | 269.55s | green |
+| 5/9 (holds `test_hogar_feed`, `test_deploy_host`) | 776 | 248.32s | green |
+| 6/9 (holds `test_mock_r2_hoy`, `test_horizonte`) | 875 | 288.17s | green |
+| 7/9 (holds `test_dispositivo`, `test_privacidad`, `test_reloj_bogota`) | 1048 | 238.20s | green |
+| 8/9 (holds `test_shift_import`, `test_mudanza`) | 780 | 216.31s | green |
+| 9/9 (holds `test_guardia_parches`, `test_turnos_costo`, `test_rendimiento`, `test_static_version`) | 816 | 198.53s | green |
+
+Sum of the nine groups' `corridas`: 517+665+802+888+776+875+1048+780+816 = **7167**, reconciled
+exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
+group over the 600s foreground cap.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True, carried unchanged from BODY-RELOJ-BOGOTA-2's own entry above: two dates
+a person reads (the device list's own `creado`/`usado`) and the export filename's own date move
+by up to one day for anyone outside UTC. No schema or migration change, no cross-repo contract or
+DTO change. This slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim) names
+this exact set of bytes and says "You may merge" -- merge policy A's customer-bytes condition is
+covered by that approval, the other two conditions pass on this diff.
+
+Landed to `main` (step 6, next commit): merge branch `merge/body-reloj-bogota-2` merged `--no-ff`
+into `main`, merge sha recorded in a new line below per this file's append-only rule. Branches
+`feat/body-reloj-bogota-2` and `merge/body-reloj-bogota-2` deleted.
+
+No open follow-up beyond BODY-TESTS-RELOJ-CENSO-COMPLETO-1, already open and unrelated to this
+slice.
