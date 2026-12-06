@@ -46488,3 +46488,9 @@ could be staged separately for two commits as the spec's own steps 2/3 describe,
 them afterward would have meant discarding and re-typing the fix work by hand with no safe way to
 unstage. The tree this single commit produces is the same one a merge-commit-then-fix-commit
 sequence would have produced).
+
+Merged `--no-ff` into `main` at `7307f4a62bee784925a8cec674c00f821e0b0ce0`; merge tree
+`83668e8c0db12991fb36c52dfe1233442b1c0904` equals the merge branch's own tip tree, confirmed empty
+diff -- the gate above, measured on that same tree, needed no re-run. Branches
+`feat/body-rediseno-2-tendencias-pulido-1` and `merge/body-rediseno-2-tendencias-pulido-1`
+deleted.
