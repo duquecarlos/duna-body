@@ -70,6 +70,9 @@ def static_url(path: str) -> str:
     return f"/static/{path}?v={STATIC_HASH}"
 
 
+ANCLA_MAX_ATRASO_DIAS = 2
+
+
 def construir_sistemas_texto(t: T, conn, person_id: int, today_local, capas_ids: list[str], *,
                               historia: bool = False) -> dict:
     """BODY-GIRO-SISTEMAS-1 ruling 2/4: one bounded read (sistemas.leer -- a handful of statements
@@ -91,17 +94,24 @@ def construir_sistemas_texto(t: T, conn, person_id: int, today_local, capas_ids:
     "marcados"`); any other gap (no watch data at all, or too little data to even check marked
     days) keeps `None` there, same as before this ruling.
 
-    BODY-TENDENCIAS-COHERENCIA-1 ruling 3: the anchor this reads `sistemas.leer` for is `_latest_day`'s
-    own ONE anchor (the person's latest day with any watch data, never later than `today_local`),
-    not `today_local` directly -- the same day every other reader of this person's data now picks.
-    `historia` (Tendencias' own r=all/month figure reading), when True, computes the 30-day window
-    against the person's whole history before it instead of the ranged `max(30,30)`-days-before
-    reference (`sistemas.calcular_todas_ventanas`'s own `historia_en=30`) -- never set by Hoy's or
-    Turnos' own call, whose periodo control stays the ranged reference at every window."""
+    BODY-TENDENCIAS-COHERENCIA-1-M: the anchor this reads `sistemas.leer` for is `_latest_day`'s
+    own ONE anchor (the person's latest day with any watch data, never later than `today_local`)
+    only while it is at most `ANCLA_MAX_ATRASO_DIAS` days stale; a watch that stopped longer ago
+    than that anchors on `today_local` itself instead, so every window's own floor answers with
+    the honest "no data" gap rather than naming genuinely old data "the last 7 days" under a
+    figure that still reads as current. `historia` (Tendencias' own r=all/month figure reading),
+    when True, computes the 30-day window against the person's whole history before it instead of
+    the ranged `max(30,30)`-days-before reference (`sistemas.calcular_todas_ventanas`'s own
+    `historia_en=30`) -- never set by Hoy's or Turnos' own call, whose periodo control stays the
+    ranged reference at every window."""
     capas_sistema = [c for c in capas_ids if c in giro.CAPAS_SISTEMA]
     if not capas_sistema:
         return {"nivel": {"7": {}, "30": {}, "90": {}}, "lectura": {"7": {}, "30": {}, "90": {}}, "fuente": {}}
-    ancla = _latest_day(conn, person_id, today_local) or today_local.isoformat()
+    latest = _latest_day(conn, person_id, today_local)
+    if latest is not None and (today_local - date.fromisoformat(latest)).days <= ANCLA_MAX_ATRASO_DIAS:
+        ancla = latest
+    else:
+        ancla = today_local.isoformat()
     datos = sistemas.leer(conn, person_id, ancla)
     por_ventana = sistemas.calcular_todas_ventanas(datos, capas_sistema, historia_en=30 if historia else None)
     nivel = {str(dias): {capa: resultado["nivel"] for capa, resultado in por_capa.items()}

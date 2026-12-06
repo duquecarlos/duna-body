@@ -239,7 +239,8 @@ class PeriodoControlTest(unittest.TestCase):
             self.assertNotIn("giro-periodo-seg", html, r)
 
     def test_trends_carries_the_figures_window_as_a_data_attribute(self):
-        for r, esperado in (("7", "7"), ("30", "30"), ("90", "90"), ("all", "90")):
+        # BODY-TENDENCIAS-COHERENCIA-1 ruling 3: History shows the last 30 days, not 90.
+        for r, esperado in (("7", "7"), ("30", "30"), ("90", "90"), ("all", "30")):
             html = self.client.get("/trends", params={"r": r}).text
             self.assertIn(f'data-periodo-inicial="{esperado}"', html, r)
 
@@ -257,9 +258,10 @@ class PeriodoGiroDesdeRTest(unittest.TestCase):
         self.assertEqual(tendencias._periodo_giro_desde_r("30"), "30")
         self.assertEqual(tendencias._periodo_giro_desde_r("90"), "90")
 
-    def test_all_and_month_map_to_90(self):
-        self.assertEqual(tendencias._periodo_giro_desde_r("all"), "90")
-        self.assertEqual(tendencias._periodo_giro_desde_r("month"), "90")
+    def test_all_and_month_map_to_30(self):
+        # BODY-TENDENCIAS-COHERENCIA-1 ruling 3: History shows the last 30 days, not 90.
+        self.assertEqual(tendencias._periodo_giro_desde_r("all"), "30")
+        self.assertEqual(tendencias._periodo_giro_desde_r("month"), "30")
 
 
 class CompactarSvgTest(unittest.TestCase):

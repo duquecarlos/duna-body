@@ -382,5 +382,46 @@ class ConstruirSistemasTextoTest(unittest.TestCase):
             self.assertNotEqual(texto["lectura"][dias]["corazon"], marcados)
 
 
+class AnclaFrescuraTest(unittest.TestCase):
+    """BODY-TENDENCIAS-COHERENCIA-1-M: `construir_sistemas_texto`'s own anchor stays on the
+    person's latest day with data only while that day is at most `comun.ANCLA_MAX_ATRASO_DIAS`
+    days before `today_local`; older, it anchors on `today_local` itself instead, so a window
+    answers with the honest "no data" gap rather than naming stale data "the last 7 days"."""
+
+    def _seed_seven_days_ending(self, conn, ultimo: str):
+        _fill_referencia(conn, 1, "resting_hr", (date.fromisoformat(ultimo) - timedelta(7)).isoformat(),
+                          30, 55.0, 65.0)
+        for i in range(7):
+            db.set_metric(conn, (date.fromisoformat(ultimo) - timedelta(i)).isoformat(), "resting_hr",
+                           50.0, "garmin", 1)
+        conn.commit()
+
+    def test_latest_day_is_today_anchors_on_today(self):
+        conn = _mkconn(self)
+        self._seed_seven_days_ending(conn, DAY.isoformat())
+        texto = comun.construir_sistemas_texto(T("es"), conn, 1, DAY, ["corazon"])
+        self.assertIsNotNone(texto["nivel"]["7"]["corazon"])
+
+    def test_two_days_stale_still_anchors_on_the_latest_day(self):
+        conn = _mkconn(self)
+        self._seed_seven_days_ending(conn, (DAY - timedelta(2)).isoformat())
+        texto = comun.construir_sistemas_texto(T("es"), conn, 1, DAY, ["corazon"])
+        self.assertIsNotNone(texto["nivel"]["7"]["corazon"])
+
+    def test_three_days_stale_anchors_on_today_instead_of_the_old_data(self):
+        conn = _mkconn(self)
+        self._seed_seven_days_ending(conn, (DAY - timedelta(3)).isoformat())
+        texto = comun.construir_sistemas_texto(T("es"), conn, 1, DAY, ["corazon"])
+        self.assertIsNone(texto["nivel"]["7"]["corazon"])
+        self.assertIsNone(texto["lectura"]["7"]["corazon"])
+
+    def test_forty_days_stale_leaves_both_seven_and_thirty_day_windows_honest(self):
+        conn = _mkconn(self)
+        self._seed_seven_days_ending(conn, (DAY - timedelta(40)).isoformat())
+        texto = comun.construir_sistemas_texto(T("es"), conn, 1, DAY, ["corazon"])
+        self.assertIsNone(texto["nivel"]["7"]["corazon"])
+        self.assertIsNone(texto["nivel"]["30"]["corazon"])
+
+
 if __name__ == "__main__":
     unittest.main()
