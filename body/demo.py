@@ -364,6 +364,31 @@ _SESION_BASKET_HORA = "18:00:00"
 _SESION_BASKET_DUR_S = 50 * 60
 _SESION_BASKET_HR = {"avg": 128, "max": 162, "kcal": 410}
 
+# BODY-ENTRENO-MATCH-VENTANA-1 ruling 7: a second, smaller strength session (two days before the
+# anchor, so `_seed_recuperacion`'s/`_seed_turno_fc`'s own exclusion sets keep it -- like the
+# basketball day -- free of ANY intraday series) whose HR exists only as the activity's own stored
+# detail (BODY-PARTIDO-1's activity_detail), never intradia_fc -- so the demo shows the per-set
+# window matched against that fallback curve (ruling 1), not only against the day-level series the
+# anchor's own strength session already demonstrates.
+_SESION_VENTANA_EJERCICIO = {"es": "press banca", "en": "bench press"}
+_SESION_VENTANA_CATEGORIA = "BENCH_PRESS"
+# :30s past the minute, same reason the anchor session's own _SESION_FUERZA_HORA docstring note
+# gives (tests/test_entreno_sesion.py's CurvaTest) -- every set/rest window edge then lands off a
+# whole minute, so the hand-placed per-minute curve below samples a clean, unambiguous peak/valley
+# at each boundary instead of an interpolated one.
+_SESION_VENTANA_HORA = "17:00:30"
+# Per set (2): reps, weight_kg, duration_s, rest_after_s (None on the last), the HR peak this set's
+# own window reaches, and the HR the one rest between them settles to (ruling 7 needs only enough
+# to show a peak and a drop, not the anchor session's own full eight) -- each at least a minute
+# long, so `_curva_sesion_fuerza`'s own per-minute sampling always catches one.
+_SESION_VENTANA_SETS = [
+    # The rest spans 150s (two whole-minute marks fall inside it) rather than 90s -- a drop needs
+    # TWO different per-minute samples in the same rest (entreno_sesion.anota_ventanas' own rule),
+    # and a 90s rest here only ever catches one.
+    {"reps": 8, "peso": 30.0, "dur": 90, "descanso": 150, "pico": 122, "valle": 102},
+    {"reps": 8, "peso": 30.0, "dur": 90, "descanso": None, "pico": 126, "valle": None},
+]
+
 
 def _sets_sesion_fuerza(dia: date, idioma: str) -> list[dict]:
     """The 8 sets above, timed back to back from `_SESION_FUERZA_HORA` -- each one's own
@@ -380,6 +405,28 @@ def _sets_sesion_fuerza(dia: date, idioma: str) -> list[dict]:
         out.append({
             "exercise": exercise, "category": categoria, "reps": s["reps"], "weight_kg": s["peso"],
             "start_local": t.isoformat(), "duration_s": float(s["dur"]),
+            "rest_after_s": float(s["descanso"]) if s["descanso"] is not None else None,
+            "pico": s["pico"], "valle": s["valle"],
+        })
+        t += timedelta(seconds=s["dur"])
+        if s["descanso"] is not None:
+            t += timedelta(seconds=s["descanso"])
+    return out
+
+
+def _sets_sesion_ventana(dia: date, idioma: str) -> list[dict]:
+    """BODY-ENTRENO-MATCH-VENTANA-1 ruling 7: the SAME dict shape `_sets_sesion_fuerza` builds
+    (exercise/category/reps/weight_kg/start_local/duration_s/rest_after_s/pico/valle), so
+    `_curva_sesion_fuerza` below needs no second implementation for this smaller session."""
+    ejercicio = _SESION_VENTANA_EJERCICIO[idioma]
+    t = datetime.combine(dia, datetime.min.time()) + timedelta(
+        hours=int(_SESION_VENTANA_HORA[:2]), minutes=int(_SESION_VENTANA_HORA[3:5]),
+        seconds=int(_SESION_VENTANA_HORA[6:8]))
+    out = []
+    for s in _SESION_VENTANA_SETS:
+        out.append({
+            "exercise": ejercicio, "category": _SESION_VENTANA_CATEGORIA, "reps": s["reps"],
+            "weight_kg": s["peso"], "start_local": t.isoformat(), "duration_s": float(s["dur"]),
             "rest_after_s": float(s["descanso"]) if s["descanso"] is not None else None,
             "pico": s["pico"], "valle": s["valle"],
         })
@@ -423,22 +470,30 @@ def _curva_sesion_fuerza(sets: list[dict]) -> list[tuple[datetime, float]]:
     return out
 
 
-def _seed_entreno_vista_sesion_actividades(conn, anchor: date, person_id: int, idioma: str) -> tuple[str, str]:
+def _seed_entreno_vista_sesion_actividades(conn, anchor: date, person_id: int,
+                                            idioma: str) -> tuple[str, str, str]:
     """BODY-ENTRENO-VISTA-SESION-1 ruling 6, phase 1 of 2 (see `_seed_entreno_vista_sesion_detalle`
-    for phase 2): replaces whatever `_seed_days` drew for `anchor` and `anchor - 1 day` with a
-    dedicated strength session (today) and a dedicated basketball session (yesterday) --
-    `INSERT OR REPLACE` on `activity`'s own (person_id, source, source_id) key, the SAME
-    `source_id` pattern (`demo-{day}-1`) `_day_activity` already uses for that day, so this is the
-    one and only activity either day ever ends up with. Called right after `_seed_days`, BEFORE
-    `_seed_periodo` -- its own lesion-period correction picks "the most recent strength_training
-    day before today" (`_seed_periodo`'s own query), and yesterday must already have stopped being
-    one by then, or that pick could land on the basketball day itself (whatever `_day_activity`'s
-    own random draw had put there). Returns (strength day, basketball day) as ISO strings, for
+    for phase 2): replaces whatever `_seed_days` drew for `anchor`, `anchor - 1 day` and
+    `anchor - 2 days` with a dedicated strength session (today), a dedicated basketball session
+    (yesterday) and (BODY-ENTRENO-MATCH-VENTANA-1 ruling 7) a second, smaller strength session two
+    days back -- `INSERT OR REPLACE` on `activity`'s own (person_id, source, source_id) key, the
+    SAME `source_id` pattern (`demo-{day}-1`) `_day_activity` already uses for that day, so this is
+    the one and only activity any of the three days ever ends up with. Called right after
+    `_seed_days`, BEFORE `_seed_periodo` -- its own lesion-period correction picks "the most recent
+    strength_training day before today" (`_seed_periodo`'s own query), and both earlier days must
+    already have stopped being whatever `_day_activity`'s own random draw had put there. Returns
+    (strength day, basketball day, second strength day) as ISO strings, for
     `_seed_recuperacion`'s/`_seed_turno_fc`'s own exclusion sets."""
     dia_fuerza = anchor
     dia_basket = anchor - timedelta(1)
+    # 3 days back -- clear of _COMPARAR_HISTORIAL_DIAS_ATRAS and _BASKET_HISTORIAL_DIAS_ATRAS
+    # below, so this day holds only this one session, and clear enough of `anchor` that
+    # _seed_periodo's own "most recent strength day before today" pick lands on one of those
+    # comparar-history sessions (2 days back) instead of this one.
+    dia_ventana = anchor - timedelta(3)
     sid_fuerza = f"demo-{dia_fuerza.isoformat()}-1"
     sid_basket = f"demo-{dia_basket.isoformat()}-1"
+    sid_ventana = f"demo-{dia_ventana.isoformat()}-1"
     sets = _sets_sesion_fuerza(dia_fuerza, idioma)
     duracion_fuerza = (datetime.fromisoformat(sets[-1]["start_local"])
                         + timedelta(seconds=sets[-1]["duration_s"])
@@ -446,6 +501,14 @@ def _seed_entreno_vista_sesion_actividades(conn, anchor: date, person_id: int, i
     curva = _curva_sesion_fuerza(sets)
     avg_hr = round(statistics.mean(v for _, v in curva))
     max_hr = round(max(v for _, v in curva))
+
+    sets_ventana = _sets_sesion_ventana(dia_ventana, idioma)
+    duracion_ventana = (datetime.fromisoformat(sets_ventana[-1]["start_local"])
+                         + timedelta(seconds=sets_ventana[-1]["duration_s"])
+                         - datetime.fromisoformat(sets_ventana[0]["start_local"])).total_seconds()
+    curva_ventana = _curva_sesion_fuerza(sets_ventana)
+    avg_hr_ventana = round(statistics.mean(v for _, v in curva_ventana))
+    max_hr_ventana = round(max(v for _, v in curva_ventana))
 
     with conn:
         conn.execute(
@@ -464,7 +527,14 @@ def _seed_entreno_vista_sesion_actividades(conn, anchor: date, person_id: int, i
              _SESION_BASKET_DUR_S, _SESION_BASKET_HR["avg"], _SESION_BASKET_HR["max"],
              _SESION_BASKET_HR["kcal"]),
         )
-    return dia_fuerza.isoformat(), dia_basket.isoformat()
+        conn.execute(
+            "INSERT OR REPLACE INTO activity (person_id, source_id, day, start_local, type, name, "
+            "duration_s, distance_m, avg_hr, max_hr, calories, source) "
+            "VALUES (?, ?, ?, ?, 'strength_training', NULL, ?, NULL, ?, ?, ?, 'garmin')",
+            (person_id, sid_ventana, dia_ventana.isoformat(), sets_ventana[0]["start_local"],
+             duracion_ventana, avg_hr_ventana, max_hr_ventana, 140),
+        )
+    return dia_fuerza.isoformat(), dia_basket.isoformat(), dia_ventana.isoformat()
 
 
 def _seed_entreno_vista_sesion_detalle(conn, db, dia_fuerza: str, person_id: int, idioma: str) -> None:
@@ -513,6 +583,32 @@ def _seed_entreno_vista_sesion_detalle(conn, db, dia_fuerza: str, person_id: int
 
     db.guardar_intradia(conn, person_id, dia_fuerza, "intradia_fc",
                          {"heartRateValues": [[_muestra_ms(t), v] for t, v in curva]})
+    conn.commit()
+
+
+def _seed_entreno_ventana_detalle(conn, db, dia_ventana: str, person_id: int, idioma: str) -> None:
+    """BODY-ENTRENO-MATCH-VENTANA-1 ruling 7: the second, smaller strength session's own two timed
+    sets and its per-minute heart rate, stored ONLY as the activity's own detail (BODY-PARTIDO-1's
+    activity_detail, never `guardar_intradia`) -- so this day exercises ruling 1's fallback path
+    (the day-level series, which this day never gets, would otherwise win). No correction, no
+    exclusion, no 'rest' row needed here (unlike the anchor's own strength session above): this
+    session exists only to carry a matched window, not to exercise the set-list display rulings
+    those already cover."""
+    sid_ventana = f"demo-{dia_ventana}-1"
+    sets = _sets_sesion_ventana(date.fromisoformat(dia_ventana), idioma)
+    curva = _curva_sesion_fuerza(sets)
+
+    filas = [_SetData(category=s["category"], exercise=s["exercise"], reps=s["reps"],
+                       weight_value=s["weight_kg"], weight_unit="kg", duration_s=s["duration_s"],
+                       start_local=s["start_local"]) for s in sets]
+    db.save_exercise_sets(conn, person_id, "garmin", sid_ventana, filas)
+
+    payload_detalle = {
+        "metricDescriptors": [{"key": "directTimestamp", "metricsIndex": 0},
+                               {"key": "directHeartRate", "metricsIndex": 1}],
+        "activityDetailMetrics": [{"metrics": [_muestra_ms(t), v]} for t, v in curva],
+    }
+    db.guardar_detalle_actividad(conn, person_id, "garmin", sid_ventana, "detalle", payload_detalle)
     conn.commit()
 
 
@@ -2052,7 +2148,7 @@ def _seed(conn, *, dias: int, idioma: str, today: date | None = None) -> dict[st
     first_monday, anchor_monday = fechas.lunes_de(all_days[0]), fechas.lunes_de(anchor)
 
     metric_rows, activity_rows = _seed_days(conn, db, rng, all_days, person_id, idioma)
-    dia_fuerza, dia_basket = _seed_entreno_vista_sesion_actividades(conn, anchor, person_id, idioma)
+    dia_fuerza, dia_basket, dia_ventana = _seed_entreno_vista_sesion_actividades(conn, anchor, person_id, idioma)
     _seed_entreno_vinculado(conn, db, person_id, idioma)
     metric_rows += _seed_self_metrics(conn, db, rng, all_days, person_id)
     metric_rows += _seed_soreness(conn, db, rng, all_days, person_id)
@@ -2064,6 +2160,9 @@ def _seed(conn, *, dias: int, idioma: str, today: date | None = None) -> dict[st
     # BODY-ENTRENO-VISTA-SESION-1 ruling 6: AFTER _seed_periodo, not before -- see this function's
     # own docstring for the rowid-ordering reason.
     _seed_entreno_vista_sesion_detalle(conn, db, dia_fuerza, person_id, idioma)
+    # BODY-ENTRENO-MATCH-VENTANA-1 ruling 7: no rowid-ordering dependency (this session is never
+    # lesion-corrected), placed here simply to stay beside the rest of this trio's own seeding.
+    _seed_entreno_ventana_detalle(conn, db, dia_ventana, person_id, idioma)
     # BODY-PARTIDO-1 ruling 9: the basketball games' own stored detail -- no ordering dependency on
     # _seed_periodo (unlike the strength day's own correction above), placed here simply to stay
     # beside the rest of this pair's own seeding.
@@ -2083,14 +2182,14 @@ def _seed(conn, *, dias: int, idioma: str, today: date | None = None) -> dict[st
     # period must only be recomputed once that period's row already exists, or it is scored by its
     # invented curve instead of read honestly as "marcado".
     recuperacion_rows = _seed_recuperacion(conn, db, recuperacion, person_id,
-                                            excluir_dias=frozenset({dia_fuerza, dia_basket}))
+                                            excluir_dias=frozenset({dia_fuerza, dia_basket, dia_ventana}))
 
     confirmed_id, proposed_id, night_weeks, night_blocks = _seed_shifts(
         conn, shift_import, turnos_costo, person_id, all_days)
     _seed_turno_hoy_confirmado(conn, anchor, person_id)
     _seed_bloque_noche_futuro(conn, anchor, person_id)
     turno_fc_turnos = _seed_turno_fc(conn, db, turno_fc, person_id, all_days,
-                                      excluir_dias=frozenset({dia_basket}))
+                                      excluir_dias=frozenset({dia_basket, dia_ventana}))
     sueno_fc_noches = _seed_sueno_fc(conn, db, sueno_fc, person_id)
     despertar_correcciones = _seed_despertar_correccion(conn, db, person_id)
     _seed_noche_inusual(conn, db, baselines, anchor, person_id)

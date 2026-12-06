@@ -370,6 +370,21 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     immediate, so focus returns to the figure without delay. Reduced motion keeps the highlight but drops
     both the pulse and the pop-up's own motion.*
 
+40. **A set's own peak and drop come from whichever curve actually covers the session, on one
+    clock, decided once** (BODY-ENTRENO-MATCH-VENTANA-1, Carlos 30 Nov, relayed by the desk: "what
+    about the work to match fully the minute by minute data from certain workout with the real
+    activities inside the session"). *The day-level per-minute series backs the match when it
+    covers the session, else the activity's own stored detail (rule 36's BODY-PARTIDO-1 fallback,
+    which used to carry no per-set annotation at all) does -- the SAME matcher either way, never a
+    second implementation. Before either source is matched, the session's own timed sets are
+    checked against the activity's own span: as stored, or (unconfirmed clocks sometimes land a
+    set's own time as GMT rather than already-local) read as GMT and shifted to the person's zone,
+    whichever actually fits; neither fitting means no set gets a window at all, said once in one
+    muted line, never guessed and never one line per set. A set with no watch timing at all gets
+    the same honest line. The assistant's own read of a session carries the identical per-set
+    window and the session's own `ventana_fuente`/`reloj`, computed by the one function the page
+    itself calls.*
+
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
 light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

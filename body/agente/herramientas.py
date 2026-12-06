@@ -82,7 +82,7 @@ from zoneinfo import ZoneInfo
 
 from .. import anatomia, ayuno_entreno, baselines, captura_sueno, catalogo_tendencias, comidas, compartir, \
     contexto_dia, cuenta, db, despertar_real, desplazamiento_import, enlaces, entreno_comparar, \
-    entreno_historial, errores, \
+    entreno_historial, entreno_sesion, errores, \
     esfuerzo_sesion, \
     experimentos, fechas, fuerza_descansos, garmin_adapter, garmin_cuenta, goals, history, horizonte, household, \
     llegada_sueno, \
@@ -2405,7 +2405,9 @@ def _leer_entreno(conn: sqlite3.Connection, person_id: int, day: str | None = No
         "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? ORDER BY day, start_local",
         (person_id, ini, fin),
     ).fetchall())
-    t = T(db.person(conn, person_id)["language"])
+    persona = db.person(conn, person_id)
+    t = T(persona["language"])
+    zona = persona["timezone"]
     sesiones = []
     for a in actividades:
         # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: the exact predicate the old WHERE clause used,
@@ -2415,6 +2417,17 @@ def _leer_entreno(conn: sqlite3.Connection, person_id: int, day: str | None = No
         if es_fuerza:
             sets = db.exercise_sets(conn, person_id, a["sets_source"], a["sets_source_id"])
             zonas_dia = db.zonas_en_recuperacion(conn, person_id, a["day"])
+            # BODY-ENTRENO-MATCH-VENTANA-1 ruling 5: the SAME call the session page makes -- the
+            # already-fetched `sets` above, paired into entreno_sesion.series()'s own rest_after_s
+            # shape (entreno_sesion.series_de_sets, pure, no second workout_set query) -- so a per-
+            # set `pico_fc`/`caida_fc` below reads back exactly what the page shows.
+            sets_con_descanso = entreno_sesion.series_de_sets(sets)
+            ventana = esfuerzo_sesion.ventana_sets(conn, person_id, zona, a, sets_con_descanso)
+            curva_ventana = ventana["curva"]
+            picos_ventana = curva_ventana["picos"] if curva_ventana is not None else {}
+            caidas_ventana = curva_ventana["caidas"] if curva_ventana is not None else {}
+            sets_mostradas = {s["set_order"]: s for s in ventana["sets"]}
+            ventana_fuente, reloj = ventana["ventana_fuente"], ventana["reloj"]
             # BODY-SERIES-ORDEN-1 rulings 1, 3, 5: a rest slot is never a set, and a slot the
             # person marked as not done is left out too -- `db.exercise_sets` already reads a
             # corrected slot's own `set_type` as 'active', whatever the watch's alternating
@@ -2429,7 +2442,17 @@ def _leer_entreno(conn: sqlite3.Connection, person_id: int, day: str | None = No
                        # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: whether the watch's own timeline
                        # gave this slot a `start_local` -- a flag, never the time value itself, so
                        # the assistant can tell a timed set from a spoken one stored with no timing.
-                       "con_hora": bool(s["start_local"])}
+                       "con_hora": bool(s["start_local"]),
+                       # BODY-ENTRENO-MATCH-VENTANA-1 ruling 5: `inicio` is the stored local clock
+                       # time, HH:MM:SS, corrected under `reloj == "gmt"` and cleared under
+                       # "incoherente" the same way the page's own chart is (`sets_mostradas`,
+                       # `ventana["sets"]`); `pico_fc`/`caida_fc` are None whenever this set carries
+                       # no matched window, never a guess.
+                       "inicio": (sets_mostradas[s["set_order"]]["start_local"][11:19]
+                                  if sets_mostradas.get(s["set_order"], {}).get("start_local") else None),
+                       "duracion_s": s["duration_s"],
+                       "pico_fc": picos_ventana.get(s["set_order"]),
+                       "caida_fc": caidas_ventana.get(s["set_order"])}
                       for s in sets
                       if s["set_type"] == "active" and not s["excluded_by_person"]]
             # BODY-ENTRENO-ULTIMA-VEZ-1 ruling 3: additive -- what the person did last time this
@@ -2445,8 +2468,10 @@ def _leer_entreno(conn: sqlite3.Connection, person_id: int, day: str | None = No
                      for d in db.dolor_de_sesion(conn, person_id, a["sets_source"], a["sets_source_id"])]
         else:
             # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: present, honestly empty -- a caller never
-            # branches on a missing key.
+            # branches on a missing key. BODY-ENTRENO-MATCH-VENTANA-1 ruling 5: `ventana_fuente`/
+            # `reloj` only mean anything for a session that carries sets to annotate.
             series, ultima_vez, dolor = [], {}, []
+            ventana_fuente, reloj = None, None
         # BODY-PARTIDO-2 ruling 5: the person's own structured check-in answers, by stable question
         # clave -- never display text, never free text (v1 carries none; a future `texto_libre`
         # kind must stay out of this read, the entreno_dolor.movimiento line just above).
@@ -2456,6 +2481,7 @@ def _leer_entreno(conn: sqlite3.Connection, person_id: int, day: str | None = No
             "tipo": a["type"],
             "duracion_min": a["duration_s"] / 60 if a["duration_s"] is not None else None,
             "series": series, "ultima_vez": ultima_vez, "dolor": dolor, "checkin": checkin,
+            "ventana_fuente": ventana_fuente, "reloj": reloj,
             "esfuerzo": _entreno_esfuerzo(conn, person_id, a),
             "ayuno": _entreno_ayuno(conn, person_id, a),
             # BODY-FUERZA-DESCANSOS-1 ruling 2: additive, honestly empty ([]/None) for a
@@ -5092,7 +5118,16 @@ HERRAMIENTAS = [
                      "persona que entrenaron la misma zona del cuerpo -- nunca contra una sesión de otro tipo "
                      "ni contra una norma poblacional); ambas llegan vacías ([]/null) en una sesión que no es "
                      "de fuerza. Cada serie activa lleva también 'con_hora' (si esa serie trae la hora de "
-                     "inicio del reloj). Cada "
+                     "inicio del reloj), 'inicio' (hora local HH:MM:SS de esa serie, tal como la guardó el "
+                     "reloj), 'duracion_s' y, cuando esta sesión tiene una ventana de pulso emparejada, "
+                     "'pico_fc' (el pico de pulso durante esa serie) y 'caida_fc' (cuánto bajó el pulso en el "
+                     "descanso que sigue) -- ambas null cuando esta serie no tiene ventana, nunca un valor "
+                     "adivinado. La sesión misma lleva 'ventana_fuente' ('intradia' si el pulso minuto a "
+                     "minuto del día cubre la sesión, 'actividad' si viene del propio detalle de esa "
+                     "actividad, 'ninguna' si no hay ventana para ninguna serie) y 'reloj' ('local' si las "
+                     "horas de las series ya encajan con la sesión del reloj, 'gmt' si encajaron solo al "
+                     "leerlas como GMT, 'incoherente' si no encajaron de ninguna forma -- entonces ninguna "
+                     "serie trae 'pico_fc'/'caida_fc' aunque haya pulso guardado). Cada "
                      "sesión lleva también su check-in post-sesión ('checkin'): las respuestas que la persona "
                      "dio, por clave ('sensacion', 'calentamiento', 'comida' y, según el deporte, 'formato', "
                      "'terreno' o 'enfoque'), vacío cuando no respondió. Para comparar UNA de estas sesiones "

@@ -97,6 +97,7 @@ _THIRD_PERSON_ALLOW = {
     "settings.despensa.error.sin_cifrado": "'puede' subject is 'este equipo' (the device), not the reader",
     "despensa_envio.dia.retenida": "'tiene' subject is 'Hogar', not the reader",
     "sistemas.piel.linea": "'puede' subject is 'Body', not the reader",
+    "entreno_sesion.sin_ventana_series": "'se puede' is an impersonal construction, not usted",
 }
 
 
