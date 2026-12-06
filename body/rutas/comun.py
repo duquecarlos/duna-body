@@ -82,7 +82,13 @@ def construir_sistemas_texto(t: T, conn, person_id: int, today_local, capas_ids:
     blob rule -- a capa -> {dict} blob's own closing braces produce a legitimate but
     indistinguishable-from-a-bug "}}" the page's bare-literal sweep then trips on). Restricted to
     whichever of `capas_ids` is one of giro.CAPAS_SISTEMA -- a screen that shows none (none does
-    today, but a future screen might) costs no read at all."""
+    today, but a future screen might) costs no read at all.
+
+    BODY-GIRO-SISTEMAS-VENTANA-WIRING-1 ruling 1: a window's own `lectura` entry for a system
+    carries `giro.sin_datos_texto(t, resultado)` -- the marked-days reason -- instead of staying
+    `None` when that system's result has no level (`sistemas.calcular`'s own `motivo ==
+    "marcados"`); any other gap (no watch data at all, or too little data to even check marked
+    days) keeps `None` there, same as before this ruling."""
     capas_sistema = [c for c in capas_ids if c in giro.CAPAS_SISTEMA]
     if not capas_sistema:
         return {"nivel": {"7": {}, "30": {}, "90": {}}, "lectura": {"7": {}, "30": {}, "90": {}}, "fuente": {}}
@@ -90,7 +96,9 @@ def construir_sistemas_texto(t: T, conn, person_id: int, today_local, capas_ids:
     por_ventana = sistemas.calcular_todas_ventanas(datos, capas_sistema)
     nivel = {str(dias): {capa: resultado["nivel"] for capa, resultado in por_capa.items()}
               for dias, por_capa in por_ventana.items()}
-    lectura = {str(dias): {capa: giro.lectura_sistema(t, resultado) for capa, resultado in por_capa.items()}
+    lectura = {str(dias): {capa: (giro.sin_datos_texto(t, resultado) if resultado.get("motivo") == "marcados"
+                                   else giro.lectura_sistema(t, resultado))
+                            for capa, resultado in por_capa.items()}
                for dias, por_capa in por_ventana.items()}
     fuente = {capa: giro.fuente_sistema(t, capa) for capa in capas_sistema}
     return {"nivel": nivel, "lectura": lectura, "fuente": fuente}

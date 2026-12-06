@@ -46450,6 +46450,74 @@ Sum of the nine groups' `corridas`: 490+754+815+858+749+902+1020+762+872 = **722
 exactly against the discover count above -- every module ran exactly once, whole gate GREEN, no
 group over the 600s foreground cap.
 
+## BODY-GIRO-SISTEMAS-VENTANA-WIRING-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, not merged
+
+**Surface, measured on `main` `1570ce9` (the spec's own figure, re-measured):** BODY-GIRO-
+SISTEMAS-VENTANA-1 (above) built the model and the honest-reason string
+(`sistemas.estado.sin_datos_marcados`) but never wired either into what the figure prints.
+`body/rutas/comun.py`'s `construir_sistemas_texto` (~93) built each window's `lectura` entry as
+`giro.lectura_sistema(t, resultado)` alone, which is always `None` when `estado == "sin_datos"`
+regardless of `resultado["motivo"]`; `giro_ctx_base` (~164) called `giro.sin_datos_texto(t)` once,
+with no `resultado`, for the figure's one fixed fallback line; `body/static/giro.js`'s
+`actualizarSistemaInfo` (~343) printed that one fixed line for every `sinDatos` case, with no path
+to a per-window reason at all. A 7-day window under the floor on marked days therefore still read
+the generic "No watch data for this period" on screen, exactly as it had before VENTANA-1 — the
+model carried the reason, the figure never printed it.
+
+**Ruling 1, the reason travels in the map that already exists:** `construir_sistemas_texto`'s own
+`lectura` comprehension now reads `giro.sin_datos_texto(t, resultado) if resultado.get("motivo")
+== "marcados" else giro.lectura_sistema(t, resultado)` per `(dias, capa)` entry — one `.get`, since
+only `corazon`'s and `nervios`'s own result dicts carry a `"motivo"` key at all (`pulmones`/
+`esqueleto` never do). Any other gap (no `motivo` key, `motivo is None`) still reads `None`, same
+as before this slice; the flat `capa -> scalar` shape per window (test_avatar3d.py's flat-blob
+rule) is unchanged — a string replaces `None` in the same slot, never a nested dict.
+`sistemas_sin_datos_texto` (`giro_ctx_base`, unchanged) stays the one fixed, window- and capa-
+independent fallback for a system with no `motivo` at all.
+
+**Ruling 2, the figure prints it:** `giro.js`'s `actualizarSistemaInfo` now reads `sinDatos ?
+(lectura || datos.sistemaSinDatosTexto || "") : (lectura || "")` — one ternary, the `sinDatos`
+branch now tries that window's own `lectura` (a non-empty string only when ruling 1 put one there)
+before falling back to the fixed line; no new data attribute, no new element. Measured: for the
+case ruling 1 covers, `lectura` is a real string and wins; for a genuine gap (`lectura` is `None`
+in JS, falsy), the fixed fallback still wins, unchanged.
+
+**Tests, invented data (`tests/test_sistemas.py`'s new `ConstruirSistemasTextoTest`, over real
+`comun.construir_sistemas_texto`/`sistemas.calcular_todas_ventanas`, not hand-written dicts):** the
+BODY-GIRO-SISTEMAS-VENTANA-1 fixture reused unchanged (30 days of `resting_hr` flat at 60.0 plus
+the last 7 at 50.0 for a real baseline, 3 of the last 7 days marked `lesion`) --
+`sistemas_lectura["7"]["corazon"]` now equals `t("sistemas.estado.sin_datos_marcados")` in both
+languages, `nivel["7"]["corazon"]` stays `None`; a fresh, empty database keeps `lectura["7"]
+["corazon"]` `None` (no `motivo` at all, the fixed line is JS's own job); the SAME fixture's own
+30- and 90-day windows read a real, non-`None` `nivel` and a `lectura` string that is NOT the
+marked-days sentence (confirms `_floor_ventana`'s own per-window scope: with this fixture the wider
+windows clear their floor on real data, never inheriting the narrower window's own gap). A static
+check in `tests/test_giro.py` (`SistemaInfoFigureStaticTest`) greps `giro.js` for the exact
+`sinDatos ? (lectura || datos.sistemaSinDatosTexto || "")` line, since `actualizarSistemaInfo`
+reads from a 3D scene no unittest renders.
+
+**`docs/DESIGN.md`:** extended VENTANA-1's own sentence (rule 33) to say the reason now shows on
+the figure itself, not only in the honest-reason map.
+
+**Gate, run with `scripts/gate_paralelo.py` (BODY-GATE-RAPIDO-1), 9 foreground groups on the final
+tree (commit `7c089f28536abc2c5b3cfd118a2c58d979e476d3`):**
+
+| group | tests | wall-clock | verdict |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 490 | 411.65s | green |
+| 2/9 | 728 | 230.80s | green |
+| 3/9 | 815 | 236.34s | green |
+| 4/9 (holds `test_sistemas`, `test_garmin_host`) | 861 | 247.92s | green |
+| 5/9 (holds `test_static_version`) | 749 | 234.98s | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 902 | 292.06s | green |
+| 7/9 (holds `test_privacidad`) | 1020 | 302.11s | green |
+| 8/9 (holds `test_avatar3d`, `test_cuerpo_vista`, `test_mudanza`) | 762 | 315.81s | green |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_guardia_parches`) | 873 | 310.28s | green |
+
+Sum of the nine groups' `corridas`: 490+728+815+861+749+902+1020+762+873 = **7200**, reconciled
+exactly against `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.
+discover('tests', top_level_dir='.').countTestCases())"` (7200) on this same tree -- every module
+ran exactly once, whole gate GREEN, no group over the 600s foreground cap.
+
 No health figure, password, token or secret is named anywhere in this entry, any commit, or any
 test. No network reached; no push, no fetch.
 
@@ -46494,3 +46562,23 @@ Merged `--no-ff` into `main` at `7307f4a62bee784925a8cec674c00f821e0b0ce0`; merg
 diff -- the gate above, measured on that same tree, needed no re-run. Branches
 `feat/body-rediseno-2-tendencias-pulido-1` and `merge/body-rediseno-2-tendencias-pulido-1`
 deleted.
+
+**Customer bytes.** True -- the figure's own reading line changes for the case this slice covers
+(a 7-day window under the floor on marked days now shows the honest reason, in the person's own
+numbers, instead of the generic watch-blaming line). No schema or migration change (ruling 1 only
+reshapes a value already in an existing dict slot), no cross-repo contract or DTO change. This
+slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim) covers exactly this:
+"Shows an already-approved honest sentence where it belongs; the per-window, per-system reading
+map already exists and carries a string per system; client script and one context builder; no
+schema, route or data change; reversible. You may merge." -- merge policy A's customer-bytes
+condition is covered by that approval, the other two conditions pass on this diff. Lane 2 runs no
+merge regardless of policy; an -M slice lands this branch.
+
+**Not merged -- lane 2 never merges.** Branch `feat/body-giro-sistemas-ventana-wiring-1`, commit
+`7c089f28536abc2c5b3cfd118a2c58d979e476d3`, left checked out for an -M slice to merge `--no-ff`
+into `main`.
+
+**Open follow-ups:** none raised by this slice; the follow-up BODY-GIRO-SISTEMAS-VENTANA-1 named
+is what this slice closes. The orchestrator's own verification step (opening /shifts at 375 px on
+the demo person, injury since 3 Dec, and reading the 7-day nerves line) happens after the merge,
+per the spec.
