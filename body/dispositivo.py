@@ -10,7 +10,9 @@ import hashlib
 import hmac
 import secrets
 import sqlite3
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
+
+from . import fechas
 
 ALCANCES = {"turnos:subir", "vida:leer", "desplazamiento:subir", "asistente:mcp", "hogar:leer",
             "hogar:escribir"}
@@ -57,20 +59,26 @@ def revocar(conn: sqlite3.Connection, person_id: int, dispositivo_id: int) -> bo
 
 
 def resolver(conn: sqlite3.Connection, key: str) -> tuple[int, set[str]] | None:
-    """(person_id, alcances) for a live, unrevoked key, or None. Marks `usado_en` (date precision)
-    on a successful resolve."""
+    """(person_id, alcances) for a live, unrevoked key, or None. Marks `usado_en` (BODY-RELOJ-
+    BOGOTA-2 ruling 1: the key's own person's local date, never the host's UTC date -- a key used
+    from 19:00 to 23:59 Bogota time was being recorded as used "tomorrow") on a successful resolve.
+    The JOIN carries the person's own timezone in this same SELECT, so resolving a key still costs
+    no extra statement."""
     computed = _hash(key)
     row = conn.execute(
-        "SELECT person_id, token_hash, alcances, revocado_en FROM dispositivo WHERE token_hash = ?",
+        "SELECT dispositivo.person_id, dispositivo.token_hash, dispositivo.alcances, "
+        "dispositivo.revocado_en, person.timezone FROM dispositivo "
+        "JOIN person ON person.id = dispositivo.person_id WHERE dispositivo.token_hash = ?",
         (computed,),
     ).fetchone()
     if row is None or not hmac.compare_digest(row["token_hash"], computed):
         return None
     if row["revocado_en"] is not None:
         return None
+    hoy = fechas.hoy_local({"timezone": row["timezone"]})
     with conn:
         conn.execute(
             "UPDATE dispositivo SET usado_en = ? WHERE token_hash = ?",
-            (date.today().isoformat(), computed),
+            (hoy.isoformat(), computed),
         )
     return row["person_id"], set(row["alcances"].split())

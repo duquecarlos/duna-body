@@ -9,7 +9,7 @@ import os
 import re
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -18,7 +18,9 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 from fastapi.testclient import TestClient
 
 from body import config, cuenta, db, dispositivo, fechas, identity, vida_export, web
+from body.i18n import T
 from body.rutas import comun
+from body.rutas import dispositivos as rutas_dispositivos
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -94,6 +96,69 @@ class DispositivoModuleTest(unittest.TestCase):
             "SELECT revocado_en FROM dispositivo WHERE id = ?", (row["id"],)
         ).fetchone()["revocado_en"]
         self.assertIsNone(still_live)
+
+
+# ---- BODY-RELOJ-BOGOTA-2: the host runs in UTC, the person does not ------------------------------
+
+class ResolverUsaLaFechaLocalDeLaPersonaTest(unittest.TestCase):
+    """Ruling 1/7: `usado_en` is the KEY'S OWN PERSON's local date, never the host's UTC date -- a
+    key used from 19:00 to 23:59 Bogota time was being recorded as used "tomorrow"."""
+
+    def setUp(self):
+        self.conn = db.connect(Path(tempfile.mkdtemp(dir=TMP)) / "reloj.db")
+        self.addCleanup(self.conn.close)
+        db.init(self.conn)
+
+    def _patched_clock(self, instant: datetime):
+        return mock.patch("body.fechas.datetime", **{
+            "now.side_effect": lambda tz=None: instant.astimezone(tz) if tz else instant,
+        })
+
+    def test_usado_en_is_the_persons_local_date_not_the_hosts_utc_date(self):
+        key = dispositivo.crear(self.conn, 1, "PC", {"turnos:subir"})
+        instant = datetime(2026, 3, 10, 2, 0, tzinfo=timezone.utc)  # 21:00 on the 9th in Bogota
+        with self._patched_clock(instant):
+            self.assertIsNotNone(dispositivo.resolver(self.conn, key))
+        usado_en = self.conn.execute(
+            "SELECT usado_en FROM dispositivo WHERE person_id = 1"
+        ).fetchone()["usado_en"]
+        self.assertEqual(usado_en, "2026-03-09")
+
+    def test_a_different_persons_timezone_is_read_from_the_same_select(self):
+        self.conn.execute(
+            "INSERT INTO person (id, display_name, timezone) VALUES (2, 'B', 'Asia/Tokyo')"
+        )
+        self.conn.commit()
+        key = dispositivo.crear(self.conn, 2, "PC de B", {"turnos:subir"})
+        instant = datetime(2026, 3, 10, 2, 0, tzinfo=timezone.utc)  # already the 10th in Tokyo
+        with self._patched_clock(instant):
+            self.assertIsNotNone(dispositivo.resolver(self.conn, key))
+        usado_en = self.conn.execute(
+            "SELECT usado_en FROM dispositivo WHERE person_id = 2"
+        ).fetchone()["usado_en"]
+        self.assertEqual(usado_en, "2026-03-10")
+
+
+class DispositivoRowCreadoLocalTest(unittest.TestCase):
+    """Ruling 3: `creado_en` is a stored UTC instant (dispositivo.crear writes
+    datetime.now(timezone.utc).isoformat(), an explicit offset) -- `_dispositivo_row` must convert
+    it to the person's own zone before taking `.date()`, never show the host's UTC date as is."""
+
+    def test_creado_shows_the_persons_local_date_not_the_hosts_utc_date(self):
+        t = T("es")
+        d = {"id": 1, "nombre": "PC", "alcances": "turnos:subir",
+             "creado_en": "2026-03-10T02:00:00+00:00", "usado_en": None}
+        person = {"timezone": "America/Bogota"}
+        row = rutas_dispositivos._dispositivo_row(t, d, person)
+        self.assertEqual(row["creado"], "9 mar 2026")
+
+    def test_usado_is_shown_as_is_already_a_local_date(self):
+        t = T("es")
+        d = {"id": 1, "nombre": "PC", "alcances": "turnos:subir",
+             "creado_en": "2026-03-10T02:00:00+00:00", "usado_en": "2026-03-09"}
+        person = {"timezone": "America/Bogota"}
+        row = rutas_dispositivos._dispositivo_row(t, d, person)
+        self.assertEqual(row["usado"], "9 mar 2026")
 
 
 # ---- hosted HTTP base: person 1 ("Me", from db.init) and person 2 ("B") --------------------------
@@ -230,6 +295,17 @@ class AjustesPageTest(DispositivoHostedTestCase):
         r = self.client.post(f"/ajustes/dispositivos/{row_b['id']}/revocar")
         self.assertEqual(r.status_code, 303)
         self.assertIsNotNone(dispositivo.resolver(self.conn, key_b))
+
+    def test_creado_date_shown_is_the_persons_local_date_not_the_hosts_utc_date(self):
+        """BODY-RELOJ-BOGOTA-2 ruling 3/7, end to end through the real route."""
+        web.app.dependency_overrides[identity.current_person_id] = lambda: 1
+        self.conn.execute(
+            "INSERT INTO dispositivo (person_id, nombre, token_hash, alcances, creado_en) "
+            "VALUES (1, 'PC vieja', 'x', 'turnos:subir', '2026-03-10T02:00:00+00:00')"
+        )
+        self.conn.commit()
+        r = self.client.get("/ajustes/dispositivos")
+        self.assertIn("9 mar 2026", r.text)
 
     def test_get_never_cached(self):
         web.app.dependency_overrides[identity.current_person_id] = lambda: 1

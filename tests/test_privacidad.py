@@ -5,7 +5,7 @@ figures.
 import json
 import tempfile
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
@@ -309,6 +309,18 @@ class ExportTest(unittest.TestCase):
         self.assertIn("2026-11-01", days)
         self.assertEqual(len(data["dias"]), 1)
         self.assertNotIn("sesion", data)
+
+    def test_filename_carries_the_persons_local_date_not_the_hosts_utc_date(self):
+        """BODY-RELOJ-BOGOTA-2 ruling 2/7: the export filename was `body-{date.today()}.json`, the
+        HOST's UTC date -- a person in America/Bogota exporting between 19:00 and 23:59 their own
+        time got tomorrow's date in the file name."""
+        instant = datetime(2026, 3, 10, 2, 0, tzinfo=timezone.utc)  # 21:00 on the 9th in Bogota
+        with mock.patch("body.fechas.datetime", **{
+            "now.side_effect": lambda tz=None: instant.astimezone(tz) if tz else instant,
+        }):
+            r = self.client.get("/privacidad/exportar")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('filename="body-2026-03-09.json"', r.headers["content-disposition"])
 
     def test_every_person_table_is_exported_or_excepted(self):
         found = privacidad.person_tables(self.conn)

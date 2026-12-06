@@ -29,11 +29,17 @@ _ALCANCE_LABELS = {"turnos:subir": "dispositivos.scope.turnos", "vida:leer": "di
                     "hogar:escribir": "dispositivos.scope.hogar_escribir"}
 
 
-def _dispositivo_row(t: T, d: dict) -> dict:
+def _dispositivo_row(t: T, d: dict, person: dict) -> dict:
+    """BODY-RELOJ-BOGOTA-2 ruling 3: `creado_en` is a stored UTC instant (dispositivo.crear writes
+    `datetime.now(timezone.utc).isoformat(...)`, an explicit offset, never a naive spelling), so it
+    must be converted to the person's own zone before `.date()` -- reading it as-is showed the
+    host's UTC date, a day ahead of the person's own evening. `usado_en` is already a local date
+    after ruling 1 (dispositivo.resolver) and is shown as is."""
+    zona = ZoneInfo(person.get("timezone") or "America/Bogota")
     return {
         "id": d["id"], "nombre": d["nombre"],
         "alcances": ", ".join(t(_ALCANCE_LABELS[a]) for a in d["alcances"].split() if a in _ALCANCE_LABELS),
-        "creado": comun._short_date(t, datetime.fromisoformat(d["creado_en"]).date()),
+        "creado": comun._short_date(t, datetime.fromisoformat(d["creado_en"]).astimezone(zona).date()),
         "usado": comun._short_date(t, date.fromisoformat(d["usado_en"])) if d["usado_en"] else None,
     }
 
@@ -43,8 +49,8 @@ def _dispositivo_row(t: T, d: dict) -> dict:
 def dispositivos_view(person_id: int = Depends(identity.current_person_id)):
     if not cuenta.hosted():
         raise HTTPException(404)
-    conn, _, t = comun._ctx(person_id)
-    items = [_dispositivo_row(t, d) for d in dispositivo.listar(conn, person_id)]
+    conn, person, t = comun._ctx(person_id)
+    items = [_dispositivo_row(t, d, person) for d in dispositivo.listar(conn, person_id)]
     resp = comun._render("dispositivos.html", t=t, tab="settings", items=items, new_key=None,
                    turnos=db.trabaja_turnos_si(conn, person_id))
     resp.headers["Cache-Control"] = "no-store"
@@ -57,10 +63,10 @@ async def dispositivos_crear(request: Request, person_id: int = Depends(identity
     if not cuenta.hosted():
         raise HTTPException(404)
     f = await comun._form(request)
-    conn, _, t = comun._ctx(person_id)
+    conn, person, t = comun._ctx(person_id)
     nombre = (f.get("nombre") or "").strip()
     if not nombre:
-        items = [_dispositivo_row(t, d) for d in dispositivo.listar(conn, person_id)]
+        items = [_dispositivo_row(t, d, person) for d in dispositivo.listar(conn, person_id)]
         resp = comun._render("dispositivos.html", t=t, tab="settings", items=items, new_key=None,
                        turnos=db.trabaja_turnos_si(conn, person_id))
         resp.headers["Cache-Control"] = "no-store"
@@ -79,7 +85,7 @@ async def dispositivos_crear(request: Request, person_id: int = Depends(identity
     if f.get("alcance_hogar_escribir") == "1":
         alcances.add("hogar:escribir")
     new_key = dispositivo.crear(conn, person_id, nombre, alcances)
-    items = [_dispositivo_row(t, d) for d in dispositivo.listar(conn, person_id)]
+    items = [_dispositivo_row(t, d, person) for d in dispositivo.listar(conn, person_id)]
     resp = comun._render("dispositivos.html", t=t, tab="settings", items=items, new_key=new_key,
                    turnos=db.trabaja_turnos_si(conn, person_id))
     resp.headers["Cache-Control"] = "no-store"
