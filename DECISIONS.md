@@ -48263,3 +48263,10 @@ You may merge."): `--no-ff` into `main`, branch `feat/body-gate-python-servidor-
 checked out clean. Merge sha recorded in the next ledger line, its own commit.
 
 **Open follow-ups:** none. BODY-GIRO-WEBP-MIMETYPE-1 is folded into this entry and closed.
+
+## BODY-GATE-PYTHON-SERVIDOR-1-M -- merge sha (2026-12-07)
+
+Merge commit `16f63b52ba7012575471d2b9b8860b969c4c32e9` (`feat/body-gate-python-servidor-1` into
+`main`, `--no-ff`). Tree identity proven, not re-gated: merge tree
+`93f3cfdc22aa75af92761a54d2e98580e06854ff` equals the slice branch tip's own tree (same sha),
+`git diff` between them empty. Branch deleted; `main` checked out clean.
