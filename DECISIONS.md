@@ -47643,3 +47643,150 @@ Merged `--no-ff` into `main` at `f92707e9429524a0721602b3ad419719147e737b`; merg
 (`feat/body-giro-fluido-1`, commit `d04507dbfd8561e9a8fb5e7a0d30bf60dd1c890c`), confirmed empty
 diff -- the gate above, measured on that branch tip, needed no re-run. Branch
 `feat/body-giro-fluido-1` deleted.
+
+## BODY-UNA-DUNA-MENU-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-una-duna-menu-1`, not merged
+
+Carlos, at the Personal desk, 6 Dec: *"I want the body - Hogar - Finanzas Duna Apps feel more
+connected to each other"* -- the first of three builds from BODY-UNA-DUNA-1-INV (OBSERVED). Main's
+una-duna-v0 rule 3 names Body as the product without the shared "Duna ▾" switcher; this slice adds
+it.
+
+**The column.** `person.duna_productos TEXT`, nullable, a JSON array of product keys; NULL means
+"not read yet". Added the same way `cuenta_sub`/`trabaja_turnos` already are -- `db.SCHEMA`'s own
+`CREATE TABLE person` never defines it; `_migrate` ALTERs it in on any database (fresh or old) that
+lacks it. `db.person`'s `SELECT *` picks it up for free, so no route gains a statement
+(`tests/test_duna_menu.py::StatementCountUnchangedTest` measures this directly; every existing
+route-level statement ceiling in `tests/test_rendimiento.py` stayed green unmodified).
+
+**The two writers (`body/cuenta.py`'s `guardar_productos`, the column's ONLY writer).** The claim's
+`duna_productos` must be a list; kept are its own non-empty strings, in order, without repeats.
+A missing or non-list claim leaves the column exactly as it was. Writes only when the value
+changes. Called (a) in `handle_callback`, right after `resolve_person`, on EVERY sign-in, and (b) in
+`refrescar_hogar`, with the hourly refresh's own fresh claims -- same two call points
+`sincronizar_desde_claim` (the household mirror) already has, wrapped the same way
+(`_guardar_productos_sin_fallar`): a failure here logs a count-only line and never breaks a sign-in
+or a page.
+
+**Cuenta's public list (`body/duna_menu.py`), a seam of its own.** `GET {issuer}/api/productos`
+through `duna_menu._get_json` -- deliberately NOT `cuenta._get_json`, so none of the ~46 existing
+hosted-mode test files (whose own FakeIssuer only recognises the OIDC/JWKS/`servicio/cuentas` URLs)
+had to change to tolerate a new, unrelated GET. An entry missing a non-empty string `client_id`/
+`nombre` or a number `orden` is dropped; the rest sorts by `orden`. Process-level cache, 60
+seconds; a failed read (network, non-2xx, bad JSON, not a dict, no list) keeps the last good list
+-- None if there has never been one -- and is not retried for another 60 seconds either, so Cuenta
+being down costs at most one attempt a minute per process. Never raises.
+
+**The rows, `duna_menu.construir_filas(claim, lista, actual, issuer)`, pure.** With a list: the
+claim's products that are also in it, sorted by `orden`, named by `nombre`, linked by `url_inicio`
+when it already starts with `{issuer}/ir/`, rebuilt from the percent-encoded `client_id` otherwise.
+With no list at all: the claim alone, in its own order, each named after its own key, capitalised.
+`body` is always a row -- forced to the fixed name "Body" and the local link `/` wherever it lands,
+inserted first when the claim and the list both never mention it. The template appends one more,
+fixed, line after a separator: "Tu cuenta Duna" -> `{issuer}/`.
+
+**Where it shows (`body/rutas/comun.py`'s `duna_menu_filas()` Jinja global, `body/templates/
+base.html`, `_duna_menu.html`).** Only when `cuenta.hosted()` and the request already has a person
+(`comun._PERSON_ACTUAL`, set by `_ctx()`) -- a local install, the demo, and a hosted page with no
+person yet (Cuenta Duna's own `sin_acceso`/`acceso_rechazado` pages, which render through
+`entrada_duna.html` and never reach `base.html` at all) carry no trace of it, the two static files
+(`duna-menu.css`, `duna-menu.js`) included. Two instances of the same macro: right under the rail's
+own brand from 1024px, and at the top of the page beside the language-switch row below it (on the
+left; a page with no language switch -- `tab` unset -- gets the menu alone in that row) -- never a
+sixth bottom tab, `display:none` at the other width. `duna-menu.css` restates every property
+`body.css`'s own `.tabs a`/`.tabs svg`/`.tabs a:active` rules set (never edited), since the rail
+instance sits inside `<nav class="tabs">`; loaded after `body.css`, so an equal-specificity tie
+always resolves in its favour regardless of which of the two files' own media queries the rule sits
+in. The button, panel, Escape/outside-click/choose-a-row close and focus return are
+`body/static/duna-menu.js` (no inline handler, `defer`, one listener set per menu on the page,
+nothing when there is none). Icons are inline SVG keyed by `client_id` (never Cuenta's own
+`icono`), the fixed set in ruling 6, with the generic four-square icon for anything else.
+
+**Tests changed, and why:**
+- `tests/test_duna_menu.py` (new): `obtener_lista_productos` -- sorted, a malformed entry dropped,
+  one read within 60s (the clock faked via the function's own `ahora` kwarg, not `time.monotonic`
+  itself), a read again once 60s have passed, a failure keeps the last good list and is not
+  retried within 60s, a non-dict/bad-JSON answer never raises. `construir_filas` -- every branch of
+  the rows ruling, including `body` forced when absent from the claim, the list, or both, and never
+  duplicated when present. The hosted page -- both menus present with unique ids, closed by
+  default, exactly one `aria-current` inside EACH menu's own rows (the nav's own active-tab
+  `aria-current` is a third, pre-existing one on the page), es and en text, a `<` in a directory
+  name HTML-escaped on the page, a second person seeing only their own products, local/demo/
+  hosted-no-person carrying no trace, and the statement-count-unchanged measurement above.
+- `tests/test_hogar_cuenta_1.py`: `DunaProductosWriterTest` (sign-in writes the deduped claim in
+  order, a second sign-in updates it, a missing or non-list claim leaves it, a raising save never
+  breaks sign-in) and one more case on `HourlyRefreshTest`, mirroring the household mirror's own
+  tests exactly -- same CuentaRpTestCase/FakeIssuer mechanism, same "never fails the caller"
+  guarantee, now proven for the second writer too.
+- `tests/test_migraciones.py`: `DunaProductosColumnMigrationTest`/`DunaProductosColumnFreshDbTest`,
+  the same shape every other additive-column slice in this file already uses -- a database built
+  from `db.SCHEMA` alone (the genuine pre-slice shape, since `cuenta_sub`'s own column never sits in
+  that CREATE either) keeps every row and gains the column; idempotent; a fresh database has it
+  from the start.
+- `tests/test_estados_vacios_hosted.py`: its own setUp now also patches `duna_menu._get_json`
+  (returning an empty directory) -- that module's docstring promises "no network" through its
+  hosted sweep, and every signed-in page it now renders reads the directory through this new,
+  separate seam.
+- Every other file this slice's spec listed in `touches` (`test_privacidad`, `test_seguridad`,
+  `test_css_cascada`, `test_static_version`, `test_rendimiento`, `test_accesibilidad`,
+  `test_ancho_completo`, `test_paleta_restos`, `test_pulido_1`, `test_get_sin_escritura`) was run,
+  green, unmodified -- each is a generic, repo-wide sweep (statement ceilings, CSS cascade safety,
+  accessibility structure, i18n parity, the no-write-on-GET guard, ...) that already covers new
+  markup/CSS/i18n keys without needing its own edit; none required one.
+
+**docs/DESIGN.md** gains rule 44: what the menu is, where it sits at each width, that it is never a
+bottom tab.
+
+**Gate**, `scripts/gate_paralelo.py`, on this commit's own tree. Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7403**.
+All nine groups, each its own foreground call, `.venv/Scripts/python.exe scripts/gate_paralelo.py
+--grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 464 | 640.95s | green |
+| 2/9 (holds `test_migraciones`, `test_accesibilidad`, `test_css_cascada`, `test_paleta_restos`) | 746 | 528.82s | green |
+| 3/9 (holds `test_isolate_limpieza`) | 841 | 531.57s/738.24s (re-run) | green, see deviation |
+| 4/9 | 957 | 698.74s | green |
+| 5/9 (holds `test_estados_vacios_hosted`, `test_cuenta_schema`) | 704 | 556.81s | green |
+| 6/9 (holds `test_duna_menu`, `test_host_backup`, `test_pulido_1`) | 894 | 737.59s | green, see deviation |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1061 | 615.18s | green |
+| 8/9 (holds `test_mudanza`, `test_get_sin_escritura`) | 868 | 515.95s | green |
+| 9/9 (holds `test_cuenta_rp`, `test_hogar_cuenta_1`, `test_i18n_paridad`, `test_rendimiento`, `test_static_version`) | 868 | 818.76s | green |
+
+Sum: 464+746+841+957+704+894+1061+868+868 = **7403**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Deviation, two flaky reds under parallel load, neither touched by this diff.** Group 3's
+`tests/test_isolate_limpieza.py::TmpRemovedAtExitTest::test_child_process_home_is_gone_after_it_exits`
+and group 6's `tests/test_host_backup.py::StatusArmExecutionTest::test_a_fifth_timer_added_is_covered_with_no_edit_to_the_entry_script`
+each failed once, under six concurrent gate processes, on a `subprocess` call's own 60s timeout;
+neither test module is in this slice's `touches`, neither file was read or edited by this slice,
+and both pass green standalone (`test_isolate_limpieza` twice, including inside a full re-run of
+group 3's other 32 modules at 836/836; `test_host_backup` once, 68/68). Measured as CPU-contention
+flakes from the parallel run itself, not a regression this slice caused -- recorded here rather than
+silently re-run into green with no note, per the protocol's own rule.
+
+**Customer bytes.** True -- every hosted page with a signed-in person now carries the menu. No
+schema change beyond the one additive, nullable column this slice's own approval names; no
+cross-repo contract or DTO change (Cuenta's `/api/productos` is read, never written to, and this
+app defines its own shape nowhere else); reversible (CSS/JS/template only, plus the column). Covered
+by this slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim): one additive
+nullable column, one public list read from Cuenta; nothing about him is sent anywhere; reversible.
+
+**The deploy.** This sha's own migration (`person.duna_productos`, additive -- every existing row
+keeps every other column, gains `duna_productos = NULL`) runs on the live database the first time
+this sha starts against it, so the host backup comes first.
+
+**Deviation, out of this slice's `touches`.** Ruling 9's own test list asks that "the export holds
+the list" -- `body/privacidad.py`'s `export_person` -- but that function hand-picks the `persona`
+dict's own fields (`display_name`, `timezone`, `language`, `trabaja_turnos`; `cuenta_sub` is
+deliberately left out too) rather than spreading `SELECT * FROM person`, and `privacidad.py` is not
+in this slice's `touches`. Adding `duna_productos` there needs a one-line change to that file plus
+one assertion in `tests/test_privacidad.py`, both outside this slice's approved scope -- not done
+here, named as an open follow-up instead of silently widening the diff.
+
+**Open follow-ups:**
+- `BODY-UNA-DUNA-EXPORT-1` (new): add `duna_productos` to `privacidad.export_person`'s `persona`
+  dict and a test in `tests/test_privacidad.py`, so the account-data export carries this list too.
+- The second and third builds BODY-UNA-DUNA-1-INV named (whatever else Main's una-duna-v0 queues
+  for Body) stay open, unstarted by this slice.
