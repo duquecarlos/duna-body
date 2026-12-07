@@ -23,7 +23,7 @@
   font-size:14px;font-weight:600;color:var(--ink2);cursor:pointer;font-family:inherit;border-radius:7px}
 .duna-menu-btn:hover{color:var(--ink);background:var(--wash)}
 #duna-menu-rail-btn{color:#fff;min-height:36px;padding:4px 8px}
-#duna-menu-rail-btn:hover{color:#fff;background:#262626}
+#duna-menu-rail-btn:hover{color:#fff;background:var(--rail-activo)}
 .duna-menu-caret{font-size:11px;transition:transform .15s ease}
 .duna-menu-btn[aria-expanded="true"] .duna-menu-caret{transform:rotate(180deg)}
 
