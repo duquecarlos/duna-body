@@ -473,11 +473,12 @@ class MusculoAnimacion2StaticTest(unittest.TestCase):
         self.assertIn("if (capaAnterior === CAPA_TINTADA) track.__giroLimpiar();", cuerpo)
 
     def test_period_switch_clears_the_highlight_before_repainting(self):
+        """BODY-GIRO-FLUIDO-2: `pintar()` takes no argument any more."""
         inicio = self.js.index("botonesPeriodo.forEach")
         fin = self.js.index("/* Ruling 1: the hatch/outline scale")
         cuerpo = self.js[inicio:fin]
         pos_limpiar = cuerpo.find("track.__giroLimpiar();")
-        pos_pintar = cuerpo.find("pintar(mod(Math.round(pos), N));")
+        pos_pintar = cuerpo.find("if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar();")
         self.assertNotEqual(pos_limpiar, -1, "the period switch must clear the stale highlight")
         self.assertNotEqual(pos_pintar, -1)
         self.assertLess(pos_limpiar, pos_pintar, "the clear must happen before the repaint")
