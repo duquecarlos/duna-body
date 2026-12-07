@@ -16,6 +16,23 @@ from body import config
 
 ROOT = Path(__file__).resolve().parent.parent
 
+# BODY-GATE-ISOLATE-LIMPIEZA-TIMEOUT-1: this module's own two subprocess ceilings went red three
+# times in a row (TimeoutExpired) inside its parallel gate group on 7 Dec, under contention from
+# sibling modules, and passed alone in 49s -- 60s was too close to the work on a loaded PC. One
+# named ceiling, loose enough to absorb that contention, and a TimeoutExpired becomes a named
+# AssertionError, as test_host_autoactualizar's own `_run_bash` already does.
+_SUBPROCESS_TIMEOUT_S = 300
+
+
+def _run_subproceso(args: list, **kwargs) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run(args, timeout=_SUBPROCESS_TIMEOUT_S, **kwargs)
+    except subprocess.TimeoutExpired as e:
+        raise AssertionError(
+            f"subprocess did not finish inside _SUBPROCESS_TIMEOUT_S={_SUBPROCESS_TIMEOUT_S}s; "
+            f"stderr so far: {e.stderr!r}"
+        ) from e
+
 
 class TmpRemovedAtExitTest(unittest.TestCase):
     def test_child_process_home_is_gone_after_it_exits(self):
@@ -27,8 +44,8 @@ class TmpRemovedAtExitTest(unittest.TestCase):
             "tempfile.mkdtemp()\n"
             "print(TMP)\n"
         )
-        result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
-                                 text=True, timeout=60)
+        result = _run_subproceso([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
+                                  text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         child_tmp = result.stdout.strip()
         self.assertTrue(child_tmp)
@@ -65,8 +82,8 @@ class StaleSiblingSweepTest(unittest.TestCase):
             f"tempfile.tempdir = {scratch_root!r}\n"
             "import tests._isolate\n"
         )
-        result = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
-                                 text=True, timeout=60)
+        result = _run_subproceso([sys.executable, "-c", code], cwd=ROOT, capture_output=True,
+                                  text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
         self.assertFalse(old_match.exists(), "a stale body-test-* sibling survived the sweep")
