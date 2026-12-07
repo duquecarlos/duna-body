@@ -30,7 +30,9 @@
     });
     document.addEventListener("click", function (e) {
       if (!abierto() || menu.contains(e.target)) return;
-      cerrar(true);
+      var activo = document.activeElement;
+      var foco = !activo || activo === document.body || menu.contains(activo);
+      cerrar(foco);
     });
     document.addEventListener("keydown", function (e) {
       if (e.key === "Escape" && abierto()) cerrar(true);

@@ -61,6 +61,10 @@ def obtener_lista_productos(issuer: str, ahora: float | None = None) -> list[dic
     ahora = time.monotonic() if ahora is None else ahora
     if ahora - _cache["fetched_at"] < CACHE_SEGUNDOS:
         return _cache["productos"]
+    # Fix (c), BODY-UNA-DUNA-MENU-1-M: set BEFORE the read, not after -- a request that arrives
+    # while this one is still reading sees fetched_at already current and answers with the last
+    # good list (or the claim alone) at once, instead of waiting on this read too.
+    _cache["fetched_at"] = ahora
     try:
         data = _get_json(f"{issuer}/api/productos")
         items = data.get("productos") if isinstance(data, dict) else None
@@ -70,7 +74,6 @@ def obtener_lista_productos(issuer: str, ahora: float | None = None) -> list[dic
             _cache["productos"] = validos
     except Exception:
         pass
-    _cache["fetched_at"] = ahora
     return _cache["productos"]
 
 

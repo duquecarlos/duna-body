@@ -105,6 +105,26 @@ class ListaProductosTest(unittest.TestCase):
             lista = duna_menu.obtener_lista_productos(ISSUER_T, ahora=0.0)
         self.assertIsNone(lista)
 
+    def test_one_request_waits_not_all_of_them(self):
+        """fix (c): fetched_at is set BEFORE the read, so a request that arrives while this one is
+        still fetching answers at once, with the last good list, instead of waiting on it too."""
+        good = [{"client_id": "lotes", "nombre": "Lotes", "orden": 1}]
+        with mock.patch.object(duna_menu, "_get_json", return_value={"productos": good}):
+            duna_menu.obtener_lista_productos(ISSUER_T, ahora=0.0)
+
+        calls = []
+
+        def _reentrante(url):
+            calls.append(url)
+            inner = duna_menu.obtener_lista_productos(ISSUER_T, ahora=60.0)
+            self.assertEqual([i["client_id"] for i in inner], ["lotes"])
+            return {"productos": [{"client_id": "finanzas", "nombre": "Finanzas", "orden": 1}]}
+
+        with mock.patch.object(duna_menu, "_get_json", side_effect=_reentrante) as m:
+            lista = duna_menu.obtener_lista_productos(ISSUER_T, ahora=60.0)
+        m.assert_called_once()
+        self.assertEqual([i["client_id"] for i in lista], ["finanzas"])
+
 
 class ConstruirFilasTest(unittest.TestCase):
     """ruling 3: construir_filas is a pure (claim, list, current, issuer) -> rows function."""
@@ -346,6 +366,27 @@ class StatementCountUnchangedTest(_MenuHostedTestCase):
             self.client.get("/")
 
         self.assertEqual(stats_with["statements"], stats_without["statements"])
+
+
+class DunaMenuJsOutsideTapFocusTest(unittest.TestCase):
+    """fix (b): a tap outside closes the menu and returns focus to the button ONLY when the tap
+    did not give focus to something else (the active element is the body, null, or still inside
+    the menu). Escape always returns it (unchanged, asserted below too)."""
+
+    @classmethod
+    def setUpClass(cls):
+        js = Path(__file__).resolve().parent.parent / "body" / "static" / "duna-menu.js"
+        cls.text = js.read_text(encoding="utf-8")
+
+    def test_outside_click_checks_the_active_element_before_returning_focus(self):
+        self.assertIn("var activo = document.activeElement;", self.text)
+        self.assertIn(
+            "var foco = !activo || activo === document.body || menu.contains(activo);", self.text
+        )
+        self.assertIn("cerrar(foco);", self.text)
+
+    def test_escape_always_returns_focus(self):
+        self.assertIn('e.key === "Escape" && abierto()) cerrar(true);', self.text)
 
 
 if __name__ == "__main__":

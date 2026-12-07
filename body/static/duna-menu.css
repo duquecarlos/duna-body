@@ -30,6 +30,12 @@
 .duna-menu-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:20;min-width:220px;
   background:var(--card);color:var(--ink);border:1px solid var(--soft);border-radius:10px;
   box-shadow:0 10px 30px rgba(0,0,0,.28);padding:6px;max-height:calc(100vh - 110px);overflow-y:auto}
+/* Fix (d), BODY-UNA-DUNA-MENU-1-M: an absolutely positioned child ignores its containing block's
+   own padding, so the general rule above sits flush with #duna-menu-rail's border edge -- 12px
+   left of the button (the rail's own left padding) and, since "100%" resolves against the full
+   padding-box height (button height + the rail's own 16px bottom padding), 16px further down
+   than its 6px gap. The rail instance only: back both offsets out by exactly that padding. */
+#duna-menu-rail-panel{left:12px;top:calc(100% - 10px)}
 
 .duna-menu-lista{list-style:none;margin:0;padding:0}
 .duna-menu-panel a{position:static;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;
