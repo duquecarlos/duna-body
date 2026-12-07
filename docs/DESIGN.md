@@ -452,6 +452,12 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     daily figure reads both. A window with no watch data at all is named as such on the card -- "the watch has no
     data between X and Y, so Body takes your word" -- and the figure it produces carries that disclosure, never a
     silent guess dressed up as a measurement.*
+44. **A "Duna ▾" menu, one tap to every other Duna product he has** (BODY-UNA-DUNA-MENU-1, Main's
+    una-duna-v0 rule 3). *Reads the person's own `duna_productos` claim and Cuenta's public product
+    directory, never anything about him. Right under the rail's brand from 1024 px; at the top of
+    the page, on the left of the language-switch row, below 1024 px -- never a sixth bottom tab. Body
+    is always one of its rows, named "estás aquí" when it's the current one, with "Tu cuenta Duna"
+    last. Hidden entirely outside hosted mode, or on a page with no person signed in.*
 
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,

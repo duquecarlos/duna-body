@@ -37,7 +37,7 @@ from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
-from .. import config, cuenta, db, demo, fechas, garmin_cuenta, giro, history, sistemas, tutoriales
+from .. import config, cuenta, db, demo, duna_menu, fechas, garmin_cuenta, giro, history, sistemas, tutoriales
 from ..agente import cliente as agente_cliente
 from ..catalogo_tendencias import TREND_GROUPS, TREND_KEYS
 from ..i18n import T
@@ -211,9 +211,26 @@ def es_demo() -> bool:
     return (config.DB_PATH.parent / demo.MARKER_NAME).exists()
 
 
+def _duna_menu_filas() -> list[dict] | None:
+    """Jinja global (ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 4): the "Duna ▾" menu's rows for the
+    CURRENT request's own person -- None when there is nothing to show (not hosted, or no person
+    yet). Reads no statement of its own: `person` is the dict `_ctx()` already fetched."""
+    if not cuenta.hosted():
+        return None
+    person = _PERSON_ACTUAL.get()
+    if person is None:
+        return None
+    claim_raw = person.get("duna_productos")
+    claim = json.loads(claim_raw) if claim_raw else None
+    lista = duna_menu.obtener_lista_productos(cuenta.issuer())
+    return duna_menu.construir_filas(claim, lista, duna_menu.CLIENT_ID_BODY, cuenta.issuer())
+
+
 env.globals["static_url"] = static_url
 env.globals["hosted"] = cuenta.hosted
 env.globals["es_demo"] = es_demo
+env.globals["duna_menu_filas"] = _duna_menu_filas
+env.globals["duna_cuenta_url"] = lambda: f"{cuenta.issuer()}/"
 env.globals["asistente_configurado"] = lambda: agente_cliente.proveedor_configurado() is not None
 env.globals["voz_configurada"] = agente_cliente.voz_configurada
 env.globals["voz_nota_gemini"] = lambda: _voz_nota_gemini()

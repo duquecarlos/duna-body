@@ -1,0 +1,50 @@
+/* ORCH-CARLOS-DELEGATES-TIER-1-1: Body's own "Duna ▾" product switcher -- the Console's menu
+   (duna-admin-ui) in Body's own theme. Loaded only when the page actually has the menu (base.html
+   never links this file on a page with no person, or in local/demo mode). The rail instance
+   (#duna-menu-rail) sits inside <nav class="tabs">, right under .rail-brand, so body.css's own
+   `.tabs a` / `.tabs svg` / `.tabs a:active` rules (body.css ~94-106, never edited by this file)
+   would otherwise reshape this menu's own links and icons -- every property those rules set is
+   restated here, unconditionally, so it wins regardless of viewport width: this stylesheet is
+   linked AFTER body.css, so an equal-specificity tie always resolves in its favour. */
+
+.duna-menu{position:relative}
+
+#duna-menu-movil{display:flex}
+#duna-menu-rail{display:none}
+@media (min-width:1024px){
+  #duna-menu-movil{display:none}
+  #duna-menu-rail{display:block;padding:0 12px 16px}
+}
+
+.duna-fila-superior{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:6px}
+.duna-fila-superior .idioma-switch{margin-bottom:0}
+
+.duna-menu-btn{all:unset;display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 8px;
+  font-size:14px;font-weight:600;color:var(--ink2);cursor:pointer;font-family:inherit;border-radius:7px}
+.duna-menu-btn:hover{color:var(--ink);background:var(--wash)}
+#duna-menu-rail-btn{color:#fff;min-height:36px;padding:4px 8px}
+#duna-menu-rail-btn:hover{color:#fff;background:#262626}
+.duna-menu-caret{font-size:11px;transition:transform .15s ease}
+.duna-menu-btn[aria-expanded="true"] .duna-menu-caret{transform:rotate(180deg)}
+
+.duna-menu-panel{position:absolute;top:calc(100% + 6px);left:0;z-index:20;min-width:220px;
+  background:var(--card);color:var(--ink);border:1px solid var(--soft);border-radius:10px;
+  box-shadow:0 10px 30px rgba(0,0,0,.28);padding:6px;max-height:calc(100vh - 110px);overflow-y:auto}
+/* Fix (d), BODY-UNA-DUNA-MENU-1-M: an absolutely positioned child ignores its containing block's
+   own padding, so the general rule above sits flush with #duna-menu-rail's border edge -- 12px
+   left of the button (the rail's own left padding) and, since "100%" resolves against the full
+   padding-box height (button height + the rail's own 16px bottom padding), 16px further down
+   than its 6px gap. The rail instance only: back both offsets out by exactly that padding. */
+#duna-menu-rail-panel{left:12px;top:calc(100% - 10px)}
+
+.duna-menu-lista{list-style:none;margin:0;padding:0}
+.duna-menu-panel a{position:static;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;
+  gap:10px;min-height:44px;width:auto;min-width:200px;padding:8px 10px;border-radius:7px;font-size:14px;
+  font-weight:500;color:var(--ink);text-decoration:none}
+.duna-menu-panel a:hover,.duna-menu-panel a:active{background:var(--wash)}
+.duna-menu-panel a[aria-current="page"]{font-weight:700}
+.duna-menu-panel svg{width:18px;height:18px;stroke-width:1.75;flex:none}
+.duna-menu-sep{height:1px;background:var(--soft);margin:6px 2px}
+.duna-menu-cuenta{position:static;display:flex;align-items:center;min-height:44px;padding:8px 10px;
+  font-size:13px;font-weight:600;color:var(--ink2);text-decoration:underline;text-underline-offset:3px}
+.duna-menu-cuenta:hover{background:var(--wash)}

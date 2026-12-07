@@ -1721,5 +1721,49 @@ class ComidaDespensaEnvioNewTableMigrationTest(unittest.TestCase):
             self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0], 1)
 
 
+class DunaProductosColumnMigrationTest(unittest.TestCase):
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: a database built before this slice (db.SCHEMA's own
+    CREATE TABLE person never defines duna_productos -- it is only ever added by _migrate, the same
+    convention cuenta_sub/batch_id/trabaja_turnos already use) gains the column, keeping every row."""
+
+    def test_migration_adds_the_column_keeping_existing_rows(self):
+        conn = _conn(self)
+        conn.executescript(db.SCHEMA)
+        conn.execute("INSERT INTO person (id, display_name) VALUES (1, 'Me')")
+        conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'Other')")
+        conn.commit()
+        before = [dict(r) for r in conn.execute("SELECT id, display_name FROM person ORDER BY id")]
+
+        db.init(conn)
+
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(person)")}
+        self.assertIn("duna_productos", cols)
+        after = conn.execute("SELECT id, display_name, duna_productos FROM person ORDER BY id").fetchall()
+        self.assertEqual(len(after), len(before))
+        for b, a in zip(before, after):
+            self.assertEqual((b["id"], b["display_name"]), (a["id"], a["display_name"]))
+            self.assertIsNone(a["duna_productos"])
+
+    def test_migration_is_idempotent(self):
+        conn = _conn(self)
+        conn.executescript(db.SCHEMA)
+        conn.execute("INSERT INTO person (id, display_name) VALUES (1, 'Me')")
+        conn.commit()
+        db.init(conn)
+        db.init(conn)  # must not raise
+        row = conn.execute("SELECT duna_productos FROM person WHERE id = 1").fetchone()
+        self.assertIsNone(row["duna_productos"])
+
+
+class DunaProductosColumnFreshDbTest(unittest.TestCase):
+    def test_fresh_database_has_the_column(self):
+        conn = _conn(self)
+        db.init(conn)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(person)")}
+        self.assertIn("duna_productos", cols)
+        row = conn.execute("SELECT duna_productos FROM person WHERE id = 1").fetchone()
+        self.assertIsNone(row["duna_productos"])
+
+
 if __name__ == "__main__":
     unittest.main()

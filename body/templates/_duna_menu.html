@@ -1,0 +1,17 @@
+{% macro _icono(client_id) %}<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{% if client_id == 'pedidos' %}<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>{% elif client_id == 'lotes' %}<path d="M7 20h10"/><path d="M12 20v-7"/><path d="M12 13c0-3-2.5-5-6-5 0 3 2 6 6 6"/><path d="M12 13c0-4 3-7 7-7 0 4-2.5 7-7 7"/>{% elif client_id == 'finanzas' %}<path d="M3 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v2"/><path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-5h-4a2 2 0 0 1 0-4h4"/><circle cx="16" cy="14" r="1"/>{% elif client_id == 'tienda' %}<path d="M3 9 4 4h16l1 5"/><path d="M4 9v10a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V9"/><path d="M3 9h18"/><path d="M9 20v-6h6v6"/>{% elif client_id == 'pagos' %}<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/>{% elif client_id == 'lugares' %}<path d="M18 8c0 4.5-6 10-6 10S6 12.5 6 8a6 6 0 0 1 12 0Z"/><circle cx="12" cy="8" r="2"/><path d="M4 21c0-1.5 2-2.5 4-2.9"/><path d="M16 18.1c2 .4 4 1.4 4 2.9"/>{% elif client_id == 'hogar' %}<path d="M4 11 12 4l8 7"/><path d="M6 10v9a1 1 0 0 0 1 1h4v-5h2v5h4a1 1 0 0 0 1-1v-9"/>{% elif client_id == 'body' %}<path d="M3 12h4l3 8 4-16 3 8h4"/>{% elif client_id == 'consola' %}<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>{% else %}<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>{% endif %}</svg>{% endmacro %}
+{% macro menu(t, filas, idp, cuenta_url) %}
+<div class="duna-menu" id="{{ idp }}">
+  <button type="button" id="{{ idp }}-btn" class="duna-menu-btn" aria-expanded="false" aria-haspopup="true" aria-controls="{{ idp }}-panel" aria-label="{{ t('duna_menu.aria_label') }}">
+    <span>Duna</span><span class="duna-menu-caret" aria-hidden="true">▾</span>
+  </button>
+  <div id="{{ idp }}-panel" class="duna-menu-panel" hidden>
+    <ul class="duna-menu-lista">
+    {% for fila in filas %}
+      <li><a href="{{ fila.href }}"{% if fila.actual %} aria-current="page"{% endif %}>{{ _icono(fila.client_id) }}<span>{{ fila.nombre }}{% if fila.actual %} · {{ t('duna_menu.estas_aqui') }}{% endif %}</span></a></li>
+    {% endfor %}
+    </ul>
+    <div class="duna-menu-sep"></div>
+    <a class="duna-menu-cuenta" href="{{ cuenta_url }}">{{ t('duna_menu.tu_cuenta') }}</a>
+  </div>
+</div>
+{% endmacro %}

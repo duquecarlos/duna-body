@@ -1850,6 +1850,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE person ADD COLUMN language TEXT NOT NULL DEFAULT 'es'")
     if pcols and "cuenta_sub" not in pcols:
         conn.execute("ALTER TABLE person ADD COLUMN cuenta_sub TEXT")
+    # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: NULL = "not read yet"; otherwise a JSON array of
+    # the Duna product keys the person's own Cuenta account carries -- draws the "Duna ▾" menu
+    # only, never who may sign in to Body (that stays `resolve_person`'s own `body in claim` check).
+    if pcols and "duna_productos" not in pcols:
+        conn.execute("ALTER TABLE person ADD COLUMN duna_productos TEXT")
     if pcols and "trabaja_turnos" not in pcols:
         conn.execute("ALTER TABLE person ADD COLUMN trabaja_turnos INTEGER CHECK (trabaja_turnos IN (0, 1))")
         # Backfill ONCE, inside this same branch (ruling (b)): it runs exactly when the column is

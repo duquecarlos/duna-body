@@ -330,6 +330,44 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(found, accounted)
 
 
+class DunaProductosExportTest(unittest.TestCase):
+    """BODY-UNA-DUNA-EXPORT-1: the "Duna ▾" menu's own `duna_productos` claim rides along in the
+    account export, as a list -- never the stored JSON string -- or null when it was never read."""
+
+    def setUp(self):
+        orig_db_path = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", orig_db_path))
+        config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / "export-duna.db"
+        self.conn = db.connect()
+        self.addCleanup(self.conn.close)
+        db.init(self.conn)
+        self.conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'B')")
+        self.conn.commit()
+        _override_person(self, 1)
+        self.client = TestClient(web.app, follow_redirects=False)
+
+    def test_export_holds_the_list_as_a_list_not_the_stored_json_string(self):
+        self.conn.execute(
+            "UPDATE person SET duna_productos = ? WHERE id = ?", (json.dumps(["body", "lotes"]), 1)
+        )
+        self.conn.commit()
+        data = json.loads(self.client.get("/privacidad/exportar").text)
+        self.assertEqual(data["persona"]["duna_productos"], ["body", "lotes"])
+
+    def test_never_read_is_null(self):
+        data = json.loads(self.client.get("/privacidad/exportar").text)
+        self.assertIsNone(data["persona"]["duna_productos"])
+
+    def test_a_second_persons_list_never_appears_in_the_first_ones_export(self):
+        self.conn.execute(
+            "UPDATE person SET duna_productos = ? WHERE id = ?", (json.dumps(["finanzas"]), 2)
+        )
+        self.conn.commit()
+        data = json.loads(self.client.get("/privacidad/exportar").text)
+        self.assertIsNone(data["persona"]["duna_productos"])
+        self.assertNotIn("finanzas", json.dumps(data))
+
+
 class GarminExportDeleteTest(unittest.TestCase):
     """BODY-GARMIN-HOST-1: garmin_cuenta is a partial-export table (connected-since date only,
     never the ciphertext) and the generic delete-all removes it."""

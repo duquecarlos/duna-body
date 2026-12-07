@@ -8,6 +8,7 @@ in hosted mode -- but export and delete-all work the same in both modes.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date, datetime, timezone
 
@@ -451,7 +452,12 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
         "formato": "body-export-v1",
         "exportado_en": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "persona": {"display_name": person["display_name"], "timezone": person["timezone"],
-                    "language": person["language"], "trabaja_turnos": person["trabaja_turnos"]},
+                    "language": person["language"], "trabaja_turnos": person["trabaja_turnos"],
+                    # BODY-UNA-DUNA-EXPORT-1: the "Duna ▾" menu's own claim, as a list -- never the
+                    # stored JSON string -- or None when it was never read (person["duna_productos"]
+                    # is NULL).
+                    "duna_productos": (json.loads(person["duna_productos"])
+                                        if person["duna_productos"] is not None else None)},
         "hogar": dict(hogar_row) if hogar_row else None,
         "figuras_compartidas": figuras_compartidas,
         "consentimiento_comidas_compartidas": consentimiento_comidas_compartidas,
