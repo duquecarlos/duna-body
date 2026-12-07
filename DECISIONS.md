@@ -48417,3 +48417,79 @@ here, named as an open follow-up instead of silently widening the diff.
   dict and a test in `tests/test_privacidad.py`, so the account-data export carries this list too.
 - The second and third builds BODY-UNA-DUNA-1-INV named (whatever else Main's una-duna-v0 queues
   for Body) stay open, unstarted by this slice.
+
+### BODY-UNA-DUNA-MENU-1-M -- landed
+
+**What main carried.** Main had moved to `f8e3d72` (BODY-GATE-PYTHON-SERVIDOR-1-M, BODY-GIRO-MASCARAS-LADOS-1,
+BODY-GIRO-FLUIDO-2, BODY-TENDENCIAS-UN-VALOR-1-M, BODY-ENLACE-DESTINO-1 -- all landed after the `14b3b93` tip
+`BODY-UNA-DUNA-MENU-1`'s own spec was validated against) since `feat/body-una-duna-menu-1`'s own merge-base
+`7806f25`. Two-stage merge, `merge/body-una-duna-menu-1` cut at main's `f8e3d72` tip: `git merge --no-ff
+feat/body-una-duna-menu-1` conflicted on `DECISIONS.md` alone (resolved by keeping both appended blocks,
+main's `BODY-TENDENCIAS-UN-VALOR-1`/`BODY-TENDENCIAS-UN-VALOR-1-M` entries first, then
+`BODY-UNA-DUNA-MENU-1`'s own, every line exactly as written -- `git diff <merge-base> -- DECISIONS.md` shows
+only added lines); `docs/DESIGN.md` auto-merged cleanly (both sides' rules land: rule 34's own
+`BODY-GIRO-MASCARAS-LADOS-1` addition and rule 41's own addition from main's side, rule 44 -- the "Duna ▾"
+menu -- from the feature side). No other file conflicted.
+
+**The four fixes, one commit (`f34c208`), on `merge/body-una-duna-menu-1`:**
+- **(a) `BODY-UNA-DUNA-EXPORT-1`.** `body/privacidad.py`'s `export_person` persona dict gains
+  `duna_productos`, parsed from the stored JSON string into a real list (`json.loads`), or `null` when
+  `person.duna_productos` is still `NULL`. New `DunaProductosExportTest` in `tests/test_privacidad.py`: the
+  list case, the never-read-is-null case, and a second person's own list never appearing in the first
+  person's export.
+- **(b) The cursor stays where he tapped.** `body/static/duna-menu.js`'s outside-click handler now reads
+  `document.activeElement` before closing: it returns focus to the menu button only when the tap did not
+  already hand focus to something else (the active element is the body, `null`, or still inside the menu);
+  Escape is unchanged and still always returns it. Asserted on the script's own text (the style this module
+  already uses for static files) in a new `DunaMenuJsOutsideTapFocusTest` in `tests/test_duna_menu.py`.
+- **(c) One request waits, not all of them.** `body/duna_menu.py`'s `obtener_lista_productos` now sets
+  `_cache["fetched_at"]` BEFORE the network read rather than after, so a request that arrives while one is
+  already in flight sees the cache as current and answers at once with the last good list (or the claim
+  alone), instead of blocking on the same slow read. The 60s rule and the failure rule are unchanged, their
+  own existing tests still green. New `test_one_request_waits_not_all_of_them` in `tests/test_duna_menu.py`
+  drives a re-entrant `_get_json` (one that calls `obtener_lista_productos` again from inside) and asserts
+  it is called exactly once, with the inner call answering from the previous list.
+- **(d) The computer's panel lines up with its button.** `body/static/duna-menu.css`, the rail instance
+  only (`#duna-menu-rail-panel`): an absolutely positioned child ignores its containing block's own
+  padding, so the general `.duna-menu-panel` rule put the panel 12px left of the button (the rail's own
+  12px left padding) and 16px further down than its intended 6px gap (the rail's own 16px bottom padding,
+  folded into the "100%" the general rule's `top` offset resolves against). `left:12px;top:calc(100% -
+  10px)` backs both offsets out by exactly that padding. The phone (`#duna-menu-movil-panel`) instance is
+  untouched.
+
+**Gate**, `scripts/gate_paralelo.py`, on this commit's own tree (`f34c208`). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7447** (7403 the
+feature branch's own gate counted, plus main's own moves since `14b3b93` and the new tests the four fixes
+add). All nine groups, each its own foreground call, `.venv/Scripts/python.exe scripts/gate_paralelo.py
+--grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 458 | 464.97s | green |
+| 2/9 | 644 | 376.23s | green |
+| 3/9 | 886 | 460.76s | green |
+| 4/9 (holds `test_isolate_limpieza`) | 954 | 546.49s | green |
+| 5/9 (holds `test_estados_vacios`, `test_estados_vacios_hosted`) | 721 | 424.81s | green |
+| 6/9 (holds `test_duna_menu`, `test_host_backup`, `test_pulido_1`) | 898 | 470.96s | green |
+| 7/9 (holds `test_privacidad`, `test_seguridad`) | 1181 | 459.20s | green |
+| 8/9 (holds `test_mudanza`) | 875 | 461.76s | green |
+| 9/9 (holds `test_cuenta_rp`, `test_hogar_cuenta_1`, `test_rendimiento`, `test_static_version`) | 830 | 542.98s (moved to the harness's own background past its own 600s foreground cap, read back to completion) | green |
+
+Sum: 458+644+886+954+721+898+1181+875+830 = **7447**, reconciled exactly against the discover count above --
+every module ran exactly once, whole gate GREEN. No deviation (the two flaky reds the feature branch's own
+gate recorded, `test_isolate_limpieza` and `test_host_backup`, did not recur here).
+
+**Customer bytes.** True -- every hosted page with a signed-in person carries the menu (unchanged from the
+feature branch's own entry), and the account export now also carries the person's own `duna_productos`
+list. No schema change beyond the one additive, nullable column this slice's own approval names
+(`person.duna_productos`, already part of the merged diff -- the four fixes add no column of their own); no
+cross-repo contract or DTO change; reversible.
+
+**This sha adds `person.duna_productos` on start** (the merged `BODY-UNA-DUNA-MENU-1` migration, additive --
+every existing row keeps every other column, gains `duna_productos = NULL`), so the host backup comes
+first, before this sha ever runs against the live database.
+
+**Open follow-ups:** the second and third builds `BODY-UNA-DUNA-1-INV` named (whatever else Main's
+una-duna-v0 queues for Body) stay open, unstarted by this slice.
+
+Branches `feat/body-una-duna-menu-1` and `merge/body-una-duna-menu-1` deleted once this landed on `main`.
