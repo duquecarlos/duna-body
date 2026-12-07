@@ -349,14 +349,19 @@ class MascaraAlturaYLadoTest(unittest.TestCase):
         return min(filas_con_figura), max(filas_con_figura)
 
     def test_every_views_figure_reaches_the_same_bottom_row(self):
-        """The figure's feet are floor-anchored -- its bottom row barely moves as the body turns
-        (measured on the other fourteen views: 1300 +/- 0, every one of them), unlike the top row,
-        which naturally rises and falls with the viewing angle (measured 145-205 across the 16
-        views, head/shoulder foreshortening, not a defect). Before ruling 9's fix, 06 and 10's own
-        bottom row sat 37px short of the other fourteen's; the escala fix brings it to within a
-        few pixels, never back to anywhere near 37."""
+        """BODY-GIRO-MASCARAS-LADOS-1: the OLD pin (1300 +/- 0 on every view but 06/10) read the
+        row where every OLD mask happened to be cut flat, not the painted figure's own foot --
+        it passed by coincidence, not by measuring the heel. The new, painted masks follow the
+        muscle art itself, so the bottom row now varies by viewing angle like the top row does:
+        the front/back views (00, 08) and the near-profile views end lower where the foot is
+        foreshortened less, while 01-07 and 09-15 do not all share one flat cut-off any more.
+        The subject that survives is the seven BACK views (05-11), whose calf colour (gemelos)
+        ends at the painted heel tendon and so should sit at nearly the same row across that one
+        turn range: measured 1371 1370 1367 1368 1367 1370 1371, within 10 of each other -- the
+        same tolerance the old, wider pin used."""
         from body import giro
-        extremos = {i: self._extremos_verticales(giro.nombre_mascara(i)) for i in range(giro.N_VISTAS)}
+        indices = range(5, 12)
+        extremos = {i: self._extremos_verticales(giro.nombre_mascara(i)) for i in indices}
         bottoms = [b for _, b in extremos.values()]
         bottom_de_referencia = max(bottoms)
         for i, (_, bottom) in extremos.items():

@@ -69,10 +69,13 @@ class _WebCase(unittest.TestCase):
 class HeroImageFallbackTest(_WebCase):
     """Ruling B: the painted hero band renders only once body/static/escenas/turnos.webp actually
     exists, checked once at import -- the fallback is today's plain title row, both tested by
-    patching the cached boolean rather than writing a real file into the repository."""
+    patching the cached boolean rather than writing a real file into the repository.
+    BODY-GIRO-MASCARAS-LADOS-1: the hero has landed (escenas/turnos.webp copied in by this slice),
+    so `_HERO_TURNOS` now reads true at import -- both branches below stay exercised through the
+    SAME patch this file already used for the not-there-yet case."""
 
-    def test_falls_back_to_the_plain_title_when_the_file_is_not_there(self):
-        self.assertFalse(turnos._HERO_TURNOS, "the painted hero has not landed yet -- see ruling B")
+    def test_the_file_exists_so_the_cached_flag_is_true(self):
+        self.assertTrue(turnos._HERO_TURNOS, "escenas/turnos.webp landed with this slice")
         self.conn.commit()
         with mock.patch.object(turnos, "_HERO_TURNOS", False):
             page = self.client.get("/shifts").text

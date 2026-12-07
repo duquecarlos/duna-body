@@ -565,6 +565,72 @@ class MascarasAbdomenTest(unittest.TestCase):
                     self.assertLessEqual(valor, valor_maximo, f"{ruta.name}: value {valor} out of range")
 
 
+class MascarasPintadasLadosTest(unittest.TestCase):
+    """BODY-GIRO-MASCARAS-LADOS-1: the masks of views 01-15 are now cut from the desk's own flat
+    colour maps (body/giro.py's own comment over GIRO_REGIONES says where from) rather than
+    drifting geometry, so three things a hand-fitted mask could never guarantee now hold measurably:
+    the two halves of the turn mirror each other (figure is bilaterally symmetric, the art for
+    each side was painted once and reused), neither thigh carries the hand that rests against it
+    into its own colour, and every view still shows every muscle its own angle must reveal."""
+
+    RUTA_GIRO = pathlib.Path(__file__).resolve().parent.parent / "body" / "static" / "giro"
+
+    def test_views_09_to_15_are_the_mirror_of_07_to_01(self):
+        """Measured on the painted maps: flipping either side onto the other agrees on 99.0-100%
+        of pixels (worst pair 03/13 at 99.22%, best pair 04/12 at 99.999%) -- comfortably over the
+        98% floor, which still catches a view accidentally holding its NEIGHBOUR's geometry (the
+        BODY-GIRO-FLUIDO-1 01/15 swap this slice's own BODY-GIRO-FLUIDO-2 fixed would have failed
+        this at far under 98%)."""
+        for a, b in ((1, 15), (2, 14), (3, 13), (4, 12), (5, 11), (6, 10), (7, 9)):
+            wa, ha, fa = _leer_mascara_png(self.RUTA_GIRO / giro.nombre_mascara(a))
+            wb, hb, fb = _leer_mascara_png(self.RUTA_GIRO / giro.nombre_mascara(b))
+            self.assertEqual((wa, ha), (wb, hb), f"views {a:02d}/{b:02d} differ in size")
+            same = 0
+            for y in range(ha):
+                fila_a, fila_b = fa[y], fb[y]
+                for x in range(wa):
+                    if fila_a[x] == fila_b[wa - 1 - x]:
+                        same += 1
+            pct = 100 * same / (wa * ha)
+            self.assertGreaterEqual(pct, 98.0, f"views {a:02d}/{b:02d} mirror only {pct:.2f}% of pixels")
+
+    def test_no_mask_colours_a_hand_on_views_04_and_12(self):
+        """The old masks' own bug Carlos saw as a "red hand": views 04 and 12 show the near hand
+        resting against the thigh (a background notch cut into the painted cuadriceps, confirmed
+        by reading the new, painted mask itself -- the notch opens and closes with the fingers'
+        own gaps between y=700 and y=850). The box below is that notch's own bounding rectangle;
+        in the file this slice REPLACES (read via `git show HEAD:...` and decoded with the same
+        reader, never written to disk or re-committed), 84.7% (view 04) and 85.3% (view 12) of
+        that box was wrongly painted cuadriceps -- the hand itself. The painted replacement keeps
+        it under 30%, the remainder being the thigh's own silhouette legitimately crossing the
+        box's edge where it enters and leaves the hand's own height range."""
+        cuadriceps = giro.GIRO_REGIONES.index("cuadriceps") * 10
+        cajas = {4: (345, 429, 700, 850), 12: (386, 471, 700, 850)}
+        for vista, (minx, maxx, miny, maxy) in cajas.items():
+            w, h, filas = _leer_mascara_png(self.RUTA_GIRO / giro.nombre_mascara(vista))
+            total = (maxx - minx + 1) * (maxy - miny + 1)
+            cua = sum(1 for y in range(miny, maxy + 1) for x in range(minx, maxx + 1)
+                      if filas[y][x] == cuadriceps)
+            pct = 100 * cua / total
+            self.assertLess(pct, 30.0, f"view {vista:02d} still colours the hand's own box ({pct:.1f}%)")
+
+    def test_every_view_shows_its_required_muscles_over_500px(self):
+        """Each of these three views must still show the muscles its own angle reveals -- measured
+        16026-40984 px per muscle, so 500 px is a floor far under any of them, never a tight pin."""
+        requeridos = {
+            2: ("pecho", "abdomen", "cuadriceps"),
+            4: ("triceps", "oblicuos", "cuadriceps", "isquios"),
+            8: ("dorsales", "gluteos", "isquios", "gemelos"),
+        }
+        for vista, musculos in requeridos.items():
+            w, h, filas = _leer_mascara_png(self.RUTA_GIRO / giro.nombre_mascara(vista))
+            for musculo in musculos:
+                valor = giro.GIRO_REGIONES.index(musculo) * 10
+                conteo = sum(1 for y in range(h) for x in range(w) if filas[y][x] == valor)
+                self.assertGreater(conteo, 500,
+                                    f"view {vista:02d} shows only {conteo}px of {musculo}")
+
+
 class HiddenGlobalRuleTest(unittest.TestCase):
     """Ruling 1: body.css carries one global rule so the browser's own `[hidden]{display:none}`
     -- a low-specificity UA rule any author `display` beats regardless of source order -- always

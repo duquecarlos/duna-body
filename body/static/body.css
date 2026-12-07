@@ -806,16 +806,20 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    desktop centring and its biggest-mover sentence, the measures grid, and the "what pulled
    readiness down" bars. Shared ruling B: the hero renders only while body/static/escenas/
    tendencias.webp exists (checked once at import); `main`'s own padding is 16px (phone/tablet,
-   body.css line 92) and 28px/40px from 1024px (line 108) -- the negative margins below cancel
-   exactly that, at exactly that same threshold, so the band runs edge to edge. ---------- */
-.hero-tendencias{position:relative;margin:-16px -16px 14px;height:190px;overflow:hidden}
-.hero-tendencias-img{width:100%;height:100%;object-fit:cover;display:block}
+   body.css line 92) and 28px/40px from 1024px (line 108) -- the negative side margins below
+   cancel exactly that, at exactly that same threshold, so the band runs edge to edge; the top
+   margin stays 0 (BODY-GIRO-MASCARAS-LADOS-1) because the help link sits above the band, inside
+   main's own top padding, and a negative top margin pulled the band up and over it. ---------- */
+.hero-tendencias{position:relative;margin:0 -16px 14px;height:190px;overflow:hidden}
+.hero-tendencias-img{width:100%;height:100%;object-fit:cover;object-position:50% 85%;display:block}
 .hero-tendencias-texto{position:absolute;inset:0;display:flex;flex-direction:column;
-  justify-content:center;gap:3px;padding:16px 20px;max-width:65%;
-  background:linear-gradient(to right,color-mix(in srgb,var(--card) 82%,transparent) 0%,
-    color-mix(in srgb,var(--card) 82%,transparent) 55%,transparent 100%)}
+  justify-content:center;gap:3px;padding:16px 50% 16px 16px;
+  background:linear-gradient(to right,color-mix(in srgb,var(--card) 92%,transparent) 0%,
+    color-mix(in srgb,var(--card) 86%,transparent) 38%,color-mix(in srgb,var(--card) 45%,transparent) 56%,transparent 76%)}
 .hero-tendencias-texto h1,.hero-tendencias-texto .sub{margin:0}
-@media (min-width:1024px){.hero-tendencias{margin:-28px -40px 20px;height:280px}}
+.hero-tendencias-texto .sub{color:var(--ink);text-wrap:balance}
+@media (min-width:1024px){.hero-tendencias{margin:0 -40px 20px;height:clamp(280px,20vw,420px)}
+  .hero-tendencias-texto{padding:28px 60% 28px 40px}}
 
 /* BODY-REDISENO-2-TENDENCIAS-PULIDO-1 ruling 1: the SAME container-query technique BODY-HOY-
    AVATAR-CENTRO-1/2 give `.hoy-top-caja` (`container-type:inline-size` on the parent, the grid on
@@ -951,10 +955,11 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .c-soft{background:var(--soft);fill:var(--soft)}
 
 .turnos-hero{position:relative;height:190px;margin:0 -16px 12px;overflow:hidden}
-.turnos-hero-img{width:100%;height:100%;object-fit:cover;display:block}
+.turnos-hero-img{width:100%;height:100%;object-fit:cover;object-position:50% 100%;display:block}
 .turnos-hero-title{position:absolute;left:16px;bottom:14px;right:16px}
 .turnos-hero-title h1{margin:0;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.45)}
 @media (min-width:768px){.turnos-hero{height:270px}}
+@media (min-width:1024px){.turnos-hero{margin:0 -40px 20px;height:clamp(280px,20vw,420px)}.turnos-hero-title{left:40px;bottom:20px}}
 
 .turnos-top-caja{container-type:inline-size}
 @container (min-width:880px){

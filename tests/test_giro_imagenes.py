@@ -19,7 +19,9 @@ from body import config, db, giro, identity, web
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GIRO_DIR = ROOT / "body" / "static" / "giro"
 ESTADO_DIR = GIRO_DIR / "estado"
-DIGEST_APROBADO = "ade0fca9aa6f2154e494066422e1fa547f1f2575e1c54ef11c5fd01a39936a96"
+DIGEST_APROBADO = (
+    "1692d2c300420505b2c96b51b8b7cf867bd1388d97ec1ed77d796b78967439b3"  # BODY-GIRO-MASCARAS-LADOS-1
+)
 
 client = TestClient(web.app, follow_redirects=False)
 
