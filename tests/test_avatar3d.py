@@ -7,6 +7,8 @@ later problem needs that, one flag away.
 """
 import json
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from datetime import timedelta
@@ -119,6 +121,39 @@ class ArchivosCopiadosTest(unittest.TestCase):
             self.assertEqual(r.headers.get("content-type", "").split(";")[0], "image/png")
             checked += 1
         self.assertEqual(checked, 112)
+
+    def test_webp_is_served_even_when_the_machines_table_lacks_the_entry(self):
+        """BODY-GIRO-WEBP-MIMETYPE-1: body/web.py's own `mimetypes.add_type("image/webp", ".webp")`
+        must not depend on the host's own mimetypes table already knowing .webp (Windows' Python
+        3.12 has no such entry; 3.13 added it). A fresh subprocess -- so body.web is imported for
+        the first time in a process whose table had .webp removed right before that import --
+        proves the registration itself puts it back, not the ambient table. Checked by hand:
+        with that `add_type` line taken out of body/web.py, this same probe prints `200` then
+        `application/octet-stream` instead of `image/webp`."""
+        script = (
+            "import mimetypes, os, sys\n"
+            "mimetypes.init()\n"
+            "mimetypes.types_map.pop('.webp', None)\n"
+            "mimetypes.common_types.pop('.webp', None)\n"
+            "assert mimetypes.guess_type('x.webp') == (None, None)\n"
+            "sys.path.insert(0, os.getcwd())\n"
+            "import tests._isolate\n"
+            "from fastapi.testclient import TestClient\n"
+            "from body import web, giro\n"
+            "c = TestClient(web.app, follow_redirects=False)\n"
+            "r = c.get('/static/giro/' + giro.nombre_cuadro(giro.CAPAS[0], 0))\n"
+            "print(r.status_code)\n"
+            "print(r.headers.get('content-type', ''))\n"
+        )
+        # A fresh interpreter importing fastapi/body.web from scratch takes ~47s alone (measured)
+        # and runs slower still alongside the gate's other concurrent processes, so the timeout
+        # here is generous rather than tight.
+        proc = subprocess.run(
+            [sys.executable, "-c", script], cwd=str(ROOT),
+            capture_output=True, text=True, timeout=240)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+        self.assertEqual(lines[-2:], ["200", "image/webp"], proc.stdout)
 
 
 class SpinRendersOnEveryScreenTest(unittest.TestCase):
