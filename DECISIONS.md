@@ -47800,3 +47800,9 @@ measured) -- `tests/test_cuenta_rp.py` alone: 62 tests green in group 9 (129.56s
 
 Committed as its own commit, after the merge commit, at `07923a28def59de5786062626462557e30afcf51`;
 tree `8cc885d74c95b5b849dd545e9466e8df52a2cb38`.
+
+Merged `--no-ff` into `main` at `3022ca05759e303ba3b191faa9aa7b8e39c2cbc8`; merge tree
+`aac06ae462d098ada65c120b3fa14371b526ea60` equals the merge branch's own tip tree, confirmed empty
+diff -- the gate above, measured on that same tree, needed no re-run. `git merge-base --is-ancestor
+e5ecd8bd03fc1b1d3e233115bda5224a9d1e1efa main` exits 0: the live hotfix is now an ancestor of
+`main`. Branches `merge/body-tendencias-un-valor-1` and `feat/body-tendencias-un-valor-1` deleted.
