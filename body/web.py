@@ -117,6 +117,10 @@ app.add_middleware(RequestLogMiddleware)
 # `mimetypes.guess_type("x.woff2")` == `(None, None)`), which would serve the self-hosted font as
 # a guessed type instead of `font/woff2`.
 mimetypes.add_type("font/woff2", ".woff2")
+# Same story for .webp (BODY-GIRO-WEBP-MIMETYPE-1: measured `mimetypes.guess_type("x.webp")` ==
+# `(None, None)` on Windows' Python 3.12 -- 3.13 added it to the standard table, so the served
+# type must not depend on the machine's own one.
+mimetypes.add_type("image/webp", ".webp")
 app.mount("/static", _StaticConCache(directory=HERE / "static"), name="static")
 app.include_router(pwa.router)
 app.include_router(ayuda.router)

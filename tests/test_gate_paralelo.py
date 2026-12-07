@@ -2,6 +2,7 @@
 synthetic tests tree in a temp folder, invented modules only -- never the real suite."""
 import importlib.util
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -231,6 +232,71 @@ class SoloCorreSolaDespuesDelPoolTest(unittest.TestCase):
 
         fin_del_pool = max(eventos["lento_a"]["end"], eventos["lento_b"]["end"])
         self.assertGreater(eventos["solo"]["start"], fin_del_pool)
+
+
+class PythonServidorGuardTest(unittest.TestCase):
+    """BODY-GATE-PYTHON-SERVIDOR-1: the gate refuses before running anything when the running
+    Python differs from PYTHON_SERVIDOR, and never blocks --plan or a matching version.
+
+    Patching runs the whole script as a fresh subprocess (never an in-process gp.main() call,
+    which would collide with this very test file's own `tests` package already in sys.modules)
+    with its PYTHON_SERVIDOR constant text-replaced in a throwaway copy -- the real script on
+    disk is never touched."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(dir=TMP))
+        _build_tree(self.tmp)
+
+    def _run_con_version_parcheada(self, args: list[str], otro: tuple[int, int]):
+        original = SCRIPT.read_text(encoding="utf-8")
+        marca = "PYTHON_SERVIDOR = (3, 12)"
+        self.assertIn(marca, original, "PYTHON_SERVIDOR constant line moved or changed shape")
+        parcheado = original.replace(marca, f"PYTHON_SERVIDOR = {otro!r}")
+        script_path = self.tmp / "gate_paralelo_parcheado.py"
+        script_path.write_text(parcheado, encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, str(script_path), *args],
+            cwd=str(self.tmp), capture_output=True, text=True, timeout=60,
+        )
+
+    def test_refuses_before_running_anything_when_version_differs(self):
+        otro = (sys.version_info.major, sys.version_info.minor + 1)
+        r = self._run_con_version_parcheada(["--modulos", "test_ok_a", "--procesos", "1"], otro)
+        salida = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 2, salida)
+        self.assertNotIn("[ok]", salida)
+        self.assertNotIn("[ROJO]", salida)
+        tiene = f"{sys.version_info.major}.{sys.version_info.minor}"
+        necesita = f"{otro[0]}.{otro[1]}"
+        self.assertIn(tiene, salida)
+        self.assertIn(necesita, salida)
+
+    def test_plan_is_not_blocked_by_a_version_mismatch(self):
+        otro = (sys.version_info.major, sys.version_info.minor + 1)
+        r = self._run_con_version_parcheada(["--grupo", "1/2", "--plan", "--procesos", "2"], otro)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("grupo 1/2", r.stdout)
+
+    def test_runs_normally_when_the_version_matches(self):
+        r = _run_cli(self.tmp, ["--modulos", "test_ok_a", "--procesos", "1"])
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("[ok] test_ok_a", r.stdout)
+
+
+class ConstanteCoincideConReadmeDelHostTest(unittest.TestCase):
+    """A host upgrade that changes deploy/host/README.md's Python sentence must move
+    PYTHON_SERVIDOR with it, or this test goes red."""
+
+    def test_readme_version_and_constant_agree(self):
+        texto = (ROOT / "deploy" / "host" / "README.md").read_text(encoding="utf-8")
+        m = re.search(r"`python3`\s+is\s+(\d+)\.(\d+)", texto)
+        self.assertIsNotNone(m, "deploy/host/README.md's python3-version sentence was not found")
+        version_readme = (int(m.group(1)), int(m.group(2)))
+        gp = _load_runner()
+        self.assertEqual(
+            version_readme, gp.PYTHON_SERVIDOR,
+            "deploy/host/README.md's python3 version and gate_paralelo.PYTHON_SERVIDOR disagree",
+        )
 
 
 if __name__ == "__main__":

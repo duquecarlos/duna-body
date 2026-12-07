@@ -28,6 +28,12 @@ import unittest
 from pathlib import Path
 from statistics import median
 
+# The host is Ubuntu 24.04.4, whose `python3` is 3.12 (deploy/host/README.md ~270). On 6 Dec 2026
+# Trends was down on the host while this gate was green: the gate ran on this PC's 3.13, which
+# silently disagreed with 3.12 on a `statistics.quantiles` call (BODY-GATE-PYTHON-SERVIDOR-1). A
+# green gate must be measured on the server's own Python, so this is checked, not advisory.
+PYTHON_SERVIDOR = (3, 12)
+
 DEFAULT_PROCESSES = 6
 
 TESTS_DIRNAME = "tests"
@@ -299,6 +305,16 @@ def main(argv: list[str] | None = None) -> int:
             print(f"grupo {i}/{g}: {len(grupo)} modulos, estimado {est:.1f}s")
             print("  " + ", ".join(sorted(grupo)))
         return 0
+
+    if sys.version_info[:2] != PYTHON_SERVIDOR:
+        tiene = ".".join(str(n) for n in sys.version_info[:2])
+        necesita = ".".join(str(n) for n in PYTHON_SERVIDOR)
+        print(
+            f"refusing to run tests on Python {tiene}: the gate needs {necesita}, the "
+            f"server's own version (deploy/host/README.md), or a green run says nothing "
+            f"about the server"
+        )
+        return 2
 
     if args.modulos:
         pedidos = [m[len(f"{TESTS_DIRNAME}."):] if m.startswith(f"{TESTS_DIRNAME}.") else m

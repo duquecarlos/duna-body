@@ -62,7 +62,9 @@ The gate is still the whole suite, reconciled against the same count this discov
 
     .venv/Scripts/python.exe -m unittest discover tests -t .
 
-pytest is not installed in `.venv` today, so `unittest` is the runner.
+pytest is not installed in `.venv` today, so `unittest` is the runner. The gate refuses to run on
+anything but Python 3.12, the host's own version (BODY-GATE-PYTHON-SERVIDOR-1) -- `scripts/setup.ps1`
+builds `.venv` on 3.12 for exactly that reason.
 
 The way to RUN it (BODY-GATE-RAPIDO-1) is `scripts/gate_paralelo.py`, which runs that same
 module set across concurrent `python -m unittest` subprocesses (never splitting a module) and

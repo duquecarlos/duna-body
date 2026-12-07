@@ -48077,3 +48077,189 @@ Merged `--no-ff` into `main` at `adca77f376a58e95f8b6ac0d84e9cb176dac0fd0`; merg
 (`feat/body-giro-mascaras-lados-1`, commit `13f7ec8a3f78a4288920f15ec170307f456e8a2a`), confirmed
 empty diff -- the gate above, measured on that branch tip, needed no re-run. Branch
 `feat/body-giro-mascaras-lados-1` deleted.
+
+## BODY-GATE-PYTHON-SERVIDOR-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), STOPPED BLOCKED before any merge
+
+**The outage.** On 6 Dec 2026 `/trends` answered 500 on the host (Ubuntu 24.04, Python 3.12) while
+the gate was green: the gate ran on this PC's own Python 3.13, which silently disagreed with 3.12
+on a `statistics.quantiles` call (`body/profile.py`, fixed by BODY-TENDENCIAS-UN-VALOR-1). A green
+gate must be measured on the server's own Python or it says nothing about the server.
+
+**The rule, made mechanical.** `scripts/gate_paralelo.py` gained one constant,
+`PYTHON_SERVIDOR = (3, 12)`, its comment naming where it comes from
+(`deploy/host/README.md` ~270: "the host is Ubuntu 24.04.4, so `python3` is 3.12") and the 6 Dec
+outage. `main()` now checks `sys.version_info[:2]` against it before any mode that would run a
+test (`--grupo` and `--modulos` alike) and refuses with exit code 2 and one line naming both the
+Python it has and the Python it needs, before running anything -- `--plan` is untouched, and no
+flag turns the check off. `tests/test_gate_paralelo.py` gained `PythonServidorGuardTest` (the
+refusal, patched by text-replacing the constant in a throwaway copy of the script run as its own
+subprocess -- never the real file on disk, and never an in-process `gp.main()` call, which would
+collide with this very test file's own `tests` package already in `sys.modules`; the pass; `--plan`
+unblocked by a mismatch) and `ConstanteCoincideConReadmeDelHostTest` (reads
+`deploy/host/README.md`'s own sentence and fails if its version and the constant disagree, so a
+host upgrade has to move both).
+
+**`scripts/setup.ps1`** now builds `.venv` on Python 3.12 specifically: `py -3.12` when available,
+`uv venv --python 3.12` when `py` has no 3.12 but `uv` does, and a plain refusal naming both
+attempts when neither can find one. One sentence each in `README.md`'s and `CLAUDE.md`'s own gate
+descriptions names the refusal and points at `scripts/setup.ps1`.
+
+**BODY-GATE-ISOLATE-LIMPIEZA-TIMEOUT-1.** `tests/test_isolate_limpieza.py`'s two `subprocess.run(...,
+timeout=60)` calls (`TmpRemovedAtExitTest`, `StaleSiblingSweepTest`) went red three times in a row
+inside their parallel gate group on 7 Dec (`TimeoutExpired`) and passed alone in 49s -- 60s was too
+close to the work under a loaded PC's own contention. One named ceiling,
+`_SUBPROCESS_TIMEOUT_S = 300`, through a small `_run_subproceso` wrapper that re-raises a
+`TimeoutExpired` as a named `AssertionError`, the same shape `test_host_autoactualizar.py`'s own
+`_run_bash` already uses. What the two tests assert did not change. Confirmed under real
+contention: both ran green inside group 3/9 below (139.04s total for the module, under the new
+ceiling with room to spare).
+
+**`.venv/Scripts/python.exe -V` before any of this: `Python 3.12.14`** -- the orchestrator's own
+rebuild was already in place; step 1 of this slice needed no BLOCKED.
+
+**`tests/test_host_autoactualizar` run alone first, on 3.12, per this slice's own instruction (the
+6 Dec starved-3.12 run took hours per module): green, 33 tests, 6.49s.** Nothing like that starved
+shape here.
+
+**STOPPED BLOCKED before any merge, after running the WHOLE gate on the final tree (reconciled,
+every module exactly once, all nine groups foreground):**
+
+| group | tests | wall-clock | verdict |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 493 | 493.24s | green |
+| 2/9 (holds `test_host_autoactualizar`, `test_migraciones`) | 782 | 392.56s | green |
+| 3/9 (holds `test_isolate_limpieza`, `test_vivo_arbol_real`) | 825 | 491.75s | green |
+| 4/9 (holds `test_garmin_host`, `test_comida`) | 911 | 546.63s | green |
+| 5/9 (holds `test_hogar_feed`, `test_mcp`) | 729 | 455.80s | green |
+| 6/9 (holds `test_horizonte`, `test_mock_r2_hoy`) | 866 | 450.33s | green |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1052 | 469.42s | green |
+| 8/9 (holds `test_avatar3d`, `test_host_deploy`) | 872 | 411.58s | **RED** |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_guardia_parches`) | 868 | 484.74s | green |
+
+Sum of the nine groups' `corridas`: 493+782+825+911+729+866+1052+872+868 = **7398**, reconciled
+exactly against `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.
+discover('tests', top_level_dir='.').countTestCases())"` (**7398**) on this same tree -- every
+module ran exactly once, every test accounted for; the one red is in group 8/9. Gate command:
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9.
+
+**The one red -- a REAL server fault in `body/`, NOT in this slice's own `touches`, and not a test
+leaning on 3.13:**
+`tests/test_avatar3d.py::ArchivosCopiadosTest::test_every_frame_and_mask_is_served_with_its_type`
+asserts every `/static/giro/*.webp` frame and mask is served as `image/webp`; on this run (3.12) it
+read something else instead. Measured directly: `mimetypes.guess_type("x.webp")` is
+`('image/webp', None)` on this PC's own 3.13 (CPython added the `.webp` entry to the stdlib
+`mimetypes` table there) and `(None, None)` on 3.12 -- the same two-Python-versions-disagree shape
+the 6 Dec outage itself was. `body/web.py:116-119` already carries the identical fix for exactly
+one other extension (`.woff2`, BODY-FUENTES-PROPIAS-1's own comment: "Python's mimetypes has no
+.woff2 entry... which would serve the self-hosted font as a guessed type instead of
+`font/woff2`"), registered with `mimetypes.add_type("font/woff2", ".woff2")` right before the
+`/static` mount at line 120 -- but no equivalent `mimetypes.add_type("image/webp", ".webp")` call
+exists for `.webp`. On the real server (Python 3.12) every `.webp` file under `/static/` -- the
+spin's own frames and masks (`body/giro.py`, shown on Today, Trends and Shifts per BODY-GIRO-
+MASCARAS-LADOS-1/BODY-GIRO-FLUIDO-2) and the two painted hero images
+(`body/static/escenas/turnos.webp`, `body/static/escenas/tendencias.webp`, shown on Shifts and
+Trends) -- is served through `_StaticConCache`/`StaticFiles`'s own `FileResponse`
+(`starlette/responses.py:320`, `guess_type(...)[0] or "application/octet-stream"`) as
+`application/octet-stream`, not `image/webp`. `body/web.py` is not in this slice's own `touches`, so it
+cannot be edited here -- per the dispatch's own instruction ("a REAL server fault in body/ -> do
+not fix it here... STOP BLOCKED naming the file, the line and the page it breaks"), this is that
+case. The fix (for a future slice with `body/web.py` in `touches`): one more
+`mimetypes.add_type("image/webp", ".webp")` call beside the existing `.woff2` one, line 119.
+
+**No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.**
+
+**Not merged -- stopped before a merge would even be considered.** Branch
+`feat/body-gate-python-servidor-1`, left checked out for the next worker.
+
+**Customer bytes.** False. Every file in this slice's own diff is the test runner, its own tests,
+`scripts/setup.ps1`, and two documentation sentences (`README.md`, `CLAUDE.md`) -- no template, no
+route, no schema, no customer-visible string.
+
+**Open follow-ups:**
+- BODY-GIRO-WEBP-MIMETYPE-1: register `mimetypes.add_type("image/webp", ".webp")` in
+  `body/web.py` beside the existing `.woff2` registration (line 119), so `.webp` is served with the
+  correct content-type on Python 3.12 (the server) the same way it already is, by stdlib accident,
+  on this PC's own 3.13. Needs `body/web.py` in `touches`, outside this slice's own scope.
+  `tests/test_avatar3d.py`'s own `ArchivosCopiadosTest.test_every_frame_and_mask_is_served_with_its_type`
+  already asserts the fix; no new test is needed, only the one line.
+- The now-mechanical `PYTHON_SERVIDOR` check will catch the NEXT such disagreement by refusing the
+  gate outright rather than letting a 3.13-only pass hide it -- this slice's own reason for being.
+
+## BODY-GATE-PYTHON-SERVIDOR-1-M -- the .webp registration lands, BODY-GATE-PYTHON-SERVIDOR-1 merges (2026-12-07)
+
+Finishes BODY-GATE-PYTHON-SERVIDOR-1, folding in its own follow-up BODY-GIRO-WEBP-MIMETYPE-1. The
+one red left by that slice -- `tests/test_avatar3d.py::ArchivosCopiadosTest::
+test_every_frame_and_mask_is_served_with_its_type` reading something other than `image/webp` for
+every `/static/giro/*.webp` frame and mask on this Python 3.12 -- is exactly what its own entry
+diagnosed: `mimetypes.guess_type("x.webp")` is `(None, None)` on Windows' 3.12 (3.13 added the
+entry to the stdlib table), so `_StaticConCache`/`StaticFiles`'s `FileResponse`
+(`starlette/responses.py:320`) fell back to `application/octet-stream`. Nothing live is broken --
+measured on 7 Dec, `https://body.duna.solutions/static/giro/giro-00.webp` answers
+`Content-Type image/webp`, because the host's own Ubuntu `/etc/mime.types` already has the entry --
+but the served type must not depend on the machine's own table, the same reasoning
+BODY-FUENTES-PROPIAS-1 already applied to `.woff2`.
+
+**The fix.** `body/web.py`: one more `mimetypes.add_type("image/webp", ".webp")` call right beside
+the existing `.woff2` one (now lines 116-122), with a comment stating the same measurement for
+`.webp` that the `.woff2` comment states for its own extension.
+
+**The existing assertion is untouched; a new regression test guards the fix itself, not just its
+current effect.** `test_every_frame_and_mask_is_served_with_its_type` stays exactly as it was --
+it is the subject, and with the fix in place it is green again (confirmed below). A machine that
+already carries `.webp` in its own mimetypes table (this PC's 3.13, or the host's Ubuntu table)
+would keep that same test green even if someone later deleted the `add_type` line from
+`body/web.py`, so it cannot catch a regression of the fix itself on every machine. New test added,
+same class: `test_webp_is_served_even_when_the_machines_table_lacks_the_entry`. It spawns a fresh
+`sys.executable -c "..."` subprocess -- a process that has never imported `body.web` -- forces
+`mimetypes.init()` then pops `.webp` from both `mimetypes.types_map` and `mimetypes.common_types`
+(asserting `guess_type` now reads `(None, None)`, regardless of this host's own table), then
+imports `tests._isolate` (BODY_HOME first) and `body.web`, builds a `TestClient` against that fresh
+`web.app`, and asserts a giro frame request still answers `200` / `image/webp`. Only the production
+`add_type` call inside `body/web.py`, executing for the first time in that fresh process after the
+table was forced empty, can make this green.
+
+**Checked by hand that it fails without the fix.** Ran the identical probe script (same
+mimetypes-popping, same fresh-process import, same request) against the tree before the
+`body/web.py` edit: `status 200` / `content-type application/octet-stream`. After the edit, the
+same probe: `status 200` / `content-type image/webp`.
+
+**One flake, found and fixed before landing.** First full-gate run: group 8/9 reported `test_avatar3d`
+RED with the new test's own subprocess call raising (an ERROR, not an assertion failure) --
+reproduced standalone: the fresh-interpreter subprocess alone takes ~47s, and under the gate's six
+concurrent processes it ran past the test's own `subprocess.run(..., timeout=60)`. Raised to `240`
+(a comment states the measurement); group 8/9 re-run green, `test_avatar3d` 27/27 including the new
+test, no change to what either test asserts.
+
+**Gate, run once on the final tree, all nine groups foreground, every module exactly once:**
+
+| group | tests | wall-clock | verdict |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 493 | 506.70s | green |
+| 2/9 (holds `test_host_autoactualizar`, `test_migraciones`) | 782 | 493.91s | green |
+| 3/9 (holds `test_isolate_limpieza`, `test_vivo_arbol_real`) | 825 | 593.33s | green |
+| 4/9 (holds `test_garmin_host`, `test_comida`) | 911 | 644.94s | green |
+| 5/9 (holds `test_hogar_feed`, `test_mcp`) | 729 | 517.39s | green |
+| 6/9 (holds `test_horizonte`, `test_mock_r2_hoy`) | 866 | 480.64s | green |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1052 | 588.81s | green |
+| 8/9 (holds `test_avatar3d`, `test_host_deploy`) | 873 | 489.47s | green (red on first run, see above; green on re-run) |
+| 9/9 (holds `test_giro`, `test_rendimiento`, `test_guardia_parches`) | 868 | 602.89s | green |
+
+Sum of the nine groups' `corridas`: 493+782+825+911+729+866+1052+873+868 = **7399**, reconciled
+exactly against `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.
+discover('tests', top_level_dir='.').countTestCases())"` (**7399** -- 7398 plus this slice's own
+one new test) on this same tree. Gate command:
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9.
+
+**No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.**
+
+**Customer bytes.** False. The diff is one mimetypes registration in `body/web.py` and one test in
+`tests/test_avatar3d.py` -- no template, no route, no schema, no customer-visible string.
+
+**Merged per ORCH-CARLOS-DELEGATES-TIER-1-1** ("One mimetypes registration beside an existing one,
+and the merge of a reviewed test-runner slice; no schema, no route, no customer data; reversible.
+You may merge."): `--no-ff` into `main`, branch `feat/body-gate-python-servidor-1` deleted, `main`
+checked out clean. Merge sha recorded in the next ledger line, its own commit.
+
+**Open follow-ups:** none. BODY-GIRO-WEBP-MIMETYPE-1 is folded into this entry and closed.
