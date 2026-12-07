@@ -22,7 +22,22 @@
    person's own turn reaches it. Ruling 6: once a view's tint is painted, its raw decode (shading,
    raw RGBA, the painted state images) is released -- only the finished picture (cached by key)
    and the 16 muscle masks (`tocar()` needs them) are kept, and switching layer closes the
-   previous layer's own cached pictures. */
+   previous layer's own cached pictures.
+
+   BODY-GIRO-FLUIDO-2: FLUIDO-1 passed every test yet did not work in a browser -- half a turn
+   still showed the view before, in its colours, six seconds after the finger lifted. Supersedes
+   ruling 1 and ruling 5 above. Ruling 1 (new): asking for a picture is the dispatcher's job, not
+   `mostrar()`'s -- `pintarEn` below only ever shows a cached picture or grey, while
+   `planear`/`despachar`/`pedirCuadro` rebuild the wanted list on every move (the two views on
+   screen, then the ones the turn is heading to) and ask for a given key only once, tracked by
+   `enCurso` across both slots and every Worker, so the same pending picture is never asked for
+   twice. An answer is now always kept (`pedirCuadro`), even for a slot whose view moved on
+   before it landed -- never dropped as stale. Ruling 5 (new): neighbour PREFETCH (the raw frame
+   image, `precargarVistas`/`vecinos`) still stays to the view on screen and its two neighbours
+   each side at rest; the PAINT request list does not -- once the person has touched the figure,
+   `planear` queues every view toward where the turn is heading, not only the immediate
+   neighbours, so a fast turn's own destination is never left waiting behind requests for views
+   it already passed. */
 (function () {
   "use strict";
 
@@ -201,10 +216,10 @@
 
     function listaDe(c) { return datos.rutasCapas[c] || []; }
 
-    /* BODY-GIRO-FLUIDO-1 ruling 5: a single view's frame image, decoded by the browser -- used
-       both for the lazy single-view warm-up (precalentarVista below) and, for the active layer's
-       own frames, by precargarVistas (the at-rest neighbour set). Never the old `precargar(c)`,
-       which fetched a whole layer's 16 frames at once regardless of what was on screen. */
+    /* Ruling 5: a single view's frame image, decoded by the browser -- called once per index by
+       `precargarVistas` below, which `precargarVistas(capa, vecinos(...))` uses for the at-rest
+       neighbour set and the warm-up on layer switch. Never the old `precargar(c)`, which fetched
+       a whole layer's 16 frames at once regardless of what was on screen. */
     function precargarUnaVista(c, i) {
       return new Promise(function (ok) {
         var src = listaDe(c)[i];
@@ -340,17 +355,9 @@
       return imagenesEstado[clave];
     }
 
-    /* Ruling 5: warms the lazy caches for one view of the CURRENT layer -- the mask always (the
-       tap needs every view's mask eventually, ruling 6), the shading/system-mask only for a
-       tintable layer. Never the frames themselves (precargarUnaVista does that, separately -- a
-       system/piel view needs its frame decoded for the crossfade even though nothing tints it). */
-    function precalentarVista(k) {
-      cargarMascara(k);
-      if (capa === CAPA_TINTADA) cargarSombra(k);
-      else if (capasSistemaSet[capa]) { cargarMascaraSistema(capa, k); cargarSombraCapa(capa, k); }
-    }
-
-    function precalentarVistas(indices) { indices.forEach(precalentarVista); }
+    /* The tap reads a mask on the page's own thread (tocar), so it is decoded when the figure comes
+       to rest on a view -- never while it turns, and never for a layer with nothing to tap. */
+    function prepararToque() { if (capa === CAPA_TINTADA) cargarMascara(mod(Math.round(pos), N)); }
 
     /* BODY-GIRO-SISTEMAS-1 ruling 4: a lit system's own reading/meter/source line, shown under
        the figure in place of the muscle legend -- `piel` gets its own honest "never lit" line
@@ -440,38 +447,46 @@
        plain-script path below, no Worker ever created. A Worker that errors falls back once and
        stays there (`workerFallo`). */
     var workerDisponible = (typeof Worker !== "undefined" && typeof OffscreenCanvas !== "undefined" && !!datos.rutaPintor);
-    var workerFallo = false, workerInstancia = null, workerIdSeq = 0, workerPendientes = {};
+    var workerFallo = false, trabajadores = [], workerIdSeq = 0, workerPendientes = {};
+    /* Two workers when the machine has cores to spare: a view takes a few hundred ms to decode and
+       paint, and the first full turn asks for all sixteen. */
+    var N_TRABAJADORES = (navigator.hardwareConcurrency || 2) > 4 ? 2 : 1;
 
-    function obtenerWorker() {
-      if (!workerInstancia) {
-        workerInstancia = new Worker(datos.rutaPintor);
-        workerInstancia.onmessage = function (ev) {
-          var msg = ev.data, p = workerPendientes[msg.id];
-          if (!p) return;
-          delete workerPendientes[msg.id];
-          if (!msg.ok) { p.reject(new Error("pintor")); return; }
-          var resultado = { w: msg.w, h: msg.h, tinteImagen: msg.tinteBitmap, cx: msg.cx, cy: msg.cy };
-          if (msg.metaBuffer) {
-            resultado.metaImageData = new ImageData(new Uint8ClampedArray(msg.metaBuffer), msg.w, msg.h);
-            resultado.indicesResalte = msg.indicesResalte;
-          }
-          p.resolve(resultado);
-        };
-        workerInstancia.onerror = function () {
-          workerFallo = true;
-          Object.keys(workerPendientes).forEach(function (id) { workerPendientes[id].reject(new Error("pintor")); });
-          workerPendientes = {};
-        };
-      }
-      return workerInstancia;
+    function fallarTrabajadores() {
+      workerFallo = true;
+      var pendientes = workerPendientes;
+      workerPendientes = {};
+      trabajadores.forEach(function (t) { t.terminate(); });
+      trabajadores = [];
+      Object.keys(pendientes).forEach(function (id) { pendientes[id].reject(new Error("pintor")); });
+    }
+
+    function crearTrabajador() {
+      var t = new Worker(datos.rutaPintor);
+      t.onmessage = function (ev) {
+        var msg = ev.data, p = workerPendientes[msg.id];
+        if (!p) return;
+        delete workerPendientes[msg.id];
+        if (!msg.ok) { p.reject(new Error("pintor")); return; }
+        var resultado = { w: msg.w, h: msg.h, tinteImagen: msg.tinteBitmap, cx: msg.cx, cy: msg.cy };
+        if (msg.metaBitmap) resultado.metaImagen = msg.metaBitmap;
+        if (msg.metaBuffer) {
+          resultado.metaImageData = new ImageData(new Uint8ClampedArray(msg.metaBuffer), msg.w, msg.h);
+          resultado.indicesResalte = msg.indicesResalte;
+        }
+        p.resolve(resultado);
+      };
+      t.onerror = fallarTrabajadores;
+      return t;
     }
 
     function pedirAlWorker(mensaje) {
       return new Promise(function (resolve, reject) {
+        if (trabajadores.length < N_TRABAJADORES) trabajadores.push(crearTrabajador());
         var id = ++workerIdSeq;
         mensaje.id = id;
         workerPendientes[id] = { resolve: resolve, reject: reject };
-        obtenerWorker().postMessage(mensaje);
+        trabajadores[id % trabajadores.length].postMessage(mensaje);
       });
     }
 
@@ -488,13 +503,13 @@
     }
 
     /* Ruling 2: the main-thread fallback, used directly when no Worker is available and as the
-       retry target once a Worker has failed. `pedidoPintura`, per slot (two separate closures
-       below), is the SAME staleness guard the pre-fluido code used -- a resolved decode whose own
-       `k` no longer matches the slot's latest request is dropped rather than painted. */
+       retry target once a Worker has failed. BODY-GIRO-FLUIDO-2: this runs once per PICTURE, not
+       per slot -- `pedirCuadro` below owns the one-job-per-picture dispatch (`enCurso`) and keeps
+       whatever it resolves in `cachePintura` for any slot still waiting on that exact key, even
+       one a fast turn has since moved past; only a layer switch in between
+       (`capaPedida !== capa`) throws an answer away. */
     function crearRutaPrincipalMusculo() {
-      var pedidoPintura = -1;
       return function (k, ctx) {
-        pedidoPintura = k;
         var estadosNecesarios = {};
         REGION.forEach(function (nombre) {
           if (!nombre) return;
@@ -506,7 +521,7 @@
           listaEstados.map(function (e) { return cargarImagenEstado(CAPA_TINTADA, e, k); })
         )).then(function (res) {
           var L = res[0], S = res[1];
-          if (!L || !S || pedidoPintura !== k) return;
+          if (!L || !S) return;
           var imagenes = {};
           listaEstados.forEach(function (e, idx) { imagenes[e] = res[2 + idx].data; });
           var resultado = GiroPintor.pintarMusculo({
@@ -525,18 +540,15 @@
         });
       };
     }
-    var rutaPrincipalMusculoA = crearRutaPrincipalMusculo();
-    var rutaPrincipalMusculoB = crearRutaPrincipalMusculo();
+    var rutaPrincipalMusculo = crearRutaPrincipalMusculo();
 
     function crearRutaPrincipalSistema() {
-      var pedidoPintura = -1;
       return function (k, capaSistema) {
-        pedidoPintura = k;
         var rutaVivido = datos.rutasImagenesEstado[capaSistema + "|alto|" + pad2(k)];
         if (rutaVivido) {
           return Promise.all([cargarSombraCapa(capaSistema, k), cargarImagenEstado(capaSistema, "alto", k)]).then(function (res) {
             var S = res[0], V = res[1];
-            if (!S || !V || pedidoPintura !== k) return;
+            if (!S || !V) return;
             var resultado = GiroPintor.pintarVivido({ w: S.w, h: S.h, frame: S.d, vivido: V.data, nivel: nivelSistemaActual(capaSistema) });
             delete sombras[capaSistema + ":" + k];
             delete imagenesEstado[capaSistema + ":alto:" + k];
@@ -545,7 +557,7 @@
         }
         return Promise.all([cargarMascaraSistema(capaSistema, k), cargarSombraCapa(capaSistema, k)]).then(function (res) {
           var L = res[0], S = res[1];
-          if (!L || !S || pedidoPintura !== k) return;
+          if (!L || !S) return;
           var resultado = GiroPintor.pintarSistema({
             w: L.w, h: L.h, mascara: L.a, lum: S.l, frame: S.d,
             nivel: nivelSistemaActual(capaSistema), color: leerColorSistema(capaSistema), pesoMascara: PESO_MASCARA,
@@ -555,10 +567,9 @@
         });
       };
     }
-    var rutaPrincipalSistemaA = crearRutaPrincipalSistema();
-    var rutaPrincipalSistemaB = crearRutaPrincipalSistema();
+    var rutaPrincipalSistema = crearRutaPrincipalSistema();
 
-    function pintarMusculoEn(slot, k, ctx) {
+    function pedirMusculo(k, ctx) {
       if (workerDisponible && !workerFallo) {
         return pedirAlWorker({
           tarea: "musculo", srcMascara: datos.rutasMascaras[k], srcFrame: listaDe(CAPA_TINTADA)[k],
@@ -568,13 +579,13 @@
           onBorde: ctx.onBorde, offBorde: ctx.offBorde, periodoBorde: ctx.periodoBorde,
         }).catch(function () {
           workerFallo = true;
-          return (slot === "a" ? rutaPrincipalMusculoA : rutaPrincipalMusculoB)(k, ctx);
+          return rutaPrincipalMusculo(k, ctx);
         });
       }
-      return (slot === "a" ? rutaPrincipalMusculoA : rutaPrincipalMusculoB)(k, ctx);
+      return rutaPrincipalMusculo(k, ctx);
     }
 
-    function pintarSistemaEn(slot, k, capaSistema) {
+    function pedirSistema(k, capaSistema) {
       if (workerDisponible && !workerFallo) {
         var rutaVivido = datos.rutasImagenesEstado[capaSistema + "|alto|" + pad2(k)];
         var mensaje = rutaVivido
@@ -583,10 +594,10 @@
               nivel: nivelSistemaActual(capaSistema), color: leerColorSistema(capaSistema), pesoMascara: PESO_MASCARA };
         return pedirAlWorker(mensaje).catch(function () {
           workerFallo = true;
-          return (slot === "a" ? rutaPrincipalSistemaA : rutaPrincipalSistemaB)(k, capaSistema);
+          return rutaPrincipalSistema(k, capaSistema);
         });
       }
-      return (slot === "a" ? rutaPrincipalSistemaA : rutaPrincipalSistemaB)(k, capaSistema);
+      return rutaPrincipalSistema(k, capaSistema);
     }
 
     /* BODY-GIRO-SISTEMAS-1 ruling 3/3b: a lit system's own mask, tinted by its own CSS colour
@@ -622,7 +633,7 @@
       Object.keys(cachePintura).forEach(function (clave) {
         var r = cachePintura[clave];
         if (r.capa === capaVieja) {
-          if (r.tinteImagen && typeof r.tinteImagen.close === "function") r.tinteImagen.close();
+          soltarCuadro(r);
           delete cachePintura[clave];
         }
       });
@@ -633,11 +644,19 @@
       b: { tinte: tinteB, meta: metaB, ctxT: ctxTB, ctxM: ctxMB, img: cb, clave: null, pedido: null },
     };
 
+    function verColores(v, si) {
+      v.tinte.style.visibility = v.meta.style.visibility = si ? "visible" : "hidden";
+      v.img.classList.toggle("giro-sin-color", !si);
+    }
+
     function aplicarResultado(slot, clave, resultado) {
       var v = vistas[slot];
+      if (slot === "a" && pulso && pulso.clave !== clave) detenerPulso(true);
       v.clave = clave;
-      v.tinte.width = v.meta.width = resultado.w;
-      v.tinte.height = v.meta.height = resultado.h;
+      if (v.tinte.width !== resultado.w || v.tinte.height !== resultado.h) {
+        v.tinte.width = v.meta.width = resultado.w;
+        v.tinte.height = v.meta.height = resultado.h;
+      }
       if (resultado.tinteImagen instanceof ImageData) {
         v.ctxT.putImageData(resultado.tinteImagen, 0, 0);
       } else {
@@ -646,68 +665,142 @@
       }
       if (resultado.metaImageData) {
         v.ctxM.putImageData(resultado.metaImageData, 0, 0);
-        var estado = estadoCompartido();
-        if (slot === "a" && estado.hayResalte && resultado.indicesResalte && resultado.indicesResalte.length) {
-          if (pulsoPendiente) { pulsoPendiente = false; iniciarPulso(resultado.indicesResalte, resultado.metaImageData, v.ctxM); }
-        } else if (slot === "a" && pulsoAnim) {
-          cancelAnimationFrame(pulsoAnim);
-          pulsoAnim = null;
-        }
       } else {
         v.ctxM.clearRect(0, 0, resultado.w, resultado.h);
+        if (resultado.metaImagen) v.ctxM.drawImage(resultado.metaImagen, 0, 0);
         if (capasSistemaSet[capa] && HALO_CAPAS[capa] && resultado.cx !== null && resultado.cx !== undefined) {
           dibujarResplandor(v, capa, resultado, nivelSistemaActual(capa), leerColorSistema(capa));
         }
       }
-      v.img.classList.remove("giro-sin-color");
+      verColores(v, true);
+      if (slot === "a") intentarPulso();
     }
 
-    /* BODY-GIRO-FLUIDO-1 ruling 1: the key check -- `v.clave === clave` means this exact picture is
-       already showing on this slot (nothing to do at all); a hit in `cachePintura` means it was
-       painted before for a DIFFERENT slot or an earlier visit (shown at once, no recompute); a
-       miss starts exactly one decode+paint, dropped if a newer request for the same slot supersedes
-       it (`v.pedido !== clave`) before it resolves. Ruling 4: a slot's own `<img>` goes grey only
-       while its NEXT picture is still being computed, never while merely re-showing a cached one. */
+    /* ONE JOB PER PICTURE. `deseadas` is what the figure wants now, most urgent first: the two
+       views on screen, then the ones the turn is heading to. A picture is asked for once (`enCurso`
+       holds it until it answers), at most one per worker is out at a time -- so a fast drag can
+       never bury the view it stopped on under requests for the ones it passed -- and an answer is
+       ALWAYS kept, whether or not its view is still on screen: the work is done, the next pass
+       shows it at once. Only a layer that was left drops its answers. */
+    var enCurso = {}, nEnCurso = 0, deseadas = [];
+    var tocada = false, sentido = 0;
+
+    function variante(hatch) {
+      return periodo + "|" + ((resaltadas && resaltadas.length) ? resaltadas.slice().sort().join(",") : "") + "|" + hatch.id;
+    }
+    function claveDe(k, hatch) { return capa + "|" + k + "|" + variante(hatch); }
+
+    function planear(q, estado, hatch) {
+      deseadas = [];
+      if (!estado.tintar) return;
+      var conWorker = workerDisponible && !workerFallo;
+      var i = Math.floor(q), frente = q + sentido * 1.5, resto = [], k;
+      var dist = function (a, b) { var d = mod(a - b, N); return Math.min(d, N - d); };
+      for (k = 0; k < N; k++) {
+        if (k === mod(i, N) || k === mod(i + 1, N)) continue;
+        /* Without a worker every paint is the page's own time: only what is on screen. At rest,
+           the two neighbours each side; the other views once the person touches the figure
+           -- a highlight keeps to the neighbours: it is gone with the next tap. */
+        if (conWorker && ((tocada && !estado.hayResalte) || dist(k, q) <= 2)) resto.push(k);
+      }
+      resto.sort(function (a, b) { return dist(a, frente) - dist(b, frente); });
+      var cerca = mod(Math.round(q), N), otra = cerca === mod(i, N) ? mod(i + 1, N) : mod(i, N);
+      deseadas = [cerca, otra].concat(resto).map(function (v) { return { k: v, clave: claveDe(v, hatch), hatch: hatch }; });
+      despachar();
+    }
+
+    function despachar() {
+      var cupo = workerDisponible && !workerFallo ? N_TRABAJADORES : 1;
+      for (var n = 0; n < deseadas.length && nEnCurso < cupo; n++) {
+        var d = deseadas[n];
+        if (!cachePintura[d.clave] && !enCurso[d.clave] && !fallidas[d.clave]) pedirCuadro(d);
+      }
+    }
+
+    function pedirCuadro(d) {
+      var capaPedida = capa, h = d.hatch;
+      enCurso[d.clave] = true;
+      nEnCurso++;
+      (capa === CAPA_TINTADA ? pedirMusculo(d.k, {
+        estadosActivos: estadosActuales(), coloresPorEstado: datos.colores, objetivoSet: objetivoSet,
+        lesionSet: lesionSet, resaltadas: resaltadas, anchoRaya: h.anchoRaya, periodoRaya: h.periodoRaya,
+        onBorde: h.onBorde, offBorde: h.offBorde, periodoBorde: h.periodoBorde,
+      }) : pedirSistema(d.k, capa)).then(function (resultado) {
+        if (!resultado) { fallidas[d.clave] = true; return; }
+        resultado.capa = capaPedida;
+        if (capaPedida !== capa) { soltarCuadro(resultado); return; }
+        cachePintura[d.clave] = resultado;
+        podarCache();
+        ["a", "b"].forEach(function (slot) {
+          if (vistas[slot].pedido === d.clave && vistas[slot].clave !== d.clave) aplicarResultado(slot, d.clave, resultado);
+        });
+      }).catch(function () { fallidas[d.clave] = true; }).then(function () {
+        delete enCurso[d.clave];
+        nEnCurso--;
+        despachar();
+      });
+    }
+    var fallidas = {};
+
+    function soltarCuadro(r) {
+      [r.tinteImagen, r.metaImagen].forEach(function (b) { if (b && typeof b.close === "function") b.close(); });
+    }
+
+    /* A finished picture is ~9 MB. Kept: one full turn of the variant on screen (period, highlight,
+       hatch) and a few of the last one; the oldest others go first. */
+    var MAX_CUADROS = N + 5;
+    function podarCache() {
+      var claves = Object.keys(cachePintura), sobra = claves.length - MAX_CUADROS;
+      if (sobra <= 0) return;
+      var querida = {};
+      deseadas.forEach(function (d) { querida[d.clave] = true; });
+      var sinResalte = "|" + periodo + "||";
+      claves.sort(function (a, b) { return (a.indexOf(sinResalte) >= 0) - (b.indexOf(sinResalte) >= 0); });
+      claves.forEach(function (c) {
+        if (sobra <= 0 || querida[c]) return;
+        soltarCuadro(cachePintura[c]);
+        delete cachePintura[c];
+        sobra--;
+      });
+    }
+
+    /* A slot shows its own view's colours or none: the moment its view changes, the colours of the
+       view before are hidden (visibility, never a fade) and its frame goes grey until its own
+       picture lands. */
     function pintarEn(slot, k, opacidadObjetivo, estado, hatch) {
       var v = vistas[slot];
       v.tinte.style.opacity = estado.tintar ? String(opacidadObjetivo) : "0";
-      v.meta.style.opacity = estado.tintar ? String(opacidadObjetivo) : "0";
+      /* The outline at rest breathes (body.css) or holds .7; a highlight holds full strength. */
+      v.meta.style.opacity = estado.tintar ? String(opacidadObjetivo * (estado.hayResalte ? 1 : 0.7)) : "0";
       if (!estado.tintar) {
         v.ctxM.clearRect(0, 0, v.meta.width, v.meta.height);
         v.clave = null; v.pedido = null;
         v.img.classList.remove("giro-sin-color");
         return;
       }
-      var resaltadoId = (resaltadas && resaltadas.length) ? resaltadas.slice().sort().join(",") : "";
-      var clave = capa + "|" + k + "|" + periodo + "|" + resaltadoId + "|" + hatch.id;
+      var clave = claveDe(k, hatch);
       v.pedido = clave;
       if (v.clave === clave) return;
       var cacheada = cachePintura[clave];
       if (cacheada) { aplicarResultado(slot, clave, cacheada); return; }
-      v.img.classList.add("giro-sin-color");
-      var promesa;
-      if (estado.esMuscle) {
-        promesa = pintarMusculoEn(slot, k, {
-          estadosActivos: estadosActuales(), coloresPorEstado: datos.colores, objetivoSet: objetivoSet,
-          lesionSet: lesionSet, resaltadas: resaltadas, anchoRaya: hatch.anchoRaya, periodoRaya: hatch.periodoRaya,
-          onBorde: hatch.onBorde, offBorde: hatch.offBorde, periodoBorde: hatch.periodoBorde,
-        });
-      } else {
-        promesa = pintarSistemaEn(slot, k, capa);
-      }
-      promesa.then(function (resultado) {
-        if (v.pedido !== clave || !resultado) return;
-        resultado.capa = capa;
-        cachePintura[clave] = resultado;
-        aplicarResultado(slot, clave, resultado);
-      }).catch(function () { /* a dropped/failed request simply leaves the slot as it was */ });
+      /* Same view, another period or highlight: the old colours are still this view's own, so they
+         stay until the new ones land -- no grey blink on a tap. */
+      if (v.clave && v.clave.split("|").slice(0, 2).join("|") === capa + "|" + k) return;
+      /* Turning with a highlight on: this view without the highlight, until its own lands. */
+      var claveSin = capa + "|" + k + "|" + periodo + "||" + hatch.id;
+      if (cachePintura[claveSin]) { aplicarResultado(slot, claveSin, cachePintura[claveSin]); return; }
+      v.clave = null;
+      verColores(v, false);
     }
 
-    function pintar(k) {
-      var estado = estadoCompartido();
-      var hatch = calcularHatch();
-      pintarEn("a", k, 1, estado, hatch);
-      pintarEn("b", mod(k + 1, N), 0, estado, hatch);
+    /* What a turn cannot change -- the layer's own lines, the legend's visibility, the hatch scale
+       (it reads the stage's width, a layout) -- is worked out here, when the layer, the period, the
+       highlight or the size changes, and only read while the figure turns. */
+    var estadoActual = null, hatchActual = null;
+    function pintar() {
+      estadoActual = estadoCompartido();
+      hatchActual = calcularHatch();
+      mostrar(pos);
     }
 
     /* BODY-MUSCULO-ANIMACION-1 ruling 2: 2 cycles over PULSO_DURACION_MS, starting and ending at
@@ -716,22 +809,46 @@
        objetivo ring, a lesion hatch) are never touched by this loop. `pulsoPendiente` (reduced
        motion never sets it, ruling 4) is what makes this fire once per NEW highlight rather than
        on every repaint a rotation or resize triggers while the same region stays highlighted. */
-    function iniciarPulso(indices, buffer, ctx) {
-      if (pulsoAnim) cancelAnimationFrame(pulsoAnim);
-      var t0 = performance.now(), d4 = buffer.data, i;
+    var pulso = null;
+    function alfaPulso(p, alfa) {
+      for (var i = 0; i < p.indices.length; i++) p.buffer.data[p.indices[i] * 4 + 3] = alfa;
+    }
+    /* The pulse belongs to ONE picture. If that picture leaves the slot mid-pulse, its outline is
+       put back at full strength (the picture is cached) and the pulse waits for the view the
+       figure settles on -- never one view's outline drawn over another. */
+    function detenerPulso(repetir) {
+      if (!pulso) return;
+      cancelAnimationFrame(pulsoAnim);
+      pulsoAnim = null;
+      alfaPulso(pulso, PULSO_ALFA_MAX);
+      pulso = null;
+      if (repetir && resaltadas) pulsoPendiente = true;
+    }
+    function intentarPulso() {
+      var v = vistas.a, r = cachePintura[v.clave];
+      if (!pulsoPendiente || animando || x0 !== null || v.clave !== v.pedido) return;
+      if (capa !== CAPA_TINTADA || !r || !r.indicesResalte || !r.indicesResalte.length) return;
+      pulsoPendiente = false;
+      detenerPulso(false);
+      iniciarPulso(v.clave, r.indicesResalte, r.metaImageData, v.ctxM);
+    }
+    function iniciarPulso(clave, indices, buffer, ctx) {
+      var t0 = performance.now();
+      pulso = { clave: clave, indices: indices, buffer: buffer };
       (function paso(t) {
         var u = Math.min(1, (t - t0) / PULSO_DURACION_MS);
         var onda = (1 + Math.cos(2 * Math.PI * PULSO_CICLOS * u)) / 2;
-        var alfa = u < 1 ? Math.round(PULSO_ALFA_MIN + (PULSO_ALFA_MAX - PULSO_ALFA_MIN) * onda) : PULSO_ALFA_MAX;
-        for (i = 0; i < indices.length; i++) d4[indices[i] * 4 + 3] = alfa;
+        alfaPulso(pulso, u < 1 ? Math.round(PULSO_ALFA_MIN + (PULSO_ALFA_MAX - PULSO_ALFA_MIN) * onda) : PULSO_ALFA_MAX);
         ctx.putImageData(buffer, 0, 0);
-        pulsoAnim = u < 1 ? requestAnimationFrame(paso) : null;
+        if (u < 1) pulsoAnim = requestAnimationFrame(paso);
+        else { pulsoAnim = null; pulso = null; }
       })(t0);
     }
 
     var ultimoCerca = null;
 
     function mostrar(p) {
+      if (p !== pos) sentido = p > pos ? 1 : -1;
       pos = p;
       var srcs = listaDe(capa);
       var q = mod(p, N), i = Math.floor(q), f = q - i;
@@ -741,47 +858,54 @@
       if (srcs[s] && cb.getAttribute("src") !== srcs[s]) cb.src = srcs[s];
       var g = Math.min(1, Math.max(0, (f - 0.25) / 0.5));
       var gSuave = g * g * (3 - 2 * g);
+      /* The incoming frame fades in over the outgoing one, and the outgoing one then leaves: fully
+         drawn, it stayed visible around the new silhouette like a second body. 1 - g^3 keeps the
+         part both share above 90 percent opaque all the way through. */
+      var opSale = 1 - gSuave * gSuave * gSuave;
+      ca.style.opacity = opSale.toFixed(3);
       cb.style.opacity = gSuave.toFixed(3);
+      escena.classList.toggle("girando", gSuave > 0);
       var cerca = mod(Math.round(q), N);
-      [].forEach.call(esfera.children, function (el, k) { el.className = k === cerca ? "on" : ""; });
-      var nombre = datos.vistasTexto[cerca] || "";
-      if (angulo) angulo.textContent = nombre;
-      var grados = Math.round(cerca * PASO);
-      var texto = (cerca % 4 === 0) ? nombre
-        : datos.anguloTexto.replace("{vista}", nombre).replace("{grados}", String(grados));
-      escena.setAttribute("aria-valuenow", String(grados));
-      escena.setAttribute("aria-valuetext", texto);
-      botonesVista.forEach(function (b) {
-        var on = +b.dataset.ir === cerca;
-        b.setAttribute("aria-checked", String(on));
-        b.classList.toggle("on", on);
-      });
       /* Ruling 3: TWO tint/outline canvases, one per crossfading frame -- `tinte`/`meta` (slot
          "a") always carry `ca`'s own view at ca's own opacity (1), `tinteB`/`metaB` (slot "b")
          `cb`'s own view at cb's own opacity (gSuave) -- the SAME formula `cb.style.opacity` above
          just used, so a blend of two views always shows each view's own colours over its own
          picture. */
-      var estado = estadoCompartido();
-      var hatch = calcularHatch();
-      pintarEn("a", i, 1, estado, hatch);
+      var estado = estadoActual, hatch = hatchActual;
+      pintarEn("a", i, opSale, estado, hatch);
       pintarEn("b", s, gSuave, estado, hatch);
+      planear(q, estado, hatch);
       /* Ruling 5: the settle point keeps its own neighbours warm as the person's own turn moves,
          not only at the very first rest. */
       if (cerca !== ultimoCerca) {
         ultimoCerca = cerca;
-        precalentarVistas(vecinos(cerca));
+        [].forEach.call(esfera.children, function (el, k) { el.className = k === cerca ? "on" : ""; });
+        var nombre = datos.vistasTexto[cerca] || "";
+        if (angulo) angulo.textContent = nombre;
+        var grados = Math.round(cerca * PASO);
+        var texto = (cerca % 4 === 0) ? nombre
+          : datos.anguloTexto.replace("{vista}", nombre).replace("{grados}", String(grados));
+        escena.setAttribute("aria-valuenow", String(grados));
+        escena.setAttribute("aria-valuetext", texto);
+        botonesVista.forEach(function (b) {
+          var on = +b.dataset.ir === cerca;
+          b.setAttribute("aria-checked", String(on));
+          b.classList.toggle("on", on);
+        });
         precargarVistas(capa, vecinos(cerca));
       }
     }
 
     function ir(destino) {
       if (animando) cancelAnimationFrame(animando);
+      tocada = true;
       if (quieto && quieto.matches) { mostrar(destino); return; }
       var desde = pos, t0 = performance.now(), dur = Math.min(520, 140 + 50 * Math.abs(destino - desde));
       (function paso(t) {
         var u = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - u, 3);
-        mostrar(desde + (destino - desde) * e);
+        mostrar(u < 1 ? desde + (destino - desde) * e : destino);
         animando = u < 1 ? requestAnimationFrame(paso) : null;
+        if (!animando) { intentarPulso(); prepararToque(); }
       })(t0);
     }
 
@@ -800,6 +924,7 @@
     escena.addEventListener("pointerdown", function (e) {
       if (animando) { cancelAnimationFrame(animando); animando = null; }
       x0 = e.clientX; p0 = pos; id = e.pointerId;
+      tocada = true;
       escena.setPointerCapture(id);
       escena.classList.add("arrastrando");
       toque = { x: e.clientX, y: e.clientY };
@@ -816,7 +941,9 @@
     });
     function soltar(e) {
       if (x0 === null || e.pointerId !== id) return;
+      var xIni = x0;
       x0 = null;
+      if (moveRAF) { cancelAnimationFrame(moveRAF); moveRAF = null; mostrar(p0 - (e.clientX - xIni) / Math.max(24, escena.clientWidth / 10)); }
       escena.classList.remove("arrastrando");
       if (toque && Math.abs(e.clientX - toque.x) < 6 && Math.abs(e.clientY - toque.y) < 6) tocar(e.clientX, e.clientY);
       toque = null;
@@ -849,8 +976,9 @@
           if (capaAnterior === CAPA_TINTADA) track.__giroLimpiar();
           limpiarCacheCapa(capaAnterior);
           capa = c;
-          precalentarVistas(vecinos(Math.round(pos)));
-          mostrar(Math.round(pos));
+          pos = Math.round(pos);
+          pintar();
+          prepararToque();
         });
       });
     });
@@ -880,7 +1008,7 @@
            colour, so a tap's highlight+caption (both period-dependent) would go stale if left
            lit -- cleared here, same hook, before the repaint it already triggers below. */
         track.__giroLimpiar();
-        if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar(mod(Math.round(pos), N));
+        if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar();
         else actualizarSistemaInfo();
       });
     });
@@ -891,11 +1019,11 @@
        every frame change, just re-triggered on resize instead of on a view change. */
     if (window.ResizeObserver) {
       new ResizeObserver(function () {
-        if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar(mod(Math.round(pos), N));
+        if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar();
       }).observe(escena);
     } else if (window.addEventListener) {
       window.addEventListener("resize", function () {
-        if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar(mod(Math.round(pos), N));
+        if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar();
       });
     }
 
@@ -977,9 +1105,7 @@
     function tocar(cx, cy) {
       if (capa !== CAPA_TINTADA) return;
       var k = mod(Math.round(pos), N);
-      var espera = etiquetas[k];
-      if (!espera) return;
-      espera.then(function (L) {
+      cargarMascara(k).then(function (L) {
         if (!L) return;
         var b = tinte.getBoundingClientRect();
         var esc = Math.min(b.width / L.w, b.height / L.h);
@@ -1057,13 +1183,13 @@
         dist = Math.min(dist, N - dist);
         if (dist > 2) ir(cercano(destino));
       }
-      if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
+      if (capa === CAPA_TINTADA) pintar();
     };
     track.__giroLimpiar = function () {
       resaltadas = null;
       pulsoPendiente = false;
-      if (pulsoAnim) { cancelAnimationFrame(pulsoAnim); pulsoAnim = null; }
-      if (capa === CAPA_TINTADA) pintar(mod(Math.round(pos), N));
+      detenerPulso(false);
+      if (capa === CAPA_TINTADA) pintar();
     };
 
     /* Ruling 5: at rest, only the view on screen and its two neighbours each side -- never the
@@ -1071,9 +1197,9 @@
        both gone. Switching layer (botonesCapa above) and the person's own turn (mostrar above)
        are the only two places that warm anything beyond this set. */
     precargarVistas(capa, vecinos(0)).then(function () {
-      mostrar(0);
+      pintar();
       if (cargando) cargando.hidden = true;
-      precalentarVistas(vecinos(0));
+      prepararToque();
     });
 
     construirLeyenda();

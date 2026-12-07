@@ -574,8 +574,7 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    from "giro-meta" on purpose: the breathing/highlight rules below name "giro-meta" alone and
    must stay slot-a-only -- "-b" never breathes and never gets the highlight's own full-opacity
    override, since its opacity is always the crossfade blend giro.js computes. */
-.giro-tinte{transition:opacity .18s}
-.giro-tinte-b{transition:opacity .18s;opacity:0}
+.giro-tinte-b{opacity:0}
 .giro-meta{opacity:0}
 .giro-meta-b{opacity:0}
 .giro-escena.con-meta .giro-meta{animation:giro-latido 1.6s ease-in-out infinite}
@@ -583,10 +582,10 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    on the figure -- the ambient breathing turns off for it (full opacity, steady), while a goal
    ring/injury hatch/system halo with no highlight keeps breathing exactly as before. */
 .giro-escena.con-meta.con-resalte .giro-meta{animation:none;opacity:1}
+.giro-escena.girando .giro-meta{animation:none}
 @keyframes giro-latido{0%,100%{opacity:.25}50%{opacity:.85}}
 @media (prefers-reduced-motion:reduce){
   .giro-escena.con-meta .giro-meta{animation:none;opacity:.7}
-  .giro-tinte{transition:none}
 }
 .giro-cargando{position:absolute;inset:0;display:grid;place-items:center;color:var(--muted);font-size:14px;background:var(--figura-lienzo)}
 /* BODY-CUERPO-GIRO-PISTA-1: the hint used to sit absolute inside `.giro-escena` (the clipped

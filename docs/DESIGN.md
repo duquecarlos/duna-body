@@ -332,7 +332,8 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     highlight and hatch scale, and shown again from that key rather than repainted, off the page's own main
     thread whenever the browser offers a Worker. Its colours always travel with its own picture -- a second tint
     and outline pair, one per crossfading frame, so a blend of two views never shows one view's colours lying
-    over another's.*
+    over another's. BODY-GIRO-FLUIDO-2 (the orchestrator's own browser check, after FLUIDO-1 passed every test
+    and still lagged on screen): a view that is not painted yet turns in grey, never in another view's colours.*
 35. **A strength session compares by body zone, never by sport type** (BODY-FUERZA-DESCANSOS-1, the desk 2 Dec,
     relaying Carlos: "he asked for the rest intervals and a comparison with his other leg days"). *Its rest
     block (median rest, work:rest, recovery drop, volume) is judged against the person's own earlier strength

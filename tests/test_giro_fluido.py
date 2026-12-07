@@ -12,6 +12,18 @@ library alone, reusing tests/test_giro.py's own `_leer_mascara_png` rather than 
 `node` was not invoked from this worker: it is not in this worker's granted run-command list, so
 the painters' own values were never re-checked against a synthetic image here -- that comparison,
 ruling 10's own fallback, is left for a session that holds node.
+
+BODY-GIRO-FLUIDO-2: FLUIDO-1 passed every one of these text assertions while the figure did not
+actually turn in a browser -- a text assertion can see that a line of source exists, never that
+the picture on screen is right. The orchestrator measured FLUIDO-1's own fault with a real browser
+(Chrome, phone size, demo data, both with and without a Worker): 114 paint requests for 10
+different pictures, 32 answered, the chest and its colours still showing where the back belonged
+six seconds after the finger lifted. The twelve assertions below that described FLUIDO-1's own
+mechanism (`pedidoPintura` per slot, a stale answer dropped, a single fixed opacity, a class added
+by name) are moved here to the rule that replaced them, and new ones cover every rule of this
+slice's own point 3 that had none. The browser check this file cannot do is
+`research/avatar-giro/fluido-2/giro_ver.mjs` in the orchestrator's own dev-protocol repository --
+run turning, tapping, every layer, every period, a highlight mid-turn, with a Worker and without.
 """
 import hashlib
 import pathlib
@@ -37,9 +49,10 @@ def _strip_js_comments(texto: str) -> str:
 
 
 class ClaveRepaintGateTest(unittest.TestCase):
-    """Ruling 1: `mostrar()`/`pintar()` never reach a painter (the Worker or the main-thread
-    fallback) except through `pintarEn`'s own key check -- a slot already showing this exact key
-    returns at once, a key already in `cachePintura` is only shown, never recomputed."""
+    """Ruling 1 (BODY-GIRO-FLUIDO-2's own wording): `pintarEn` never reaches a painter itself --
+    it only ever shows a cached picture or greys out; asking for one is the dispatcher's job
+    (`planear`/`despachar`/`pedirCuadro`, its own class below), reached through `mostrar`, never
+    `pintarEn`."""
 
     def setUp(self):
         self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
@@ -48,20 +61,39 @@ class ClaveRepaintGateTest(unittest.TestCase):
         self.assertIn("if (v.clave === clave) return;", self.js)
 
     def test_a_cached_key_is_only_shown_never_recomputed(self):
-        inicio = self.js.index("if (v.clave === clave) return;")
-        fin = self.js.index("v.img.classList.add", inicio)
+        inicio = self.js.index("function pintarEn(slot, k, opacidadObjetivo, estado, hatch)")
+        fin = self.js.index("\n    }\n", inicio)
         bloque = self.js[inicio:fin]
         self.assertIn("var cacheada = cachePintura[clave];", bloque)
         self.assertIn("if (cacheada) { aplicarResultado(slot, clave, cacheada); return; }", bloque)
 
-    def test_a_stale_answer_is_dropped(self):
-        self.assertIn("if (v.pedido !== clave || !resultado) return;", self.js)
+    def test_a_late_answer_is_kept(self):
+        """The opposite of FLUIDO-1's own per-slot staleness guard (`if (v.pedido !== clave ||
+        !resultado) return;`, now gone): `pedirCuadro` caches whatever it resolves even when
+        every slot has moved past the key it answers -- only a LAYER switch in between throws it
+        away (AN ANSWER IS ALWAYS KEPT while its layer is still shown)."""
+        inicio = self.js.index("function pedirCuadro(d)")
+        fin = self.js.index("\n    }\n", inicio)
+        bloque = self.js[inicio:fin]
+        self.assertNotIn("v.pedido !== clave", bloque)
+        self.assertIn("cachePintura[d.clave] = resultado;", bloque)
+        self.assertIn("if (capaPedida !== capa) { soltarCuadro(resultado); return; }", bloque)
 
     def test_mostrar_and_pintar_both_funnel_through_pintaren(self):
-        for nombre in ("function mostrar(p)", "function pintar(k)"):
-            inicio = self.js.index(nombre)
-            fin = self.js.index("\n    }\n", inicio)
-            self.assertIn("pintarEn(", self.js[inicio:fin], f"{nombre} never calls pintarEn")
+        """Nothing that a turn cannot change is worked out while it turns: `pintar()` recomputes
+        the shared state (`estadoCompartido`/`calcularHatch`) once and hands off to `mostrar()`,
+        which is the one that drives both slots through `pintarEn` on every move."""
+        inicio = self.js.index("function pintar()")
+        fin = self.js.index("\n    }\n", inicio)
+        bloque_pintar = self.js[inicio:fin]
+        self.assertIn("estadoActual = estadoCompartido();", bloque_pintar)
+        self.assertIn("hatchActual = calcularHatch();", bloque_pintar)
+        self.assertIn("mostrar(pos);", bloque_pintar)
+        inicio = self.js.index("function mostrar(p)")
+        fin = self.js.index("\n    }\n", inicio)
+        bloque_mostrar = self.js[inicio:fin]
+        self.assertIn('pintarEn("a", i, opSale, estado, hatch);', bloque_mostrar)
+        self.assertIn('pintarEn("b", s, gSuave, estado, hatch);', bloque_mostrar)
 
     def test_pointer_moves_are_coalesced_to_one_mostrar_per_frame(self):
         inicio = self.js.index('escena.addEventListener("pointermove"')
@@ -70,6 +102,59 @@ class ClaveRepaintGateTest(unittest.TestCase):
         self.assertIn("if (moveRAF) return;", bloque)
         self.assertIn("moveRAF = requestAnimationFrame(function () {", bloque)
         self.assertEqual(bloque.count("mostrar("), 1, "pointermove must call mostrar() at most once per frame")
+
+
+class UnTrabajoPorFotoTest(unittest.TestCase):
+    """ONE JOB PER PICTURE and THE NEWEST WISH FIRST (BODY-GIRO-FLUIDO-2 point 3): a picture is
+    asked for once while it is pending, at most one per Worker is out at a time, and the wanted
+    list is rebuilt -- not appended to -- on every move, nearest-to-the-heading-direction first."""
+
+    def setUp(self):
+        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+
+    def test_one_job_per_picture(self):
+        inicio = self.js.index("function pedirCuadro(d)")
+        fin = self.js.index("var fallidas = {};", inicio)
+        bloque = self.js[inicio:fin]
+        self.assertIn("enCurso[d.clave] = true;", bloque)
+        self.assertIn("nEnCurso++;", bloque)
+        self.assertIn("delete enCurso[d.clave];", bloque)
+        self.assertIn("nEnCurso--;", bloque)
+        inicio2 = self.js.index("function despachar()")
+        fin2 = self.js.index("\n    }\n", inicio2)
+        bloque2 = self.js[inicio2:fin2]
+        self.assertIn("nEnCurso < cupo", bloque2)
+        self.assertIn("!cachePintura[d.clave] && !enCurso[d.clave] && !fallidas[d.clave]", bloque2)
+
+    def test_newest_wish_first(self):
+        inicio = self.js.index("function planear(q, estado, hatch)")
+        fin = self.js.index("function despachar()", inicio)
+        bloque = self.js[inicio:fin]
+        self.assertIn("deseadas = [];", bloque)
+        self.assertIn("frente = q + sentido * 1.5", bloque)
+        self.assertIn("resto.sort(function (a, b) { return dist(a, frente) - dist(b, frente); });", bloque)
+        self.assertIn("deseadas = [cerca, otra].concat(resto)", bloque)
+
+    def test_cache_holds_at_most_n_plus_5_pictures(self):
+        self.assertIn("var MAX_CUADROS = N + 5;", self.js)
+        inicio = self.js.index("function podarCache()")
+        fin = self.js.index("\n    }\n", inicio)
+        bloque = self.js[inicio:fin]
+        self.assertIn("claves.length - MAX_CUADROS", bloque)
+        self.assertIn("if (sobra <= 0 || querida[c]) return;", bloque)
+
+
+class PulsoSoloEnReposoTest(unittest.TestCase):
+    """A pulse belongs to one picture, and starts only when the figure rests."""
+
+    def setUp(self):
+        self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
+
+    def test_pulse_starts_only_when_the_figure_rests(self):
+        inicio = self.js.index("function intentarPulso()")
+        fin = self.js.index("\n    }\n", inicio)
+        bloque = self.js[inicio:fin]
+        self.assertIn("if (!pulsoPendiente || animando || x0 !== null || v.clave !== v.pedido) return;", bloque)
 
 
 class PintorSinDomTest(unittest.TestCase):
@@ -105,22 +190,29 @@ class PintorSinDomTest(unittest.TestCase):
 
 class DosCanvasMismaOpacidadTest(unittest.TestCase):
     """Ruling 3: both tint/outline pairs take their own frame's opacity -- `pintarEn` sets the
-    SAME opacity value on its tint canvas and its outline canvas, and `mostrar()` dispatches slot
-    "a" at 1 (ca's own fixed opacity) and slot "b" at `gSuave` -- the exact value
-    `cb.style.opacity` was just set to."""
+    SAME `opacidadObjetivo` on its tint canvas and its outline canvas (the outline's own extra
+    resalte-aware factor aside), and `mostrar()` dispatches slot "a" and slot "b" each at the
+    exact opacity its own <img> was just given -- BODY-GIRO-FLUIDO-2's own fix: slot "a" (the
+    outgoing view) is no longer pinned to a fixed 1 (THE OUTGOING FRAME LEAVES as the incoming
+    one arrives), so it never stands fully drawn behind the new one mid-turn."""
 
     def setUp(self):
         self.js = (ROOT / "body" / "static" / "giro.js").read_text(encoding="utf-8")
 
     def test_pintaren_sets_tinte_and_meta_to_the_same_opacity(self):
         self.assertIn('v.tinte.style.opacity = estado.tintar ? String(opacidadObjetivo) : "0";', self.js)
-        self.assertIn('v.meta.style.opacity = estado.tintar ? String(opacidadObjetivo) : "0";', self.js)
+        self.assertIn(
+            'v.meta.style.opacity = estado.tintar ? String(opacidadObjetivo * (estado.hayResalte ? 1 : 0.7)) : "0";',
+            self.js,
+        )
 
     def test_slot_b_gets_the_same_value_cb_was_just_given(self):
-        inicio = self.js.index("cb.style.opacity = gSuave.toFixed(3);")
+        inicio = self.js.index("var opSale = 1 - gSuave * gSuave * gSuave;")
         fin = self.js.index("if (cerca !== ultimoCerca)")
         bloque = self.js[inicio:fin]
-        self.assertIn('pintarEn("a", i, 1, estado, hatch);', bloque)
+        self.assertIn("ca.style.opacity = opSale.toFixed(3);", bloque)
+        self.assertIn("cb.style.opacity = gSuave.toFixed(3);", bloque)
+        self.assertIn('pintarEn("a", i, opSale, estado, hatch);', bloque)
         self.assertIn('pintarEn("b", s, gSuave, estado, hatch);', bloque)
 
     def test_the_four_canvases_are_distinct_elements(self):
@@ -146,12 +238,22 @@ class CapaLayerCierraCacheTest(unittest.TestCase):
         self.assertIn("limpiarCacheCapa(capaAnterior);", self.js)
 
     def test_limpiarcachecapa_closes_bitmaps_of_the_old_layer_only(self):
+        """BODY-GIRO-FLUIDO-2: the close itself moved into `soltarCuadro`, the SAME helper
+        `pedirCuadro` uses for an answer whose layer has since changed and `podarCache` uses
+        once a pruned picture is dropped -- one way to release a picture, never three."""
         inicio = self.js.index("function limpiarCacheCapa(capaVieja)")
         fin = self.js.index("\n    }\n", inicio)
         bloque = self.js[inicio:fin]
         self.assertIn("r.capa === capaVieja", bloque)
-        self.assertIn("r.tinteImagen.close()", bloque)
+        self.assertIn("soltarCuadro(r);", bloque)
         self.assertIn("delete cachePintura[clave];", bloque)
+
+    def test_soltarcuadro_closes_both_the_tint_and_outline_bitmaps(self):
+        inicio = self.js.index("function soltarCuadro(r)")
+        fin = self.js.index("\n    }\n", inicio)
+        bloque = self.js[inicio:fin]
+        self.assertIn("r.tinteImagen, r.metaImagen", bloque)
+        self.assertIn('typeof b.close === "function"', bloque)
 
     def test_a_painted_views_raw_decode_is_released_after_use(self):
         self.assertIn('delete sombras[CAPA_TINTADA + ":" + k];', self.js)
@@ -177,10 +279,13 @@ class VecinosPrepTest(unittest.TestCase):
         self.assertNotIn("resto.reduce(", self.js)
 
     def test_turning_the_figure_keeps_its_own_neighbours_warm(self):
+        """Ruling 5 (BODY-GIRO-FLUIDO-2's own wording): the raw frame image PREFETCH keeps to the
+        neighbour set on every settle point the turn passes through, not only at the very first
+        rest -- `precargarVistas` is the one and only call; no separate `precalentarVista`/
+        `precalentarVistas` path exists."""
         inicio = self.js.index("if (cerca !== ultimoCerca)")
         fin = self.js.index("\n      }\n", inicio)
         bloque = self.js[inicio:fin]
-        self.assertIn("precalentarVistas(vecinos(cerca));", bloque)
         self.assertIn("precargarVistas(capa, vecinos(cerca));", bloque)
 
 
@@ -193,8 +298,19 @@ class EstadoGreyscaleTest(unittest.TestCase):
         self.css = (ROOT / "body" / "static" / "body.css").read_text(encoding="utf-8")
 
     def test_class_added_before_the_async_paint_and_removed_on_landing(self):
-        self.assertIn('v.img.classList.add("giro-sin-color");', self.js)
-        self.assertIn('v.img.classList.remove("giro-sin-color");', self.js)
+        """A SLOT SHOWS ITS OWN VIEW'S COLOURS OR NONE (BODY-GIRO-FLUIDO-2): the moment a slot's
+        view changes with nothing cached for it, `verColores(v, false)` hides the tint/outline
+        canvases by VISIBILITY (never a fade -- fault (c): the opaque canvas of the view before
+        used to stay visible over the new frame while its own picture was pending) and toggles
+        the greyscale class in the same call; `aplicarResultado` calls `verColores(v, true)` the
+        moment a picture lands."""
+        inicio = self.js.index("function verColores(v, si)")
+        fin = self.js.index("\n    }\n", inicio)
+        bloque = self.js[inicio:fin]
+        self.assertIn('v.tinte.style.visibility = v.meta.style.visibility = si ? "visible" : "hidden";', bloque)
+        self.assertIn('v.img.classList.toggle("giro-sin-color", !si);', bloque)
+        self.assertIn("verColores(v, false);", self.js)
+        self.assertIn("verColores(v, true);", self.js)
 
     def test_css_class_is_a_filter_not_a_colour_swap(self):
         self.assertIn(".giro-cuadro.giro-sin-color{filter:grayscale(1)}", self.css)

@@ -272,7 +272,7 @@
       .then(function (blob) { return createImageBitmap(blob); })
       .then(function (bitmap) {
         var c = new OffscreenCanvas(bitmap.width, bitmap.height);
-        var ctx = c.getContext("2d");
+        var ctx = c.getContext("2d", { willReadFrequently: true });
         ctx.drawImage(bitmap, 0, 0);
         bitmap.close();
         return ctx.getImageData(0, 0, c.width, c.height);
@@ -306,11 +306,14 @@
           onBorde: msg.onBorde, offBorde: msg.offBorde, periodoBorde: msg.periodoBorde,
         });
         var tinteBitmap = aBitmapTransferible(resultado.tinte, frameImg.width, frameImg.height);
-        var metaBuffer = resultado.meta.buffer;
+        /* The raw outline goes back only with a highlight: the pulse rewrites its alpha. */
+        var conResalte = !!(resultado.indicesResalte && resultado.indicesResalte.length);
+        var metaBitmap = conResalte ? null : aBitmapTransferible(resultado.meta, frameImg.width, frameImg.height);
+        var metaBuffer = conResalte ? resultado.meta.buffer : null;
         self.postMessage({
           id: msg.id, ok: true, w: frameImg.width, h: frameImg.height, tinteBitmap: tinteBitmap,
-          metaBuffer: metaBuffer, indicesResalte: resultado.indicesResalte,
-        }, [tinteBitmap, metaBuffer]);
+          metaBitmap: metaBitmap, metaBuffer: metaBuffer, indicesResalte: resultado.indicesResalte,
+        }, [tinteBitmap, conResalte ? metaBuffer : metaBitmap]);
       }).catch(function () { self.postMessage({ id: msg.id, ok: false }); });
     } else if (tarea === "sistema") {
       Promise.all([decodir(msg.srcMascara), decodir(msg.srcFrame)]).then(function (res) {

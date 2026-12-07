@@ -941,10 +941,13 @@ class LesionEscalaDinamicaTest(unittest.TestCase):
         self.assertIn("var periodoRaya = Math.max(anchoRaya + 1, Math.round(7 * escala));", self.js)
 
     def test_recomputes_on_stage_resize(self):
+        """BODY-GIRO-FLUIDO-2: `pintar()` takes no argument any more -- it is the one that
+        recomputes what a turn cannot change (the hatch scale among it) and calls `mostrar(pos)`
+        itself, so a resize just calls `pintar()`, never a hand-built view index."""
         self.assertIn("ResizeObserver", self.js)
         inicio = self.js.index("ResizeObserver")
         bloque = self.js[inicio:self.js.index("function construirLeyenda")]
-        self.assertIn("pintar(mod(Math.round(pos), N))", bloque)
+        self.assertIn("if (capa === CAPA_TINTADA || capasSistemaSet[capa]) pintar();", bloque)
         self.assertIn('addEventListener("resize"', bloque)
 
 
@@ -1026,8 +1029,13 @@ class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
         # BODY-GIRO-FLUIDO-1 ruling 3: a second tint/outline pair now exists (the crossfading "b"
         # frame) -- both carry the SAME opacity value their own frame does, through one shared
         # `pintarEn(slot, k, opacidadObjetivo, estado)`, never a single hard-coded "1"/"0" pair.
+        # BODY-GIRO-FLUIDO-2: the outline's own opacity carries one more factor now (full strength
+        # during a highlight, 0.7 otherwise), never a second opacity independent of opacidadObjetivo.
         self.assertIn('v.tinte.style.opacity = estado.tintar ? String(opacidadObjetivo) : "0";', self.js)
-        self.assertIn('v.meta.style.opacity = estado.tintar ? String(opacidadObjetivo) : "0";', self.js)
+        self.assertIn(
+            'v.meta.style.opacity = estado.tintar ? String(opacidadObjetivo * (estado.hayResalte ? 1 : 0.7)) : "0";',
+            self.js,
+        )
         self.assertNotIn('"0.72"', self.js)
 
     def test_frame_shading_is_read_and_cached_per_frame_index(self):
@@ -1050,11 +1058,14 @@ class SombraDeLaMalCarnePropiaTest(unittest.TestCase):
         # BODY-GIRO-IMAGENES-1 ruling 0: the Promise.all now also concats any painted state
         # images this view needs (listaEstados) -- the mask and shading are still its first two
         # entries, read as L/S the same way, guarded the same way.
+        # BODY-GIRO-FLUIDO-2: no `pedidoPintura` staleness re-check here any more -- this decode
+        # always finishes what it starts; `pedirCuadro` (giro.js), not this function, is what
+        # decides whether the finished picture is still wanted.
         self.assertIn("Promise.all([cargarMascara(k), cargarSombra(k)].concat(", self.js)
         inicio = self.js.index("Promise.all([cargarMascara(k), cargarSombra(k)].concat(")
         fin = self.js.index("var imagenes = {};", inicio)
         bloque = self.js[inicio:fin]
-        self.assertIn("if (!L || !S || pedidoPintura !== k) return;", bloque)
+        self.assertIn("if (!L || !S) return;", bloque)
 
     def test_tracked_colour_is_scaled_by_the_pixels_own_shading(self):
         inicio = self.pintor.index("var colores = REGION.map")

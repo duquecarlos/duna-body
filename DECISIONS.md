@@ -47806,3 +47806,124 @@ Merged `--no-ff` into `main` at `3022ca05759e303ba3b191faa9aa7b8e39c2cbc8`; merg
 diff -- the gate above, measured on that same tree, needed no re-run. `git merge-base --is-ancestor
 e5ecd8bd03fc1b1d3e233115bda5224a9d1e1efa main` exits 0: the live hotfix is now an ancestor of
 `main`. Branches `merge/body-tendencias-un-valor-1` and `feat/body-tendencias-un-valor-1` deleted.
+
+### BODY-GIRO-FLUIDO-2 -- the fluid-turn fix lands for real (2026-12-06)
+
+BODY-GIRO-FLUIDO-1 (merged on local `main` at `f92707e`, never pushed) passed its own 7361 tests
+and did not work in a browser. The orchestrator dragged the figure half a turn in Chrome at phone
+size (demo data): it still showed the CHEST and its colours where the back should be, six seconds
+after the finger lifted. Measured: 114 paint requests for 10 different pictures, 32 answered.
+Three faults in `body/static/giro.js`: (a) `pintarEn` asked the Worker again on every move while
+the same picture was pending; (b) an answer whose slot had moved on was thrown away instead of
+kept, so a fast turn never filled the cache; (c) while a slot waited, the opaque colour canvas of
+the view before stayed visible over the new frame. Two smaller faults: the outgoing body stayed
+fully drawn behind the incoming one mid-turn, and a highlight's pulse kept drawing one view's
+outline over another.
+
+Text assertions never saw any of this -- `tests/test_giro_fluido.py`'s own docstring (before this
+slice) said these same checks passed while the figure did not actually turn in a browser: a line
+of source existing is not the same claim as the picture on screen being right. The browser check
+this repository cannot run is `research/avatar-giro/fluido-2/giro_ver.mjs`, in the orchestrator's
+own dev-protocol repository, which the orchestrator ran itself (with Workers and without, turning,
+tapping, every layer, every period, a highlight mid-turn) and measured: 16 requests for 16
+pictures, all answered, the right view with its own colours at every angle; half a turn with the
+page slowed 4x, 38s before this fix, 2.9s after.
+
+**The code, copied, not rewritten.** `body/static/giro.js` and `body/static/giro_pintor.js` copied
+from `../dev-protocol/research/avatar-giro/fluido-2/` (the base files were confirmed unchanged
+since `7806f25`, the commit the orchestrator wrote the fix against, before copying) -- as copied,
+`giro.js` sha256 `83435e0ab2e7542cce5f1281c643afd85e18f1552481f0139b2d5444ac75433c` and
+`giro_pintor.js` sha256 `a9aecd9b0ff18e1cf34ae54137cc0292b00fab05f229ddf014559bbaf095153f`, both
+matching the spec exactly; `giro.js`'s committed hash differs from that figure only because of this
+slice's own comment corrections below (no code line changed by this worker). `body/static/
+body.css`'s diff is exactly the three lines the spec named: the two `.giro-tinte` transition lines
+gone, `.giro-tinte-b{opacity:0}` kept, the reduced-motion `.giro-tinte{transition:none}` line gone,
+and `.giro-escena.girando .giro-meta{animation:none}` added.
+
+**The rules the new code holds, checked by tests:**
+- ONE JOB PER PICTURE: `enCurso`/`nEnCurso` (giro.js) track at most `cupo` (1 or 2, by core count)
+  pictures pending at once, across both slots; `despachar` never re-asks for a key already
+  pending, cached or failed.
+- THE NEWEST WISH FIRST: `planear` rebuilds `deseadas` from scratch on every move -- the two views
+  on screen first, then every other view sorted by distance to where the turn is heading
+  (`frente = q + sentido * 1.5`), never appended to a stale list.
+- AN ANSWER IS ALWAYS KEPT while its layer is still shown: `pedirCuadro` caches whatever it
+  resolves even for a slot that has moved past the key, and only a LAYER switch
+  (`capaPedida !== capa`) releases it (`soltarCuadro`, also used by `limpiarCacheCapa` and
+  `podarCache` -- one release path, not three). The cache holds at most `N + 5` pictures
+  (`MAX_CUADROS`, `podarCache`).
+- A SLOT SHOWS ITS OWN VIEW'S COLOURS OR NONE: `verColores(v, si)` hides the tint/outline canvases
+  by `visibility` (never a fade) and toggles `giro-sin-color` in the same call, the moment a slot's
+  key changes with nothing cached (`pintarEn`) and the moment a picture lands (`aplicarResultado`).
+- THE OUTGOING FRAME LEAVES as the incoming one arrives: slot "a"'s own opacity is now `opSale`
+  (`1 - gSuave^3`), not a fixed 1, so the previous frame fades out as the new one fades in instead
+  of standing fully drawn behind it.
+- A pulse belongs to one picture and starts only when the figure rests (`intentarPulso`'s own
+  `animando`/`x0 !== null` guards).
+- Nothing a turn cannot change is worked out while it turns: `pintar()` recomputes
+  `estadoCompartido()`/`calcularHatch()` once and hands off to `mostrar(pos)`, which is the one
+  that drives both slots through `pintarEn` and `planear`/`despachar` on every move.
+
+**Comments corrected (code untouched), citing this slice:** the file header's own rulings 1 and 5
+(described FLUIDO-1's per-slot, per-move recompute and strict 5-neighbour lazy load -- superseded,
+in place, by a new paragraph describing the dispatcher and the heading-aware wish list above); the
+`precalentarVista` reference in the frame-preload comment (no such function exists; it is
+`precargarVistas`); the `pedidoPintura`-per-slot staleness-guard comment on the main-thread
+fallback (that guard is gone -- `pedirCuadro` owns staleness now, at the picture level, not the
+decode level).
+
+**Tests changed, and why (12 assertions moved to the rule that replaced them, 5 new):**
+- `tests/test_giro_fluido.py`: `test_a_cached_key_is_only_shown_never_recomputed` (end marker moved
+  off a literal `.classList.add` call that no longer exists -- `verColores` toggles it now);
+  `test_a_stale_answer_is_dropped` renamed `test_a_late_answer_is_kept`, its own opposite (AN
+  ANSWER IS ALWAYS KEPT); `test_mostrar_and_pintar_both_funnel_through_pintaren` (`pintar()` takes
+  no argument and calls `mostrar()`, which is the one that funnels both slots through `pintarEn` --
+  nothing a turn cannot change rule); `test_limpiarcachecapa_closes_bitmaps_of_the_old_layer_only`
+  (now reads `soltarCuadro(r)`, not a hardcoded `.tinteImagen.close()`), plus a new
+  `test_soltarcuadro_closes_both_the_tint_and_outline_bitmaps`;
+  `test_pintaren_sets_tinte_and_meta_to_the_same_opacity` (meta's own line now carries the
+  resalte-aware factor); `test_slot_b_gets_the_same_value_cb_was_just_given` (slot "a" is `opSale`
+  now, not a fixed 1 -- THE OUTGOING FRAME LEAVES rule);
+  `test_class_added_before_the_async_paint_and_removed_on_landing` (now reads `verColores`'s own
+  visibility toggle, not a literal `.classList.add` call -- A SLOT SHOWS ITS OWN VIEW'S COLOURS OR
+  NONE); `test_turning_the_figure_keeps_its_own_neighbours_warm` (dropped the `precalentarVistas`
+  assertion -- that call never existed). New: `UnTrabajoPorFotoTest` (`test_one_job_per_picture`,
+  `test_newest_wish_first`, `test_cache_holds_at_most_n_plus_5_pictures`) and `PulsoSoloEnReposoTest`
+  (`test_pulse_starts_only_when_the_figure_rests`) -- one per rule of point 3 that had no test yet.
+- `tests/test_giro.py`: `test_recomputes_on_stage_resize` and (in `tests/test_musculo_detalle.py`)
+  `test_period_switch_clears_the_highlight_before_repainting` -- both read a literal
+  `pintar(mod(Math.round(pos), N))`/`pintar(k)` call that no longer exists (`pintar()` takes no
+  argument now); `test_full_opacity_when_tinting_zero_otherwise` (meta's own resalte-aware factor,
+  same fix as above); `test_painting_waits_on_both_mask_and_shading` (`pedidoPintura` is gone from
+  the decode function -- staleness is `pedirCuadro`'s job now, not the decode's).
+- No test changed its SUBJECT except `a_stale_answer_is_dropped`, which became its own opposite by
+  design (point 4 of the spec).
+
+**docs/DESIGN.md**, rule 34 (the figure's own paragraph): one sentence added -- "a view that is not
+painted yet turns in grey, never in another view's colours" -- citing this slice.
+
+**Gate:** `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, all
+foreground, all green -- group counts 489, 782, 825, 911, 729, 866, 1052, 872, 865, summing to
+**7391**, reconciled against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` = 7391 on this
+same tree (5 more than the base tree's 7386, reconciled after `BODY-TENDENCIAS-UN-VALOR-1-M` --
+exactly the 5 new assertions above). Wall-clock 664.35s, 482.18s, 565.74s, 632.72s, 888.82s,
+728.00s, 639.73s, 668.62s, 700.76s.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- the figure on Today, Trends and Shifts: how it looks and behaves while
+turning, settling and highlighting. No schema or migration change (client scripts and three CSS
+lines); no cross-repo contract or DTO change; reversible. Covered by this slice's own
+`approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim): "The repair of a performance fix
+Carlos asked for in his own words; client scripts, three CSS lines and tests; no schema, route or
+data change; reversible. You may merge."
+
+**Open follow-ups:**
+- This worker has no browser; the fix's own browser proof (16/16 requests, 2.9s half-turn at 4x
+  slowdown) is the orchestrator's own measurement, named in this entry, not re-run here. The static
+  checks above are text assertions on the mechanism, the same limitation
+  `tests/test_giro_fluido.py`'s own docstring names.
+- `node` was not invoked from this worker (not in its granted run-command list) -- carried over
+  from `BODY-GIRO-FLUIDO-1`'s own open follow-up, unrelated to this slice's own faults.
