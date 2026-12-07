@@ -48497,3 +48497,82 @@ Branches `feat/body-una-duna-menu-1` and `merge/body-una-duna-menu-1` deleted on
 Merged `--no-ff` into `main` at `949c14602f917c363b15559af8a90d1e9bd7f3f6`. Tree identity proven, not
 re-gated: merge tree `1b146ad9656beac470bfec2eb401f56350d0878c` equals the slice branch tip's own tree
 (same sha), `git diff` between them empty. Branches deleted; `main` checked out clean.
+
+## BODY-GIRO-FRENTE-1 -- the last of the figure's colour jumps (front view 00)
+
+BODY-GIRO-MASCARAS-LADOS-1 (`3bbc01c`, live) gave views 01-15 masks made from painted colour maps;
+view 00 (the front) kept its old geometrically-fitted mask, so turning the figure from the front to
+22.5 degrees jumped an inner-thigh strip and two patches beside each knee from `isquios` (back of
+the thigh, 4357 px on the old 00, 0 on 01/15) to `aductores` -- the colour every neighbouring view
+already gives that skin.
+
+**The fix.** Copied the desk's own painted-and-closed front mask (the orchestrator's own
+`research/avatar-giro/mapa/final/giro-regiones-00.png`, fitted with `frente.py` the same `cerrar()`
+views 01-15 already use) over `body/static/giro/giro-regiones-00.png`
+(sha256 `cce667429dfbc0233fc22c105d2f56e4637733c0bc34b1729fa3703542dcb19f`, 11826 -> 8746 bytes).
+Rewrote the `SHA256SUMS` manifest line and `tests/test_giro_imagenes.py`'s `DIGEST_APROBADO` to the
+manifest's own new digest (`604ed5c7b1ad121a6fac8ff7c95bd16ba76d912b819da2667ba9e06dab1055ac`).
+`body/giro.py`'s own comment over `GIRO_REGIONES` now says all sixteen masks are painted colour
+maps, 00 included.
+
+**Measured, new mask (00):** no `isquios` pixel (was 4357); `cuello` 6262px (01: 7694, 15: 7693,
+both within 25%); `aductores` 12026px (01: 13326, 15: 13326, within 25% -- the OLD mask's own
+8301px missed that band by 38%); every front muscle over 500px (floor far under the measured
+16026-57793px range). Abdomen: one closed 4-connected block, 29723px in a 127x290 box (was 27803px,
+119x282 -- `MascarasAbdomenTest.test_frame_00_abdomen_is_one_closed_region_of_the_measured_shape`'s
+own pin moved to this shape, subject unchanged).
+
+**New tests** (`tests/test_giro.py`, class `MascaraFrenteDesdeMapaTest`): no `isquios` pixel on 00;
+00/01/15 agree on `cuello`/`aductores` within 25%; every front muscle over 500px on 00. The first
+two are measured to fail on the OLD file (read via `git show 3bbc01c:body/static/giro/
+giro-regiones-00.png` into the worker's own scratchpad, decoded with this file's own
+`_leer_mascara_png`, never written back to the repository) -- isquios was 4357px, not 0; aductores
+was 8301px against 01's 13326, a 38% miss over the 25% band. **Deviation, measured:** the third test
+(every front muscle over 500px) does NOT discriminate old from new -- every one of the twelve
+muscles already exceeded 500px on the old mask too (lowest was trapecio at 4987px). It is kept as a
+coverage floor (the spec's own item 4 bullet 3), not a regression pin; the spec's "each must fail on
+the old file" does not hold for this one, and this is flagged rather than silently complied with or
+silently dropped.
+
+**Touches not needed.** `tests/test_giro_fluido.py`, `tests/test_static_version.py` and
+`tests/test_rendimiento_red.py` (all three in `touches:`) carry no pin on frame 00's bytes, size or
+a pixel -- checked by reading each file whole and grepping for the old digest/byte counts. Fluido's
+own `EstadoSha256sumsTest` and Static's `STATIC_HASH` already rehash/recompute from the files as
+they sit, so neither needed a change. No edit made to any of the three.
+
+**Gate.** `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` (groups 2, 6, 7, 8, 9 ran in smaller
+`--modulos` chunks or exceeded the harness's own 600s foreground cap and were read back from its
+background artifact after completing -- the host ran abnormally slowly for part of group 2 (several
+modules took 10-20x their usual time, with some runs killed by the harness's own background time
+limit before finishing) and recovered partway through; every module that showed as killed with 0
+tests was re-run and came back green). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7450**
+(7447 before this slice, +3 the new `MascaraFrenteDesdeMapaTest` tests add).
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 458 | 464.33s | green |
+| 2/9 | 644 | ran in chunks (100+66+30+75+1+231+141), see deviation above | green |
+| 3/9 | 886 | 577.78s | green |
+| 4/9 (holds `test_isolate_limpieza`) | 954 | tallied from per-module lines (no reconciliation line captured before the background artifact closed) | green |
+| 5/9 (holds `test_estados_vacios`, `test_estados_vacios_hosted`) | 721 | tallied from per-module lines | green |
+| 6/9 | 898 | 1013.30s | green |
+| 7/9 | 1181 | 951.49s | green |
+| 8/9 | 875 | 740.43s | green |
+| 9/9 (holds `test_cuenta_rp`, `test_hogar_cuenta_1`, `test_rendimiento`, `test_static_version`, `test_giro`) | 833 | 890.52s | green |
+
+Sum: 458+644+886+954+721+898+1181+875+833 = **7450**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** False -- `body/static/giro/giro-regiones-00.png` is a region mask, an internal
+rendering input the client decodes into tint boundaries; it carries no text and is never served as
+content a person reads on its own. No schema, route, data or model change; reversible.
+
+**Open follow-ups:** none from this slice.
+
+Branch `feat/body-giro-frente-1` deleted once this landed on `main`.
+
+Merged `--no-ff` into `main` at `2dd84ef56fb9b10c4a23a41d77f022adb4d45f32`. Tree identity proven, not
+re-gated: merge tree `b6eb9d7706f579e65a77bb752e5e3f758d89ec03` equals the slice branch tip's own
+tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
