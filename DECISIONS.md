@@ -47927,3 +47927,9 @@ data change; reversible. You may merge."
   `tests/test_giro_fluido.py`'s own docstring names.
 - `node` was not invoked from this worker (not in its granted run-command list) -- carried over
   from `BODY-GIRO-FLUIDO-1`'s own open follow-up, unrelated to this slice's own faults.
+
+Merged `--no-ff` into `main` at `7692d7f97bc22e7b545ea7bfff761fde499897c5`; merge tree
+`b06a2cd69206a6be1f8fe8e8c7d31af37e9a32ce` equals the branch tip's own tree
+(`feat/body-giro-fluido-2`, commit `0697be44535ddd46c87e9559ab4eaf4f35e75c8c`), confirmed empty
+diff -- the gate above, measured on that branch tip, needed no re-run. Branch
+`feat/body-giro-fluido-2` deleted.
