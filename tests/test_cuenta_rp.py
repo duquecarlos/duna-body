@@ -148,6 +148,109 @@ class CuentaRpTestCase(unittest.TestCase):
         )
 
 
+class TargetLinkUriTest(CuentaRpTestCase):
+    """BODY-ENLACE-DESTINO-1: a Cuenta deep link reaches `/login/cuenta/start` as `target_link_uri`
+    (the OIDC name Body ignored until now) and lands the signed-in person on that exact page."""
+
+    def _start_with_target_link_uri(self, raw: str) -> dict:
+        r = self.client.get("/login/cuenta/start", params={"target_link_uri": raw})
+        return self._authorize_params(r)
+
+    def _destino(self, raw: str) -> str:
+        auth = self._start_with_target_link_uri(raw)
+        self.issuer.next_id_token = self.issuer.id_token(nonce=auth["nonce"])
+        r = self.client.get(
+            "/login/cuenta/callback", params={"code": "auth-code-1", "state": auth["state"]},
+        )
+        self.assertEqual(r.status_code, 303)
+        return r.headers["location"]
+
+    def test_fragment_arrives_with_the_path(self):
+        self.assertEqual(
+            self._destino(f"{PUBLIC_URL}/day/2026-01-05#sleep_minutes"),
+            "/day/2026-01-05#sleep_minutes",
+        )
+
+    def test_query_is_kept(self):
+        self.assertEqual(self._destino(f"{PUBLIC_URL}/trends?r=30"), "/trends?r=30")
+
+    def test_inner_percent_encoding_survives_byte_for_byte(self):
+        raw = (f"{PUBLIC_URL}/day/2026-01-05?desde=hogar&volver=%2Fsemana%3Fsemana%3D2026-01-05"
+               "#sleep_minutes")
+        self.assertEqual(
+            self._destino(raw),
+            "/day/2026-01-05?desde=hogar&volver=%2Fsemana%3Fsemana%3D2026-01-05#sleep_minutes",
+        )
+
+    def test_another_origin_lands_on_today(self):
+        self.assertEqual(self._destino("http://evil.example/day/2026-01-05"), "/")
+
+    def test_look_alike_host_lands_on_today(self):
+        self.assertEqual(self._destino("http://127.0.0.1.8770.evil.example/day/2026-01-05"), "/")
+
+    def test_userinfo_at_sign_lands_on_today(self):
+        self.assertEqual(self._destino("http://127.0.0.1:8770@evil.example/day/2026-01-05"), "/")
+
+    def test_protocol_relative_look_alike_lands_on_today(self):
+        self.assertEqual(self._destino("//evil.example"), "/")
+
+    def test_double_encoded_double_slash_lands_on_today(self):
+        self.assertEqual(self._destino(f"{PUBLIC_URL}/%2F%2Fevil.example"), "/")
+
+    def test_backslash_lands_on_today(self):
+        self.assertEqual(self._destino(f"{PUBLIC_URL}/day\\evil"), "/")
+
+    def test_wrong_scheme_lands_on_today(self):
+        self.assertEqual(self._destino("https://127.0.0.1:8770/day/2026-01-05"), "/")
+
+    def test_junk_lands_on_today(self):
+        self.assertEqual(self._destino("not a url at all!!!"), "/")
+
+    def test_malformed_ipv6_lands_on_today(self):
+        self.assertEqual(self._destino("http://[::1/day"), "/")
+
+    def test_absent_target_link_uri_lands_on_today(self):
+        r = self.client.get("/login/cuenta/start")
+        auth = self._authorize_params(r)
+        self.issuer.next_id_token = self.issuer.id_token(nonce=auth["nonce"])
+        r2 = self.client.get(
+            "/login/cuenta/callback", params={"code": "auth-code-1", "state": auth["state"]},
+        )
+        self.assertEqual(r2.status_code, 303)
+        self.assertEqual(r2.headers["location"], "/")
+
+    def test_repeated_target_link_uri_lands_on_today(self):
+        r = self.client.get(
+            "/login/cuenta/start",
+            params=[("target_link_uri", f"{PUBLIC_URL}/day/2026-01-05"),
+                    ("target_link_uri", f"{PUBLIC_URL}/trends")],
+        )
+        auth = self._authorize_params(r)
+        self.issuer.next_id_token = self.issuer.id_token(nonce=auth["nonce"])
+        r2 = self.client.get(
+            "/login/cuenta/callback", params={"code": "auth-code-1", "state": auth["state"]},
+        )
+        self.assertEqual(r2.status_code, 303)
+        self.assertEqual(r2.headers["location"], "/")
+
+    def test_too_long_remainder_lands_on_today(self):
+        largo = "/day/2026-01-05?x=" + ("a" * 512)
+        self.assertEqual(self._destino(f"{PUBLIC_URL}{largo}"), "/")
+
+    def test_return_to_wins_when_both_are_given(self):
+        r = self.client.get(
+            "/login/cuenta/start",
+            params={"return_to": "/goals", "target_link_uri": f"{PUBLIC_URL}/trends"},
+        )
+        auth = self._authorize_params(r)
+        self.issuer.next_id_token = self.issuer.id_token(nonce=auth["nonce"])
+        r2 = self.client.get(
+            "/login/cuenta/callback", params={"code": "auth-code-1", "state": auth["state"]},
+        )
+        self.assertEqual(r2.status_code, 303)
+        self.assertEqual(r2.headers["location"], "/goals")
+
+
 class LocalModeTest(unittest.TestCase):
     """Unset BODY_CUENTA_ISSUER: unchanged from before this slice."""
 

@@ -118,7 +118,10 @@ class UnmatchedRouteLogsDashTest(unittest.TestCase):
 
 
 class UnhandledExceptionLogTest(unittest.TestCase):
-    def test_raising_route_logs_class_name_not_the_message_and_hides_it_from_the_response(self):
+    def test_raising_route_logs_class_name_and_where_not_the_message(self):
+        """BODY-TENDENCIAS-UN-VALOR-1: the line also carries where it happened -- the deepest
+        traceback frame inside the `body` package, as `body/<path>:<line>` -- never the
+        exception's text."""
         _reset_db(self)
         with mock.patch.object(hoy, "_delta", side_effect=ValueError(SECRET_FORM_VALUE)):
             with self.assertLogs("body.request", level="INFO") as cm:
@@ -131,6 +134,16 @@ class UnhandledExceptionLogTest(unittest.TestCase):
         self.assertIn("500", msg)
         self.assertIn("ValueError", msg)
         self.assertNotIn(SECRET_FORM_VALUE, msg)
+        fields = msg.split()
+        self.assertRegex(fields[-1], r"^body/rutas/hoy\.py:\d+$")
+
+    def test_frame_outside_the_body_package_logs_a_dash(self):
+        from body import request_log
+
+        try:
+            raise ValueError(SECRET_FORM_VALUE)  # raised right here, in tests/ -- no body/ frame at all
+        except ValueError as exc:
+            self.assertEqual(request_log._where(exc), "-")
 
 
 if __name__ == "__main__":

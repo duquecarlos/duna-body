@@ -46,6 +46,19 @@ def metric_profile(conn, key: str, today: str | None = None, *, person_id: int,
     return _build_profile(key, rows, today, min_days, min_month_points)
 
 
+def cuartiles(vals: list[float]) -> tuple[float, float]:
+    """(p25, p75) over `vals`. On Python 3.12 (the server's own version, ORCH-CARLOS-DELEGATES-
+    TIER-1-1) `statistics.quantiles` raises StatisticsError with fewer than two data points; on
+    3.13 (this PC's) it does not, answering the single value three times over. A self-measured
+    key (BODY-ENTRENO-MEDIDA-1) can have exactly one reading, so this guards that case directly
+    instead of depending on which Python answers the call -- one value gives (v, v), two or more
+    give `statistics.quantiles`'s own p25/p75."""
+    if len(vals) < 2:
+        return vals[0], vals[0]
+    q = statistics.quantiles(vals, n=4)
+    return q[0], q[2]
+
+
 def _build_profile(key: str, rows, today: str | None, min_days: int, min_month_points: int) -> MetricProfile | None:
     """The math metric_profile() and metric_profiles() both build on, over rows a caller already
     read (one SELECT, per key or batched) -- same per-key result either way."""
@@ -60,12 +73,12 @@ def _build_profile(key: str, rows, today: str | None, min_days: int, min_month_p
     end = date.fromisoformat(today or rows[-1]["day"])
     last = [r["value"] for r in rows if end - timedelta(30) < date.fromisoformat(r["day"]) <= end]
     prev = [r["value"] for r in rows if end - timedelta(60) < date.fromisoformat(r["day"]) <= end - timedelta(30)]
-    q = statistics.quantiles(vals, n=4)
+    low, high = cuartiles(vals)
     return MetricProfile(
         key=key,
         months=[(m, statistics.fmean(v), len(v)) for m, v in sorted(by_month.items())
                 if len(v) >= min_month_points],
-        all_mean=statistics.fmean(vals), low=q[0], high=q[2],
+        all_mean=statistics.fmean(vals), low=low, high=high,
         last30=statistics.fmean(last) if last else None,
         prev30=statistics.fmean(prev) if prev else None,
         weekday=[statistics.fmean(w) if w else None for w in by_wd],
@@ -276,9 +289,9 @@ def ventana_referencia(valores: dict[str, float], ancla: date, dias: int | None,
     if len(referencia) < baselines.MIN_DAYS:
         return None
 
-    q = statistics.quantiles(referencia, n=4)
+    ref_low, ref_high = cuartiles(referencia)
     return Referencia(judged_mean=statistics.fmean(juzgados), ref_mean=statistics.fmean(referencia),
-                       ref_low=q[0], ref_high=q[2], ref_days=len(referencia))
+                       ref_low=ref_low, ref_high=ref_high, ref_days=len(referencia))
 
 
 def referencias(conn, keys: list[str], ancla: date, dias: int | None, *,
