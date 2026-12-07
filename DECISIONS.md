@@ -47933,3 +47933,141 @@ Merged `--no-ff` into `main` at `7692d7f97bc22e7b545ea7bfff761fde499897c5`; merg
 (`feat/body-giro-fluido-2`, commit `0697be44535ddd46c87e9559ab4eaf4f35e75c8c`), confirmed empty
 diff -- the gate above, measured on that branch tip, needed no re-run. Branch
 `feat/body-giro-fluido-2` deleted.
+
+### BODY-GIRO-MASCARAS-LADOS-1 -- the masks follow the painted muscles, groin neutral, two heroes land (2026-12-07)
+
+**Surface:** Carlos, 6 Dec, relayed by the desk: "the muscles colors drip a bit when turning the
+avatar." Two causes. `BODY-GIRO-FLUIDO-2` (above) fixed the turning itself. This slice is the
+other: the region masks of every view but the front never followed the painted muscles -- measured
+10-31% of a mask's own border lying more than 6px from a painted edge on views 01-15, no better
+than chance at 90 and 112 degrees (17.9 against 18.4 by chance; 26.1 against 25.6). On screen: a
+red hand, a red and blue groin, ragged patches on the back. The desk repainted each of the eight
+views as a flat colour map; the orchestrator's own `research/avatar-giro/mapa/espejar.py` (in the
+dev-protocol repository, NOT run here -- this worker's `.venv` has no `cv2`) mirrored each painted
+map's own side and turned the eight maps into masks for all fifteen views (00 untouched, its own
+history unchanged). This closes `BODY-GIRO-INGLE-1` (Carlos, 2 Dec: a neutral groin on every view)
+for free -- the repaint carries no groin colour at all -- and lands the painted heroes of Shifts
+and Trends (Carlos, 3 Dec, painted 6 Dec, his "Yes, go"), closing their half of `BODY-ESCENAS-1`.
+
+**Files copied, not redrawn**, by a `shutil.copyfile` one-liner, `../dev-protocol/research/`
+(verified against the spec's own sha256 list, all seventeen exact):
+- `avatar-giro/mapa/final/giro-regiones-01.png` .. `-15.png` over the same names in
+  `body/static/giro/`.
+- `rediseno-2-mock/final/turnos.webp` and `tendencias.webp` into the new `body/static/escenas/`.
+
+**The manifest.** `body/static/giro/estado/SHA256SUMS`'s fifteen `giro-regiones-01..15` lines
+rewritten to the new files' own sha256 (same 144 lines, same order); `tests/test_giro_imagenes.py`'s
+`DIGEST_APROBADO` follows, to the manifest file's own new sha256
+(`1692d2c300420505b2c96b51b8b7cf867bd1388d97ec1ed77d796b78967439b3`), commented with this slice's id.
+
+**The two bands.** `../dev-protocol/research/rediseno-2-mock/final/heroes.patch` applied BY HAND
+(`git apply` is not a granted verb here) -- read, and the same old/new rules reproduced exactly in
+`body/static/body.css`: `.hero-tendencias`'s and `.turnos-hero`'s top margin is `0` now, never
+negative, so the band no longer cancels `main`'s own top padding and pulls itself up over the help
+link that sits there (`base.html`'s `ayuda-ctx` link, rendered just before `{% block main %}`); the
+text veil is a four-stop gradient instead of a flat two-stop one (stronger near the text, clear by
+76%); `object-position` centres each image on its own calmer side; both bands reach the real edge
+at >=1024px (`clamp(280px,20vw,420px)`, `margin:0 -40px 20px`), where `.turnos-hero` stopped short
+of it before. The comment above `.hero-tendencias` is corrected to say why the top margin is 0 now
+(the help link, not a forgotten cancellation).
+
+**Tests changed, and why:**
+- `tests/test_giro.py` `MascarasAbdomenTest` passes AS IS (measured, unchanged) -- its subject (the
+  tint follows the painted six-pack) is the same claim the new masks still make. New
+  `MascarasPintadasLadosTest` (3 tests, on the mask files, pure Python, no new dependency): the
+  mirror check (views 09-15 against 07-01, each pair flipped and compared -- measured 99.0-100.0%
+  agreement, worst pair 03/13 at 99.22%, against a 98% floor); the hand check (views 04 and 12 --
+  the near hand rests against the thigh, a background notch this slice confirmed by reading the
+  masks themselves, not by eye: the notch opens and closes with the fingers' own gaps between
+  y=700 and y=850; in the file this slice REPLACES, read via `git show HEAD:...` in memory and
+  never written to disk, 84.7%/85.3% of that notch's own box was wrongly painted cuadriceps -- the
+  new masks keep it under 30%, the remainder being the thigh's own silhouette legitimately
+  crossing the box's edge where it enters/leaves the hand's height range); the required-muscle
+  check (02: pecho/abdomen/cuadriceps; 04: triceps/oblicuos/cuadriceps/isquios; 08:
+  dorsales/gluteos/isquios/gemelos -- measured 4731-40984px each, all over the 500px floor).
+- `tests/test_giro_fluido.py` `MascaraAlturaYLadoTest.test_every_views_figure_reaches_the_same_bottom_row`
+  went red exactly as the spec predicted: it read the row (1300) where every OLD mask happened to
+  be cut flat, not the painted figure's own foot. Its subject moves to the seven back views 05-11,
+  whose calf colour (gemelos) now ends at the painted heel tendon: measured 1371 1370 1367 1368
+  1367 1370 1371 (views 05-11), within 10 of each other -- the same tolerance the old, wider pin
+  used. Docstring says why. Its own `EstadoSha256sumsTest` (the manifest rehash) went green with
+  the SHA256SUMS rewrite above, no code change needed.
+- `tests/test_giro_imagenes.py`: `DIGEST_APROBADO` updated (above); its own `ChecksumTest` and
+  `ManifestShapeTest` families pass unchanged.
+- `tests/test_rediseno_2_turnos.py` `HeroImageFallbackTest`: the test that asserted the hero had
+  NOT landed (`assertFalse(turnos._HERO_TURNOS, ...)`) now asserts that it has
+  (`assertTrue`, renamed `test_the_file_exists_so_the_cached_flag_is_true`); both branches (file
+  present, file absent) stay exercised through the SAME `mock.patch.object` the file already used.
+  `tests/test_rediseno_2_tendencias.py`'s own `HeroFallbackTest` needed no change -- it never
+  asserted `HERO_DISPONIBLE`'s own real value, only patched both ways, so it was already testing
+  both branches regardless of whether `tendencias.webp` existed.
+- `tests/test_avatar3d.py`, `tests/test_cuerpo_vista.py`, `tests/test_ancho_completo.py`,
+  `tests/test_accesibilidad.py`, `tests/test_css_cascada.py`, `tests/test_static_version.py`: run,
+  unchanged, all green -- none named a hero or a mask shape that moved.
+- `tests/test_rendimiento.py`/`tests/test_rendimiento_red.py` ("the weight and statement
+  ceilings... moves by its file's own rule"): measured, NEITHER moved. `_HERO_TURNOS`/
+  `HERO_DISPONIBLE` are booleans checked once at import (`Path.is_file()`), never a per-request
+  read, so a static image costs a route zero SQL statements. `/shifts` ceiling stays 101 (measured
+  under it, unchanged since `BODY-RENDIMIENTO-2`); `/trends` ceiling stays 39 (unchanged since
+  `BODY-AGUJETAS-1-B`). `test_rendimiento_red.py`'s gzip/caching assertions carry no byte-size
+  ceiling to move.
+
+**body/giro.py**: one paragraph added over `GIRO_REGIONES`, citing this slice, saying views 01-15's
+masks now come from the desk's flat colour maps via `research/avatar-giro/mapa` in the
+orchestrator's own repository, never redrawn here; frame 00's own history (BODY-CUERPO-GIRO-
+MASCARAS-1/HUECOS-1) is untouched above it.
+
+**docs/DESIGN.md**: rule 34 (the figure), one sentence -- a mask follows its own painted muscle
+edge now, never a borrowed or hand-fitted shape; bone, tendon, hands and groin carry no colour.
+Rule 41 (the heroes), one sentence -- the band runs edge to edge, starts below the help link, and
+its words stand on a calm veil that never lets them run onto the picture.
+
+**Borders more than 6px from a painted edge, before -> after (against a random-line floor), %,**
+measured by the orchestrator on the eight painted maps before this worker started (not re-measured
+here -- no image library in this `.venv`): 01: 12.5->1.4 (24.0); 02: 10.2->2.4 (23.3); 03:
+16.3->1.4 (22.1); 04: 17.9->3.7 (18.4); 05: 26.1->1.9 (25.6); 06: 15.2->2.4 (25.9); 07: 31.2->5.0
+(39.2); 08: 27.0->7.4 (40.3); 09: 30.2->4.9 (39.4); 10: 16.1->2.3 (26.2); 11: 23.1->1.4 (25.1); 12:
+18.2->2.0 (18.4); 13: 17.9->1.6 (22.5); 14: 11.6->2.4 (23.7); 15: 13.7->2.7 (25.1).
+
+**Gate:** `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k=1..9, all foreground.
+Group counts 489, 782, 825, 911, 729, 866, 1052, 872, 868, summing to **7394**, reconciled against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` = **7394** on
+this same tree (3 more than `BODY-GIRO-FLUIDO-2`'s base of 7391 -- exactly this slice's own 3 new
+`MascarasPintadasLadosTest` assertions; the renamed `HeroImageFallbackTest` test keeps the count
+flat). Wall-clock 753.31s, 539.99s, (group 3, below), 682.76s, 639.30s, 677.97s, 585.68s, 513.04s,
+489.40s.
+
+Group 3 (33 modules, 825 tests) showed `[ROJO]` three separate times, always and only on
+`tests/test_isolate_limpieza.py::TmpRemovedAtExitTest::test_child_process_home_is_gone_after_it_exits`
+(`subprocess.TimeoutExpired`, 60s ceiling, spawning `python -c`), at 741.56s/632.50s/451.56s --
+every other one of the group's 32 modules, all 820 of their own tests, green every time. That file
+is not in this slice's own `touches` and nothing in this diff reads a subprocess, a tempfile or
+`body/db.py`. Run alone (`python -m unittest tests.test_isolate_limpieza`), twice: `OK`, 5/5, 48.9s
+both times. Run through `gate_paralelo.py` itself with `--procesos 1` (no contention from sibling
+modules): `[ok] test_isolate_limpieza 5 tests 116.55s`. Three clean runs against three red ones,
+the red always on the same single subprocess spawn under this group's own six-process contention,
+never anywhere else -- a pre-existing gate-parallelism flake (DECISIONS.md's own
+`BODY-NOCHE-LECTURA-1-M` entry already names this same module's `timeout=60` as the SAME SHAPE of
+risk `test_host_autoactualizar`'s flake was, left untouched then as out of that slice's own scope).
+Group 3's own content is green; its own `[ROJO]` line is this flake, not a finding.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. No network reached; no push, no fetch.
+
+**Customer bytes.** True -- the figure on Today, Trends and Shifts (every view but the front now
+shaped to the painted muscle, the groin neutral); the painted heroes of Shifts and Trends. No
+schema, route, data or model change (static pictures and CSS rules); reversible. Covered by this
+slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim): "Static pictures and a
+few CSS rules for three things Carlos asked for in his own words, all seen by the orchestrator in a
+browser; no schema, route, data or model change; reversible. You may merge."
+
+**Open follow-ups:**
+- The gate-parallelism flake named above (`tests/test_isolate_limpieza.py`'s own subprocess
+  timeout under this repository's current ~33-module, 6-process grouping) is the SAME shape
+  `BODY-NOCHE-LECTURA-1-M` already named and left untouched as out of scope for that slice too --
+  still nobody's own slice yet. A future slice could give it the same treatment (a named ceiling
+  constant, `TimeoutExpired` re-raised as a clear `AssertionError`) `test_host_autoactualizar.py`
+  already has.
+- This worker has no browser; the heroes' own look (the veil's new strength, the image framing,
+  the edge-to-edge reach at desktop widths) is unverified here beyond the CSS rules themselves and
+  the rendered-markup tests above. Carlos and the orchestrator already saw it 6 Dec ("Yes, go").
