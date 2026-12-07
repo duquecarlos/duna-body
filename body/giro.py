@@ -30,6 +30,12 @@ N_VISTAS = 16
 # BODY-CUERPO-GIRO-HUECOS-1: all sixteen masks have their holes and uncovered painted muscle
 # filled, islands cleared by a majority filter and the abdomen made solid, and frames 01/15 take
 # the front's abdomen by optical flow (research/avatar-giro/regiones_huecos.py).
+# BODY-GIRO-MASCARAS-LADOS-1: frame 00 keeps the history above untouched, but views 01-15's own
+# masks are replaced wholesale -- the desk repainted each of those views as a flat colour map (one
+# solid colour per muscle, no shading) and the orchestrator's own research/avatar-giro/mapa in the
+# dev-protocol repository turns each of the eight painted maps into the mask for its view, so the
+# mask border now follows the painted muscle edge directly instead of drifting from it (measured
+# 10-31% of a mask border more than 6px from a painted edge before this slice, 1.4-7.4% after).
 GIRO_REGIONES: tuple[str | None, ...] = (
     None, "pecho", "hombros", "deltoides_post", "biceps", "triceps", "antebrazos", "abdomen",
     "oblicuos", "trapecio", "cuello", "espalda_alta", "dorsales", "lumbares", "gluteos",

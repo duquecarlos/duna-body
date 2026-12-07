@@ -333,7 +333,10 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     thread whenever the browser offers a Worker. Its colours always travel with its own picture -- a second tint
     and outline pair, one per crossfading frame, so a blend of two views never shows one view's colours lying
     over another's. BODY-GIRO-FLUIDO-2 (the orchestrator's own browser check, after FLUIDO-1 passed every test
-    and still lagged on screen): a view that is not painted yet turns in grey, never in another view's colours.*
+    and still lagged on screen): a view that is not painted yet turns in grey, never in another view's colours.
+    BODY-GIRO-MASCARAS-LADOS-1 (Carlos 6 Dec, relayed by the desk: "the muscles colors drip a bit when turning the
+    avatar"): a view's mask follows its own painted muscle edge, never a borrowed or hand-fitted shape -- bone,
+    tendon, hands and groin carry no colour.*
 35. **A strength session compares by body zone, never by sport type** (BODY-FUERZA-DESCANSOS-1, the desk 2 Dec,
     relaying Carlos: "he asked for the rest intervals and a comparison with his other leg days"). *Its rest
     block (median rest, work:rest, recovery drop, volume) is judged against the person's own earlier strength
@@ -416,7 +419,10 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     Carlos one screen at a time; each screen checks that ONE file's own existence once, at its route module's
     import (the same per-file existence convention the giro art already uses), caches the boolean, and falls back
     to the screen's plain title row whenever it is not there yet -- never the mock's own stand-in landscape, and
-    never a per-request filesystem check. The title sits over the image's calm side, never centred on a busy one.*
+    never a per-request filesystem check. The title sits over the image's calm side, never centred on a busy one.
+    BODY-GIRO-MASCARAS-LADOS-1 (the painted heroes of Shifts and Trends land, built hidden and seen for the first
+    time): the painted band runs edge to edge, starts below the help link rather than cancelling the page's own top
+    padding over it, and its words stand on a calm veil that never lets them run onto the picture.*
 42. **Trends' desktop is three columns, one DOM order for both widths** (ORCH-CARLOS-DELEGATES-TIER-1-1,
     BODY-REDISENO-2-TENDENCIAS-PULIDO-1: the orchestrator's own measurement against the boards Carlos approved
     3 Dec found the figure+mover pair alone, at the wrong threshold, and a fasted-vs-fed table the boards never
