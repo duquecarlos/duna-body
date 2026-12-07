@@ -496,14 +496,16 @@ class MascarasAbdomenTest(unittest.TestCase):
         BODY-GIRO-IMAGENES-1 ruling 4: v4 (the masks fitted to the painted muscle art) gives the
         top abdominal squares back to the abdomen on purpose (the painted six-pack's top row,
         approved by the desk 1 Dec) -- the area pin moves to the measured 27803 px, same 10 %
-        delta, same box."""
+        delta, same box. BODY-GIRO-FRENTE-1 moves the pin again: frame 00 is now cut from the
+        desk's own painted colour map too (like views 01-15), same subject (one closed block, no
+        box), new measured shape (29723 px, 127x290)."""
         w, h, filas = _leer_mascara_png(self.RUTA_GIRO / "giro-regiones-00.png")
         tamanos = [t for t in _bloques_4_conectados(filas, w, h, self.VALOR_ABDOMEN) if t >= 10]
         self.assertEqual(len(tamanos), 1, "frame 00's abdomen is not one closed region")
-        self.assertAlmostEqual(tamanos[0], 27803, delta=0.10 * 27803)
+        self.assertAlmostEqual(tamanos[0], 29723, delta=0.10 * 29723)
         minx, maxx, miny, maxy = _caja_valor(filas, w, h, self.VALOR_ABDOMEN)
-        self.assertAlmostEqual(maxx - minx + 1, 119, delta=0.10 * 119)
-        self.assertAlmostEqual(maxy - miny + 1, 282, delta=0.10 * 282)
+        self.assertAlmostEqual(maxx - minx + 1, 127, delta=0.10 * 127)
+        self.assertAlmostEqual(maxy - miny + 1, 290, delta=0.10 * 290)
 
     def test_abdomen_has_no_hole_and_no_lattice_on_the_five_solid_frames(self):
         """ruling 3(b): no pixel of another value is enclosed by the abdomen on frames
@@ -629,6 +631,48 @@ class MascarasPintadasLadosTest(unittest.TestCase):
                 conteo = sum(1 for y in range(h) for x in range(w) if filas[y][x] == valor)
                 self.assertGreater(conteo, 500,
                                     f"view {vista:02d} shows only {conteo}px of {musculo}")
+
+
+class MascaraFrenteDesdeMapaTest(unittest.TestCase):
+    """BODY-GIRO-FRENTE-1: frame 00's own mask now comes from the desk's own painted colour map
+    too (research/avatar-giro/mapa/salida/mapa-000.png, PROMPTS-mapa.md section 000, fitted and
+    closed by the orchestrator the same way views 01-15 already were, BODY-GIRO-MASCARAS-LADOS-1).
+    The old mask (committed at 3bbc01c, read here with `git show 3bbc01c:body/static/giro/
+    giro-regiones-00.png` into the worker's own scratchpad and decoded with this file's own
+    `_leer_mascara_png`, never written back to the repository) coloured an inner-thigh strip and
+    two patches beside each knee as `isquios` (the back of the thigh, 4357 px), so as the figure
+    turned past 00 that strip and those patches jumped to `aductores` -- the colour the front and
+    every other view already give that skin. The new mask fixes that: measured 0 `isquios` px on
+    00 (same as 01 and 15), and `cuello`/`aductores` areas within 25 % of both neighbours (00/01/15:
+    cuello 6262/7694/7693, aductores 12026/13326/13326 -- the old mask's own aductores, 8301,
+    missed that 25 % band by 38 %)."""
+
+    RUTA_GIRO = pathlib.Path(__file__).resolve().parent.parent / "body" / "static" / "giro"
+
+    def _conteo(self, nombre, musculo):
+        valor = giro.GIRO_REGIONES.index(musculo) * 10
+        w, h, filas = _leer_mascara_png(self.RUTA_GIRO / nombre)
+        return sum(1 for fila in filas for b in fila if b == valor)
+
+    def test_frame_00_has_no_isquios_pixel(self):
+        self.assertEqual(self._conteo(giro.nombre_mascara(0), "isquios"), 0,
+                          "frame 00 colours a pixel isquios (the back of the thigh, not visible from the front)")
+
+    def test_frames_00_01_15_agree_on_cuello_and_aductores(self):
+        for musculo in ("cuello", "aductores"):
+            area_00 = self._conteo(giro.nombre_mascara(0), musculo)
+            area_01 = self._conteo(giro.nombre_mascara(1), musculo)
+            area_15 = self._conteo(giro.nombre_mascara(15), musculo)
+            self.assertAlmostEqual(area_00, area_01, delta=0.25 * area_01,
+                                    msg=f"{musculo}: frame 00 ({area_00}) vs frame 01 ({area_01})")
+            self.assertAlmostEqual(area_00, area_15, delta=0.25 * area_15,
+                                    msg=f"{musculo}: frame 00 ({area_00}) vs frame 15 ({area_15})")
+
+    def test_frame_00_shows_every_front_muscle_over_500px(self):
+        for musculo in ("pecho", "hombros", "biceps", "antebrazos", "abdomen", "oblicuos",
+                         "trapecio", "cuello", "cuadriceps", "aductores", "gemelos", "tibiales"):
+            area = self._conteo(giro.nombre_mascara(0), musculo)
+            self.assertGreater(area, 500, f"frame 00 shows only {area}px of {musculo}")
 
 
 class HiddenGlobalRuleTest(unittest.TestCase):

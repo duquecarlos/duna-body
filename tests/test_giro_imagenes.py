@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 GIRO_DIR = ROOT / "body" / "static" / "giro"
 ESTADO_DIR = GIRO_DIR / "estado"
 DIGEST_APROBADO = (
-    "1692d2c300420505b2c96b51b8b7cf867bd1388d97ec1ed77d796b78967439b3"  # BODY-GIRO-MASCARAS-LADOS-1
+    "604ed5c7b1ad121a6fac8ff7c95bd16ba76d912b819da2667ba9e06dab1055ac"  # BODY-GIRO-FRENTE-1
 )
 
 client = TestClient(web.app, follow_redirects=False)
