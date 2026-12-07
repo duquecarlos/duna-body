@@ -47728,3 +47728,75 @@ before merge, as a lane-2 hotfix slice, per that same approval text.
 
 Not merged -- lane 2 hotfix, per `ORCH-CARLOS-DELEGATES-TIER-1-1`: "the orchestrator pushes the
 branch tip as the hotfix and an -M lands it."
+
+### BODY-TENDENCIAS-UN-VALOR-1-M -- landed (2026-12-06)
+
+What main carried: `main` at `7806f25` (BODY-GIRO-FLUIDO-1, landed earlier the same day) did not
+yet carry the `BODY-TENDENCIAS-UN-VALOR-1` hotfix above. `/trends` was answering 500 for Carlos on
+every range (the `StatisticsError` this ledger's own `BODY-TENDENCIAS-UN-VALOR-1` entry describes),
+so the orchestrator pushed `feat/body-tendencias-un-valor-1`'s tip `e5ecd8bd03fc1b1d3e233115bda5224a9d1e1efa`
+straight to `origin/main` while lane 1 kept building `BODY-GIRO-FLUIDO-1` on local `main` -- the host
+only fast-forwards, so until that commit reached local `main` too, nothing on local `main` could be
+pushed. This slice is that landing: a real `--no-ff` merge of `feat/body-tendencias-un-valor-1` into
+`merge/body-tendencias-un-valor-1` (branched from `main` at `7806f25`), keeping `e5ecd8b` an ancestor
+of `main`, plus the whole gate the hotfix skipped on purpose (its own entry ran only the 21 named
+modules, 458 tests, short on purpose because the page was down).
+
+**Merge conflict:** only `DECISIONS.md` -- main's `BODY-GIRO-FLUIDO-1` entry and the hotfix's own
+`BODY-TENDENCIAS-UN-VALOR-1` entry were both appended at the same place; resolved by keeping both
+blocks, main's first, every line exactly as written -- confirmed with `git diff <merge-base> --
+DECISIONS.md` showing only added lines. No other file conflicted (`body/profile.py`,
+`body/request_log.py`, `tests/test_profile.py`, `tests/test_request_log.py`,
+`tests/test_tendencias_un_valor.py` all applied clean from the feature branch).
+
+**Gate:** the whole suite, `scripts/gate_paralelo.py --grupo k/9` for k = 1..9, all foreground, all
+green -- group counts 489, 782, 820, 911, 729, 866, 1052, 872, 865, summing to 7386, reconciled
+against `unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` = 7386
+on this same tree (measured after both this merge commit and the `BODY-ENLACE-DESTINO-1` commit
+below). Wall-clock 705.11s, 532.97s, 488.58s, 474.12s, 292.26s, 362.89s, 509.40s, 444.84s, 475.52s
+(group 1 holds `test_demo`, its own ~705s floor, as expected).
+
+Merged `--no-ff` into `merge/body-tendencias-un-valor-1` at `a4b58e62030217442b411db303fcaca1dd0547f5`;
+merge tree `37beacac53d3985156ce6496647f52eb295ad683`.
+
+### BODY-ENLACE-DESTINO-1 -- a link to an exact page lands on it (2026-12-06)
+
+Main, 6 Dec, una-duna-v0 section 4, for Carlos's "I want the body - Hogar - Finanzas Duna Apps feel
+more connected to each other". Cuenta's own link to an exact page
+(`https://cuenta.duna.solutions/ir/body?destino=/day/...`) reaches `/login/cuenta/start` as the OIDC
+`target_link_uri` parameter, which Body ignored until now, always opening Today after sign-in
+instead of the page the link named.
+
+**The rule.** A new helper in `body/rutas/sesion.py`, `_destino_de_target_link_uri`, runs only when
+`return_to` is absent from the request (present, even empty, and `return_to` wins unchanged from
+before). It parses `target_link_uri` with `urllib.parse.urlsplit` and requires its scheme, hostname
+and port to equal `cuenta.public_url()`'s own, parsed the same way -- never a string-prefix check --
+and refuses a userinfo `@` in the netloc outright. What remains (path, query, fragment; an empty
+path reads as `/`) is capped at 512 characters (Cuenta's own limit for it, origin not counted) and
+must pass `cuenta.safe_return_to` twice -- once as given, once percent-decoded -- either one
+answering `/` for a value that was not itself `/` means `/`, which is what catches a value such as
+`/%2F%2Fevil.example` that looks safe encoded but decodes to a protocol-relative redirect. A
+`target_link_uri` that is absent, given more than once, or fails to parse (a malformed IPv6 host,
+for instance) also means `/`. Nothing about who signs in or how changed -- `body/cuenta.py` and
+`body/identity.py` are untouched, and `iss` is not trusted for anything here or anywhere else.
+
+**Refused, by example:** another origin; a look-alike host; a userinfo `@`; the protocol-relative
+`//evil.example`; a path that only decodes into one (`/%2F%2Fevil.example`); a literal backslash; a
+scheme that does not match; unparsable junk; a malformed `http://[::1/day`; the parameter absent or
+repeated; a remainder over 512 characters -- every one of these lands on `/`, never an error page.
+
+**Tests**, `tests/test_cuenta_rp.py`'s new `TargetLinkUriTest`, each through a whole sign-in with the
+module's own fake issuer: a fragment (`/day/2026-01-05#sleep_minutes`) arrives with it; a query
+(`/trends?r=30`) keeps it; a value with its own inner percent-encoding
+(`/day/2026-01-05?desde=hogar&volver=%2Fsemana%3Fsemana%3D2026-01-05#sleep_minutes`) arrives byte
+for byte; every refusal case above lands on `/`; `return_to` wins when both are given. No change to
+`tests/test_seguridad.py`'s redirect census -- the only `RedirectResponse` target in
+`login_start` is still the already-allow-listed `url` (Cuenta's own authorize URL); `return_to` is
+never itself a redirect target in this module, so the census needed no new name.
+
+**Gate:** carried by the same whole-suite run recorded above (this commit's tree is what that run
+measured) -- `tests/test_cuenta_rp.py` alone: 62 tests green in group 9 (129.56s); `test_seguridad`:
+33 tests green in group 7 (78.64s).
+
+Committed as its own commit, after the merge commit, at `07923a28def59de5786062626462557e30afcf51`;
+tree `8cc885d74c95b5b849dd545e9466e8df52a2cb38`.
