@@ -426,9 +426,43 @@ def handle_callback(conn, flujo_cookie: str | None, params: dict, language: str 
     person_id = resolve_person(conn, claims, language)
     if person_id is None:
         return CallbackResult(kind="sin_acceso", claims=claims)
+    _guardar_productos_sin_fallar(conn, person_id, claims)
     _sincronizar_hogar_sin_fallar(conn, person_id, claims)
     token = create_session(conn, person_id, claims.get("sid"), _auth_time_iso(claims.get("auth_time")))
     return CallbackResult(kind="session", return_to=row["return_to"], session_token=token)
+
+
+# ---- Duna product menu (`person.duna_productos`) ---------------------------------------------------
+
+def guardar_productos(conn, person_id: int, claims: dict) -> None:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: `person.duna_productos`'s ONE writer. Keeps the
+    `duna_productos` claim's own non-empty strings, in order, without repeats; a claim that is
+    missing or not a list leaves the column exactly as it is -- it never means "cleared". Writes
+    only when the value actually changes. Called on EVERY sign-in (handle_callback, new person or
+    not) and from refrescar_hogar's own fresh claims; like the household mirror, a failure here
+    must never break either."""
+    productos = claims.get("duna_productos")
+    if not isinstance(productos, list):
+        return
+    vistos: set[str] = set()
+    limpio = []
+    for p in productos:
+        if isinstance(p, str) and p and p not in vistos:
+            vistos.add(p)
+            limpio.append(p)
+    nuevo = json.dumps(limpio)
+    row = conn.execute("SELECT duna_productos FROM person WHERE id = ?", (person_id,)).fetchone()
+    if row is None or row["duna_productos"] == nuevo:
+        return
+    conn.execute("UPDATE person SET duna_productos = ? WHERE id = ?", (nuevo, person_id))
+    conn.commit()
+
+
+def _guardar_productos_sin_fallar(conn, person_id: int, claims: dict) -> None:
+    try:
+        guardar_productos(conn, person_id, claims)
+    except Exception as e:
+        print(f"cuenta: duna_productos save failed for 1 person ({type(e).__name__})")
 
 
 # ---- linking (`person.cuenta_sub`) ----------------------------------------------------------------
@@ -485,6 +519,7 @@ def refrescar_hogar(conn, person_id: int) -> None:
     if not isinstance(claims, dict):
         print("refrescar_hogar: non-dict answer for 1 person")
         return
+    _guardar_productos_sin_fallar(conn, person_id, claims)
     _sincronizar_hogar_sin_fallar(conn, person_id, claims)
 
 

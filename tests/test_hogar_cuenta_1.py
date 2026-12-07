@@ -178,6 +178,56 @@ class SignInSyncTest(CuentaRpTestCase):
         self.assertIsNotNone(r.cookies.get(cuenta.SESSION_COOKIE))
 
 
+class DunaProductosWriterTest(CuentaRpTestCase):
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: person.duna_productos's one writer,
+    cuenta.guardar_productos -- called on every sign-in (handle_callback), same shape and the
+    same "never fails the sign-in itself" guarantee as household's own sync just above."""
+
+    def _column(self, sub: str = SUB) -> str | None:
+        conn = db.connect()
+        try:
+            return conn.execute(
+                "SELECT duna_productos FROM person WHERE cuenta_sub = ?", (sub,)
+            ).fetchone()["duna_productos"]
+        finally:
+            conn.close()
+
+    def test_sign_in_writes_the_claims_products_deduped_in_order(self):
+        r = self._sign_in(duna_productos=("body", "lotes", "body", "finanzas"))
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(self._column(), '["body", "lotes", "finanzas"]')
+
+    def test_second_sign_in_with_a_different_list_updates_the_column(self):
+        self._sign_in(duna_productos=("body",))
+        self.client.cookies.clear()
+        self._sign_in(duna_productos=("body", "hogar"))
+        self.assertEqual(self._column(), '["body", "hogar"]')
+
+    def test_a_missing_duna_productos_claim_leaves_the_column_unchanged(self):
+        self._sign_in(duna_productos=("body", "lotes"))
+        before = self._column()
+        self.client.cookies.clear()
+        self._sign_in(extra={"duna_productos": None})
+        self.assertEqual(self._column(), before)
+
+    def test_a_non_list_duna_productos_claim_leaves_the_column_unchanged(self):
+        self._sign_in(duna_productos=("body", "lotes"))
+        before = self._column()
+        self.client.cookies.clear()
+        self._sign_in(extra={"duna_productos": "body"})
+        self.assertEqual(self._column(), before)
+
+    def test_sign_in_still_succeeds_when_the_save_raises(self):
+        salida = io.StringIO()
+        with mock.patch.object(cuenta, "guardar_productos", side_effect=RuntimeError("boom")), \
+             contextlib.redirect_stdout(salida):
+            r = self._sign_in(return_to="/goals")
+        self.assertIn("cuenta: duna_productos save failed for 1 person (RuntimeError)", salida.getvalue())
+        self.assertEqual(r.status_code, 303)
+        self.assertEqual(r.headers["location"], "/goals")
+        self.assertIsNotNone(r.cookies.get(cuenta.SESSION_COOKIE))
+
+
 class HourlyRefreshTest(unittest.TestCase):
     """The hourly last-seen touch inside resolve_session."""
 
@@ -201,6 +251,16 @@ class HourlyRefreshTest(unittest.TestCase):
         self.assertEqual(m.call_args.kwargs["auth"], (cuenta.CLIENT_ID, "s3cr3t-test-only"))
         row = conn.execute("SELECT fuente, hogar_id FROM hogar_miembro WHERE person_id = 2").fetchone()
         self.assertEqual((row["fuente"], row["hogar_id"]), ("cuenta", "h-1"))
+
+    def test_hourly_refresh_also_updates_duna_productos(self):
+        """ruling 1's second call point: refrescar_hogar's own fresh claims."""
+        conn, token = self._signed_in()
+        with mock.patch.dict(os.environ, _HOSTED_ENV), \
+             mock.patch.object(cuenta, "_get_json",
+                                return_value={"duna_productos": ["body", "lotes"]}):
+            cuenta.resolve_session(conn, token)
+        row = conn.execute("SELECT duna_productos FROM person WHERE id = 2").fetchone()
+        self.assertEqual(row["duna_productos"], '["body", "lotes"]')
 
     def test_not_called_when_a_cuenta_row_is_fresh(self):
         conn, token = self._signed_in()

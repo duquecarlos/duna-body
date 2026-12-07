@@ -27,12 +27,13 @@ from __future__ import annotations
 
 import unittest
 from datetime import timedelta
+from unittest import mock
 
 from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from fastapi.testclient import TestClient
 
-from body import db, goals, practicas, privacidad, web
+from body import db, duna_menu, goals, practicas, privacidad, web
 from tests._rutas import rutas_planas
 from tests.test_cuenta_rp import CuentaRpTestCase
 from tests.test_estados_vacios import _ALWAYS_404_LOCAL, _ALWAYS_REDIRECT, _TURNOS_GATED, STATES, TODAY, _leaks_in
@@ -158,6 +159,14 @@ class HostedEstadosVaciosSweepTest(CuentaRpTestCase):
             _seed_persona_uno(conn)
         finally:
             conn.close()
+        # BODY-UNA-DUNA-MENU-1: every hosted page with a signed-in person now reads Cuenta's own
+        # product directory (body.duna_menu, a seam separate from cuenta._get_json above) -- kept
+        # on this module's own documented "no network" footing, same as the sign-in/JWKS seam.
+        duna_menu._reset_cache_for_tests()
+        self.addCleanup(duna_menu._reset_cache_for_tests)
+        patcher_productos = mock.patch.object(duna_menu, "_get_json", return_value={"productos": []})
+        patcher_productos.start()
+        self.addCleanup(patcher_productos.stop)
 
     def _next_sub(self) -> str:
         self._sub_n += 1
