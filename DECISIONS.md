@@ -48493,3 +48493,7 @@ first, before this sha ever runs against the live database.
 una-duna-v0 queues for Body) stay open, unstarted by this slice.
 
 Branches `feat/body-una-duna-menu-1` and `merge/body-una-duna-menu-1` deleted once this landed on `main`.
+
+Merged `--no-ff` into `main` at `949c14602f917c363b15559af8a90d1e9bd7f3f6`. Tree identity proven, not
+re-gated: merge tree `1b146ad9656beac470bfec2eb401f56350d0878c` equals the slice branch tip's own tree
+(same sha), `git diff` between them empty. Branches deleted; `main` checked out clean.
