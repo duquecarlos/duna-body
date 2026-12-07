@@ -48071,3 +48071,9 @@ browser; no schema, route, data or model change; reversible. You may merge."
 - This worker has no browser; the heroes' own look (the veil's new strength, the image framing,
   the edge-to-edge reach at desktop widths) is unverified here beyond the CSS rules themselves and
   the rendered-markup tests above. Carlos and the orchestrator already saw it 6 Dec ("Yes, go").
+
+Merged `--no-ff` into `main` at `adca77f376a58e95f8b6ac0d84e9cb176dac0fd0`; merge tree
+`af0724e9e2d946116da496003d20cc48afa43c44` equals the branch tip's own tree
+(`feat/body-giro-mascaras-lados-1`, commit `13f7ec8a3f78a4288920f15ec170307f456e8a2a`), confirmed
+empty diff -- the gate above, measured on that branch tip, needed no re-run. Branch
+`feat/body-giro-mascaras-lados-1` deleted.
