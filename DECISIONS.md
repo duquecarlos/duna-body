@@ -49875,3 +49875,155 @@ not re-gated: merge tree `12492441e9bf9db43400f9aebfb1c6aceed733cb` equals the m
 own tree (`merge/body-musculo-listo-2` at `d4cf370e19332d74200c3777e3d4c2aed54cae70`, same tree sha),
 `git diff` between them empty. Branches `merge/body-musculo-listo-2`, `feat/body-musculo-listo-2` and
 `feat/body-musculo-listo-1` deleted; `main` checked out clean.
+
+### BODY-MUSCULO-FOCO-2 -- each fact once, fits at 375, every window ends today
+
+Five defects in the muscle detail panel (BODY-MUSCULO-FOCO-1, live since `f5af47a` on 8 Dec). Four
+measured live by the Personal desk at 375px, signed in (Today -> Muscles -> a muscle -> See
+details) -- it described fields, never values. One measured by the orchestrator on invented demo
+data at 375px.
+
+**(1) Fits at 375px.** The three stat tiles ran `grid-template-columns:repeat(3,1fr)` with no
+`minmax(0,...)` and no wrap on the value text, so the Recovery tile ran past the dialog's right
+edge. Fixed together with defect 2 below: dropping the Recovery tile leaves two tiles, now
+`repeat(2,minmax(0,1fr))`, each `min-width:0`, `.musculo-tile-valor` carrying
+`overflow-wrap:anywhere`. Pinned in `tests/test_musculo_foco_2.py`'s `MusculoFoco2CssStaticTest`,
+the same static-source convention `tests/test_musculo_foco.py`'s own CSS tests already use (the
+suite cannot run a browser).
+
+**(2) Each fact once -- rulings decided by the orchestrator.** The verdict line under the title
+(`veredicto_texto`) is the one place recovery is said now; the Recovery tile (`_tile_recuperacion`,
+`musculo.detalle.tile.recuperacion_titulo`/`recuperacion.listo_etiqueta`/`recuperacion.ahora`) is
+gone. Checked every verdict state for something the tile said that the verdict did not: only
+`solo_suave` qualified (the tile read "Ready / now" while the verdict text said nothing about
+recovery having already passed) -- `musculo.detalle.veredicto.solo_suave`'s own text now folds that
+in ("Ya recuperado, pero solo trabajo liviano..." / "Fully recovered, but light work only...").
+`listo`/`sin_lectura` never carried a recovery date at all, and `descansar_hasta` already names the
+day and part of day, the exact fact its own tile state would have repeated -- both needed no change.
+The why-line (`frase`, built by `_frase_estado`) is gone from the panel too -- the two remaining
+tiles and the volume line already carried everything it said (the window's sets, and when last
+trained). `_frase_estado`, `_tile_recuperacion` and the now-dead i18n keys (the `frase.*` family,
+`ultima.entrenado`, the three `tile.recuperacion_titulo`/`recuperacion.*` keys) were confirmed used
+nowhere else in the repository (grepped) before removal -- they were BODY-MUSCULO-DETALLE-1/
+BODY-MUSCULO-FOCO-1's own additions, read only by this panel's own route and template.
+
+**(3) No stray chip.** The "A good day to train" suggestion (`dia_turno`) carried a
+`<span class="chip night musculo-sugerencia-chip">` reading "turnos"/"shifts", floating after the
+title with no sentence connecting it -- its own detail line already names the day and says it has
+no night shift, so the chip repeated that fact as a disconnected fragment. Removed from
+`_sugerencia_ctx` (the `chip` field is gone from every suggestion's context, not only `dia_turno`'s),
+the template's `{% if s.chip %}` block, the CSS rule `.musculo-sugerencia-chip`, and the i18n key
+`musculo.detalle.sug.dia_turno.chip` from both languages -- confirmed unused elsewhere.
+
+**(4) Nothing logged, said once.** A region can read `subentrenado` from `musculo.compute`'s own
+global `hay_datos` (true once the person has trained ANYTHING, ever) while this specific region's
+own mapped exercises (`anatomia.EJERCICIO_REGIONES`) have never been logged at all -- the exact
+state the old `ejercicio_olvidado` suggestion, the "What trains it" rows and the "Last trained" tile
+each independently discovered and separately announced as "never logged", nine times over on a
+four-exercise region. `musculo_detalle.detalle()` now computes `nunca_entrenado` (every exercise's
+own unbounded `ultima_vez` is `None`, AND the bounded 8-bucket `ultima` is `None` -- the second
+check is logically implied by the first but kept explicit, matching the ruling's own wording).
+When true and the state is `subentrenado`/`en_rango`, `_sugerencias` emits a new `empezar` code (the
+first one or two exercises of the region's own ordered list -- main movers first, the same order
+"What trains it" shows) instead of `ejercicio_olvidado`; the route's `_sugerencia_ctx` renders it as
+one new title ("Empieza aquí"/"Start here") plus one detail sentence naming the exercise(s)
+("Aún no hay nada registrado para este músculo: empieza con {a} o {b}." / "Nothing logged for this
+muscle yet — start with {a} or {b}."). The template's ejercicios loop takes a new `ejercicios_nunca`
+flag from the route and drops the per-row "— sin registrar"/"— never logged" suffix entirely when
+true; the Last trained tile is unchanged (it already said "sin registrar"/"never logged" once, for
+the whole muscle, and that one instance stays). A partly-logged muscle (at least one exercise with a
+real last time) keeps every row's own per-row text exactly as before -- proven by
+`tests/test_musculo_foco_2.py`'s `PartlyLoggedUnchangedTest`.
+
+**(5) Every window ends today; a positive figure never prints as zero.** `_historia` built 8
+Monday-start local weeks; `_volumen`'s `promedio4` grouped by that same calendar week. The tile, the
+volume's own `ventana` and (until now) the why-line already read a ROLLING window ending today
+(BODY-MUSCULO-FOCO-1-M) -- the two could disagree the moment the viewed day was not a Monday, so a
+real session could sit in the "last 7 days" rolling figure while reading as empty in the "last 4
+weeks" chart and the volume's 4-week average, exactly the orchestrator's own demo measurement (dias
+30, one session 27 days back: tile "0 sets", chart empty, volume's 4-week average "0 kg"). Fixed at
+the source rather than labelled around: `_historia` now builds 8 rolling 7-day buckets ending on the
+viewed day (`d-6..d` the last one), so `semanas4` (its own last 4), the trend sentence (`_tendencia`,
+unchanged itself, now reads rolling buckets) and the chart (`_historia_svg`) all agree with the tile
+by construction. `_volumen` drops its `semanas4` parameter and its per-row calendar-week grouping
+entirely; `promedio4` is now the SAME rolling 28 days ending on the viewed day, divided by 4, read in
+the SAME one query as `ventana` (whichever of the two windows reaches further back sets the query's
+own span; each row is tested against both inicio dates directly). Checked whether `semanas4`/the old
+calendar buckets were read by anything outside this panel (grepped `_historia(`, `semanas4`,
+`datos["historia"]`) -- only `musculo_detalle.py` and `body/rutas/cuerpo_musculo.py` read them, so no
+other caller needed a rolling/calendar split. The chart's own last-bar label
+(`musculo.detalle.historia.semana_actual`) reverts to a plain "Últimos 7 días"/"Last 7 days" -- the
+"Esta semana (en curso)"/"This week so far" wording BODY-MUSCULO-FOCO-1-M added only existed because
+the bar used to be a possibly-partial calendar week; every bucket is now a full 7 days, so no bar is
+ever partial. `cuerpo_musculo._num_series` decided "whole or fractional" off the ROUNDED value alone
+(`round(x,1) == int(round(x,1))`), which also caught a true positive average under 0.05 (rounds to
+0.0 at one decimal, then reads as "a whole number, zero") and printed the bare "0" a real, if tiny,
+average never earned. Fixed: zero is checked on the UNROUNDED value first (a true 0 still prints
+"0"); a value that rounds to a whole number at one decimal still prints with no decimal (13.96 ->
+"14", the existing contract, unchanged); everything else, including a value that rounds to 0.0 while
+the input is not 0, keeps its one decimal -- a weekly average of 0.7 now prints "0.7"/"0,7", never
+"0".
+
+**Tests.** `tests/test_musculo_foco_2.py` (new, 23 tests, invented demo data, `tests/_isolate.py`
+imported first): exactly two tiles render and no Recovery tile (and its builder is gone);
+`solo_suave`'s verdict text now says "recovered" in both languages while `descansar_hasta` still
+carries the day and part of day; the why-line's own builder and its distinguishing phrases are gone
+from the rendered fragment; the night-shift chip's key, CSS rule and markup are all gone, while the
+`dia_turno` suggestion itself still renders; the never-logged case gives one "empieza con"/"start
+with" line and exactly one "sin registrar"/"never logged" (the tile, never the rows) in both
+languages, naming the first two exercises in the region's own order; the partly-logged case keeps
+its rows unchanged; a session 27 days back reaches the first of the four chart bars and gives a
+positive 4-week volume average at `dias` 7, 30 and 90; `0.7` prints `0.7` and a true `0` still prints
+`0`; the CSS grid rule is pinned. Updated in `touches`: `tests/test_musculo_foco.py`'s
+`VentanaVsSemanaCalendarioTest` (renamed its own two tests and inverted their assertions -- the
+rolling window and the last bar now AGREE, where they used to measure the bug) and
+`tests/test_musculo_detalle.py`'s `HistoriaTest.test_eight_weeks_oldest_first_zero_weeks_kept`
+(renamed to `..._eight_buckets_...`, now pins the rolling-bucket start dates instead of a
+Monday-start week, with its own now-unused `fechas` import dropped). Every other test file named in
+`touches` (`test_i18n_paridad`, `test_web_entry`, `test_entreno_calendario`, `test_hoy`,
+`test_rendimiento`, `test_static_version`, `test_css_cascada`, `test_ancho_completo`,
+`test_guardia_parches`) ran green with no change needed -- `test_rendimiento`'s own ceiling for
+`/cuerpo/musculo/{region}` (24, measured 18) was not exceeded.
+
+`docs/DESIGN.md` rule 46 (BODY-MUSCULO-FOCO-1/1-M) is rewritten to match the two-tile, no-why-line
+shape and gains a new BODY-MUSCULO-FOCO-2 paragraph stating the rule in the dispatch's own words:
+**every window on the panel ends today; a figure above zero never prints as zero; each fact is said
+once.**
+
+**The gate**, on the branch's final tree, `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo
+k/9` for k = 1..9, each a separate foreground call: group 1 508/508 (806.75s, carries `test_demo`),
+group 2 702/702 (680.47s, carries `test_musculo_foco_2`), group 3 880/880 (517.76s, carries
+`test_i18n_paridad`, `test_entreno_calendario`, `test_static_version`), group 4 961/961 (660.82s,
+carries `test_ancho_completo`), group 5 740/740 (572.20s), group 6 977/977 (571.75s), group 7
+1202/1202 (543.52s), group 8 847/847 (505.72s, carries `test_musculo_detalle`, `test_web_entry`),
+group 9 841/841 (597.42s, carries `test_rendimiento`, `test_guardia_parches`, `test_musculo_foco`).
+Sum 7658, reconciled against `unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases()` on the same tree (7658) -- every module exactly once, one clean
+pass. All nine green.
+
+**Customer bytes.** True -- the panel's own copy and layout change (fewer tiles, no why-line, no
+chip, new never-logged copy, a plain last-bar label, a 2-column grid). `ORCH-CARLOS-DELEGATES-
+TIER-1-1`'s own approval for this slice names exactly this: "Copy, layout and which window a figure
+counts over, on a panel Carlos approved as a mock; the desk asked for exactly this follow-up. No
+schema, no route, no data change; reversible. You may merge." -- so this slice merges on green
+rather than stopping at `AWAITING_APPROVAL`.
+
+No schema or migration change (no table, no column, no migration touched); no route change (the
+same `/cuerpo/musculo/{region}` signature, same 404 contract); no cross-repo contract or DTO change.
+Reversible.
+
+**Open follow-ups.** None named by this slice. The panel renders inside the always-rendered `<dialog>`
+`_cuerpo_vista.html` defines, included via its `cuerpo_vista` macro by `body/templates/entreno_
+calendario.html`, `shifts.html`, `today.html` and `trends.html` -- all four hosts share the one
+template and route this slice touched, so all four were exercised by the gate's own route-level
+tests; nothing host-specific needed a separate check. Anything a browser alone can confirm --
+whether the 2-column grid actually wraps a long value at 375px in a real phone viewport, and the
+panel's overall visual balance with the Recovery tile and why-line gone -- is for Carlos or the desk
+to look at live, as this slice's own approval anticipated ("the desk asked for exactly this
+follow-up").
+
+Branch `feat/body-musculo-foco-2` (base `main` at `e280e2740f66319cb80415dc189a4cfce95277ee`),
+commit `ba544dd4452dac5b9f0289767d05186e2246ccd6`. Merged `--no-ff` into `main` at
+`611c1229c43296e8e940204733c25fad3b820cd1`. Tree identity proven, not re-gated: merge tree
+`5a170f1f6e907fbd6fe0f719887c9d2b54595df7` equals the branch tip's own tree (same sha), `git diff`
+between them empty. Branch `feat/body-musculo-foco-2` deleted; `main` checked out clean.
