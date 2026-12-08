@@ -33,7 +33,13 @@
   --amber:#F59E0B; --amber-deep:#7A4E00; --amber-tint:#FBE9C6;
   --danger:#B3472A; --info:#3E5A73; --ok:#406F45;
   --body:#406F45; --night:#3E5A73; --night-tint:#DCE3EA; --day-tint:#FBE9C6;
-  --est:#8A6A2E; --viaje:#6B4FA0; --focus:#3E5A73; --rail:#121212;
+  --est:#8A6A2E; --viaje:#6B4FA0; --focus:#3E5A73;
+  /* BODY-RIEL-CALIDO-1 (ORCH-CARLOS-DELEGATES-TIER-1-1): the rail is the Duna skeleton, dark in
+     both themes -- but warm dark, the personal palette's own dark paper/wash/card/inset one step
+     further down, so it still reads as a rail sitting just below paleta-personal.css's dark paper
+     (#1B1815) rather than a neutral grey floating over a warm page. These never change with
+     prefers-color-scheme or data-theme. */
+  --rail:#15120F; --rail-tinta:#BDB3A5; --rail-activo:#2A2520; --rail-hover:#24201C; --rail-press:#302A24;
   /* BODY-HOY-ESCRITORIO-1 ruling 1, renamed by BODY-HOY-AVATAR-CENTRO-1 (ORCH-CARLOS-DELEGATES-
      TIER-1-1) once the figure stopped being the narrow column: these size Hoy's own top-row RAIL
      columns now (readiness/day-ahead on one side, check-in/due/first-steps/weekly-plan on the
@@ -99,10 +105,10 @@ main{max-width:760px;margin:0 auto;padding:16px 16px calc(52px + 16px + 64px + e
 .tabs .rail-brand,.tabs .rail-foot{display:none}
 @media (min-width:1024px){
   .tabs{top:0;right:auto;width:220px;height:auto;display:flex;flex-direction:column;justify-content:flex-start;gap:2px;padding:20px 12px;background:var(--rail);border:0}
-  .tabs a{flex-direction:row;justify-content:flex-start;gap:12px;padding:10px 12px;border-radius:7px;font-size:15px;color:#B9B6AE}
-  .tabs a.on{color:#fff;background:#262626}
+  .tabs a{flex-direction:row;justify-content:flex-start;gap:12px;padding:10px 12px;border-radius:7px;font-size:15px;color:var(--rail-tinta)}
+  .tabs a.on{color:#fff;background:var(--rail-activo)}
   .tabs a.on::before{left:0;top:10px;bottom:10px;width:3px;height:auto;border-radius:0 3px 3px 0}
-  .tabs a:active{background:#2c2c2c}
+  .tabs a:active{background:var(--rail-press)}
   .tabs .rail-brand{display:flex;align-items:center;gap:10px;color:#fff;font-weight:700;font-size:18px;padding:4px 12px 18px}
   .tabs .rail-foot{display:flex;margin-top:auto}
   main{margin-left:220px;max-width:none;padding:28px 40px calc(48px + var(--asis-pad,0px))}
@@ -118,7 +124,7 @@ main{max-width:760px;margin:0 auto;padding:16px 16px calc(52px + 16px + 64px + e
 }
 @media (hover:hover){
   .tabs a:not(.on):hover{color:var(--ink);background:var(--wash)}
-  @media (min-width:1024px){.tabs a:not(.on):hover{color:#fff;background:#1f1f1f}}
+  @media (min-width:1024px){.tabs a:not(.on):hover{color:#fff;background:var(--rail-hover)}}
 }
 .mark{width:10px;height:10px;background:var(--body);border-radius:2px;display:inline-block}
 
@@ -465,7 +471,7 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .settings-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:44px;color:inherit;text-decoration:none}
 .steps-col{display:flex;flex-direction:column;gap:8px;width:100%}
 .help-link{display:flex;gap:10px;align-items:flex-start;color:inherit;text-decoration:none;width:100%}
-.rail-logout-btn{all:unset;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;padding:10px 12px;width:100%;cursor:pointer;color:#B9B6AE;font-size:15px;font-family:inherit}
+.rail-logout-btn{all:unset;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;padding:10px 12px;width:100%;cursor:pointer;color:var(--rail-tinta);font-size:15px;font-family:inherit}
 .foot-logout-btn{all:unset;text-decoration:underline;cursor:pointer;color:inherit;font:inherit}
 .ayuda-img{width:100%;border-radius:8px;background:var(--inset);display:block}
 .legend i.legend-line{height:3px;vertical-align:3px}

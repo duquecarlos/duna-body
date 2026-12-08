@@ -475,6 +475,12 @@ products (Lotes, Pedidos, ...) keep their own work-product table (diseno-unifica
 import this file: the personal apps -- Body and Hogar -- share Duna's skeleton (type, components, motion,
 assistant) with this warmer palette instead, never the business table.
 
+**The rail is the Duna skeleton (BODY-RIEL-CALIDO-1, Carlos 7 Dec 2026).** The computer's left rail stays dark in
+both themes, never following `prefers-color-scheme`/`data-theme` -- it is shared Duna shell, not product content.
+Body's own rail is warm dark (`--rail` #15120F and its four `--rail-*` tokens), the personal palette's own direction,
+so Body, Hogar and Finanzas Personal read as one family of personal apps rather than a neutral grey floating over a
+warm page.
+
 **The Duna door (BODY-ENTRADA-DUNA-1, Carlos 1 Dec 2026).** The three screens a person sees before sign-in --
 `sin_acceso.html`, `acceso_rechazado.html` and the Cuenta-is-down page -- render Duna's shared pre-sign-in shell
 (`docs/contracts` login-duna-v1, Tienda's exact design): the animated dune band, the horizontal D·DUNA mark and the
