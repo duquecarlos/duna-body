@@ -86,9 +86,9 @@ def coverage(conn, person_id: int) -> dict | None:
     # a linked pair is left out (the watch half it was folded into is still counted), the same
     # drop `db.merge_linked_training` makes everywhere else.
     activity_count = conn.execute(
-        "SELECT COUNT(*) AS n FROM activity WHERE person_id = ? AND NOT (source = 'manual' AND "
-        "source_id IN (SELECT vinculo_manual FROM activity WHERE person_id = ? AND "
-        "vinculo_manual IS NOT NULL))",
+        "SELECT COUNT(*) AS n FROM activity WHERE person_id = ? AND estado_sesion = 'completa' AND "
+        "NOT (source = 'manual' AND source_id IN (SELECT vinculo_manual FROM activity WHERE "
+        "person_id = ? AND vinculo_manual IS NOT NULL))",
         (person_id, person_id),
     ).fetchone()["n"]
     return {
@@ -133,9 +133,10 @@ def training(conn, person_id: int) -> dict | None:
     # a linked pair already carries the duration/distance this is grouping by, so dropping its
     # linked manual row keeps each pair at one session instead of two.
     rows = conn.execute(
-        "SELECT day, type, duration_s, distance_m FROM activity WHERE person_id = ? AND NOT "
-        "(source = 'manual' AND source_id IN (SELECT vinculo_manual FROM activity WHERE "
-        "person_id = ? AND vinculo_manual IS NOT NULL)) ORDER BY day",
+        "SELECT day, type, duration_s, distance_m FROM activity WHERE person_id = ? AND "
+        "estado_sesion = 'completa' AND NOT (source = 'manual' AND source_id IN (SELECT "
+        "vinculo_manual FROM activity WHERE person_id = ? AND vinculo_manual IS NOT NULL)) "
+        "ORDER BY day",
         (person_id, person_id),
     ).fetchall()
     if not rows:

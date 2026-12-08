@@ -987,6 +987,59 @@ class PlanSesionNotaMudanzaTest(MudanzaTestCase):
         dest.close()
 
 
+class ActivityEstadoSesionYPlanIdMudanzaTest(MudanzaTestCase):
+    """BODY-ENTRENO-EN-VIVO-1 ruling 1: estado_sesion is an ordinary additive column on an
+    already-registered table (the generic SELECT *-based copy carries it with no registry change,
+    the same reasoning PlanSesionNotaMudanzaTest above gives for plan's own columns). plan_id is a
+    surrogate id into `plan`, which needed two registry changes THIS slice makes: plan gains
+    id_exported=True and activity gains its own fk_remap -- without them plan_id would travel as
+    the SOURCE database's raw id, landing on an unrelated (or absent) row at the destination. A
+    dummy plan row is seeded at the destination FIRST so the two databases' own plan ids genuinely
+    diverge (1 at the source, 2 at the destination) -- proving a remap happened, not a lucky
+    coincidence of both starting from an empty table."""
+
+    def test_en_curso_survives_with_plan_id_remapped_to_the_destination_row(self):
+        dest_pre = self._dest_conn()
+        dest_person_id = cuenta.resolve_person(dest_pre, {"sub": CUENTA_SUB, "duna_productos": ["body"]})
+        with dest_pre:
+            dest_pre.execute(
+                "INSERT INTO plan (person_id, hogar_id, goal_id, day, title, status) VALUES "
+                "(?, NULL, NULL, '2020-01-01', 'Dummy', 'done')", (dest_person_id,),
+            )
+        dest_pre.close()
+
+        source = self._new_source()
+        with source:
+            source.execute(
+                "INSERT INTO plan (person_id, hogar_id, goal_id, day, title, status) VALUES "
+                "(?, NULL, NULL, '2026-10-06', 'Fuerza', 'accepted')",
+                (db.DEFAULT_PERSON_ID,),
+            )
+            source_plan_id = source.execute("SELECT id FROM plan WHERE title = 'Fuerza'").fetchone()[0]
+            source.execute(
+                "INSERT INTO activity (person_id, source_id, day, start_local, type, name, "
+                "duration_s, distance_m, avg_hr, max_hr, calories, source, estado_sesion, plan_id) "
+                "VALUES (?, 'manual-zz', '2026-10-06', '2026-10-06T07:00:00', 'strength_training', "
+                "'En vivo', NULL, NULL, NULL, NULL, NULL, 'manual', 'en_curso', ?)",
+                (db.DEFAULT_PERSON_ID, source_plan_id),
+            )
+        source.close()
+
+        reports, ok = mudanza.importar(self.source_path, CUENTA_SUB, apply=True)
+        self.assertTrue(ok)
+
+        dest = db.connect()
+        dest_plan_id = dest.execute("SELECT id FROM plan WHERE title = 'Fuerza'").fetchone()[0]
+        self.assertNotEqual(dest_plan_id, source_plan_id, "plan_id travelled unmapped -- the ids "
+                            "were only ever equal by the coincidence this seed rules out")
+        row = dest.execute(
+            "SELECT estado_sesion, plan_id FROM activity WHERE source_id = 'manual-zz'"
+        ).fetchone()
+        self.assertEqual(row["estado_sesion"], "en_curso")
+        self.assertEqual(row["plan_id"], dest_plan_id)
+        dest.close()
+
+
 class MomentoComidaMudanzaTest(MudanzaTestCase):
     """BODY-HOGAR-ESCRIBE-1-W ruling 2/6: momento_comida moves with the person, matched by its own
     natural key (person_id, clave) -- a second import of the same source never duplicates it."""

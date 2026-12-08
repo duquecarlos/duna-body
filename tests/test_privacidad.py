@@ -406,6 +406,42 @@ class GarminExportDeleteTest(unittest.TestCase):
         )
 
 
+class ActividadEstadoSesionExportDeleteTest(unittest.TestCase):
+    """BODY-ENTRENO-EN-VIVO-1 ruling 6: activity's own export (a plain `SELECT * FROM activity`)
+    and delete-all (a plain `DELETE FROM activity WHERE person_id = ?`) are both already generic
+    -- estado_sesion/plan_id ride through with no registry or query change, proven here for an
+    `en_curso` row specifically (the one state every reader elsewhere in this slice refuses to
+    show, but the person's own export/delete-all still carries in full -- an honest copy of
+    everything that is theirs, never filtered by state)."""
+
+    def setUp(self):
+        orig_db_path = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", orig_db_path))
+        config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / "activity-en-vivo.db"
+        self.conn = db.connect()
+        self.addCleanup(self.conn.close)
+        db.init(self.conn)
+        self.conn.commit()
+
+    def test_export_carries_estado_sesion_and_plan_id(self):
+        sesion = db.empezar_sesion_en_vivo(self.conn, 1, datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc),
+                                            tipo="strength_training", nombre="Fuerza en vivo")
+        data = privacidad.export_person(self.conn, 1)
+        fila = next(a for a in data["actividades"] if a["source_id"] == sesion["source_id"])
+        self.assertEqual(fila["estado_sesion"], "en_curso")
+        self.assertIsNone(fila["plan_id"])
+
+    def test_delete_all_removes_an_en_curso_row(self):
+        db.empezar_sesion_en_vivo(self.conn, 1, datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc),
+                                   tipo="strength_training", nombre="Fuerza en vivo")
+        privacidad.delete_person(self.conn, 1)
+        self.assertEqual(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM activity WHERE person_id = 1 AND estado_sesion = 'en_curso'"
+            ).fetchone()[0], 0,
+        )
+
+
 class DespensaLlaveExportDeleteTest(unittest.TestCase):
     """BODY-DESPENSA-LLAVE-1 ruling 6: despensa_llave is a partial-export table (whether a key is
     saved, its estado and its guardada_en date -- never llave_cifrada/nonce) and the generic

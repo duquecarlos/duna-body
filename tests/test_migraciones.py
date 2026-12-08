@@ -1765,5 +1765,75 @@ class DunaProductosColumnFreshDbTest(unittest.TestCase):
         self.assertIsNone(row["duna_productos"])
 
 
+class ActivityEstadoSesionPlanIdMigrationTest(unittest.TestCase):
+    """BODY-ENTRENO-EN-VIVO-1 ruling 1: a database whose activity predates estado_sesion/plan_id
+    gains both, additive -- every existing row (every row before this slice, always a finished
+    session) reads as estado_sesion='completa', plan_id NULL, keeping the row byte-for-byte. The
+    partial unique index (one `en_curso` row per person) is live on the migrated table too."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        db.init(self.conn)
+        self.conn.execute("PRAGMA foreign_keys = OFF")
+        self.conn.execute("DROP TABLE activity")
+        self.conn.execute(
+            "CREATE TABLE activity (person_id INTEGER NOT NULL REFERENCES person(id), "
+            "source_id TEXT NOT NULL, day TEXT NOT NULL, start_local TEXT, type TEXT, name TEXT, "
+            "duration_s REAL, distance_m REAL, avg_hr REAL, max_hr REAL, calories REAL, "
+            "source TEXT NOT NULL DEFAULT 'garmin', vinculo_manual TEXT, "
+            "vinculo_separado INTEGER NOT NULL DEFAULT 0 CHECK (vinculo_separado IN (0, 1)), "
+            "PRIMARY KEY (person_id, source, source_id))"
+        )
+        self.conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, duration_s, "
+            "distance_m, avg_hr, max_hr, calories, source) VALUES (1, 'g1', '2026-11-09', "
+            "'2026-11-09T07:00:00', 'strength_training', 'Vieja', 1800, NULL, 120, 150, 300, 'garmin')"
+        )
+        self.conn.execute("PRAGMA foreign_keys = ON")
+        self.conn.commit()
+
+    def test_migration_adds_both_columns_keeping_the_old_row_completa(self):
+        db.init(self.conn)
+        row = self.conn.execute(
+            "SELECT source_id, estado_sesion, plan_id FROM activity WHERE source_id = 'g1'"
+        ).fetchone()
+        self.assertEqual(row["estado_sesion"], "completa")
+        self.assertIsNone(row["plan_id"])
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM activity").fetchone()[0], 1)
+
+    def test_migration_is_idempotent(self):
+        db.init(self.conn)
+        db.init(self.conn)
+        row = self.conn.execute("SELECT estado_sesion, plan_id FROM activity WHERE source_id = 'g1'").fetchone()
+        self.assertEqual(row["estado_sesion"], "completa")
+        self.assertIsNone(row["plan_id"])
+
+    def test_migrated_database_refuses_a_second_en_curso_row(self):
+        db.init(self.conn)
+        self.conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, source, "
+            "estado_sesion) VALUES (1, 'manual-y1', '2026-11-10', '2026-11-10T07:00:00', "
+            "'strength_training', 'Y1', 'manual', 'en_curso')"
+        )
+        self.conn.commit()
+        with self.assertRaises(db.sqlite3.IntegrityError):
+            self.conn.execute(
+                "INSERT INTO activity (person_id, source_id, day, start_local, type, name, source, "
+                "estado_sesion) VALUES (1, 'manual-y2', '2026-11-10', '2026-11-10T07:10:00', "
+                "'strength_training', 'Y2', 'manual', 'en_curso')"
+            )
+
+
+class ActivityEstadoSesionPlanIdFreshDbTest(unittest.TestCase):
+    def test_fresh_database_has_both_columns_and_the_index(self):
+        conn = _conn(self)
+        db.init(conn)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(activity)")}
+        self.assertIn("estado_sesion", cols)
+        self.assertIn("plan_id", cols)
+        idx = {r[1] for r in conn.execute("PRAGMA index_list(activity)")}
+        self.assertIn("idx_activity_en_curso_unica", idx)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -254,7 +254,8 @@ def _calcular_actividad(conn, person_id: int, desde: date, hasta: date, regla: d
         "AND day BETWEEN ? AND ?", (person_id, desde_s, hasta_s))}
     act_rows = conn.execute(
         "SELECT day, type, duration_s, source, source_id, vinculo_manual FROM activity "
-        "WHERE person_id = ? AND day BETWEEN ? AND ?", (person_id, desde_s, hasta_s),
+        "WHERE person_id = ? AND day BETWEEN ? AND ? AND estado_sesion = 'completa'",
+        (person_id, desde_s, hasta_s),
     ).fetchall()
     return _estados_actividad(regla, desde, hasta, metric_days, act_rows)
 
@@ -544,7 +545,7 @@ def resumen(conn: sqlite3.Connection, person_id: int) -> list[dict]:
             "SELECT DISTINCT day FROM daily_metric WHERE person_id = ? AND source = 'garmin'", (person_id,))}
         act_rows = conn.execute(
             "SELECT day, type, duration_s, source, source_id, vinculo_manual FROM activity "
-            "WHERE person_id = ?", (person_id,),
+            "WHERE person_id = ? AND estado_sesion = 'completa'", (person_id,),
         ).fetchall()
         datos_actividad = (metric_days, act_rows)
 
@@ -609,7 +610,8 @@ def sugerencias(conn: sqlite3.Connection, person_id: int) -> list[dict]:
     their week counts, omitting any already covered by an active practica of the same rule. Nothing
     is written."""
     act_rows = conn.execute(
-        "SELECT day, type, source, source_id, vinculo_manual FROM activity WHERE person_id = ?",
+        "SELECT day, type, source, source_id, vinculo_manual FROM activity WHERE person_id = ? AND "
+        "estado_sesion = 'completa'",
         (person_id,),
     ).fetchall()
     vinculadas = {r["vinculo_manual"] for r in act_rows if r["vinculo_manual"]}

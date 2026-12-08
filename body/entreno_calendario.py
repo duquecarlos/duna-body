@@ -83,9 +83,9 @@ def mes(conn, person_id: int, anio: int, mes_n: int, dias_ventana: int, *, hoy: 
     desde, hasta = inicio_grid.isoformat(), fin_grid.isoformat()
 
     filas_activity = conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? AND NOT "
-        "(source = 'manual' AND source_id IN (SELECT vinculo_manual FROM activity WHERE "
-        "person_id = ? AND vinculo_manual IS NOT NULL)) ORDER BY day, start_local",
+        "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? AND estado_sesion = "
+        "'completa' AND NOT (source = 'manual' AND source_id IN (SELECT vinculo_manual FROM activity "
+        "WHERE person_id = ? AND vinculo_manual IS NOT NULL)) ORDER BY day, start_local",
         (person_id, desde, hasta, person_id),
     ).fetchall()
     por_dia_activity: dict[str, list] = {}
@@ -190,7 +190,7 @@ def dia(conn, person_id: int, dia_iso: str) -> dict:
     sessions. `training_effect` stays in the shape for the template's own honest-gap line, should a
     later pull ever store it."""
     filas = conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day = ? AND NOT "
+        "SELECT * FROM activity WHERE person_id = ? AND day = ? AND estado_sesion = 'completa' AND NOT "
         "(source = 'manual' AND source_id IN (SELECT vinculo_manual FROM activity WHERE "
         "person_id = ? AND vinculo_manual IS NOT NULL)) ORDER BY start_local",
         (person_id, dia_iso, person_id),

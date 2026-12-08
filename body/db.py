@@ -460,6 +460,12 @@ CREATE TABLE IF NOT EXISTS activity (
     -- The person's own "never re-link this pair automatically" (ruling 1): set on a watch row by
     -- separar_sesion's apply, so a later sync never re-guesses the same match.
     vinculo_separado INTEGER NOT NULL DEFAULT 0 CHECK (vinculo_separado IN (0, 1)),
+    -- BODY-ENTRENO-EN-VIVO-1 ruling 1: a session started but not finished -- every existing row
+    -- (and every watch-synced row, which never goes through the live writers below) is
+    -- 'completa'. `plan_id` is the plan row a live session was started from (NULL for a
+    -- watch-first row or a manual session logged after the fact, same as today).
+    estado_sesion TEXT NOT NULL DEFAULT 'completa' CHECK (estado_sesion IN ('en_curso', 'completa')),
+    plan_id INTEGER REFERENCES plan(id) ON DELETE SET NULL,
     PRIMARY KEY (person_id, source, source_id)
 );
 
@@ -2078,6 +2084,24 @@ def _migrate(conn: sqlite3.Connection) -> None:
             "ALTER TABLE activity ADD COLUMN vinculo_separado INTEGER NOT NULL DEFAULT 0 "
             "CHECK (vinculo_separado IN (0, 1))"
         )
+    # BODY-ENTRENO-EN-VIVO-1 ruling 1: two more additive columns on an old database -- every
+    # existing row reads as estado_sesion='completa' (every row before this slice, and every
+    # watch-synced row after it, IS a finished session) and plan_id NULL (no existing row carries
+    # one), never backfilled. The partial unique index right after is the last-resort guard for
+    # ruling 3 (one open session per person), the same shape idx_horizonte_meta_musculo_vigente
+    # uses -- created here, never in SCHEMA's own executescript, for the same reason the comment
+    # below gives: an old `activity` table has not gained the column yet when SCHEMA runs.
+    if actcols and "estado_sesion" not in actcols:
+        conn.execute(
+            "ALTER TABLE activity ADD COLUMN estado_sesion TEXT NOT NULL DEFAULT 'completa' "
+            "CHECK (estado_sesion IN ('en_curso', 'completa'))"
+        )
+    if actcols and "plan_id" not in actcols:
+        conn.execute("ALTER TABLE activity ADD COLUMN plan_id INTEGER REFERENCES plan(id) ON DELETE SET NULL")
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_activity_en_curso_unica ON activity(person_id) "
+        "WHERE estado_sesion = 'en_curso'"
+    )
     # Never inside SCHEMA's own executescript (BODY-COMIDA-1): that script runs BEFORE this
     # function on every init() call, so an index on a column only THIS migration might still be
     # about to add would fail against an old `ingesta` table that has not been migrated yet.
@@ -3165,8 +3189,8 @@ def _enlazar_sesion_manual_unica(conn: sqlite3.Connection, person_id: int, day: 
     whenever both sessions carry a `start_local`."""
     candidatas = conn.execute(
         "SELECT source_id, start_local FROM activity WHERE person_id = ? AND day = ? AND "
-        "source = 'manual' AND source_id NOT IN (SELECT vinculo_manual FROM activity WHERE "
-        "person_id = ? AND vinculo_manual IS NOT NULL)",
+        "source = 'manual' AND estado_sesion = 'completa' AND source_id NOT IN "
+        "(SELECT vinculo_manual FROM activity WHERE person_id = ? AND vinculo_manual IS NOT NULL)",
         (person_id, day, person_id),
     ).fetchall()
     if len(candidatas) == 1 and _dentro_de_ventana_vinculo(start_local, candidatas[0]["start_local"]):
@@ -3187,15 +3211,16 @@ def _enlazar_reloj_unico(conn: sqlite3.Connection, person_id: int, day: str, man
     manual candidates, or zero of either, leave it unlinked rather than guess."""
     otra_manual_sin_enlazar = conn.execute(
         "SELECT 1 FROM activity WHERE person_id = ? AND day = ? AND source = 'manual' AND "
-        "source_id != ? AND source_id NOT IN (SELECT vinculo_manual FROM activity WHERE "
-        "person_id = ? AND vinculo_manual IS NOT NULL)",
+        "estado_sesion = 'completa' AND source_id != ? AND source_id NOT IN "
+        "(SELECT vinculo_manual FROM activity WHERE person_id = ? AND vinculo_manual IS NOT NULL)",
         (person_id, day, manual_source_id, person_id),
     ).fetchone()
     if otra_manual_sin_enlazar is not None:
         return
     candidatas = conn.execute(
         "SELECT source, source_id, start_local FROM activity WHERE person_id = ? AND day = ? AND "
-        "type = 'strength_training' AND vinculo_manual IS NULL AND vinculo_separado = 0",
+        "type = 'strength_training' AND estado_sesion = 'completa' AND source != 'manual' AND "
+        "vinculo_manual IS NULL AND vinculo_separado = 0",
         (person_id, day),
     ).fetchall()
     if len(candidatas) == 1 and _dentro_de_ventana_vinculo(manual_start_local, candidatas[0]["start_local"]):
@@ -3258,7 +3283,10 @@ def candidatos_union_entreno(conn: sqlite3.Connection, person_id: int, day: str)
     propose, and what Día's own "Unir" offer is shown from. None otherwise (zero or two-plus of
     either side), the same refuse-rather-than-guess rule `_enlazar_sesion_manual_unica` follows at
     sync time."""
-    filas = conn.execute("SELECT * FROM activity WHERE person_id = ? AND day = ?", (person_id, day)).fetchall()
+    filas = conn.execute(
+        "SELECT * FROM activity WHERE person_id = ? AND day = ? AND estado_sesion = 'completa'",
+        (person_id, day),
+    ).fetchall()
     vinculadas = {r["vinculo_manual"] for r in filas if r["vinculo_manual"]}
     manuales = [r for r in filas if r["source"] == "manual" and r["source_id"] not in vinculadas]
     relojes = [r for r in filas if r["type"] == "strength_training" and r["source"] != "manual"
@@ -3342,7 +3370,8 @@ def load_day(conn: sqlite3.Connection, day: str, person_id: int) -> dict:
         (person_id, day),
     ).fetchone()
     activities = merge_linked_training(conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day = ? ORDER BY start_local",
+        "SELECT * FROM activity WHERE person_id = ? AND day = ? AND estado_sesion = 'completa' "
+        "ORDER BY start_local",
         (person_id, day),
     ).fetchall())
     shifts = conn.execute(
@@ -4044,6 +4073,194 @@ def create_manual_session(conn: sqlite3.Connection, person_id: int, day: str, st
         # the watch's own strength row already synced.
         _enlazar_reloj_unico(conn, person_id, day, source_id, start_local)
     return source_id
+
+
+# ---- BODY-ENTRENO-EN-VIVO-1: a session started but not finished, sets written as they are done --
+# the backend for the player that follows the muscle round's "Add to Today". ORCH-CARLOS-DELEGATES-
+# TIER-1-1's own rulings: an idle session closes itself and keeps its sets (ruling 2); one open
+# session per person (ruling 3), the partial unique index above the last-resort guard.
+
+SESION_INACTIVA_HORAS = 6
+
+
+def _ahora_local_de(conn: sqlite3.Connection, person_id: int, ahora: datetime) -> datetime:
+    """`ahora` (a timezone-aware instant, the caller's own clock) read in THIS person's own local
+    wall clock, naive (the same frame `activity.start_local` already spells every session in) --
+    the one place every live-session writer below converts before touching a text column, so
+    `cerrar_sesiones_inactivas`'s own elapsed-time subtraction is always comparing like with like."""
+    tz = ZoneInfo(person(conn, person_id).get("timezone") or "America/Bogota")
+    return ahora.astimezone(tz).replace(tzinfo=None)
+
+
+def cerrar_sesiones_inactivas(conn: sqlite3.Connection, person_id: int, ahora: datetime) -> None:
+    """Ruling 2: a session `en_curso` whose newest set (or its own start, when it has no set) is
+    older than SESION_INACTIVA_HORAS is closed -- with at least one set, it becomes `completa` and
+    its `duration_s` is the span from start to that last set (the work done was real, so it
+    counts); with no set, the row (and the empty slot it holds in the partial unique index) is
+    deleted outright (nothing happened). Called at the start of a new live session (ruling 3) and
+    once per person in the sync path (body/pull.py), so no reader ever waits on it. Person-scoped
+    by construction -- every statement below carries this `person_id`."""
+    ahora_local = _ahora_local_de(conn, person_id, ahora)
+    abiertas = conn.execute(
+        "SELECT source_id, start_local FROM activity WHERE person_id = ? AND source = 'manual' AND "
+        "estado_sesion = 'en_curso'",
+        (person_id,),
+    ).fetchall()
+    with conn:
+        for fila in abiertas:
+            ultimo = conn.execute(
+                "SELECT MAX(updated_at) AS u FROM workout_set WHERE person_id = ? AND "
+                "activity_source = 'manual' AND activity_source_id = ?",
+                (person_id, fila["source_id"]),
+            ).fetchone()["u"]
+            referencia = ultimo or fila["start_local"]
+            if referencia is None:
+                continue  # no start_local and no set -- never expected, leave it for a person to find
+            try:
+                ref_dt = datetime.fromisoformat(referencia)
+            except ValueError:
+                continue
+            if (ahora_local - ref_dt).total_seconds() / 3600 < SESION_INACTIVA_HORAS:
+                continue
+            if ultimo is not None:
+                inicio = datetime.fromisoformat(fila["start_local"]) if fila["start_local"] else ref_dt
+                duracion_s = max((ref_dt - inicio).total_seconds(), 0.0)
+                conn.execute(
+                    "UPDATE activity SET estado_sesion = 'completa', duration_s = ? WHERE person_id = ? "
+                    "AND source = 'manual' AND source_id = ?",
+                    (duracion_s, person_id, fila["source_id"]),
+                )
+            else:
+                conn.execute(
+                    "DELETE FROM workout_set WHERE person_id = ? AND activity_source = 'manual' AND "
+                    "activity_source_id = ?", (person_id, fila["source_id"]),
+                )
+                conn.execute(
+                    "DELETE FROM activity WHERE person_id = ? AND source = 'manual' AND source_id = ?",
+                    (person_id, fila["source_id"]),
+                )
+
+
+def empezar_sesion_en_vivo(conn: sqlite3.Connection, person_id: int, ahora: datetime, *,
+                            plan_id: int | None = None, tipo: str | None, nombre: str) -> dict:
+    """Ruling 3: first closes this person's own idle sessions (ruling 2), then returns the one
+    still open (resume -- creates nothing), or starts a new one: source 'manual', the same
+    source_id scheme `create_manual_session` uses, `start_local` = `ahora`'s own local time,
+    `estado_sesion = 'en_curso'`, no duration -- never through `create_manual_session` itself,
+    which would also run the watch-side auto-link (ruling 5: a watch row must never link to a
+    session that is not finished yet). Returns {'source_id', 'plan_id', 'start_local', 'reanudada'}
+    -- `reanudada` True when an already-open session was returned instead of a new one."""
+    cerrar_sesiones_inactivas(conn, person_id, ahora)
+    with conn:
+        abierta = conn.execute(
+            "SELECT source_id, plan_id, start_local FROM activity WHERE person_id = ? AND "
+            "source = 'manual' AND estado_sesion = 'en_curso'",
+            (person_id,),
+        ).fetchone()
+        if abierta is not None:
+            return {"source_id": abierta["source_id"], "plan_id": abierta["plan_id"],
+                    "start_local": abierta["start_local"], "reanudada": True}
+        local_dt = _ahora_local_de(conn, person_id, ahora)
+        day = local_dt.date().isoformat()
+        start_local = local_dt.isoformat(timespec="seconds")
+        source_id = f"manual-{uuid.uuid4().hex}"
+        conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, duration_s, "
+            "distance_m, avg_hr, max_hr, calories, source, estado_sesion, plan_id) VALUES "
+            "(?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, 'manual', 'en_curso', ?)",
+            (person_id, source_id, day, start_local, tipo, nombre, plan_id),
+        )
+        return {"source_id": source_id, "plan_id": plan_id, "start_local": start_local, "reanudada": False}
+
+
+def _sesion_en_vivo_de(conn: sqlite3.Connection, person_id: int, source_id: str) -> sqlite3.Row | None:
+    return conn.execute(
+        "SELECT estado_sesion, start_local, plan_id, day FROM activity WHERE person_id = ? AND "
+        "source = 'manual' AND source_id = ? AND estado_sesion = 'en_curso'",
+        (person_id, source_id),
+    ).fetchone()
+
+
+def registrar_serie_en_vivo(conn: sqlite3.Connection, person_id: int, source_id: str, ahora: datetime, *,
+                             set_order: int | None = None, category: str | None = None,
+                             exercise: str | None = None, reps: float | None = None,
+                             weight_kg: float | None = None, note: str | None = None) -> int:
+    """Ruling 4: writes one `workout_set` row for a session that is THIS person's own and still
+    `en_curso` -- refused otherwise (another person's source_id, or one already finished or
+    discarded). Reuses `correct_exercise_set`'s own ON CONFLICT DO UPDATE upsert shape (db.py
+    ~3996-4025), timestamped with `ahora`'s own local wall clock (the same frame `start_local`
+    already uses) rather than the real clock, so `cerrar_sesiones_inactivas`'s elapsed-time
+    subtraction stays comparable. `set_order` auto-increments (this session's own highest + 1) when
+    not given, so the player calls this once per set with no bookkeeping of its own. Returns the
+    `set_order` written."""
+    if _sesion_en_vivo_de(conn, person_id, source_id) is None:
+        raise ValueError("source_id: not an open live session of this person's own")
+    ts = _ahora_local_de(conn, person_id, ahora).isoformat(timespec="seconds")
+    with conn:
+        if set_order is None:
+            set_order = conn.execute(
+                "SELECT COALESCE(MAX(set_order), 0) + 1 AS n FROM workout_set WHERE person_id = ? AND "
+                "activity_source = 'manual' AND activity_source_id = ?", (person_id, source_id),
+            ).fetchone()["n"]
+        conn.execute(
+            "INSERT INTO workout_set (person_id, activity_source, activity_source_id, set_order, "
+            "set_type, person_category, person_exercise, person_reps, person_weight_kg, person_note, "
+            "corrected_by_person, created_at, updated_at) VALUES (:person_id, 'manual', :source_id, "
+            ":set_order, 'active', :category, :exercise, :reps, :weight_kg, :note, 1, :ts, :ts) "
+            "ON CONFLICT (person_id, activity_source, activity_source_id, set_order) DO UPDATE SET "
+            "person_category = :category, person_exercise = :exercise, person_reps = :reps, "
+            "person_weight_kg = :weight_kg, person_note = :note, corrected_by_person = 1, updated_at = :ts",
+            {"person_id": person_id, "source_id": source_id, "set_order": set_order, "category": category,
+             "exercise": exercise, "reps": reps, "weight_kg": weight_kg, "note": note, "ts": ts},
+        )
+    return set_order
+
+
+def terminar_sesion_en_vivo(conn: sqlite3.Connection, person_id: int, source_id: str, ahora: datetime) -> None:
+    """Ruling 4: finishes THIS person's own `en_curso` session -- refused otherwise. Sets `completa`
+    and `duration_s` (start to `ahora`'s own local time); when the session carries a `plan_id`,
+    marks that plan row `done` through `anotar_sesion_plan`, the one writer of `plan.status`, never
+    a second UPDATE path -- its current note/origin ride through unchanged, only `status` moves.
+    Then runs the existing watch-side auto-link once (`_enlazar_reloj_unico`), so a watch row that
+    already synced before this session finished links to it now (ruling 5 keeps every reader from
+    seeing the half-done session in the meantime)."""
+    fila = _sesion_en_vivo_de(conn, person_id, source_id)
+    if fila is None:
+        raise ValueError("source_id: not an open live session of this person's own")
+    fin_local = _ahora_local_de(conn, person_id, ahora)
+    inicio = datetime.fromisoformat(fila["start_local"]) if fila["start_local"] else fin_local
+    duracion_s = max((fin_local - inicio).total_seconds(), 0.0)
+    with conn:
+        conn.execute(
+            "UPDATE activity SET estado_sesion = 'completa', duration_s = ? WHERE person_id = ? AND "
+            "source = 'manual' AND source_id = ?",
+            (duracion_s, person_id, source_id),
+        )
+        if fila["plan_id"] is not None:
+            plan_fila = conn.execute(
+                "SELECT nota_sesion, nota_sesion_en, nota_sesion_origen FROM plan WHERE id = ? AND "
+                "person_id = ?", (fila["plan_id"], person_id),
+            ).fetchone()
+            if plan_fila is not None:
+                anotar_sesion_plan(conn, person_id, fila["plan_id"], plan_fila["nota_sesion"],
+                                    plan_fila["nota_sesion_en"], "done", plan_fila["nota_sesion_origen"])
+        _enlazar_reloj_unico(conn, person_id, fila["day"], source_id, fila["start_local"])
+
+
+def descartar_sesion_en_vivo(conn: sqlite3.Connection, person_id: int, source_id: str) -> None:
+    """Ruling 4: the person's own "discard" -- deletes an `en_curso` session and its sets outright.
+    Refused on another person's source_id or one already finished."""
+    if _sesion_en_vivo_de(conn, person_id, source_id) is None:
+        raise ValueError("source_id: not an open live session of this person's own")
+    with conn:
+        conn.execute(
+            "DELETE FROM workout_set WHERE person_id = ? AND activity_source = 'manual' AND "
+            "activity_source_id = ?", (person_id, source_id),
+        )
+        conn.execute(
+            "DELETE FROM activity WHERE person_id = ? AND source = 'manual' AND source_id = ?",
+            (person_id, source_id),
+        )
 
 
 _FACTOR_UNIDAD_RELOJ = {"g": 0.001, "kg": 1.0, "lb": 0.45359237, "lbs": 0.45359237}
