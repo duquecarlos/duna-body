@@ -23,9 +23,11 @@ from . import anatomia, db, fechas, hogar_feed, musculo
 
 # Every constant this module uses, together (the same promise musculo.MODELO already makes).
 MODELO: dict[str, object] = {
-    "version": "musculo-foco-v1",
-    # The history chart's own span: this many Monday-start local weeks, oldest first, ending with
-    # the week that carries `dia`. `semanas4` (BODY-MUSCULO-FOCO-1) is always this span's last 4.
+    "version": "musculo-foco-v2",
+    # The history chart's own span: this many rolling 7-day buckets, oldest first, the last one
+    # always the 7 days ending on `dia` itself (BODY-MUSCULO-FOCO-2: every window on the panel
+    # ends today, never a Monday-start calendar week that can sit partly in the future or leave a
+    # just-trained day out of its own "this week"). `semanas4` is always this span's last 4.
     "semanas_historia": 8,
     # BODY-MUSCULO-FOCO-1: a 4-week block's own change against the 4 weeks before it reads as
     # "estable" (steady) inside +/- this percent, "sube"/"baja" (up/down) outside it.
@@ -109,29 +111,32 @@ def _ejercicios(conn, person_id: int, region: str) -> list[dict]:
 
 
 def _historia(conn, person_id: int, region: str, dia: date, objetivo_series: float | None) -> tuple[dict, str | None]:
-    """Weekly effective sets for `region` over MODELO["semanas_historia"] local weeks (Monday-
-    start, fechas.lunes_de), oldest first, a zero week kept as 0 -- one musculo.series_por_dia call
-    over the whole span, never one per week. `objetivo` is the SAME weekly target the figure's own
-    Estado already carries (musculo.compute/compute_ventana), a flat reference line, never a second
-    read. BODY-MUSCULO-FOCO-1: also returns the last local day this span saw an effective set for
-    `region` (None for none) -- walking the same span in date order, so "last write wins" is also
-    "latest day wins", with no second read of `conteos`."""
+    """Weekly effective sets for `region` over MODELO["semanas_historia"] rolling 7-day buckets,
+    oldest first, the last one always d-6..d (BODY-MUSCULO-FOCO-2: every window on the panel ends
+    today, never a Monday-start calendar week -- the SAME bucket shape `_tendencia`'s trend
+    sentence and `_volumen`'s 4-week average now read too, so a session never falls on the wrong
+    side of a calendar boundary a rolling window would have caught). A zero bucket is kept as 0 --
+    one musculo.series_por_dia call over the whole span, never one per bucket. `objetivo` is the
+    SAME weekly target the figure's own Estado already carries (musculo.compute/compute_ventana), a
+    flat reference line, never a second read. BODY-MUSCULO-FOCO-1: also returns the last local day
+    this span saw an effective set for `region` (None for none) -- walking the same span in date
+    order, so "last write wins" is also "latest day wins", with no second read of `conteos`."""
     n = MODELO["semanas_historia"]
-    lunes_final = fechas.lunes_de(dia)
-    lunes_inicial = lunes_final - timedelta(weeks=n - 1)
-    conteos = musculo.series_por_dia(conn, person_id, lunes_inicial, lunes_final + timedelta(days=6))
+    inicio_total = dia - timedelta(days=7 * n - 1)
+    conteos = musculo.series_por_dia(conn, person_id, inicio_total, dia)
     semanas = []
     ultima: str | None = None
     for i in range(n):
-        lunes = lunes_inicial + timedelta(weeks=i)
+        fin_bucket = dia - timedelta(days=7 * (n - 1 - i))
+        inicio_bucket = fin_bucket - timedelta(days=6)
         total = 0.0
-        for d in range(7):
-            dia_iso = (lunes + timedelta(days=d)).isoformat()
+        for offset in range(7):
+            dia_iso = (inicio_bucket + timedelta(days=offset)).isoformat()
             c = conteos.get(dia_iso, {}).get(region, 0)
             total += c
             if c:
                 ultima = dia_iso
-        semanas.append({"semana": lunes.isoformat(), "series": total})
+        semanas.append({"semana": inicio_bucket.isoformat(), "series": total})
     return {"semanas": semanas, "objetivo": objetivo_series}, ultima
 
 
@@ -238,11 +243,18 @@ def _libres_hoy(estados: dict[str, "musculo.Estado"], region: str) -> list[str]:
 
 
 def _sugerencias(conn, person_id: int, region: str, d: date, estado: dict, libres_hoy: list[str],
-                  ejercicios: list[dict], recuperacion: dict) -> list[dict]:
+                  ejercicios: list[dict], recuperacion: dict, nunca_entrenado: bool = False) -> list[dict]:
     """BODY-MUSCULO-FOCO-1: 1-3 CODES with their own params, data never prose (ruling 1 of
     BODY-MUSCULO-DETALLE-1 stands) -- by state first (a region with no reading stops at
     `registrar` alone), then the longest-forgotten main-mover exercise, then a free shift day,
-    then a stretch when the list is still short and the state calls for rest."""
+    then a stretch when the list is still short and the state calls for rest.
+
+    BODY-MUSCULO-FOCO-2 (defect 4): a region with a reading (subentrenado/en_rango, since a global
+    `hay_datos` can be true while THIS region's own exercises were never logged) but `nunca_
+    entrenado` -- no exercise this region's own list names has ever been logged, by anyone's own
+    unbounded history -- gets `empezar` instead of `ejercicio_olvidado`: naming the first one or two
+    exercises `ejercicios` itself already orders main-movers-first, never "never logged" repeated
+    once per row AND once more in this suggestion."""
     palabra = estado["estado"]
     if palabra in _SIN_LECTURA:
         return [{"codigo": "registrar"}]
@@ -273,13 +285,19 @@ def _sugerencias(conn, person_id: int, region: str, d: date, estado: dict, libre
         out.append(item)
 
     if palabra in ("subentrenado", "en_rango"):
-        principales = [e for e in ejercicios if e["peso"] == 1.0]
-        if principales:
-            elegido = min(principales, key=lambda e: (e["ultima_vez"] is not None, e["ultima_vez"] or ""))
-            item = {"codigo": "ejercicio_olvidado", "clave": elegido["clave"]}
-            if elegido["ultima_vez"]:
-                item["dias"] = (d - date.fromisoformat(elegido["ultima_vez"])).days
+        if nunca_entrenado and ejercicios:
+            item = {"codigo": "empezar", "a": ejercicios[0]["clave"]}
+            if len(ejercicios) > 1:
+                item["b"] = ejercicios[1]["clave"]
             out.append(item)
+        else:
+            principales = [e for e in ejercicios if e["peso"] == 1.0]
+            if principales:
+                elegido = min(principales, key=lambda e: (e["ultima_vez"] is not None, e["ultima_vez"] or ""))
+                item = {"codigo": "ejercicio_olvidado", "clave": elegido["clave"]}
+                if elegido["ultima_vez"]:
+                    item["dias"] = (d - date.fromisoformat(elegido["ultima_vez"])).days
+                out.append(item)
 
     desde_dt = datetime.fromisoformat(recuperacion["desde"]) if recuperacion["desde"] else None
     dia_turno = _dia_turno(conn, person_id, d, desde_dt)
@@ -321,7 +339,7 @@ def _dia_turno(conn, person_id: int, d: date, piso: datetime | None) -> str | No
     return None
 
 
-def _volumen(conn, person_id: int, region: str, d: date, semanas4: list[dict], dias: int) -> dict | None:
+def _volumen(conn, person_id: int, region: str, d: date, dias: int) -> dict | None:
     """BODY-MUSCULO-FOCO-1: this window's and the 4-week average's training volume for `region` --
     weight_kg x reps x the exercise's own region weight, active/not-excluded sets, the person's
     own correction first (the same CASE pattern `_ultima_vez_por_categoria` already uses), a
@@ -329,19 +347,24 @@ def _volumen(conn, person_id: int, region: str, d: date, semanas4: list[dict], d
     conversion `db.exercise_sets` already applies for display). None when nothing in the span
     carries a weight at all; a set missing weight or reps counts in `sets_sin_peso` only.
 
-    BODY-MUSCULO-FOCO-1-M: `ventana` now reads the SAME window the tile/why-line carry (the last
-    `dias` days ending at `d`) instead of the Monday-start calendar week -- the panel used to mix
-    the two under one "this week" word. At dias==7 it is the plain total; at 30/90 it is that
-    total divided by dias/7, the SAME weekly-average divisor `musculo.compute_ventana` already
-    uses for a region's own window reading. `promedio4` stays the calendar weeks' own 4-week
-    average, from the SAME rows and the SAME query -- the window and the 4 calendar weeks can
-    differ in length now, so the query spans whichever reaches further back, never a second read."""
+    BODY-MUSCULO-FOCO-1-M: `ventana` reads the SAME window the tile carries (the last `dias` days
+    ending at `d`). At dias==7 it is the plain total; at 30/90 it is that total divided by dias/7,
+    the SAME weekly-average divisor `musculo.compute_ventana` already uses for a region's own
+    window reading.
+
+    BODY-MUSCULO-FOCO-2: `promedio4` is now the SAME rolling 28 days ending at `d` `_historia`'s
+    own last 4 buckets cover (d-27..d), divided by 4 -- never the Monday-start calendar weeks a
+    rolling window could disagree with (a session on d-27 used to fall outside the calendar span
+    the old grouping queried, reading 0 kg for a week that plainly had training). One query still
+    serves both figures: it spans whichever of the two windows (the `dias` window or the 28 rolling
+    days) reaches further back, and each row is tested against both inicio dates directly, never
+    grouped by calendar week first."""
     pares = dict(_inversa_ejercicios(region))
     if not pares:
         return None
-    calendario_inicio = date.fromisoformat(semanas4[0]["semana"])
     ventana_inicio = d - timedelta(days=dias - 1)
-    span_start = min(calendario_inicio, ventana_inicio)
+    promedio4_inicio = d - timedelta(days=27)
+    span_start = min(ventana_inicio, promedio4_inicio)
     rows = conn.execute(
         "SELECT a.day AS day, w.set_type, w.corrected_by_person, w.excluded_by_person, "
         "w.garmin_category, w.person_category, w.garmin_reps, w.person_reps, "
@@ -350,8 +373,8 @@ def _volumen(conn, person_id: int, region: str, d: date, semanas4: list[dict], d
         "a.source = w.activity_source AND a.source_id = w.activity_source_id "
         "WHERE w.person_id = ? AND a.day BETWEEN ? AND ?",
         (person_id, span_start.isoformat(), d.isoformat())).fetchall()
-    por_semana: dict[str, float] = {s["semana"]: 0.0 for s in semanas4}
     total_ventana = 0.0
+    total_4sem = 0.0
     sets_sin_peso = 0
     tiene_peso = False
     for r in rows:
@@ -375,16 +398,15 @@ def _volumen(conn, person_id: int, region: str, d: date, semanas4: list[dict], d
         tiene_peso = True
         carga = peso_kg * reps * peso_region
         dia_fila = date.fromisoformat(r["day"])
-        semana = fechas.lunes_de(dia_fila).isoformat()
-        if semana in por_semana:
-            por_semana[semana] += carga
         if dia_fila >= ventana_inicio:
             total_ventana += carga
+        if dia_fila >= promedio4_inicio:
+            total_4sem += carga
     if not tiene_peso:
         return None
     return {
         "ventana": total_ventana if dias == 7 else total_ventana / (dias / 7),
-        "promedio4": sum(por_semana.values()) / 4,
+        "promedio4": total_4sem / 4,
         "sets_sin_peso": sets_sin_peso,
     }
 
@@ -413,6 +435,11 @@ def detalle(conn, person_id: int, region: str, dia: str, dias: int) -> dict | No
     ejercicios = _ejercicios(conn, person_id, region)
     recuperacion = _recuperacion(conn, person_id, region, ultima, d)
     libres_hoy = _libres_hoy(estados, region)
+    # BODY-MUSCULO-FOCO-2 (defect 4): no exercise this region's own list names has ever been
+    # logged (unbounded history, `_ejercicios`' own ultima_vez), and this bounded span agrees --
+    # never just one of the two, since a set older than this span but still real would show up in
+    # `ejercicios` alone.
+    nunca_entrenado = bool(ejercicios) and all(e["ultima_vez"] is None for e in ejercicios) and ultima is None
 
     return {
         "region": region,
@@ -423,11 +450,13 @@ def detalle(conn, person_id: int, region: str, dia: str, dias: int) -> dict | No
         "ultima": ultima,
         "dias_desde": estado.dias_desde_ultima,
         "recuperacion": recuperacion,
-        "volumen": _volumen(conn, person_id, region, d, semanas4, dias),
+        "volumen": _volumen(conn, person_id, region, d, dias),
         "veredicto": _veredicto(estado.estado, recuperacion),
         "libres_hoy": libres_hoy,
         "ejercicios": ejercicios,
+        "nunca_entrenado": nunca_entrenado,
         "estiramientos": list(anatomia.ESTIRAMIENTOS.get(region, ())),
         "sugerencia": _SUGERENCIA_POR_ESTADO[estado.estado],
-        "sugerencias": _sugerencias(conn, person_id, region, d, estado_dict, libres_hoy, ejercicios, recuperacion),
+        "sugerencias": _sugerencias(conn, person_id, region, d, estado_dict, libres_hoy, ejercicios, recuperacion,
+                                     nunca_entrenado),
     }

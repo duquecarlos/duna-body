@@ -1,7 +1,9 @@
 <!-- BODY-MUSCULO-DETALLE-1, widened by BODY-MUSCULO-FOCO-1: the muscle detail pop-up's own
      fragment -- fetched by body/static/giro.js and injected into the always-rendered <dialog> in
      _cuerpo_vista.html. Plain HTML, no base.html extends: this is never opened as a page of its
-     own. -->
+     own. BODY-MUSCULO-FOCO-2: two tiles, not three (the Recovery tile's own fact moved into the
+     verdict line above), and no separate why-line (its own fact is the tiles' and the volume
+     line's). -->
 <div class="musculo-detalle">
   <div class="musculo-detalle-head">
     <h1>{{ nombre[:1]|upper }}{{ nombre[1:] }}</h1>
@@ -9,7 +11,6 @@
           data-rgb="{{ color|join(',') if color else '' }}"><i class="musculo-chip-dot"></i>{{ estado_texto }}</span>
   </div>
   <p class="musculo-veredicto" data-rgb="{{ color|join(',') if color else '' }}">{{ veredicto_texto }}</p>
-  <p>{{ frase }}</p>
 
   <div class="musculo-tiles">
     <div class="musculo-tile">
@@ -25,11 +26,6 @@
       <p class="musculo-tile-titulo">{{ t('musculo.detalle.tile.ultima_titulo') }}</p>
       <p class="musculo-tile-valor">{{ tile_ultima.etiqueta }}</p>
       {% if tile_ultima.fecha %}<p class="musculo-tile-sub">{{ tile_ultima.fecha }}</p>{% endif %}
-    </div>
-    <div class="musculo-tile">
-      <p class="musculo-tile-titulo">{{ t('musculo.detalle.tile.recuperacion_titulo') }}</p>
-      <p class="musculo-tile-valor">{{ tile_recuperacion.etiqueta }}</p>
-      <p class="musculo-tile-sub">{{ tile_recuperacion.sub }}</p>
     </div>
   </div>
 
@@ -51,7 +47,6 @@
     {% for s in sugerencias %}
     <li>
       <span class="musculo-sugerencia-titulo">{{ s.titulo }}</span>
-      {% if s.chip %}<span class="chip night musculo-sugerencia-chip">{{ t('musculo.detalle.sug.dia_turno.chip') }}</span>{% endif %}
       <p class="muted musculo-sugerencia-detalle">{{ s.detalle }}</p>
     </li>
     {% endfor %}
@@ -62,8 +57,8 @@
     {% if ejercicios %}
     <ul>
       {% for e in ejercicios %}
-      <li>{{ t('musculo.ejercicio.' + e.clave) }} —
-        {% if e.ultima_vez_texto %}{{ t('musculo.detalle.ultima_vez', fecha=e.ultima_vez_texto) }}{% else %}{{ t('musculo.detalle.nunca') }}{% endif %}</li>
+      <li>{{ t('musculo.ejercicio.' + e.clave) }}{% if not ejercicios_nunca %} —
+        {% if e.ultima_vez_texto %}{{ t('musculo.detalle.ultima_vez', fecha=e.ultima_vez_texto) }}{% else %}{{ t('musculo.detalle.nunca') }}{% endif %}{% endif %}</li>
       {% endfor %}
     </ul>
     {% else %}

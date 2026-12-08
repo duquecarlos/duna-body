@@ -446,23 +446,26 @@ class RouteSectionsTest(unittest.TestCase):
         self.assertNotIn("77", r.text)
 
 
-# ---- BODY-MUSCULO-FOCO-1-M: the rolling window and the Monday-start calendar week can diverge ------
+# ---- BODY-MUSCULO-FOCO-2: the rolling window and the "last 4 weeks" bars now agree -----------------
 
 class VentanaVsSemanaCalendarioTest(unittest.TestCase):
-    """Carlos's own measured bug (browser, 8 Dec): the panel mixed a rolling 7-day window with a
-    Monday-start calendar week under one "this week" word. A person trained on the Sunday before a
-    Tuesday builds exactly that divergence -- the Sunday counts toward the rolling 7 days but falls
-    in the PREVIOUS calendar week, so the chart's own last bar (the current week) stays empty."""
+    """Carlos's own measured bug (browser, 8 Dec) was that the panel mixed a rolling 7-day window
+    with a Monday-start calendar week under one "this week" word -- a person trained on the Sunday
+    before a Tuesday built exactly that divergence, since the Sunday counted toward the rolling 7
+    days but fell in the PREVIOUS calendar week, leaving the chart's own last bar empty.
+    BODY-MUSCULO-FOCO-2 fixes this at the source: the bars are rolling 7-day buckets ending today
+    too, so the same Sunday session now reaches both figures -- these tests pin the fix, not the
+    old bug."""
 
-    def test_the_rolling_window_and_the_calendar_week_disagree(self):
+    def test_the_rolling_window_and_the_last_bar_now_agree(self):
         conn = _mkconn(self)
         domingo = (DAY - timedelta(days=2)).isoformat()  # the Sunday before DAY's Tuesday
         _actividad_cargada(conn, 1, "a1", domingo, [_set()] * 4)
         datos = musculo_detalle.detalle(conn, 1, "pecho", DAY.isoformat(), 7)
         self.assertEqual(datos["estado"]["series"], 4.0)  # the rolling 7-day window sees it
-        self.assertEqual(datos["semanas4"][-1]["series"], 0.0)  # the current calendar week does not
+        self.assertEqual(datos["semanas4"][-1]["series"], 4.0)  # the last rolling bucket does too
 
-    def test_the_tile_the_why_line_the_volume_and_the_last_bar_each_name_their_own_window(self):
+    def test_the_tile_the_volume_and_the_last_bar_all_name_the_same_window(self):
         conn = _reset_db(self)
         pid = _mk_person(conn)
         _use(pid)
@@ -471,11 +474,11 @@ class VentanaVsSemanaCalendarioTest(unittest.TestCase):
         r = client.get(f"/cuerpo/musculo/pecho?dia={DAY.isoformat()}")
         self.assertEqual(r.status_code, 200)
         texto = r.text
-        self.assertIn("Últimos 7 días", texto)  # the tile's own title
-        self.assertIn("4 series en los últimos 7 días", texto)  # the why-line, the same window
+        self.assertIn("Últimos 7 días", texto)  # the tile's own title, and the chart's last-bar label
+        self.assertEqual(texto.count("Últimos 7 días"), 2)
         self.assertIn("en los últimos 7 días · promedio", texto)  # the volume line, the same window
         self.assertNotIn("esta semana", texto)  # the rolling window is never called "this week"
-        self.assertIn("Esta semana (en curso)", texto)  # the chart's own last-bar label
+        self.assertNotIn("Esta semana (en curso)", texto)  # FOCO-1-M's partial-week label is gone
 
 
 # ---- giro.js: VISTA_FOCO, static source checks (the suite cannot run a browser) --------------------
