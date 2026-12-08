@@ -18,7 +18,7 @@ from fastapi.testclient import TestClient
 
 from tests._db import open_conn
 
-from body import anatomia, config, db, fechas, garmin_adapter, goals, identity, musculo, musculo_detalle, web
+from body import anatomia, config, db, garmin_adapter, goals, identity, musculo, musculo_detalle, web
 from body.i18n import T
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -92,19 +92,19 @@ class DetalleEstadoTest(unittest.TestCase):
 
 
 class HistoriaTest(unittest.TestCase):
-    """Ruling 1: 8 Monday-start local weeks, oldest first, a week with no sets kept as 0 (never
-    dropped), plus the block target as a flat reference line when one exists."""
+    """BODY-MUSCULO-FOCO-2: 8 rolling 7-day buckets ending at `dia` (never a Monday-start calendar
+    week -- every window on the panel ends today), oldest first, a bucket with no sets kept as 0
+    (never dropped), plus the block target as a flat reference line when one exists."""
 
-    def test_eight_weeks_oldest_first_zero_weeks_kept(self):
+    def test_eight_buckets_oldest_first_zero_buckets_kept(self):
         conn = _mkconn(self)
-        lunes_esta_semana = fechas.lunes_de(DAY)
-        _actividad(conn, 1, "a1", lunes_esta_semana.isoformat(), ["pecho"] * 4)
+        ayer = DAY - timedelta(days=1)
+        _actividad(conn, 1, "a1", ayer.isoformat(), ["pecho"] * 4)
         datos = musculo_detalle.detalle(conn, 1, "pecho", DAY.isoformat(), 7)
         semanas = datos["historia"]["semanas"]
         self.assertEqual(len(semanas), 8)
-        self.assertEqual(semanas[0]["semana"],
-                          (lunes_esta_semana - timedelta(weeks=7)).isoformat())
-        self.assertEqual(semanas[-1]["semana"], lunes_esta_semana.isoformat())
+        self.assertEqual(semanas[0]["semana"], (DAY - timedelta(days=55)).isoformat())
+        self.assertEqual(semanas[-1]["semana"], (DAY - timedelta(days=6)).isoformat())
         self.assertEqual(semanas[-1]["series"], 4)
         for s in semanas[:-1]:
             self.assertEqual(s["series"], 0, s)

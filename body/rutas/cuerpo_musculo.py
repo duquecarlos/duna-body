@@ -2,17 +2,28 @@
 body/musculo_detalle.py's data, opened by a tap on the figure (body/static/giro.js).
 
 BODY-MUSCULO-FOCO-1 (ORCH-CARLOS-DELEGATES-TIER-1-1): Carlos, 7 Dec, dictated to the desk -- the
-panel now opens with a verdict line ("can I train it today"), a last-trained/recovery/rolling-
-window tile row, a volume row, a 4-week chart and a numbered "what to do next" list, built from
-body/musculo_detalle.py's richer `detalle()` result. Every sentence is one literal `t()` call per
-branch (tests/test_i18n_paridad.py's dynamic-prefix guard), the same discipline `_frase_estado`
-already followed.
+panel now opens with a verdict line ("can I train it today"), a rolling-window/last-trained tile
+row (BODY-MUSCULO-FOCO-2: a third Recovery tile originally sat here too, see below), a volume row,
+a 4-week chart and a numbered "what to do next" list, built from body/musculo_detalle.py's richer
+`detalle()` result. Every sentence is one literal `t()` call per branch (tests/test_i18n_paridad.py's
+dynamic-prefix guard).
 
 BODY-MUSCULO-FOCO-1-M: measured in a browser, the tile and the why-line were reading a rolling
 window (`estado.series`) under the word "this week" while the chart's own last bar was a
 Monday-start calendar week -- two different numbers under one word. Every figure here now names
 its own window (`_num_series`/`_tile_semana`/`_volumen_ctx`/`_historia_svg`'s own last-bar label),
 and two figures sharing a word share a window.
+
+BODY-MUSCULO-FOCO-2 (five defects measured live by the Personal desk at 375px and one by the
+orchestrator on demo data): the Recovery tile is gone (its own fact is the verdict's, never said
+twice -- `_tile_recuperacion` is gone with it, folded into `_veredicto_texto`'s own `solo_suave`
+branch, the one state whose tile carried something the verdict did not); the why-line (`frase`,
+`_frase_estado`) is gone from this panel (its own fact is the two remaining tiles' and the volume
+line's); the "A good day to train" suggestion no longer carries a night-shift chip
+(`musculo.detalle.sug.dia_turno.chip`, dead); the two tiles sit in a 2-column grid that wraps
+instead of overflowing at 375px; and the "Last 4 weeks" bars and the volume's 4-week average now
+read `_historia`/`_volumen`'s own rolling 7-day buckets (BODY-MUSCULO-FOCO-2's own ruling), so the
+last bar's label reverts to the plain "Last 7 days" FOCO-1-M's partial-week caption replaced.
 """
 from __future__ import annotations
 
@@ -38,37 +49,21 @@ _HISTORIA_LABEL_H = 10
 def _num_series(t, x: float) -> str:
     """BODY-MUSCULO-FOCO-1-M: a whole set count prints with no decimal ("14 sets"), a fractional
     one keeps its one decimal ("3.8 sets") -- every set count this panel shows goes through this,
-    never a literal `t.num(round(x, 1), 1)` call that forced one decimal even on a whole number."""
+    never a literal `t.num(round(x, 1), 1)` call that forced one decimal even on a whole number.
+
+    BODY-MUSCULO-FOCO-2 (defect 5): deciding "whole or fractional" off the ROUNDED value alone
+    used to also catch a true positive average under 0.05, which rounds to 0.0 at one decimal and
+    then reads as "a whole number, zero" -- printing the bare "0" a real, if tiny, average never
+    earned. Zero is checked on `x` itself first (a true 0 still prints "0"); every other value that
+    rounds to a whole number at one decimal (13.96 -> 14, the existing contract) still prints with
+    no decimal; anything else -- including a value that rounds to 0.0 while x is not 0 -- keeps its
+    one decimal, so a real weekly average between 0 and 1 reads as "0.7", never "0"."""
+    if x == 0:
+        return t.num(0, 0)
     v = round(x, 1)
-    return t.num(v, 0 if v == int(v) else 1)
-
-
-def _frase_estado(t, dias: int, e: dict, ultima_valor: str | None) -> str:
-    """Ruling 4's state sentence («12 series en los últimos 7 días · tu base 9»), one literal t()
-    call per branch -- never a key built at runtime (tests/test_i18n_paridad.py's dynamic-prefix
-    guard). BODY-MUSCULO-FOCO-1: now also names when this region was last trained, when known
-    (`ultima_valor`, already localized -- "hoy"/"ayer"/"hace {n} días"). BODY-MUSCULO-FOCO-1-M:
-    the dias==7 branch now says WHICH window `series` is -- the last 7 days, a rolling window,
-    never "this week" (a calendar week this reading never actually was)."""
-    if e["estado"] == "sin_datos":
-        base = t("musculo.detalle.frase.sin_datos")
-    else:
-        series_txt = _num_series(t, e["series"])
-        semana = dias == 7
-        if e["objetivo_series"] is not None:
-            objetivo_txt = _num_series(t, e["objetivo_series"])
-            base = (t("musculo.detalle.frase.semana.meta", series=series_txt, objetivo=objetivo_txt) if semana
-                    else t("musculo.detalle.frase.promedio.meta", series=series_txt, objetivo=objetivo_txt))
-        elif e["base_semanal"] is not None:
-            base_txt = _num_series(t, e["base_semanal"])
-            base = (t("musculo.detalle.frase.semana.base", series=series_txt, base=base_txt) if semana
-                    else t("musculo.detalle.frase.promedio.base", series=series_txt, base=base_txt))
-        else:
-            base = (t("musculo.detalle.frase.semana.sola", series=series_txt) if semana
-                    else t("musculo.detalle.frase.promedio.sola", series=series_txt))
-    if ultima_valor is None:
-        return base
-    return base + " · " + t("musculo.detalle.ultima.entrenado", valor=ultima_valor)
+    if v == int(v) and v != 0:
+        return t.num(v, 0)
+    return t.num(v, 1)
 
 
 def _dias_desde_mostrar(ultima: str | None, d: date) -> int | None:
@@ -104,6 +99,12 @@ def _dia_y_parte(t, momento: datetime) -> tuple[str, str]:
 
 
 def _veredicto_texto(t, veredicto: dict) -> str:
+    """BODY-MUSCULO-FOCO-2 (defect 2): the verdict is the one place recovery is said now that the
+    Recovery tile is gone. `solo_suave` only ever reads once the 48h window has passed (`_veredicto`
+    never gives this code while still inside it), so its own text folds that in directly -- the
+    tile's own "Ready" had nothing left unsaid for any other code (`listo`/`sin_lectura` never
+    carried a recovery date at all, and `descansar_hasta` already names the day and part of day
+    below, the SAME fact the tile would have repeated)."""
     codigo = veredicto["codigo"]
     if codigo == "listo":
         return t("musculo.detalle.veredicto.listo")
@@ -117,9 +118,9 @@ def _veredicto_texto(t, veredicto: dict) -> str:
 
 def _tile_semana(t, dias: int, e: dict) -> dict:
     """BODY-MUSCULO-FOCO-1-M: the tile's own title now says WHICH window `e["series"]` was counted
-    over -- "Last 7 days" at dias==7 (the same rolling window the why-line reads), "Weekly
-    average" at 30/90 (the SAME window the why-line's own frase.promedio.* switch already names),
-    never the bare "This week" a rolling window never actually is."""
+    over -- "Last 7 days" at dias==7, "Weekly average" at 30/90 (the SAME window
+    `musculo.compute_ventana` reads for that `dias`), never the bare "This week" a rolling window
+    never actually is."""
     titulo = t("musculo.detalle.tile.titulo_semana") if dias == 7 else t("musculo.detalle.tile.titulo_promedio")
     objetivo = e["objetivo_series"] if e["objetivo_series"] is not None else e["base_semanal"]
     series_txt = _num_series(t, e["series"])
@@ -139,19 +140,12 @@ def _tile_ultima(t, ultima: str | None, dias_desde: int | None) -> dict:
     return {"etiqueta": capitalizar(valor), "fecha": comun._short_date(t, date.fromisoformat(ultima))}
 
 
-def _tile_recuperacion(t, recuperacion: dict) -> dict:
-    if recuperacion["lista"]:
-        return {"etiqueta": t("musculo.detalle.recuperacion.listo_etiqueta"),
-                "sub": t("musculo.detalle.recuperacion.ahora")}
-    dia_nombre, parte = _dia_y_parte(t, datetime.fromisoformat(recuperacion["desde"]))
-    return {"etiqueta": dia_nombre, "sub": parte}
-
-
 def _volumen_ctx(t, dias: int, volumen: dict | None) -> dict | None:
     """BODY-MUSCULO-FOCO-1-M: the SAME window as the tile -- `volumen["ventana"]` is already
     the last `dias` days' own total (dias==7) or weekly average over that window (30/90),
-    musculo_detalle._volumen's own split; the 4-week average stays the calendar weeks it always
-    was, named as such."""
+    musculo_detalle._volumen's own split. BODY-MUSCULO-FOCO-2: the 4-week average now reads the
+    same rolling 28 days ending today `_historia`'s own bars carry, never the Monday-start
+    calendar weeks a rolling window could disagree with."""
     if volumen is None:
         return None
     ventana_txt = t("musculo.detalle.volumen_kg", n=t.num(round(volumen["ventana"])))
@@ -184,12 +178,13 @@ def _historia_svg(aria: str, t, semanas4: list[dict], objetivo: float | None, ba
     right end (`base_tipo` says which) -- `.chart-svg`/`.stroke-muted`/`.c-other` are reused byte
     for byte from body/rutas/tendencias.py's own racha chart, never a second copy of the look.
 
-    BODY-MUSCULO-FOCO-1-M: these bars are Monday-start calendar weeks, same as ever -- but the
-    tile/why-line/volume above read a ROLLING window instead, and the two can disagree the moment
-    `dia` is not a Monday (a set logged the Sunday before counts toward the rolling 7 days but
-    not toward this still-mostly-empty calendar week). The last bar's own label, in the
-    `_HISTORIA_LABEL_H` row this SVG already reserved below the bars, says so: a partial week is
-    never read as if it were a full one."""
+    BODY-MUSCULO-FOCO-2: these bars are rolling 7-day buckets ending at `dia` (`_historia`'s own
+    shape), the SAME window the tile and the volume line above read -- the Monday-start calendar
+    weeks FOCO-1-M's own fix papered over (a set logged the Sunday before used to count toward the
+    rolling 7 days but not toward that still-mostly-empty calendar week) are gone, replaced at the
+    source rather than labelled around. The last bar's own label, in the `_HISTORIA_LABEL_H` row
+    this SVG already reserved below the bars, goes back to a plain "Last 7 days": every bucket here
+    is now a full 7 days, so no bar is ever partial."""
     n = len(semanas4)
     tope = max([s["series"] for s in semanas4] + ([objetivo] if objetivo else []) + [1])
     top, h = _HISTORIA_TOP, _HISTORIA_PLOT_H
@@ -247,9 +242,11 @@ def _grupo_nombre(t, g: str) -> str:
 
 def _sugerencia_ctx(t, s: dict) -> dict:
     """BODY-MUSCULO-FOCO-1: one main line + one muted detail line per suggestion code -- every
-    `t()` call here is a literal per branch, never a key built from `s["codigo"]` at runtime."""
+    `t()` call here is a literal per branch, never a key built from `s["codigo"]` at runtime.
+    BODY-MUSCULO-FOCO-2 (defect 3): no code carries a chip any more -- `dia_turno`'s own detail
+    line already names the day and says it has no night shift, so the stray "shifts" chip repeated
+    a fact the sentence already stated."""
     codigo = s["codigo"]
-    chip = False
     if codigo == "sumar_series":
         titulo = t("musculo.detalle.sug.sumar_series.titulo")
         detalle = (t("musculo.detalle.sug.sumar_series.detalle_con", faltan=t.num(s["faltan"]))
@@ -276,15 +273,19 @@ def _sugerencia_ctx(t, s: dict) -> dict:
         titulo = t("musculo.detalle.sug.dia_turno.titulo")
         detalle = t("musculo.detalle.sug.dia_turno.detalle",
                     dia=comun._short_date(t, date.fromisoformat(s["dia"])))
-        chip = True
     elif codigo == "estiramiento":
         titulo = t("musculo.detalle.sug.estiramiento.titulo")
         detalle = t("musculo.detalle.sug.estiramiento.detalle",
                     estiramiento=t("musculo.estiramiento." + s["clave"]))
+    elif codigo == "empezar":
+        titulo = t("musculo.detalle.sug.empezar.titulo")
+        a_txt = t("musculo.ejercicio." + s["a"])
+        detalle = (t("musculo.detalle.sug.empezar.detalle_dos", a=a_txt, b=t("musculo.ejercicio." + s["b"]))
+                   if "b" in s else t("musculo.detalle.sug.empezar.detalle_uno", a=a_txt))
     else:  # "registrar" -- the only code a sin_lectura state ever sends, alone.
         titulo = t("musculo.detalle.sug.registrar.titulo")
         detalle = t("musculo.detalle.sug.registrar.detalle")
-    return {"titulo": titulo, "detalle": detalle, "chip": chip}
+    return {"titulo": titulo, "detalle": detalle}
 
 
 @router.get("/cuerpo/musculo/{region}")
@@ -310,7 +311,6 @@ def musculo_detalle_fragmento(region: str, dias: int = 7, dia: str | None = None
     estado_texto = giro.etiquetas_estado(t)[datos["estado"]["estado"]]
     color = giro.COLORES.get(datos["estado"]["estado"])
     dias_desde_mostrar = _dias_desde_mostrar(datos["ultima"], d)
-    frase = _frase_estado(t, dias, datos["estado"], _ultima_valor(t, dias_desde_mostrar))
     veredicto_texto = _veredicto_texto(t, datos["veredicto"])
 
     semanas4 = datos["semanas4"]
@@ -325,12 +325,12 @@ def musculo_detalle_fragmento(region: str, dias: int = 7, dia: str | None = None
     sugerencias = [_sugerencia_ctx(t, s) for s in datos["sugerencias"]]
 
     return comun._render(
-        "_musculo_detalle.html", t=t, nombre=nombre, estado_texto=estado_texto, color=color, frase=frase,
+        "_musculo_detalle.html", t=t, nombre=nombre, estado_texto=estado_texto, color=color,
         veredicto_texto=veredicto_texto,
         tile_semana=_tile_semana(t, dias, datos["estado"]),
         tile_ultima=_tile_ultima(t, datos["ultima"], dias_desde_mostrar),
-        tile_recuperacion=_tile_recuperacion(t, datos["recuperacion"]),
         volumen=_volumen_ctx(t, dias, datos["volumen"]),
         historia_svg=historia_svg, tendencia_texto=tendencia_texto,
-        ejercicios=ejercicios, estiramientos=estiramientos, sugerencias=sugerencias,
+        ejercicios=ejercicios, ejercicios_nunca=datos["nunca_entrenado"],
+        estiramientos=estiramientos, sugerencias=sugerencias,
     )
