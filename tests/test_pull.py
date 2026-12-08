@@ -437,27 +437,16 @@ class EnviarDespensaSafeWrapperTest(unittest.TestCase):
             pull._enviar_despensa_seguro(self.conn, 1)
         self.assertEqual(buf.getvalue(), "")
 
-    def test_prints_enviadas_and_rechazadas(self):
-        with mock.patch("body.pull.despensa_envio.enviar_pendientes",
-                         return_value={"enviadas": 2, "rechazadas": 1, "en_espera": 0}), \
-             mock.patch("body.pull.despensa_envio.leer_resultados", return_value={"consultadas": 0, "vencidas": 0}):
+    def test_prints_procesadas_and_en_espera(self):
+        with mock.patch("body.pull.despensa_envio.procesar_pendientes",
+                         return_value={"procesadas": 2, "en_espera": 1}):
             buf = io.StringIO()
             with redirect_stdout(buf):
                 pull._enviar_despensa_seguro(self.conn, 1)
-        self.assertIn("despensa_envio: 2 enviadas, 1 rechazadas", buf.getvalue())
-
-    def test_prints_consultadas_and_vencidas(self):
-        with mock.patch("body.pull.despensa_envio.enviar_pendientes",
-                         return_value={"enviadas": 0, "rechazadas": 0, "en_espera": 0}), \
-             mock.patch("body.pull.despensa_envio.leer_resultados",
-                         return_value={"consultadas": 3, "vencidas": 1}):
-            buf = io.StringIO()
-            with redirect_stdout(buf):
-                pull._enviar_despensa_seguro(self.conn, 1)
-        self.assertIn("despensa_envio: 3 consultadas, 1 vencidas", buf.getvalue())
+        self.assertIn("despensa_envio: 2 procesadas, 1 en espera", buf.getvalue())
 
     def test_an_exception_is_caught_and_printed_as_a_type_only_line(self):
-        with mock.patch("body.pull.despensa_envio.enviar_pendientes", side_effect=RuntimeError("boom")):
+        with mock.patch("body.pull.despensa_envio.procesar_pendientes", side_effect=RuntimeError("boom")):
             buf = io.StringIO()
             with redirect_stdout(buf):
                 pull._enviar_despensa_seguro(self.conn, 1)  # must not raise
