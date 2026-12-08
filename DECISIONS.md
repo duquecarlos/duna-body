@@ -48665,3 +48665,93 @@ Branch `feat/body-riel-calido-1` deleted once this landed on `main`.
 Merged `--no-ff` into `main` at `9c58283d1e801fae42393594ca07d182c7a00729`. Tree identity proven,
 not re-gated: merge tree `7312a1c885bbc11acee3f214dda68fabe20238b7` equals the slice branch tip's
 own tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
+
+## BODY-DIA-MARCAS-SOLAPE-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-dia-marcas-solape-1`, not merged
+
+The desk, 7 Dec, relaying Carlos ("keep moving everything"), asked for a friction pass on Body at
+375 px. Clean: the "Duna ▾" menu (no overflow, panel 6 px under its button, every row 44 px, closes
+on Escape and on a tap outside, focus back on its button); nothing opens by itself on Today,
+Shifts, Trends, Goals or Settings; Trends -> tap a day on a chart -> "Open the day" -> Back returns
+to the same range and the same scroll. One fault: Día's wake curve (`_despertar_curva_svg`,
+`body/rutas/hoy.py`) wrote every mark's HH:MM under its line at the same height, so two marks
+minutes apart printed on top of each other -- the demo's own "06:00"/"06:10" on 12 Nov read as
+"06:0810".
+
+**The fix.** Every mark (Garmin's own recorded end, then each of `marcas`, in that order) sorts by
+x and gets the first row, from the top, whose label box clears the label already placed in that row
+by a fixed gap -- a classic greedy row-packing scan, one pass, never reordering the SVG's own
+painting order. Two module constants beside the function:
+
+- `_DESPERTAR_LABEL_W = math.ceil(graficos_eje.label_px("00:00"))` = **36** (5 characters at
+  `graficos_eje.TICK_FONT`=12/`CHAR_W`=7.2, the same character-count width estimate every other
+  server-built chart axis already uses, through the shared `body/graficos_eje.py` -- already in
+  this slice's own `ORCH-CARLOS-DELEGATES-TIER-1-1`); already a whole number, so "rounded up"
+  changes nothing numerically.
+- `_DESPERTAR_LABEL_GAP = 4.0` -- the minimum clear gap kept between two labels' own boxes on the
+  same row.
+
+Each row beyond the first adds 12 units (the same offset the first row's own label-to-line gap
+already used) to BOTH the viewBox height and the rendered `height` attribute -- the SVG's own
+`preserveAspectRatio="none"` would otherwise squash the curve against a taller label column. A
+label's own rendered x is then clamped to `[_DESPERTAR_LABEL_W/2, width - _DESPERTAR_LABEL_W/2]` so
+it never sits half outside the viewBox at either end of the window; this is the one change made
+even to a row with no collision at all -- the dashed line itself always stays at the mark's true,
+unclamped x, and row assignment itself is computed from the unclamped x too (only the rendered
+label moves). With no collision and no edge mark, the function's own output is unchanged, byte for
+byte, from the pre-slice code -- proven directly in the test below, not merely asserted.
+
+**tests/test_despertar_pantalla.py**, new `MarcasSolapeTest` beside the existing `CurvaSvgTest`
+(invented times only, a four-hour window at the default width=320 so 1.333 viewBox units/minute --
+two marks 10 minutes apart sit well inside the 40-unit collision threshold, two marks 2+ hours
+apart clear it easily):
+- the 7 Dec case (Garmin 04:06, marks 06:00/06:10): 06:00 and 06:10 land on different rows, 04:06
+  shares the first row with 06:00.
+- three marks within ten minutes: three different rows, and both the viewBox height and the
+  rendered `height` grow by exactly 24 (two extra rows x 12 units), checked against a second call
+  with one non-colliding mark as the zero-extra-rows baseline.
+- two marks far apart, neither at an edge: the new function's output is byte-for-byte equal to
+  `_curva_svg_vieja`, a verbatim copy of the pre-slice function kept inside the test file for this
+  one comparison (not imported from `hoy.py`, so a later edit to the real function can never make
+  this pin silently track the thing it is meant to catch).
+- a mark at the window's very start and one at its very end: both labels' own boxes stay fully
+  inside `[0, width]` (checked as the rendered x sitting in `[half-width, width-half-width]`, not
+  merely the bare center).
+
+Each of the first three cases was proven to FAIL against the pre-slice code, not just reasoned
+about: `_despertar_curva_svg`'s body was reverted to its exact pre-slice text in the working tree
+(the fixed version safely committed first), `MarcasSolapeTest` run alone, and all three failed --
+`98.0 == 98.0` (06:00/06:10 sharing a row), `1 != 3` (three marks collapsing to one row), `0.0 not
+>= 18.0` (the start-edge label's x left unclamped) -- while `test_sin_colision_sin_cambio` passed,
+exactly as expected since that case IS the pre-slice code, called a second way. `hoy.py` was then
+restored from the commit (`git checkout -- body/rutas/hoy.py`) and the full module re-run green.
+
+**Gate**, `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` (groups 2, 4, 5, 6, 7, 8 and 9 each
+individually exceeded the harness's own 600s foreground cap and were read back from their
+background artifact after completing; groups 1 and 3 finished within the foreground call). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7462**
+(7458 before this slice, +4 the new `MarcasSolapeTest` cases add).
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 485 | 515.86s | green |
+| 2/9 | 714 | 592.78s | green |
+| 3/9 (holds `test_riel_calido`, `test_paleta_compartida`) | 876 | 496.92s | green |
+| 4/9 | 919 | 540.59s | green |
+| 5/9 | 662 | 577.08s | green |
+| 6/9 (holds `test_despertar_pantalla`, `test_css_cascada`, `test_duna_menu`) | 980 | 799.58s | green |
+| 7/9 (holds `test_graficos_eje`, `test_rendimiento_red`) | 1118 | 848.40s | green |
+| 8/9 | 769 | 687.03s | green |
+| 9/9 (holds `test_rendimiento`) | 939 | 605.62s | green |
+
+Sum: 485+714+876+919+662+980+1118+769+939 = **7462**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** True -- one SVG's own label rows and their rendered x, on Día's wake curve.
+Reversible, no schema/route/data/wording change, within this slice's own `approval-reason`
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim): "Where three time labels sit inside one server-built
+SVG; no schema, route, data or wording change; reversible. You may merge." -- authorising the
+merge too, but this is lane 2: the merge itself is left to an `-M` slice in lane 1, per this lane's
+own dispatch.
+
+**Open follow-ups:** none from this slice.
