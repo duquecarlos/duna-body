@@ -49086,3 +49086,7 @@ built, within `ORCH-CARLOS-DELEGATES-TIER-1-1`'s own authorisation to merge.
 **Open follow-ups:** none from this slice.
 
 Branch `feat/body-dia-marcas-solape-1` deleted once this landed on `main`.
+
+Merged `--no-ff` into `main` at `50125617b639e9f73cb02909300debfafa7d78f6`. Tree identity proven,
+not re-gated: merge tree `60e2bdd60dc322aaad283b3a1fe17139db204ed0` equals the merge branch tip's
+own tree (same sha), `git diff` between them empty. Branches deleted; `main` checked out clean.
