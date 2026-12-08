@@ -511,7 +511,6 @@ EXPECTED_GET_PATHS = sorted([
     "/asistente/conversaciones", "/asistente/conversaciones/{conversacion_id}", "/asistente/cuota",
     # BODY-ASISTENTE-ASPECTO-LOTES-1: Historial list/read and the monthly counter
     "/comida/productos", "/comida/productos/agregar",  # BODY-COMIDA-PRODUCTO-1 ruling 4
-    "/comida/despensa/enviar",  # BODY-DESPENSA-ENVIO-1 ruling 7
     "/cuerpo/musculo/{region}",  # BODY-MUSCULO-DETALLE-1: the figure's own tap-opened fragment
     "/entreno/calendario", "/entreno/calendario/dia/{day}",  # BODY-HISTORIA-ENTRENO-CALENDARIO-1
 ])
@@ -523,7 +522,7 @@ PLAIN_GET_ROUTES = [
     "/privacidad/consentimiento", "/privacidad", "/privacidad/exportar",
     "/sw.js", "/login", "/login/cuenta/start", "/login/cuenta/callback",
     "/trends", "/shifts", "/shifts/como", "/shifts/patron",
-    "/comida/productos", "/comida/despensa/enviar",
+    "/comida/productos",
     "/entreno/calendario",
 ]
 

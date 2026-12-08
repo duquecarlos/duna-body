@@ -266,8 +266,8 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
         "SELECT id, day, ts_local, metric_key, amount, estimado, descripcion, comida_id, created_at, "
         "updated_at FROM ingesta WHERE person_id = ? ORDER BY day, id", (person_id,))]
     comidas = [dict(r) for r in conn.execute(
-        "SELECT id, day, ts_local, descripcion, momento, created_at, updated_at "
-        "FROM comida WHERE person_id = ? ORDER BY day, id", (person_id,))]
+        "SELECT id, day, ts_local, descripcion, momento, en_casa, origen, origen_ref, created_at, "
+        "updated_at FROM comida WHERE person_id = ? ORDER BY day, id", (person_id,))]
     # BODY-HOGAR-ESCRIBE-1-W ruling 2/6: this person's own meal-moment windows, registered like
     # ajuste_agente (the `ajustes` dict below) -- settings, no free text.
     momentos_comida = [dict(r) for r in conn.execute(
@@ -389,13 +389,14 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
         "SELECT conectado_en FROM garmin_cuenta WHERE person_id = ?", (person_id,)
     ).fetchone()
     garmin = {"conectado_desde": garmin_row["conectado_en"]} if garmin_row else None
-    # despensa_llave is a partial-export table: whether a key is saved, its estado and its
-    # guardada_en date, never llave_cifrada/nonce (BODY-DESPENSA-LLAVE-1 ruling 6).
+    # despensa_llave is a partial-export table: whether a key is saved, its estado, its guardada_en
+    # date and its own nivel (BODY-DESPENSA-EN-CASA-1 ruling 5 -- a key tier, not a secret), never
+    # llave_cifrada/nonce (BODY-DESPENSA-LLAVE-1 ruling 6).
     despensa_row = conn.execute(
-        "SELECT estado, guardada_en FROM despensa_llave WHERE person_id = ?", (person_id,)
+        "SELECT estado, guardada_en, nivel FROM despensa_llave WHERE person_id = ?", (person_id,)
     ).fetchone()
     despensa = {"conectada": despensa_row["estado"] == "conectada", "estado": despensa_row["estado"],
-                "guardada_en": despensa_row["guardada_en"]} if despensa_row else None
+                "guardada_en": despensa_row["guardada_en"], "nivel": despensa_row["nivel"]} if despensa_row else None
     # dispositivo is a partial-export table: name, scopes and dates only, never token_hash.
     dispositivos = [dict(r) for r in conn.execute(
         "SELECT nombre, alcances, creado_en, usado_en FROM dispositivo WHERE person_id = ? ORDER BY creado_en",

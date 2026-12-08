@@ -93,13 +93,11 @@
     <button class="btn {{ 'on' if despensa_proponer==False }}" name="valor" value="no">{{ t('settings.turnos.no') }}</button>
   </form>
   <p class="note mt-8">{{ t('settings.despensa.proponer.desc') }}</p>
+  {% if despensa_nivel == 'lectura' %}
+  <p class="note mt-8">{{ t('settings.despensa.nivel_lectura') }}</p>
+  {% endif %}
   {% endif %}
 </div>
-{% if despensa_llave_guardada %}
-<a href="/comida/despensa/enviar" class="card settings-row">
-  <span class="q m-0">{{ t('settings.despensa.enviar_pasadas') }}</span><span class="k">→</span>
-</a>
-{% endif %}
 <div class="card">
   <div class="q">{{ t('settings.nutriente.titulo') }}</div>
   {% if nutriente_vigentes %}

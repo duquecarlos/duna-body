@@ -61,7 +61,7 @@ def listar_herramientas(conn, person_id: int, idioma: str, *, puede_aplicar: boo
 
 def llamar_herramienta(conn, person_id: int, nombre, argumentos: dict, conversacion_id, *,
                         puede_aplicar: bool, puede_escribir: bool = True, auto_aplicar: bool = False,
-                        origin: str = mcp.ORIGEN) -> dict:
+                        origin: str = mcp.ORIGEN, origin_ref: str | None = None) -> dict:
     """The shared core behind POST /llamar (BODY-MCP-HTTP-1 ruling 2): returns the EXACT same
     shape this door already puts on the wire -- `{"tipo", "salida", "aviso_reloj",
     "conversacion_id"}` on success, `{"error": codigo, ...campos}` on a refusal -- so
@@ -85,7 +85,13 @@ def llamar_herramienta(conn, person_id: int, nombre, argumentos: dict, conversac
     the conversation whenever the caller sent none and `origin` differs from it) and, on
     `auto_aplicar`, the proposal's own `aplicada_via` (`db.marcar_aplicada_via`, already general --
     `db.marcar_aplicada_via_mcp` was always a thin 'mcp'-only caller over it, so this is the one
-    other call site that needed widening, and it already existed for exactly this)."""
+    other call site that needed widening, and it already existed for exactly this).
+
+    `origin_ref` (BODY-DESPENSA-EN-CASA-1 ruling 1b, new: Hogar's own `ref` for this act, from
+    `rutas/dispositivos.api_hogar_registrar`'s own optional idempotency key) is forwarded to
+    `agente_propuestas.aplicar` ONLY alongside `origin="hogar"` and `auto_aplicar` -- every other
+    caller leaves it out, so `comida.origen`/`origen_ref` are set ONLY for a meal Hogar itself
+    logged, never inferred afterwards."""
     if not _conversacion_valida(conn, person_id, conversacion_id):
         return {"error": "conversacion_ajena"}
     nombre_str = nombre if isinstance(nombre, str) else str(nombre)
@@ -119,7 +125,9 @@ def llamar_herramienta(conn, person_id: int, nombre, argumentos: dict, conversac
     if auto_aplicar and tipo == "propuesta":
         propuesta_id = salida.get("propuesta_id")
         if isinstance(propuesta_id, int):
-            resultado = agente_propuestas.aplicar(conn, person_id, propuesta_id)
+            origen_hogar = origin if origin == "hogar" else None
+            resultado = agente_propuestas.aplicar(conn, person_id, propuesta_id, origen=origen_hogar,
+                                                   origen_ref=origin_ref if origen_hogar else None)
             if resultado["estado"] == "aplicada":
                 db.marcar_aplicada_via(conn, propuesta_id, origin)
                 salida = {**salida, "estado": resultado["estado"]}

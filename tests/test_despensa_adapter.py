@@ -277,9 +277,9 @@ class CamposYAliasTest(unittest.TestCase):
         self.assertEqual(resultado, {"estado": "ok", "items": 0})
 
 
-class ProponerYConsultarTest(unittest.TestCase):
-    """BODY-DESPENSA-ENVIO-1 ruling 3: the sender's own two calls, same seam-patching discipline as
-    `sincronizar` above -- body/despensa_envio.py never reads the key itself."""
+class AplicarOProponerTest(unittest.TestCase):
+    """BODY-DESPENSA-EN-CASA-1 ruling 3: the sender's own three calls, same seam-patching
+    discipline as `sincronizar` above -- body/despensa_envio.py never reads the key itself."""
 
     def setUp(self):
         self.conn = _conn(self)
@@ -287,56 +287,207 @@ class ProponerYConsultarTest(unittest.TestCase):
         despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
         self.conn.commit()
 
-    def test_proponer_posts_the_body_and_resolves_propuesta_id(self):
+    def test_posts_the_body_and_resolves_propuesta_id(self):
         with mock.patch("body.despensa_adapter._post_json",
-                         return_value=(201, {"propuesta_id": "abc-1"}, None)) as m:
-            status, cuerpo, reintentar = despensa_adapter.proponer(
+                         return_value=(201, {"propuesta_id": "abc-1", "estado": "aplicada", "aplicadas": 1,
+                                             "lineas": [], "por_revisar": [], "aplicada_en": "2026-11-29T08:00:00+00:00"},
+                                       None)) as m:
+            status, cuerpo, reintentar = despensa_adapter.aplicar_o_proponer(
                 self.conn, 1, {"origen": "body", "origen_id": "x", "momento": "2026-11-29T08:00:00+00:00",
-                                "comida": "desayuno: huevos", "usados": [{"item_id": 10}]})
+                                "comida": "desayuno: huevos", "usados": [{"item_id": 10}], "aplicar": True})
         self.assertEqual(status, 201)
         self.assertEqual(cuerpo["propuesta_id"], "abc-1")
+        self.assertEqual(cuerpo["aplicadas"], 1)
         self.assertIsNone(reintentar)
         self.assertTrue(m.call_args[0][0].endswith("/api/hogar/despensa/propuestas"))
         self.assertNotIn(LLAVE_DEMO, m.call_args[0][0])
 
-    def test_proponer_with_no_key_saved_makes_no_request(self):
+    def test_a_200_or_201_marks_the_key_escritura(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(201, {"propuesta_id": "abc-1", "estado": "aplicada"}, None)):
+            despensa_adapter.aplicar_o_proponer(self.conn, 1, {"aplicar": True})
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["nivel"], "escritura")
+
+    def test_403_aplicar_requiere_escritura_marks_the_key_lectura(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(403, {"error": "aplicar_requiere_escritura"}, None)):
+            status, cuerpo, _reintentar = despensa_adapter.aplicar_o_proponer(self.conn, 1, {"aplicar": True})
+        self.assertEqual(status, 403)
+        self.assertEqual(cuerpo["error"], "aplicar_requiere_escritura")
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["nivel"], "lectura")
+
+    def test_with_no_key_saved_makes_no_request(self):
         conn = _conn(self, "sin_llave_proponer.db")
         _hogar(conn, "hogar-1", 1)
         conn.commit()
         with mock.patch("body.despensa_adapter._post_json") as m:
-            status, cuerpo, reintentar = despensa_adapter.proponer(conn, 1, {})
+            status, cuerpo, reintentar = despensa_adapter.aplicar_o_proponer(conn, 1, {})
         self.assertEqual((status, cuerpo, reintentar), (0, {}, None))
         m.assert_not_called()
 
-    def test_proponer_422_is_returned_as_is(self):
+    def test_422_is_returned_as_is(self):
         with mock.patch("body.despensa_adapter._post_json",
-                         return_value=(422, {"error": "item_no_encontrado"}, None)):
-            status, cuerpo, _reintentar = despensa_adapter.proponer(self.conn, 1, {})
+                         return_value=(422, {"error": "lineas_invalidas"}, None)):
+            status, cuerpo, _reintentar = despensa_adapter.aplicar_o_proponer(self.conn, 1, {})
         self.assertEqual(status, 422)
-        self.assertEqual(cuerpo["error"], "item_no_encontrado")
+        self.assertEqual(cuerpo["error"], "lineas_invalidas")
 
-    def test_proponer_503_resolves_retry_after(self):
+    def test_503_resolves_retry_after(self):
         with mock.patch("body.despensa_adapter._post_json", return_value=(503, {}, "120")):
-            status, _cuerpo, reintentar = despensa_adapter.proponer(self.conn, 1, {})
+            status, _cuerpo, reintentar = despensa_adapter.aplicar_o_proponer(self.conn, 1, {})
         self.assertEqual(status, 503)
         self.assertIsNotNone(reintentar)
 
-    def test_consultar_gets_the_propuesta_url(self):
-        with mock.patch("body.despensa_adapter._get_json",
-                         return_value=(200, {"estado": "aplicada"}, None)) as m:
-            status, cuerpo, _reintentar = despensa_adapter.consultar(self.conn, 1, "abc-1")
+    def test_200_with_estado_pendiente_is_a_plain_proposal(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(200, {"propuesta_id": "abc-1", "estado": "pendiente", "enlace": "https://x"},
+                                       None)):
+            status, cuerpo, _reintentar = despensa_adapter.aplicar_o_proponer(self.conn, 1, {})
         self.assertEqual(status, 200)
-        self.assertEqual(cuerpo["estado"], "aplicada")
-        self.assertTrue(m.call_args[0][0].endswith("/api/hogar/despensa/propuestas/abc-1"))
+        self.assertEqual(cuerpo["estado"], "pendiente")
+        self.assertEqual(cuerpo["enlace"], "https://x")
 
-    def test_consultar_with_no_key_saved_makes_no_request(self):
-        conn = _conn(self, "sin_llave_consultar.db")
+    def test_null_antes_despues_in_lineas_parses_without_error(self):
+        """Main 3 Dec, duna-hogar 2f6838c: item_desconocido carries antes/despues null."""
+        with mock.patch("body.despensa_adapter._post_json", return_value=(201, {
+            "propuesta_id": "abc-1", "estado": "aplicada", "aplicadas": 1,
+            "lineas": [{"item_id": 99, "hizo": "por_revisar", "antes": None, "despues": None,
+                        "motivo": "item_desconocido"}],
+            "por_revisar": [{"lista": "usados", "linea": 0, "motivo": "item_desconocido"}],
+        }, None)):
+            status, cuerpo, _reintentar = despensa_adapter.aplicar_o_proponer(self.conn, 1, {"aplicar": True})
+        self.assertEqual(status, 201)
+        self.assertEqual(cuerpo["lineas"][0]["antes"], None)
+        self.assertEqual(cuerpo["por_revisar"][0]["motivo"], "item_desconocido")
+
+
+class RevisarTest(unittest.TestCase):
+    """PUT /api/hogar/despensa/propuestas/origen/body/{origen_id} -- an edit after the cut."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        _hogar(self.conn, "hogar-1", 1)
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        self.conn.commit()
+
+    def test_put_hits_the_origen_path_with_the_right_method(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(200, {"estado": "aplicada", "aplicadas": 1}, None)) as m:
+            status, cuerpo, _reintentar = despensa_adapter.revisar(self.conn, 1, "body-abc", {"usados": []})
+        self.assertEqual(status, 200)
+        self.assertEqual(cuerpo["aplicadas"], 1)
+        self.assertTrue(m.call_args[0][0].endswith("/api/hogar/despensa/propuestas/origen/body/body-abc"))
+        self.assertEqual(m.call_args.kwargs.get("metodo"), "PUT")
+
+    def test_409_cambio_is_returned_as_is(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(409, {"error": "cambio", "items": [10, 11]}, None)):
+            status, cuerpo, _reintentar = despensa_adapter.revisar(self.conn, 1, "body-abc", {})
+        self.assertEqual(status, 409)
+        self.assertEqual(cuerpo["items"], [10, 11])
+
+    def test_409_cerrada_is_returned_as_is(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(409, {"error": "cerrada", "estado": "vencida"}, None)):
+            status, cuerpo, _reintentar = despensa_adapter.revisar(self.conn, 1, "body-abc", {})
+        self.assertEqual(status, 409)
+        self.assertEqual(cuerpo["estado"], "vencida")
+
+    def test_403_requiere_escritura_marks_the_key_lectura(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(403, {"error": "requiere_escritura"}, None)):
+            despensa_adapter.revisar(self.conn, 1, "body-abc", {})
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["nivel"], "lectura")
+
+    def test_404_is_returned_as_is(self):
+        with mock.patch("body.despensa_adapter._post_json", return_value=(404, {"error": "no_encontrada"}, None)):
+            status, cuerpo, _reintentar = despensa_adapter.revisar(self.conn, 1, "body-abc", {})
+        self.assertEqual(status, 404)
+
+    def test_with_no_key_saved_makes_no_request(self):
+        conn = _conn(self, "sin_llave_revisar.db")
         _hogar(conn, "hogar-1", 1)
         conn.commit()
-        with mock.patch("body.despensa_adapter._get_json") as m:
-            status, cuerpo, reintentar = despensa_adapter.consultar(conn, 1, "abc-1")
+        with mock.patch("body.despensa_adapter._post_json") as m:
+            status, cuerpo, reintentar = despensa_adapter.revisar(conn, 1, "body-abc", {})
         self.assertEqual((status, cuerpo, reintentar), (0, {}, None))
         m.assert_not_called()
+
+
+class EliminarTest(unittest.TestCase):
+    """DELETE /api/hogar/despensa/propuestas/origen/body/{origen_id} -- bought, or deleted."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        _hogar(self.conn, "hogar-1", 1)
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        self.conn.commit()
+
+    def test_delete_hits_the_origen_path_with_the_right_method(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(200, {"estado": "deshecha"}, None)) as m:
+            status, cuerpo, _reintentar = despensa_adapter.eliminar(self.conn, 1, "body-abc")
+        self.assertEqual(status, 200)
+        self.assertEqual(cuerpo["estado"], "deshecha")
+        self.assertTrue(m.call_args[0][0].endswith("/api/hogar/despensa/propuestas/origen/body/body-abc"))
+        self.assertEqual(m.call_args.kwargs.get("metodo"), "DELETE")
+
+    def test_404_is_returned_as_is_and_counts_as_done(self):
+        with mock.patch("body.despensa_adapter._post_json", return_value=(404, {"error": "no_encontrada"}, None)):
+            status, cuerpo, _reintentar = despensa_adapter.eliminar(self.conn, 1, "body-abc")
+        self.assertEqual(status, 404)
+
+    def test_403_requiere_escritura_marks_the_key_lectura(self):
+        with mock.patch("body.despensa_adapter._post_json",
+                         return_value=(403, {"error": "requiere_escritura"}, None)):
+            despensa_adapter.eliminar(self.conn, 1, "body-abc")
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["nivel"], "lectura")
+
+    def test_with_no_key_saved_makes_no_request(self):
+        conn = _conn(self, "sin_llave_eliminar.db")
+        _hogar(conn, "hogar-1", 1)
+        conn.commit()
+        with mock.patch("body.despensa_adapter._post_json") as m:
+            status, cuerpo, reintentar = despensa_adapter.eliminar(conn, 1, "body-abc")
+        self.assertEqual((status, cuerpo, reintentar), (0, {}, None))
+        m.assert_not_called()
+
+
+class LlavePermisoTest(unittest.TestCase):
+    """BODY-DESPENSA-EN-CASA-1 ruling 5: GET /api/hogar/despensa gains llave_permiso."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        _hogar(self.conn, "hogar-1", 1)
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        self.conn.commit()
+
+    def test_llave_permiso_lectura_is_stored(self):
+        cuerpo = _ok("hogar-1", [])[1]
+        cuerpo["llave_permiso"] = "lectura"
+        with mock.patch("body.despensa_adapter._get_json", return_value=(200, cuerpo, None)):
+            despensa_adapter.sincronizar(self.conn, 1)
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["nivel"], "lectura")
+
+    def test_llave_permiso_escritura_is_stored(self):
+        cuerpo = _ok("hogar-1", [])[1]
+        cuerpo["llave_permiso"] = "escritura"
+        with mock.patch("body.despensa_adapter._get_json", return_value=(200, cuerpo, None)):
+            despensa_adapter.sincronizar(self.conn, 1)
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["nivel"], "escritura")
+
+    def test_an_absent_llave_permiso_leaves_nivel_unchanged(self):
+        despensa_llave.marcar_nivel(self.conn, 1, "escritura")
+        with mock.patch("body.despensa_adapter._get_json", return_value=_ok("hogar-1", [])):
+            despensa_adapter.sincronizar(self.conn, 1)
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["nivel"], "escritura")
+
+    def test_an_unknown_llave_permiso_leaves_nivel_unchanged(self):
+        cuerpo = _ok("hogar-1", [])[1]
+        cuerpo["llave_permiso"] = "algo_raro"
+        with mock.patch("body.despensa_adapter._get_json", return_value=(200, cuerpo, None)):
+            despensa_adapter.sincronizar(self.conn, 1)
+        self.assertIsNone(despensa_llave.estado(self.conn, 1)["nivel"])
 
 
 class UnicoModuloTest(unittest.TestCase):

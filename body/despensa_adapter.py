@@ -47,13 +47,14 @@ def _get_json(url: str, llave: str) -> tuple[int, dict, str | None]:
         return r.status_code, {}, retry_after
 
 
-def _post_json(url: str, llave: str, cuerpo: dict) -> tuple[int, dict, str | None]:
-    """POSTs `cuerpo` with this person's own Bearer key -- never logged, never put in an exception
-    message. Same (status, body, retry_after) contract as `_get_json`; (0, {}, None) for anything
-    that never got an HTTP response at all."""
+def _post_json(url: str, llave: str, cuerpo: dict, *, metodo: str = "POST") -> tuple[int, dict, str | None]:
+    """Sends `cuerpo` as JSON with this person's own Bearer key -- never logged, never put in an
+    exception message. `metodo` (BODY-DESPENSA-EN-CASA-1 ruling 3): POST, PUT or DELETE, the three
+    verbs despensa-v1 section 4b v3 defines on this same door. Same (status, body, retry_after)
+    contract as `_get_json`; (0, {}, None) for anything that never got an HTTP response at all."""
     try:
         with httpx.Client(timeout=_HTTP_TIMEOUT) as c:
-            r = c.post(url, headers={"Authorization": f"Bearer {llave}"}, json=cuerpo)
+            r = c.request(metodo, url, headers={"Authorization": f"Bearer {llave}"}, json=cuerpo)
     except httpx.HTTPError:
         return 0, {}, None
     retry_after = r.headers.get("Retry-After")
@@ -63,33 +64,107 @@ def _post_json(url: str, llave: str, cuerpo: dict) -> tuple[int, dict, str | Non
         return r.status_code, {}, retry_after
 
 
-def _propuestas_url(propuesta_id: str | None = None) -> str:
-    base = f"{config.hogar_url()}/api/hogar/despensa/propuestas"
-    return f"{base}/{quote(propuesta_id, safe='')}" if propuesta_id else base
+def _propuestas_url() -> str:
+    return f"{config.hogar_url()}/api/hogar/despensa/propuestas"
 
 
-def proponer(conn: sqlite3.Connection, person_id: int, cuerpo: dict) -> tuple[int, dict, str | None]:
-    """BODY-DESPENSA-ENVIO-1 ruling 3: `POST /api/hogar/despensa/propuestas` (contract section 4b).
-    Reads this person's own key itself (ruling 1: despensa_adapter is the only reader of
-    despensa_llave.leer) and returns (status, body, reintentar_despues_de) -- the last already
-    resolved from any Retry-After header, so body/despensa_envio.py never touches a raw header or
-    the plain key. (0, {}, None) when this person has no key saved at all -- the caller is
-    expected to have checked `despensa_llave.estado` first, same as `sincronizar`'s own contract."""
+def _propuesta_origen_url(origen_id: str) -> str:
+    return f"{config.hogar_url()}/api/hogar/despensa/propuestas/origen/body/{quote(origen_id, safe='')}"
+
+
+# ---- BODY-DESPENSA-EN-CASA-1 ruling 3/5: the wire names, in ONE place (constants plus this one
+# parser), so a rename on Hogar's side is a one-line change here -- `despensa_envio.py` never reads
+# a response field off these calls itself. Every one of Hogar's own wire names from despensa-v1
+# section 4b v3 "AS MERGED" is kept verbatim: aplicar, compartida, aplicadas, aplicada_en, lineas,
+# hizo, por_revisar, posible_doble, enlace, aplicar_requiere_escritura, requiere_escritura, cambio,
+# cerrada, no_encontrada, item_desconocido, llave_permiso, lista. ------------------------------
+
+CAMPO_APLICADAS = "aplicadas"
+CAMPO_APLICADA_EN = "aplicada_en"
+CAMPO_LINEAS = "lineas"
+CAMPO_POR_REVISAR = "por_revisar"
+CAMPO_POSIBLE_DOBLE = "posible_doble"
+CAMPO_ENLACE = "enlace"
+CAMPO_ESTADO = "estado"
+CAMPO_PROPUESTA_ID = "propuesta_id"
+ERROR_APLICAR_REQUIERE_ESCRITURA = "aplicar_requiere_escritura"
+ERROR_REQUIERE_ESCRITURA = "requiere_escritura"
+ERROR_CAMBIO = "cambio"
+ERROR_CERRADA = "cerrada"
+ERROR_NO_ENCONTRADA = "no_encontrada"
+
+
+def _resultado_propuesta(cuerpo: dict) -> dict:
+    """Parses a 200/201 outcome off POST or PUT into the shape `despensa_envio.py` stores, reading
+    only the fields section 4b v3 AS MERGED defines -- an absent or malformed field is left out
+    (None), never guessed. `antes`/`despues` null-per-line (ruling, Main 3 Dec's `item_desconocido`
+    follow-up) parse without error: this function never reaches into a `lineas` entry beyond what
+    it stores back verbatim as JSON."""
+    if not isinstance(cuerpo, dict):
+        return {}
+    out = {"estado": cuerpo.get(CAMPO_ESTADO), "propuesta_id": cuerpo.get(CAMPO_PROPUESTA_ID),
+           "enlace": cuerpo.get(CAMPO_ENLACE)}
+    if isinstance(cuerpo.get(CAMPO_APLICADAS), int) and not isinstance(cuerpo.get(CAMPO_APLICADAS), bool):
+        out["aplicadas"] = cuerpo[CAMPO_APLICADAS]
+    if isinstance(cuerpo.get(CAMPO_APLICADA_EN), str):
+        out["aplicada_en"] = cuerpo[CAMPO_APLICADA_EN]
+    if isinstance(cuerpo.get(CAMPO_LINEAS), list):
+        out["lineas"] = cuerpo[CAMPO_LINEAS]
+    if isinstance(cuerpo.get(CAMPO_POR_REVISAR), list):
+        out["por_revisar"] = cuerpo[CAMPO_POR_REVISAR]
+    if isinstance(cuerpo.get(CAMPO_POSIBLE_DOBLE), bool):
+        out["posible_doble"] = cuerpo[CAMPO_POSIBLE_DOBLE]
+    return out
+
+
+def aplicar_o_proponer(conn: sqlite3.Connection, person_id: int, cuerpo: dict) -> tuple[int, dict, str | None]:
+    """BODY-DESPENSA-EN-CASA-1 ruling 3: `POST /api/hogar/despensa/propuestas` (despensa-v1 section
+    4b v3 AS MERGED) -- `cuerpo` already carries `aplicar`/`compartida` when relevant. Reads this
+    person's own key itself (ruling 1: despensa_adapter is the only reader of despensa_llave.leer)
+    and returns (status, body, reintentar_despues_de) -- the last already resolved from any
+    Retry-After header, so body/despensa_envio.py never touches a raw header or the plain key.
+    (0, {}, None) when this person has no key saved at all -- the caller is expected to have
+    checked `despensa_llave.estado` first, same as `sincronizar`'s own contract. On a 403
+    `aplicar_requiere_escritura`, marks this person's key 'lectura' (ruling 5) here, once, rather
+    than making every caller remember to."""
     llave = despensa_llave.leer(conn, person_id)
     if llave is None:
         return 0, {}, None
     status, cuerpo_resp, retry_after = _post_json(_propuestas_url(), llave, cuerpo)
-    return status, cuerpo_resp, _reintentar_desde(retry_after)
+    if status == 403 and isinstance(cuerpo_resp, dict) and cuerpo_resp.get("error") == ERROR_APLICAR_REQUIERE_ESCRITURA:
+        despensa_llave.marcar_nivel(conn, person_id, "lectura")
+    elif status in (200, 201):
+        despensa_llave.marcar_nivel(conn, person_id, "escritura")
+    resultado = _resultado_propuesta(cuerpo_resp) if status in (200, 201) else (cuerpo_resp if isinstance(cuerpo_resp, dict) else {})
+    return status, resultado, _reintentar_desde(retry_after)
 
 
-def consultar(conn: sqlite3.Connection, person_id: int, propuesta_id: str) -> tuple[int, dict, str | None]:
-    """BODY-DESPENSA-ENVIO-1 ruling 3: `GET /api/hogar/despensa/propuestas/{propuesta_id}`. Same
-    own-key-read discipline as `proponer` above."""
+def revisar(conn: sqlite3.Connection, person_id: int, origen_id: str, cuerpo: dict) -> tuple[int, dict, str | None]:
+    """BODY-DESPENSA-EN-CASA-1 ruling 3: `PUT /api/hogar/despensa/propuestas/origen/body/{origen_id}`
+    -- an edit after the row already reached Hogar. Same own-key-read discipline as
+    `aplicar_o_proponer` above; marks the key's own nivel on the same two outcomes."""
     llave = despensa_llave.leer(conn, person_id)
     if llave is None:
         return 0, {}, None
-    status, cuerpo_resp, retry_after = _get_json(_propuestas_url(propuesta_id), llave)
-    return status, cuerpo_resp, _reintentar_desde(retry_after)
+    status, cuerpo_resp, retry_after = _post_json(_propuesta_origen_url(origen_id), llave, cuerpo, metodo="PUT")
+    if status == 403 and isinstance(cuerpo_resp, dict) and cuerpo_resp.get("error") == ERROR_REQUIERE_ESCRITURA:
+        despensa_llave.marcar_nivel(conn, person_id, "lectura")
+    elif status == 200:
+        despensa_llave.marcar_nivel(conn, person_id, "escritura")
+    resultado = _resultado_propuesta(cuerpo_resp) if status == 200 else (cuerpo_resp if isinstance(cuerpo_resp, dict) else {})
+    return status, resultado, _reintentar_desde(retry_after)
+
+
+def eliminar(conn: sqlite3.Connection, person_id: int, origen_id: str) -> tuple[int, dict, str | None]:
+    """BODY-DESPENSA-EN-CASA-1 ruling 3: `DELETE /api/hogar/despensa/propuestas/origen/body/{origen_id}`
+    -- a meal switched to bought, or deleted. Same own-key-read discipline as `aplicar_o_proponer`."""
+    llave = despensa_llave.leer(conn, person_id)
+    if llave is None:
+        return 0, {}, None
+    status, cuerpo_resp, retry_after = _post_json(_propuesta_origen_url(origen_id), llave, {}, metodo="DELETE")
+    if status == 403 and isinstance(cuerpo_resp, dict) and cuerpo_resp.get("error") == ERROR_REQUIERE_ESCRITURA:
+        despensa_llave.marcar_nivel(conn, person_id, "lectura")
+    return status, (cuerpo_resp if isinstance(cuerpo_resp, dict) else {}), _reintentar_desde(retry_after)
 
 
 def _url(desde: str | None) -> str:
@@ -231,6 +306,11 @@ def sincronizar(conn: sqlite3.Connection, person_id: int) -> dict:
             return {"estado": "error", "motivo": "formato"}
         aplicados = _aplicar_items(conn, hogar.id, items, completa)
         despensa_llave.marcar(conn, person_id, "conectada")
+        # BODY-DESPENSA-EN-CASA-1 ruling 5: Hogar's own `llave_permiso` on this same read -- an
+        # absent or unknown value leaves `nivel` unchanged, never guessed.
+        permiso = cuerpo.get("llave_permiso") if isinstance(cuerpo, dict) else None
+        if permiso in ("lectura", "escritura"):
+            despensa_llave.marcar_nivel(conn, person_id, permiso)
         if completa:
             despensa_llave.avanzar_completa(conn, person_id, hoy)
         return {"estado": "ok", "items": aplicados}

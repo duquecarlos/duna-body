@@ -818,32 +818,61 @@ CREATE TABLE IF NOT EXISTS despensa_llave (
     -- BODY-DESPENSA-ENVIO-1 ruling 2: the person's own choice, read/written only through
     -- body/despensa_llave.py's establecer_proponer -- whether a meal naming pantry products is
     -- proposed to Hogar at all. Default on: proposing is the point of saving a reader key.
-    proponer       INTEGER NOT NULL DEFAULT 1 CHECK (proponer IN (0, 1))
+    proponer       INTEGER NOT NULL DEFAULT 1 CHECK (proponer IN (0, 1)),
+    -- BODY-DESPENSA-EN-CASA-1 ruling 5: the tier of the key making the read, from Hogar's own
+    -- `llave_permiso` (GET /api/hogar/despensa) or set directly by a 403/201 on a write. NULL =
+    -- not known yet. Reset to NULL whenever a new key is saved (`guardar`'s own contract).
+    nivel          TEXT CHECK (nivel IN ('lectura', 'escritura'))
 );
 
--- BODY-DESPENSA-ENVIO-1 ruling 1: the outbox of pantry draw-down proposals a logged meal makes to
--- Hogar (despensa-v1 section 4b) -- read and written only through body/despensa_envio.py. No
--- literal person_id (reached through comida_id -> comida.person_id, like comida_producto).
--- `origen_id` is a random token minted per row, never derived from comida_id (SQLite can reuse a
--- deleted rowid). `lineas_json` holds exactly section 4b's `usados` array. `ultimo_error` holds a
--- CODE only, never a body. `estado_hogar` is null until the row is 'enviada'.
+-- BODY-DESPENSA-ENVIO-1 ruling 1, reshaped by BODY-DESPENSA-EN-CASA-1 ruling 3 for apply-at-once:
+-- the outbox of pantry draw-downs a logged meal makes to Hogar (despensa-v1 section 4b v3) -- read
+-- and written only through body/despensa_envio.py. No literal person_id (reached through
+-- comida_id -> comida.person_id, like comida_producto). `origen_id` is a random token minted per
+-- row, never derived from comida_id (SQLite can reuse a deleted rowid) -- it is also Hogar's own
+-- idempotency key AND the PUT/DELETE path segment, so it is never reused once minted. `accion` is
+-- what Body still owes Hogar for this row's CURRENT content, acted on only while estado is
+-- 'pendiente'; `aplicar` is whether that POST/PUT asks Hogar to apply the cut now (false for a
+-- description-only estimate, or after a 403 lectura fallback). `lineas_json` holds `usados`,
+-- `no_en_despensa_json` holds `no_en_despensa` (manual, non-despensa product lines -- ruling 2's
+-- "what the meal used that matched no pantry item"). `ultimo_error` holds a CODE only, never a
+-- body. `estado`/`estado_hogar`/'retenida'/'pasada' (as a value of `origen`) are kept in the CHECK
+-- below so a row written before this ruling still satisfies it (history is never cut); new code
+-- never writes 'enviada', 'retenida' or 'pasada' again. `aplicadas`/`por_revisar_json`/
+-- `posible_doble`/`enlace`/`cambio_items_json`/`cerrada_estado` are Hogar's own outcome fields,
+-- NULL until known.
 CREATE TABLE IF NOT EXISTS comida_despensa_envio (
     id            INTEGER PRIMARY KEY,
     comida_id     INTEGER NOT NULL REFERENCES comida(id),
     revision      INTEGER NOT NULL,
     origen_id     TEXT NOT NULL UNIQUE,
     origen        TEXT NOT NULL CHECK (origen IN ('comida', 'pasada')),
-    estado        TEXT NOT NULL CHECK (estado IN ('pendiente', 'enviada', 'rechazada', 'retenida')),
+    estado        TEXT NOT NULL CHECK (estado IN (
+        'pendiente', 'enviada', 'rechazada', 'retenida',
+        'aplicada', 'propuesta', 'decide_en_hogar', 'cerrada_en_hogar', 'deshecha'
+    )),
+    accion        TEXT NOT NULL DEFAULT 'post' CHECK (accion IN ('post', 'put', 'delete')),
+    aplicar       INTEGER NOT NULL DEFAULT 0 CHECK (aplicar IN (0, 1)),
+    estimado      INTEGER NOT NULL DEFAULT 0 CHECK (estimado IN (0, 1)),
+    compartida    INTEGER NOT NULL DEFAULT 0 CHECK (compartida IN (0, 1)),
     lineas_json   TEXT NOT NULL,
+    no_en_despensa_json TEXT NOT NULL DEFAULT '[]',
     comida_txt    TEXT NOT NULL,
     momento       TEXT NOT NULL,
     propuesta_id  TEXT,
     estado_hogar  TEXT CHECK (estado_hogar IN ('pendiente', 'aplicada', 'descartada', 'vencida')),
+    aplicadas     INTEGER,
+    por_revisar_json TEXT,
+    posible_doble INTEGER CHECK (posible_doble IN (0, 1)),
+    enlace        TEXT,
+    cambio_items_json TEXT,
+    cerrada_estado TEXT,
     intentos      INTEGER NOT NULL DEFAULT 0,
     ultimo_error  TEXT,
     creada_en     TEXT NOT NULL,
     enviada_en    TEXT,
     consultada_en TEXT,
+    actualizada_en TEXT,
     UNIQUE (comida_id, revision)
 );
 CREATE INDEX IF NOT EXISTS idx_comida_despensa_envio_comida ON comida_despensa_envio(comida_id);
@@ -926,7 +955,16 @@ CREATE TABLE IF NOT EXISTS comida (
     updated_at  TEXT NOT NULL,
     -- BODY-HOGAR-ESCRIBE-1-W ruling 3: the clave the person named this meal's own moment, if any --
     -- nullable, additive; NULL means "derive it from ts_local", like before this column existed.
-    momento     TEXT
+    momento     TEXT,
+    -- BODY-DESPENSA-EN-CASA-1 ruling 1: where the meal was made. 1 = cooked at home, 0 = bought /
+    -- restaurant, NULL = not stated -- every existing row stays NULL, never backfilled.
+    en_casa     INTEGER CHECK (en_casa IN (0, 1)),
+    -- BODY-DESPENSA-EN-CASA-1 ruling 1b: a meal logged by Hogar itself (POST /api/hogar/registrar,
+    -- pantry already drawn down there) never echoes back to Hogar through despensa_envio -- NULL
+    -- for every meal Body itself originates. origen_ref is Hogar's own `ref` for that act, when it
+    -- sent one.
+    origen      TEXT CHECK (origen IN ('hogar')),
+    origen_ref  TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_comida_person_dia ON comida(person_id, day);
 
@@ -1845,6 +1883,13 @@ def _migrate(conn: sqlite3.Connection) -> None:
     # column's own ALTER, further down this function, may not have run yet on an old database).
     if _table_exists(conn, "shift_batch") and _shift_batch_needs_undone_rebuild(conn):
         _rebuild_shift_batch_table(conn)
+    # BODY-DESPENSA-EN-CASA-1 ruling 3: comida_despensa_envio.estado gains five values for the
+    # apply-at-once outbox, same guarded-rebuild shape and "before this function's first DML
+    # statement" placement as the two rebuilds just above -- `comida` references this table's
+    # comida_id by FK the other way (comida_despensa_envio -> comida), so no foreign key points AT
+    # this table and the rebuild is as safe here as anywhere else in this function.
+    if _table_exists(conn, "comida_despensa_envio") and _comida_despensa_envio_needs_en_casa_rebuild(conn):
+        _rebuild_comida_despensa_envio_table(conn)
     pcols = {r[1] for r in conn.execute("PRAGMA table_info(person)")}
     if pcols and "language" not in pcols:
         conn.execute("ALTER TABLE person ADD COLUMN language TEXT NOT NULL DEFAULT 'es'")
@@ -1904,6 +1949,9 @@ def _migrate(conn: sqlite3.Connection) -> None:
     if dlcols and "proponer" not in dlcols:
         conn.execute("ALTER TABLE despensa_llave ADD COLUMN proponer INTEGER NOT NULL DEFAULT 1 "
                      "CHECK (proponer IN (0, 1))")
+    # BODY-DESPENSA-EN-CASA-1 ruling 5: the tier of the key, NULL until the next read/write tells it.
+    if dlcols and "nivel" not in dlcols:
+        conn.execute("ALTER TABLE despensa_llave ADD COLUMN nivel TEXT CHECK (nivel IN ('lectura', 'escritura'))")
     wscols = {r[1] for r in conn.execute("PRAGMA table_info(workout_set)")}
     if wscols and "excluded_by_person" not in wscols:
         conn.execute("ALTER TABLE workout_set ADD COLUMN excluded_by_person INTEGER NOT NULL DEFAULT 0 "
@@ -1987,6 +2035,15 @@ def _migrate(conn: sqlite3.Connection) -> None:
     comcols = {r[1] for r in conn.execute("PRAGMA table_info(comida)")}
     if comcols and "momento" not in comcols:
         conn.execute("ALTER TABLE comida ADD COLUMN momento TEXT")
+    # BODY-DESPENSA-EN-CASA-1 ruling 1/1b: three more additive, nullable columns -- every existing
+    # comida row reads as en_casa/origen/origen_ref NULL ("not stated" / "not from Hogar"), never
+    # backfilled.
+    if comcols and "en_casa" not in comcols:
+        conn.execute("ALTER TABLE comida ADD COLUMN en_casa INTEGER CHECK (en_casa IN (0, 1))")
+    if comcols and "origen" not in comcols:
+        conn.execute("ALTER TABLE comida ADD COLUMN origen TEXT CHECK (origen IN ('hogar'))")
+    if comcols and "origen_ref" not in comcols:
+        conn.execute("ALTER TABLE comida ADD COLUMN origen_ref TEXT")
     # BODY-LESION-ZONA-1 ruling 1: a plain nullable ADD COLUMN, like comida_id above -- every
     # existing period reads as zonas IS NULL ("no part named"), no data step.
     pecols = {r[1] for r in conn.execute("PRAGMA table_info(period)")}
@@ -2217,6 +2274,81 @@ def _rebuild_shift_batch_table(conn: sqlite3.Connection) -> None:
             raise RuntimeError(f"shift_batch rebuild count mismatch: {len(old_rows)} -> {new_count}")
         conn.execute("DROP TABLE shift_batch")
         conn.execute("ALTER TABLE shift_batch_nuevo RENAME TO shift_batch")
+    _rebuild_with_fk_off(conn, step)
+
+
+def _comida_despensa_envio_needs_en_casa_rebuild(conn: sqlite3.Connection) -> bool:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'comida_despensa_envio'"
+    ).fetchone()
+    return row is not None and "'aplicada'" not in row[0]
+
+
+def _rebuild_comida_despensa_envio_table(conn: sqlite3.Connection) -> None:
+    """BODY-DESPENSA-EN-CASA-1 ruling 3: comida_despensa_envio.estado gains five values for the
+    apply-at-once wire ('aplicada', 'propuesta', 'decide_en_hogar', 'cerrada_en_hogar', 'deshecha'),
+    plus ten new columns (accion, aplicar, estimado, compartida, no_en_despensa_json, aplicadas,
+    por_revisar_json, posible_doble, enlace, cambio_items_json, cerrada_estado, actualizada_en).
+    SQLite cannot ALTER an existing CHECK, so this rebuilds the table in one transaction, the same
+    guarded shape as metric_def/shift_batch's own CHECK widenings above. The OLD CHECK values
+    ('enviada', 'retenida', 'pasada') stay legal (widened, never narrowed) so every existing row
+    survives byte-for-byte as history, even though new code never writes them again -- ruling 3's
+    own "existing rows of any state are kept as history and still render". Every new column gets a
+    value meaning "nothing more to do" for an old row (accion='post' is never read for a row whose
+    estado is not 'pendiente', so its value is immaterial on history)."""
+    def step(conn):
+        old_rows = conn.execute("SELECT * FROM comida_despensa_envio").fetchall()
+        conn.execute(
+            "CREATE TABLE comida_despensa_envio_nuevo ("
+            "id INTEGER PRIMARY KEY, "
+            "comida_id INTEGER NOT NULL REFERENCES comida(id), "
+            "revision INTEGER NOT NULL, "
+            "origen_id TEXT NOT NULL UNIQUE, "
+            "origen TEXT NOT NULL CHECK (origen IN ('comida', 'pasada')), "
+            "estado TEXT NOT NULL CHECK (estado IN ("
+            "'pendiente', 'enviada', 'rechazada', 'retenida', "
+            "'aplicada', 'propuesta', 'decide_en_hogar', 'cerrada_en_hogar', 'deshecha')), "
+            "accion TEXT NOT NULL DEFAULT 'post' CHECK (accion IN ('post', 'put', 'delete')), "
+            "aplicar INTEGER NOT NULL DEFAULT 0 CHECK (aplicar IN (0, 1)), "
+            "estimado INTEGER NOT NULL DEFAULT 0 CHECK (estimado IN (0, 1)), "
+            "compartida INTEGER NOT NULL DEFAULT 0 CHECK (compartida IN (0, 1)), "
+            "lineas_json TEXT NOT NULL, "
+            "no_en_despensa_json TEXT NOT NULL DEFAULT '[]', "
+            "comida_txt TEXT NOT NULL, "
+            "momento TEXT NOT NULL, "
+            "propuesta_id TEXT, "
+            "estado_hogar TEXT CHECK (estado_hogar IN ('pendiente', 'aplicada', 'descartada', 'vencida')), "
+            "aplicadas INTEGER, "
+            "por_revisar_json TEXT, "
+            "posible_doble INTEGER CHECK (posible_doble IN (0, 1)), "
+            "enlace TEXT, "
+            "cambio_items_json TEXT, "
+            "cerrada_estado TEXT, "
+            "intentos INTEGER NOT NULL DEFAULT 0, "
+            "ultimo_error TEXT, "
+            "creada_en TEXT NOT NULL, "
+            "enviada_en TEXT, "
+            "consultada_en TEXT, "
+            "actualizada_en TEXT, "
+            "UNIQUE (comida_id, revision))"
+        )
+        for r in old_rows:
+            conn.execute(
+                "INSERT INTO comida_despensa_envio_nuevo (id, comida_id, revision, origen_id, origen, "
+                "estado, lineas_json, comida_txt, momento, propuesta_id, estado_hogar, intentos, "
+                "ultimo_error, creada_en, enviada_en, consultada_en) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (r["id"], r["comida_id"], r["revision"], r["origen_id"], r["origen"], r["estado"],
+                 r["lineas_json"], r["comida_txt"], r["momento"], r["propuesta_id"], r["estado_hogar"],
+                 r["intentos"], r["ultimo_error"], r["creada_en"], r["enviada_en"], r["consultada_en"]),
+            )
+        new_count = conn.execute("SELECT COUNT(*) FROM comida_despensa_envio_nuevo").fetchone()[0]
+        if new_count != len(old_rows):
+            raise RuntimeError(f"comida_despensa_envio rebuild count mismatch: {len(old_rows)} -> {new_count}")
+        conn.execute("DROP TABLE comida_despensa_envio")
+        conn.execute("ALTER TABLE comida_despensa_envio_nuevo RENAME TO comida_despensa_envio")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_comida_despensa_envio_comida ON comida_despensa_envio(comida_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_comida_despensa_envio_estado ON comida_despensa_envio(estado)")
     _rebuild_with_fk_off(conn, step)
 
 
@@ -4928,17 +5060,26 @@ def _escribir_comida_producto(conn: sqlite3.Connection, comida_id: int, lineas: 
 
 def _crear_comida_tx(conn: sqlite3.Connection, person_id: int, day: str, cantidades: list[dict],
                       descripcion: str | None = None, ts_local: str | None = None,
-                      momento: str | None = None, productos: list[dict] | None = None) -> int:
+                      momento: str | None = None, productos: list[dict] | None = None, *,
+                      en_casa: bool | None = None, origen: str | None = None,
+                      origen_ref: str | None = None, compartida: bool | None = None) -> int:
     """`crear_comida`'s own body, without its own `with conn:` -- for a caller (body/comida_compartida.py)
     that must write several rows of its own alongside this one, in ONE transaction. `momento`
     (BODY-HOGAR-ESCRIBE-1-W ruling 3): the clave the person named this meal's own moment, or None to
     derive it from ts_local, as before this argument existed. `productos` (BODY-COMIDA-PRODUCTO-1):
-    see `_lineas_producto_comida` above."""
+    see `_lineas_producto_comida` above. `en_casa` (BODY-DESPENSA-EN-CASA-1 ruling 1): where the
+    meal was made, None = not stated. `origen`/`origen_ref` (ruling 1b): set ONLY when this meal is
+    being created through Hogar's own door (rutas/mcp_remoto.llamar_herramienta(..., origin="hogar")
+    by way of body/agente/propuestas.py's `_aplicar_registrar_comida`) -- carried down HERE, in the
+    SAME transaction, rather than inferred afterwards, so despensa_envio.actualizar_para_comida
+    below (which reads comida.origen to decide whether to skip this meal entirely) already sees the
+    right value the first time it looks."""
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     cur = conn.execute(
-        "INSERT INTO comida (person_id, day, ts_local, descripcion, created_at, updated_at, momento) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (person_id, day, ts_local, descripcion, now, now, momento),
+        "INSERT INTO comida (person_id, day, ts_local, descripcion, created_at, updated_at, momento, "
+        "en_casa, origen, origen_ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (person_id, day, ts_local, descripcion, now, now, momento,
+         None if en_casa is None else int(bool(en_casa)), origen, origen_ref),
     )
     comida_id = cur.lastrowid
     for c in cantidades:
@@ -4953,25 +5094,38 @@ def _crear_comida_tx(conn: sqlite3.Connection, person_id: int, day: str, cantida
     if lineas:
         _escribir_comida_producto(conn, comida_id, lineas, now)
     from . import despensa_envio  # local import: despensa_envio imports this module's own helpers
-    despensa_envio.actualizar_para_comida(conn, person_id, comida_id, day, ts_local, descripcion)
+    despensa_envio.actualizar_para_comida(conn, person_id, comida_id, day, ts_local, descripcion,
+                                           compartida=compartida)
     return comida_id
 
 
 def crear_comida(conn: sqlite3.Connection, person_id: int, day: str, cantidades: list[dict],
                   descripcion: str | None = None, ts_local: str | None = None,
-                  momento: str | None = None, productos: list[dict] | None = None) -> int:
+                  momento: str | None = None, productos: list[dict] | None = None, *,
+                  en_casa: bool | None = None, origen: str | None = None,
+                  origen_ref: str | None = None, compartida: bool | None = None) -> int:
     """`cantidades`: a list of {metric_key, amount, estimado}, already validated by the caller
     (herramientas._registrar_comida) -- one per key, amount > 0. Writes the `comida` row and every
     child `ingesta` row in one transaction, recalculating each touched key's day total. `productos`
     (BODY-COMIDA-PRODUCTO-1): optional [{producto_id, cantidad, unidad, nombre}] -- this meal's own
-    product lines, written to `comida_producto` in the SAME transaction."""
+    product lines, written to `comida_producto` in the SAME transaction. `en_casa`/`origen`/
+    `origen_ref`/`compartida`: see `_crear_comida_tx` above."""
     with conn:
-        return _crear_comida_tx(conn, person_id, day, cantidades, descripcion, ts_local, momento, productos)
+        return _crear_comida_tx(conn, person_id, day, cantidades, descripcion, ts_local, momento, productos,
+                                 en_casa=en_casa, origen=origen, origen_ref=origen_ref, compartida=compartida)
 
 
-def _borrar_comida_tx(conn: sqlite3.Connection, person_id: int, comida_id: int) -> None:
+def _borrar_comida_tx(conn: sqlite3.Connection, person_id: int, comida_id: int) -> str | None:
     """`borrar_comida`'s own body, without its own `with conn:` -- same reason as `_crear_comida_tx`
-    above (body/comida_compartida.py's own undo, which removes a comida alongside its own rows)."""
+    above (body/comida_compartida.py's own undo, which removes a comida alongside its own rows).
+    Returns the outbox row's own `origen_id` when its cut was already LIVE at Hogar (BODY-DESPENSA-
+    EN-CASA-1 ruling 3's "deleted: DELETE by origen_id") -- the comida row (and so its FK'd outbox
+    row) is gone by the time any caller could send that DELETE, so the caller fires it as a direct,
+    best-effort call (never a durably retried outbox row: comida_despensa_envio has no column of
+    its own to find the right person once comida_id no longer resolves, and this slice's approval
+    bounds it to exactly four new columns, none of them that). None when there was nothing live to
+    undo at Hogar (never sent, already a plain proposal, already closed/undone there, or this
+    person has no key at all)."""
     fila = conn.execute(
         "SELECT day FROM comida WHERE id = ? AND person_id = ?", (comida_id, person_id)
     ).fetchone()
@@ -4985,22 +5139,26 @@ def _borrar_comida_tx(conn: sqlite3.Connection, person_id: int, comida_id: int) 
     # reasoning as every other child row above (comida_producto.comida_id carries no CASCADE).
     conn.execute("DELETE FROM comida_producto WHERE comida_id = ?", (comida_id,))
     from . import despensa_envio  # local import: see _crear_comida_tx's own comment
-    despensa_envio.borrar_para_comida(conn, comida_id)
+    origen_id_vivo = despensa_envio.borrar_para_comida(conn, comida_id)
     conn.execute("DELETE FROM comida WHERE id = ?", (comida_id,))
     for metric_key in claves:
         _recalcular_ingesta_dia(conn, person_id, day, metric_key)
+    return origen_id_vivo
 
 
-def borrar_comida(conn: sqlite3.Connection, person_id: int, comida_id: int) -> None:
+def borrar_comida(conn: sqlite3.Connection, person_id: int, comida_id: int) -> str | None:
     """Deletes a meal and every one of its own `ingesta` children together (ruling 3's "Deshacer
-    removes them together"), recalculating each touched key's day total afterwards."""
+    removes them together"), recalculating each touched key's day total afterwards. Returns the
+    outbox row's own `origen_id` when a live Hogar cut still needs a direct DELETE call -- see
+    `_borrar_comida_tx` above."""
     with conn:
-        _borrar_comida_tx(conn, person_id, comida_id)
+        return _borrar_comida_tx(conn, person_id, comida_id)
 
 
 def corregir_comida(conn: sqlite3.Connection, person_id: int, comida_id: int, *, ts_local: str | None = None,
                      day: str | None = None, descripcion: str | None = None,
-                     cantidades: list[dict] | None = None, productos: list[dict] | None = None) -> None:
+                     cantidades: list[dict] | None = None, productos: list[dict] | None = None,
+                     en_casa: bool | None = None) -> None:
     """Corrects a meal AS A UNIT (BODY-COMIDA-CORREGIR-1 ruling 1): the one writer of a `comida`
     row's own day/ts_local/descripcion, unconditionally set to whatever the caller passes --
     the caller (body/agente/propuestas.py) always carries a meal's FULL resolved state in
@@ -5014,7 +5172,12 @@ def corregir_comida(conn: sqlite3.Connection, person_id: int, comida_id: int, *,
     `cantidades` (herramientas.py's own rule -- changing which products this meal names always
     recomputes the resulting amounts too): REPLACES the meal's whole `comida_producto` set, the
     same full-replace convention `cantidades` itself already uses; left out (None) while
-    `cantidades` IS given, the meal's existing product lines are left exactly as they are."""
+    `cantidades` IS given, the meal's existing product lines are left exactly as they are.
+    `en_casa` (BODY-DESPENSA-EN-CASA-1 ruling 1): unconditionally written, same as day/ts_local/
+    descripcion above -- the caller (herramientas._corregir_comida) resolves "left out" to the
+    meal's own CURRENT value before calling, the same convention descripcion/day already use here.
+    `origen`/`origen_ref` are never touched by a correction: a meal's Hogar origin, when it has
+    one, is fixed at creation (ruling 1b)."""
     fila = conn.execute("SELECT day FROM comida WHERE id = ? AND person_id = ?", (comida_id, person_id)).fetchone()
     if fila is None:
         raise ValueError("comida_id: not this person's own meal")
@@ -5023,9 +5186,10 @@ def corregir_comida(conn: sqlite3.Connection, person_id: int, comida_id: int, *,
     now = datetime.now(timezone.utc).isoformat(timespec="seconds")
     with conn:
         conn.execute(
-            "UPDATE comida SET day = ?, ts_local = ?, descripcion = ?, updated_at = ? "
+            "UPDATE comida SET day = ?, ts_local = ?, descripcion = ?, updated_at = ?, en_casa = ? "
             "WHERE id = ? AND person_id = ?",
-            (nuevo_day, ts_local, descripcion, now, comida_id, person_id),
+            (nuevo_day, ts_local, descripcion, now, None if en_casa is None else int(bool(en_casa)),
+             comida_id, person_id),
         )
         if cantidades is not None:
             claves = {r["metric_key"] for r in conn.execute(

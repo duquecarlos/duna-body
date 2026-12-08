@@ -72,14 +72,20 @@ def _resultado(conn: sqlite3.Connection, comida_compartida_id: int) -> dict:
 
 def compartir_comida(conn: sqlite3.Connection, autor_person_id: int, *, day: str,
                       ts_local: str | None = None, descripcion: str | None = None,
-                      comensales: list[dict], origen: str, origen_ref: str | None = None) -> dict:
+                      comensales: list[dict], origen: str, origen_ref: str | None = None,
+                      productos: list[dict] | None = None, en_casa: bool | None = None) -> dict:
     """`comensales`: [{person_id, nutrientes, porcion_texto?}], the author's own portion included
     exactly once (ruling 3) -- there is no other source for the author's own amounts. Validates,
     before writing anything: the author is in an active household and every comensal is a member
     of it (`ComensalFueraDeHogar`); no person_id repeats; every non-author comensal has consent ON
     (`ComensalSinConsentimiento`, naming them); every nutrientes dict is valid. An existing
     (origen, origen_ref) returns the existing parent UNCHANGED (idempotent) -- checked first, so a
-    retry never re-validates against since-changed consent or membership."""
+    retry never re-validates against since-changed consent or membership.
+
+    BODY-DESPENSA-EN-CASA-1 ruling 4: `productos`/`en_casa` attach ONLY to the author's own
+    `comida` row -- every other eater's own portion (`aplicar_porcion` below) never carries
+    products, so it can never send anything to Hogar; ONE cut per shared pot, from the author's
+    meal alone."""
     if origen_ref is not None:
         existing = conn.execute(
             "SELECT id FROM comida_compartida WHERE origen = ? AND origen_ref = ?",
@@ -123,7 +129,7 @@ def compartir_comida(conn: sqlite3.Connection, autor_person_id: int, *, day: str
         )
         comida_compartida_id = cur.lastrowid
         autor_comida_id = db._crear_comida_tx(conn, autor_person_id, day, autor_cantidades, descripcion,
-                                               ts_local)
+                                               ts_local, productos=productos, en_casa=en_casa, compartida=True)
         conn.execute(
             "INSERT INTO comida_compartida_porcion (comida_compartida_id, person_id, descripcion, "
             "porcion_texto, nutrientes, estado, comida_id, decided_at) "

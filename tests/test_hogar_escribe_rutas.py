@@ -176,6 +176,69 @@ class ApiHogarRegistrarTest(DeviceRoutesTestCase):
                               headers={"Authorization": f"Bearer {self.key}"})
         self.assertEqual(r.status_code, 400)
 
+    def test_registrar_comida_with_a_pantry_product_sets_origen_hogar_and_sends_nothing(self):
+        """BODY-DESPENSA-EN-CASA-1 ruling 1b: a meal Hogar itself logs -- pantry already drawn
+        down there -- never echoes back through despensa_envio, on any path: not the POST, not an
+        edit, not a switch to bought, not a delete. The same meal logged in Body's own form sends
+        exactly one."""
+        from body import despensa_llave, garmin_cuenta
+        patcher = mock.patch.dict(os.environ, {garmin_cuenta.KEY_ENV: "66" * 32})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        despensa_llave.guardar(self.conn, 1, "llave-de-prueba-hogar-1")
+        self.conn.execute(
+            "INSERT INTO hogar_miembro (person_id, hogar_id, fuente, actualizado_at) "
+            "VALUES (1, 'hogar-1', 'local', '2026-01-01T00:00:00+00:00')")
+        cur = self.conn.execute(
+            "INSERT INTO producto (hogar_id, origen, origen_ref, nombre, en_despensa, created_at) "
+            "VALUES ('hogar-1', 'despensa', '10', 'Huevos', 1, '2026-01-01T00:00:00+00:00')")
+        producto_id = cur.lastrowid
+        self.conn.commit()
+        r = self._post({"herramienta": "registrar_comida",
+                         "argumentos": {"descripcion": "Huevos", "en_casa": True,
+                                        "cantidades": [{"metric_key": "protein_g", "amount": 12.0}],
+                                        "productos": [{"producto_id": producto_id, "cantidad": 2,
+                                                        "unidad": "unidad"}]},
+                         "ref": "turno-123"})
+        self.assertTrue(r.json()["ok"])
+        comida_id = self.conn.execute(
+            "SELECT id FROM comida WHERE person_id = 1 ORDER BY id DESC LIMIT 1").fetchone()["id"]
+        fila_comida = self.conn.execute("SELECT origen, origen_ref, en_casa FROM comida WHERE id = ?",
+                                         (comida_id,)).fetchone()
+        self.assertEqual(fila_comida["origen"], "hogar")
+        self.assertEqual(fila_comida["origen_ref"], "turno-123")
+        self.assertEqual(fila_comida["en_casa"], 1)
+
+        def _n_outbox():
+            return self.conn.execute(
+                "SELECT COUNT(*) FROM comida_despensa_envio WHERE comida_id = ?", (comida_id,)
+            ).fetchone()[0]
+
+        self.assertEqual(_n_outbox(), 0)
+        # Editing it (through Body's own writer, same as a chat correction would) still sends nothing.
+        db.corregir_comida(self.conn, 1, comida_id, descripcion="Huevos revueltos", en_casa=True,
+                            productos=[{"producto_id": producto_id, "cantidad": 3, "unidad": "unidad",
+                                        "nombre": "Huevos"}],
+                            cantidades=[{"metric_key": "protein_g", "amount": 18.0, "estimado": False}])
+        self.assertEqual(_n_outbox(), 0)
+        # Switching it to bought still sends nothing.
+        db.corregir_comida(self.conn, 1, comida_id, descripcion="Huevos revueltos", en_casa=False,
+                            cantidades=[{"metric_key": "protein_g", "amount": 18.0, "estimado": False}])
+        self.assertEqual(_n_outbox(), 0)
+        # Deleting it still sends nothing (no direct-DELETE signal either).
+        origen_id_vivo = db.borrar_comida(self.conn, 1, comida_id)
+        self.assertIsNone(origen_id_vivo)
+        self.assertEqual(_n_outbox(), 0)
+
+        # The SAME meal, logged through Body's own picker/agent (no Hogar origin), sends exactly one.
+        comida_id_body = db.crear_comida(
+            self.conn, 1, "2026-11-29", [{"metric_key": "protein_g", "amount": 18.0, "estimado": False}],
+            "Huevos", en_casa=True,
+            productos=[{"producto_id": producto_id, "cantidad": 3, "unidad": "unidad", "nombre": "Huevos"}])
+        self.assertEqual(
+            self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio WHERE comida_id = ?",
+                               (comida_id_body,)).fetchone()[0], 1)
+
     def test_two_people_are_two_separate_calls_under_their_own_keys(self):
         key_b = dispositivo.crear(self.conn, 2, "PC de B", {"hogar:escribir"})
         r_a = self._post({"herramienta": "registrar_comida",

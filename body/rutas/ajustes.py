@@ -132,6 +132,7 @@ def settings(request: Request, person_id: int = Depends(identity.current_person_
                    despensa_estado_texto=_despensa_estado_texto(t, despensa_estado),
                    despensa_llave_guardada=despensa_estado["guardada_en"] is not None,
                    despensa_proponer=bool(despensa_estado["proponer"]),
+                   despensa_nivel=despensa_estado["nivel"],
                    despensa_error=t(despensa_error_key) if despensa_error_key else None,
                    nutriente_metric_keys=[{"key": k, "label": t("metric." + k),
                                             "sentido_defecto": nutriente_objetivo.sentido_por_defecto(k)}
