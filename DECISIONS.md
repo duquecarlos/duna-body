@@ -48859,3 +48859,7 @@ retried row, per deviation 2 above).
 
 Branches `feat/body-despensa-en-casa-1` and `merge/body-despensa-en-casa-1` deleted once this
 landed on `main`.
+
+Merged `--no-ff` into `main` at `94ebfd8be668a67dd9a7e9b2ebf1c291e9ea1e8f`. Tree identity proven,
+not re-gated: merge tree `6bc53ee1c91cb2d0e0d93d629af6db4d1aa4f412` equals the merge branch tip's
+own tree (same sha), `git diff` between them empty. Branches deleted; `main` checked out clean.
