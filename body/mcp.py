@@ -453,7 +453,13 @@ def _error_remoto_a_rehuso(sesion: _SesionCliente, nombre_str: str, data: dict) 
         return _RehusoClienteMCP(t("mcp.remoto.conversacion_ajena"))
     if codigo == "herramienta_rechazada":
         mensaje = data.get("mensaje")
-        return _RehusoClienteMCP(mensaje if isinstance(mensaje, str) else t("mcp.remoto.error_interno"))
+        # BODY-MCP-LISTA-CAMBIADA-1 ruling 3: the hosted door's own `motivo` (set only for the
+        # three schema-shape errors, or BODY-HOGAR-NOTA-SESION-GUARD-1's guard) rides along onto
+        # this `_RehusoClienteMCP`, so `_procesar_mensaje`'s existing `except ToolError` branch
+        # above carries it into `_meta.motivo` the same way a local-mode refusal does.
+        motivo = data.get("motivo")
+        return _RehusoClienteMCP(mensaje if isinstance(mensaje, str) else t("mcp.remoto.error_interno"),
+                                  motivo if isinstance(motivo, str) else None)
     return _RehusoClienteMCP(t("mcp.remoto.error_interno"))
 
 
@@ -734,7 +740,12 @@ def _llamar_herramienta(sesion, nombre, argumentos: dict) -> tuple[str, dict, bo
     nivel = _nivel(sesion)
     tipo = herramientas.tipo_de(nombre) if isinstance(nombre, str) else None
     if tipo is None:
-        raise herramientas.ToolError(f"herramienta desconocida: {nombre_str!r}")
+        # BODY-MCP-LISTA-CAMBIADA-1: this is the SAME "unknown tool" case herramientas.ejecutar's
+        # own check raises for a caller that reaches it directly (body/agente/bucle.py) -- this
+        # site short-circuits before ejecutar is ever called (tipo is needed below to pick the
+        # lectura/propuesta branch), so it carries the identical code and sentence by hand.
+        raise herramientas.ToolError(f"herramienta desconocida: {nombre_str!r}" + herramientas.AVISO_LISTA_CAMBIADA,
+                                      codigo=herramientas.CODIGO_LISTA_CAMBIADA)
     if tipo == "lectura":
         if not sesion.tope_lecturas.permite():
             minutos = sesion.tope_lecturas.minutos_para_reintentar()
@@ -795,8 +806,14 @@ def _procesar_mensaje(sesion: _Sesion, msg: dict) -> dict | None:
             tipo, salida, aviso_reloj = _llamar_herramienta(sesion, nombre, argumentos)
         except herramientas.ToolError as e:
             texto = errores.texto_propio(e)
-            return _responder(id_, resultado={
-                "content": _con_copia_pc(sesion, [{"type": "text", "text": texto}]), "isError": True})
+            resultado = {"content": _con_copia_pc(sesion, [{"type": "text", "text": texto}]), "isError": True}
+            # BODY-MCP-LISTA-CAMBIADA-1 ruling 3: a stable machine word, carried only when the
+            # raise set one (today, only the three schema-shape errors and
+            # BODY-HOGAR-NOTA-SESION-GUARD-1's own guard) -- every other ToolError's bytes on the
+            # wire are unchanged.
+            if e.codigo is not None:
+                resultado["_meta"] = {"motivo": e.codigo}
+            return _responder(id_, resultado=resultado)
         except Exception as e:
             # Ruling 4 (BODY-SERIES-UNIDAD-1): the server never dies on a tool call -- anything
             # else `_llamar_herramienta` raises (a bad Garmin payload, a DB error, ...) answers
