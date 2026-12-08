@@ -20,7 +20,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 GIRO_DIR = ROOT / "body" / "static" / "giro"
 ESTADO_DIR = GIRO_DIR / "estado"
 DIGEST_APROBADO = (
-    "d4f251c56487c8e4faee5aa06ef888ee7461ef2b585d66bc9b53961409c51860"  # BODY-GIRO-ESTADO-HUECOS-1
+    "0abee8f0616aafa9ffb5a6590e6d5cedefcae65df7608ad8a3aae45563a99f1d"  # BODY-GIRO-ESTADO-HUECOS-2: the five views-01/15 frames came back to e000acc
 )
 
 client = TestClient(web.app, follow_redirects=False)
