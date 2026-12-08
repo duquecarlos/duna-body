@@ -158,6 +158,58 @@ class ObjetivoRegionesTest(unittest.TestCase):
         self.assertEqual(anatomia.objetivo_regiones(["hombro"]), ["hombros"])
 
 
+class ZonaRegionesTest(unittest.TestCase):
+    """BODY-MUSCULO-LISTO-2 ruling 1: ZONA_REGIONES is an injury-zone table, separate from (and
+    deliberately wider than) EJERCICIO_REGIONES -- every CATEGORIA_ENUM word is either a
+    ZONA_REGIONES key or one of the named words with no muscle (ZONA_SIN_MUSCULO)."""
+
+    def test_every_categoria_enum_word_is_mapped_or_named_as_muscleless(self):
+        for categoria in anatomia.CATEGORIA_ENUM:
+            self.assertTrue(
+                categoria in anatomia.ZONA_REGIONES or categoria in anatomia.ZONA_SIN_MUSCULO,
+                categoria)
+
+    def test_no_word_is_both(self):
+        self.assertEqual(set(anatomia.ZONA_REGIONES) & anatomia.ZONA_SIN_MUSCULO, set())
+
+    def test_every_table_value_names_only_real_regions(self):
+        for zona, regiones in anatomia.ZONA_REGIONES.items():
+            for region in regiones:
+                self.assertIn(region, REGIONES_CLAVES, f"{zona!r} names unknown region {region!r}")
+
+    def test_pierna_is_wider_than_the_exercise_table(self):
+        # EJERCICIO_REGIONES' own "pierna" (an exercise categoria) only loads cuadriceps/isquios --
+        # ZONA_REGIONES' own "pierna" (an injury zone) is deliberately wider.
+        self.assertEqual(anatomia.CATEGORIA_GRUPOS["pierna"], frozenset({"cuadriceps", "isquios"}))
+        self.assertEqual(set(anatomia.ZONA_REGIONES["pierna"]),
+                          {"cuadriceps", "isquios", "gluteos", "aductores", "tibiales", "gemelos"})
+
+
+class LesionRegionesTest(unittest.TestCase):
+    """BODY-MUSCULO-LISTO-2 ruling 1: anatomia.lesion_regiones, the ZONA_REGIONES-based union, in
+    REGIONES' own order, or None."""
+
+    def test_no_zonas_gives_null(self):
+        self.assertIsNone(anatomia.lesion_regiones([]))
+
+    def test_a_muscleless_zona_gives_null(self):
+        self.assertIsNone(anatomia.lesion_regiones(["otro"]))
+        self.assertIsNone(anatomia.lesion_regiones(["cardio"]))
+
+    def test_pierna_maps_to_six_regions_in_regiones_order(self):
+        self.assertEqual(
+            anatomia.lesion_regiones(["pierna"]),
+            [r["clave"] for r in anatomia.REGIONES
+             if r["clave"] in {"cuadriceps", "isquios", "gluteos", "aductores", "tibiales", "gemelos"}])
+
+    def test_hombro_includes_the_rear_delt(self):
+        self.assertEqual(anatomia.lesion_regiones(["hombro"]), ["hombros", "deltoides_post"])
+
+    def test_unknown_zona_contributes_nothing(self):
+        self.assertEqual(anatomia.lesion_regiones(["hombro", "no_existe"]),
+                          anatomia.lesion_regiones(["hombro"]))
+
+
 class EstiramientosTest(unittest.TestCase):
     """BODY-MUSCULO-DETALLE-1 ruling 2, version "estiramientos-v1": every one of REGIONES' 19
     muscle keys has at least one stretch, 1-3 each, plain stable keys."""

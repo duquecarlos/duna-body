@@ -837,9 +837,10 @@ def _giro_ctx(t: T, estados_modelo: dict[str, str], estados_30: dict[str, str], 
     `objetivo` is the SAME separate target layer BODY-CUERPO-ESTADO-MUSCULO-1 ruling 2 already
     gives the spin -- today's planned categorias, mapped to region keys, independent of each
     region's own state (ruling 6: drawn as the spin's pulsing outline).
-    `lesion` (BODY-CUERPO-GIRO-LESION-1 ruling 1) is the SAME mapping -- `anatomia.objetivo_regiones`,
-    never a second categoria->region function -- applied to `zonas` instead of the plan, so the 3D
-    spin learns an open lesion period the retired 2D figure used to draw as a hatch.
+    `lesion` (BODY-CUERPO-GIRO-LESION-1 ruling 1; BODY-MUSCULO-LISTO-2 ruling 1 widened the mapping)
+    is `anatomia.lesion_regiones`, the SAME injury-zone table `musculo_listo`'s own verdict reads --
+    so the figure and the verdict never disagree -- applied to `zonas` instead of the plan, so the
+    3D spin learns an open lesion period the retired 2D figure used to draw as a hatch.
     BODY-GIRO-PERIODO-1 ruling 2: `ventana_30`/`ventana_90` carry ONLY those two alternates
     (`estados_30`, `estados_90`, both already computed by the caller) -- the 7-day default stays
     `estados` (musculo.compute's own states, unchanged), so a 7-day page render costs no more than
@@ -847,7 +848,7 @@ def _giro_ctx(t: T, estados_modelo: dict[str, str], estados_30: dict[str, str], 
     base = comun.giro_ctx_base(t, list(giro.CAPAS), sistemas_texto=sistemas_texto)
     base.update({"estados": giro.construir_estados(estados_modelo),
                  "objetivo": anatomia.objetivo_regiones(categorias_planeadas),
-                 "lesion": anatomia.objetivo_regiones(zonas),
+                 "lesion": anatomia.lesion_regiones(zonas),
                  "ventana_30": giro.construir_estados(estados_30),
                  "ventana_90": giro.construir_estados(estados_90)})
     return base
