@@ -2277,11 +2277,29 @@ def _rebuild_shift_batch_table(conn: sqlite3.Connection) -> None:
     _rebuild_with_fk_off(conn, step)
 
 
+# BODY-DESPENSA-MIGRACION-GUARDA-1: the guard used to test for `"'aplicada'" not in sql`, on the
+# theory that only the NEW table carries that literal. It does not -- the table this rebuild
+# replaces (d696454's own DDL) already CHECKs estado_hogar IN ('pendiente', 'aplicada',
+# 'descartada', 'vencida'), so that text was already present on every existing database and the
+# guard returned False, forever, on every database but a fresh one (the test suite's own, which
+# never carried the old table in the first place). Test something only the NEW table has instead:
+# one of its twelve new columns, or the new estado CHECK's own 'decide_en_hogar' value.
+_COMIDA_DESPENSA_ENVIO_NUEVAS_COLUMNAS = (
+    "accion", "aplicar", "estimado", "compartida", "no_en_despensa_json", "aplicadas",
+    "por_revisar_json", "posible_doble", "enlace", "cambio_items_json", "cerrada_estado",
+    "actualizada_en",
+)
+
+
 def _comida_despensa_envio_needs_en_casa_rebuild(conn: sqlite3.Connection) -> bool:
     row = conn.execute(
         "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'comida_despensa_envio'"
     ).fetchone()
-    return row is not None and "'aplicada'" not in row[0]
+    if row is None:
+        return False
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(comida_despensa_envio)")}
+    missing_column = any(c not in cols for c in _COMIDA_DESPENSA_ENVIO_NUEVAS_COLUMNAS)
+    return missing_column or "'decide_en_hogar'" not in row[0]
 
 
 def _rebuild_comida_despensa_envio_table(conn: sqlite3.Connection) -> None:

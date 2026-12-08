@@ -146,5 +146,47 @@ class UnhandledExceptionLogTest(unittest.TestCase):
             self.assertEqual(request_log._where(exc), "-")
 
 
+class ReadableSqliteSchemaErrorTest(unittest.TestCase):
+    """BODY-DESPENSA-MIGRACION-GUARDA-1: a `sqlite3.OperationalError` whose message is one of the
+    three identifier-only schema-shape patterns is readable in the log -- never any other
+    message, and never any other exception class."""
+
+    def test_no_such_column_is_appended_to_the_log_line(self):
+        import sqlite3
+
+        _reset_db(self)
+        with mock.patch.object(hoy, "_delta", side_effect=sqlite3.OperationalError("no such column: cde.enlace")):
+            with self.assertLogs("body.request", level="INFO") as cm:
+                r = client.get(f"/day/{SECRET_DAY}")
+        self.assertEqual(r.status_code, 500)
+        self.assertEqual(len(cm.output), 1)
+        msg = _message(cm.output[0])
+        self.assertTrue(msg.endswith("no such column: cde.enlace"))
+
+    def test_other_operational_error_message_never_logged(self):
+        import sqlite3
+
+        _reset_db(self)
+        with mock.patch.object(
+            hoy, "_delta", side_effect=sqlite3.OperationalError(f'near "{SECRET_FORM_VALUE}": syntax error')
+        ):
+            with self.assertLogs("body.request", level="INFO") as cm:
+                r = client.get(f"/day/{SECRET_DAY}")
+        self.assertEqual(r.status_code, 500)
+        self.assertEqual(len(cm.output), 1)
+        msg = _message(cm.output[0])
+        self.assertNotIn(SECRET_FORM_VALUE, msg)
+
+    def test_other_exception_class_never_logs_its_message(self):
+        _reset_db(self)
+        with mock.patch.object(hoy, "_delta", side_effect=ValueError(SECRET_FORM_VALUE)):
+            with self.assertLogs("body.request", level="INFO") as cm:
+                r = client.get(f"/day/{SECRET_DAY}")
+        self.assertEqual(r.status_code, 500)
+        self.assertEqual(len(cm.output), 1)
+        msg = _message(cm.output[0])
+        self.assertNotIn(SECRET_FORM_VALUE, msg)
+
+
 if __name__ == "__main__":
     unittest.main()

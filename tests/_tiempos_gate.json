@@ -63,6 +63,7 @@
   "test_despensa_adapter": 25,
   "test_despensa_envio": 61,
   "test_despensa_llave": 61,
+  "test_despensa_migracion_vieja": 6,
   "test_despensa_pulido": 16,
   "test_despertar": 17,
   "test_despertar_correccion": 21,
