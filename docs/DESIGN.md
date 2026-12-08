@@ -336,7 +336,9 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     and still lagged on screen): a view that is not painted yet turns in grey, never in another view's colours.
     BODY-GIRO-MASCARAS-LADOS-1 (Carlos 6 Dec, relayed by the desk: "the muscles colors drip a bit when turning the
     avatar"): a view's mask follows its own painted muscle edge, never a borrowed or hand-fitted shape -- bone,
-    tendon, hands and groin carry no colour.*
+    tendon, hands and groin carry no colour. BODY-GIRO-ESTADO-HUECOS-1 (the orchestrator's own census, 7 Dec): a
+    painted state frame is used only where it painted -- a region more than half skin in that frame draws the
+    state's own code tint instead, so a muscle keeps its colour as the figure turns.*
 35. **A strength session compares by body zone, never by sport type** (BODY-FUERZA-DESCANSOS-1, the desk 2 Dec,
     relaying Carlos: "he asked for the rest intervals and a comparison with his other leg days"). *Its rest
     block (median rest, work:rest, recovery drop, volume) is judged against the person's own earlier strength
