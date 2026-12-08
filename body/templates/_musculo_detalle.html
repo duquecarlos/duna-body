@@ -16,7 +16,8 @@
       <p class="musculo-tile-titulo">{{ t('musculo.detalle.tile.semana_titulo') }}</p>
       <p class="musculo-tile-valor">{{ tile_semana.texto }}</p>
       {% if tile_semana.pct is not none %}
-      <div class="musculo-tile-barra"><span style="width:{{ (tile_semana.pct * 100)|round(1) }}%"></span>
+      <div class="musculo-tile-barra"><span class="musculo-tile-barra-relleno"
+        data-pct="{{ (tile_semana.pct * 100)|round(1) }}"></span>
         <i class="musculo-tile-marca"></i></div>
       {% endif %}
     </div>

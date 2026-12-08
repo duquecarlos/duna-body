@@ -1150,6 +1150,12 @@
               el.style.color = "rgb(" + c + ")";
             }
           });
+          /* BODY-MUSCULO-FOCO-1: the "this week" tile's own bar width -- a `data-pct` attribute,
+             never a server-built inline width declaration (tests/test_seguridad.py's guard),
+             the same `el.style.width = pct + "%"` idiom assistant.js's own progress bar already
+             uses. */
+          var barra = dialogoCuerpo.querySelector(".musculo-tile-barra-relleno");
+          if (barra) barra.style.width = barra.getAttribute("data-pct") + "%";
           if (typeof dialogo.showModal === "function") dialogo.showModal();
         })
         .catch(function () {
