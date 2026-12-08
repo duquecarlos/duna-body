@@ -49520,3 +49520,7 @@ reversible (CSS/template/i18n/one route module only). Within `ORCH-CARLOS-DELEGA
 authorisation to merge.
 
 **Open follow-ups:** none from this slice.
+
+Merged `--no-ff` into `main` at `a8198c04c6f8e2da65d4ac294280a762cc89d3d1`. Tree identity proven,
+not re-gated: merge tree `989d0159fae7f057d1d0a6ecdae022734d750dc1` equals the merge branch tip's
+own tree (same sha), `git diff` between them empty. Branches deleted; `main` checked out clean.
