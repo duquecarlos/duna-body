@@ -48780,3 +48780,82 @@ Branch `feat/body-giro-estado-huecos-1` deleted once this landed on `main`.
 Merged `--no-ff` into `main` at `4d95db5bc5ce8a445148609c0969d4bfaeaf557f`. Tree identity proven,
 not re-gated: merge tree `0db71885cef18076c8f936646750d4511e0ef5a8` equals the slice branch tip's
 own tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
+
+### BODY-DESPENSA-EN-CASA-1-M -- landed
+
+Lands BODY-DESPENSA-EN-CASA-1: a meal cooked at home cuts the pantry at once. Its lane-2 worker
+committed `cb437c67a3ab157de782c2b1219f125b381ff844` on `feat/body-despensa-en-casa-1` from
+`9cd403e36a4b896d25fbd2a78b7b20dca216f719` and stopped BLOCKED with gate 7462/7467: all 5 reds sat
+in two test files outside its own touches, each with one cause. This slice merges the branch and
+fixes those two files.
+
+**What main carried since the branch's base.** Main moved with BODY-GIRO-FRENTE-1 (view 00's own
+mask from a painted colour map), BODY-RIEL-CALIDO-1 (the computer rail turns warm dark) and
+BODY-GIRO-ESTADO-HUECOS-1 (a painted state frame used only where it painted) -- none of it touching
+anything the despensa branch touched. `git merge --no-ff feat/body-despensa-en-casa-1` produced no
+conflict at all: `docs/DESIGN.md`'s "Auto-merging" resolved cleanly (each side's own section, rule
+34's line and rule 45's new line, both present, no marker); `DECISIONS.md` carried no change on the
+feat branch to conflict with. Merge commit `fdbd22d9415f3e1870a774d98547547b3b78dcba`.
+
+**The two stale tests, fixed in `48b97d23326ddeedabebe915bd88d7505c828523`.**
+- `tests/test_persona_fuga.py`: dropped the removed GET `/comida/despensa/enviar` from both
+  `EXPECTED_GET_PATHS` (its hand-kept route census) and `PLAIN_GET_ROUTES` -- the same change the
+  branch already made in `tests/test_web_entry.py` and `tests/test_agente_registro.py` for the same
+  removed route.
+- `tests/test_pull.py`: `EnviarDespensaSafeWrapperTest` now mocks the single call
+  `_enviar_despensa_seguro` actually makes, `despensa_envio.procesar_pendientes`, in place of the
+  removed `enviar_pendientes`/`leer_resultados` pair. `test_prints_enviadas_and_rechazadas` became
+  `test_prints_procesadas_and_en_espera`, asserting the new "N procesadas, M en espera" line --- the
+  same behaviour as before (the 30-minute drain runs the pantry outbox) under the new return shape.
+  `test_an_exception_is_caught_and_printed_as_a_type_only_line` now mocks `procesar_pendientes`
+  too, asserting the same behaviour as before (a failure there is caught and printed, never raised,
+  never stops the pull). `test_prints_consultadas_and_vencidas` is REMOVED: its subject, a separate
+  "consult outcomes" step (`leer_resultados`, "N consultadas, M vencidas"), no longer exists --
+  apply-at-once replaced the two-step propose/consult shape with one drain, and nothing in
+  `despensa_envio.py` reports a "consultadas"/"vencidas" count any more.
+- `tests/test_guardia_parches.py`: unchanged, as expected -- its generic patch-target scan
+  (`PatchTargetGuardTest`) is name-agnostic; it went red only because `test_pull.py`'s own targets
+  were stale, and passes once those are real again.
+
+**The three deviations of `cb437c6`, accepted by the orchestrator (ORCH-CARLOS-DELEGATES-TIER-1-1),
+not reworked here:**
+1. The rewritten `settings.despensa.proponer.desc` (es/en) is honest about apply-at-once.
+2. A full meal delete whose cut is already live at Hogar sends one best-effort DELETE with no
+   durable retry -- a known gap. **BODY-DESPENSA-DESHACER-DURABLE-1 will make it durable.**
+3. `no_en_despensa` maps the structured manual product lines.
+
+**Deploy note.** The sha landing here carries four additive nullable columns
+(`comida.en_casa`/`origen`/`origen_ref`, `despensa_llave.nivel`) and a guarded rebuild of
+`comida_despensa_envio` (widened CHECKs, new outcome columns). **Deploying this sha needs a
+database backup first.**
+
+**Gate.** `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` (groups 5, 6, 7 and 8 each ran past
+the harness's own 600s foreground cap and were read back from their background artifacts after
+completing; every other group finished within its foreground call). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7497**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 515 | 508.73s | green |
+| 2/9 | 698 | 481.20s | green |
+| 3/9 (holds `test_despensa_envio`, `test_pull`) | 783 | 505.79s | green |
+| 4/9 (holds `test_garmin_host`) | 946 | 556.85s | green |
+| 5/9 (holds `test_hogar_feed`, `test_web_entry`) | 791 | 536.69s (ran past the 600s cap, read back from its background artifact) | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 944 | 709.60s (ran past the 600s cap, read back from its background artifact) | green |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1061 | 855.98s (ran past the 600s cap, read back from its background artifact) | green |
+| 8/9 | 833 | 747.03s (ran past the 600s cap, read back from its background artifact) | green |
+| 9/9 (holds `test_guardia_parches`, `test_agente_registro`) | 926 | 562.92s | green |
+
+Sum: 515+698+783+946+791+944+1061+833+926 = **7497**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** True -- the branch's own templates, i18n strings and `comida_donde.js` land on
+`main` through this merge. Reversible, no new schema/route/string beyond what the branch already
+built (ORCH-CARLOS-DELEGATES-TIER-1-1's own authorisation to merge).
+
+**Open follow-ups:** BODY-DESPENSA-DESHACER-DURABLE-1 (make the full-meal-delete DELETE a durably
+retried row, per deviation 2 above).
+
+Branches `feat/body-despensa-en-casa-1` and `merge/body-despensa-en-casa-1` deleted once this
+landed on `main`.
