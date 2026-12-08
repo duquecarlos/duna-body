@@ -1573,7 +1573,10 @@ def _seed_ingesta(conn, db, rng: random.Random, all_days: list[date], person_id:
                     # stream to report missing on "today", on whichever day the demo actually runs,
                     # rather than a hardcoded calendar date.
                     cantidades = [c for c in cantidades if c["metric_key"] != "protein_g"]
-                db.crear_comida(conn, person_id, d.isoformat(), cantidades, ts_local=ts_local)
+                # BODY-DESPENSA-EN-CASA-1 ruling 1: some Casa, some bought -- a plain index parity,
+                # never another rng() call (which would shift every amount/time below it).
+                en_casa = (i % 3 != 0)
+                db.crear_comida(conn, person_id, d.isoformat(), cantidades, ts_local=ts_local, en_casa=en_casa)
                 comidas += 1
                 rows += len(cantidades)
         forzada = forzado_indices.get(i)
@@ -1632,7 +1635,8 @@ def _seed_productos(conn, db, productos_mod, dia: date, person_id: int) -> tuple
               {"producto_id": ids[1], "cantidad": 150.0, "unidad": "g"}]
     cantidades, detalle = productos_mod.calcular_lineas(conn, person_id, lineas)
     ts_local = f"{dia.isoformat()}T{_COMIDA_PRODUCTO_DEMO_HORA}"
-    db.crear_comida(conn, person_id, dia.isoformat(), cantidades, ts_local=ts_local, productos=detalle)
+    db.crear_comida(conn, person_id, dia.isoformat(), cantidades, ts_local=ts_local, productos=detalle,
+                     en_casa=True)
     conn.commit()
     return len(ids), 1
 

@@ -57,7 +57,8 @@ class FreshDbTest(unittest.TestCase):
 
     def test_comida_table_exists_with_the_contract_columns(self):
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(comida)")}
-        expected = {"id", "person_id", "day", "ts_local", "descripcion", "created_at", "updated_at", "momento"}
+        expected = {"id", "person_id", "day", "ts_local", "descripcion", "created_at", "updated_at", "momento",
+                    "en_casa", "origen", "origen_ref"}
         self.assertEqual(cols, expected)
 
     def test_ingesta_gained_a_nullable_comida_id(self):
@@ -672,84 +673,6 @@ class PickerDespensaSincronizarRouteTest(unittest.TestCase):
             r = client.post("/comida/despensa/sincronizar")
         self.assertEqual(r.status_code, 204)
         m.assert_not_called()
-
-
-class EnviarPasadasRouteTest(unittest.TestCase):
-    """BODY-DESPENSA-ENVIO-1 ruling 7: GET/POST /comida/despensa/enviar."""
-
-    def setUp(self):
-        self.conn = _reset_web_db(self)
-        patcher = mock.patch.dict(os.environ, {garmin_cuenta.KEY_ENV: TOKEN_KEY_HEX})
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        _hogar(self.conn, "hogar-1", 1)
-        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
-        now = "2026-01-01T00:00:00+00:00"
-        self.conn.execute(
-            "INSERT INTO producto (hogar_id, origen, origen_ref, nombre, en_despensa, created_at) "
-            "VALUES ('hogar-1', 'despensa', '10', 'Huevos', 1, ?)", (now,))
-        self.conn.commit()
-
-    def test_get_never_writes(self):
-        db.crear_comida(self.conn, 1, "2026-11-01",
-                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "huevos")
-        self.conn.commit()
-        before = self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0]
-        client.get("/comida/despensa/enviar")
-        after = self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0]
-        self.assertEqual(before, after)
-
-    def test_get_lists_a_matching_past_meal(self):
-        db.crear_comida(self.conn, 1, "2026-11-01",
-                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
-        self.conn.commit()
-        r = client.get("/comida/despensa/enviar?desde=2026-10-25")
-        self.assertIn("comi huevos", r.text)
-        self.assertIn("Huevos", r.text)
-
-    def test_empty_state_shown_with_no_candidates(self):
-        r = client.get("/comida/despensa/enviar")
-        self.assertIn("No hay comidas con productos de tu despensa en esas fechas.", r.text)
-
-    def test_invalid_desde_shows_the_refusal(self):
-        r = client.get("/comida/despensa/enviar?desde=2099-01-01")
-        self.assertIn("Elige una fecha entre hoy y los últimos 60 días.", r.text)
-
-    def test_post_writes_only_the_ticked_meal(self):
-        comida_id = db.crear_comida(self.conn, 1, "2026-11-01",
-                                     [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
-        otro_id = db.crear_comida(self.conn, 1, "2026-11-02",
-                                   [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
-        self.conn.commit()
-        lineas_json = '[{"item_id": 10, "cantidad": null, "unidad": null, "se_acabo": false}]'
-        r = client.post("/comida/despensa/enviar", data={
-            "desde": "2026-10-25", "marcar": [str(comida_id)], f"lineas_{comida_id}": lineas_json,
-        })
-        self.assertEqual(r.status_code, 303)
-        self.assertEqual(
-            self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio WHERE comida_id = ?",
-                               (comida_id,)).fetchone()[0], 1)
-        self.assertEqual(
-            self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio WHERE comida_id = ?",
-                               (otro_id,)).fetchone()[0], 0)
-
-    def test_post_shows_the_success_flash_on_redirect(self):
-        comida_id = db.crear_comida(self.conn, 1, "2026-11-01",
-                                     [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
-        self.conn.commit()
-        lineas_json = '[{"item_id": 10, "cantidad": null, "unidad": null, "se_acabo": false}]'
-        r = client.post("/comida/despensa/enviar", data={
-            "marcar": [str(comida_id)], f"lineas_{comida_id}": lineas_json,
-        })
-        page = client.get(r.headers["location"])
-        self.assertIn("1 comida en camino a Hogar.", page.text)
-
-    def test_nothing_ticked_writes_nothing(self):
-        db.crear_comida(self.conn, 1, "2026-11-01",
-                         [{"metric_key": "kcal", "amount": 100.0, "estimado": True}], "comi huevos")
-        self.conn.commit()
-        client.post("/comida/despensa/enviar", data={})
-        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0], 0)
 
 
 class DayViewDespensaLineTest(unittest.TestCase):

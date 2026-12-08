@@ -36,7 +36,9 @@ class RouteSetTest(unittest.TestCase):
     or rename a single route. This (method, path) set was captured from `main` before that move --
     FastAPI 0.162 keeps an included router as one lazy `_IncludedRouter` wrapper in app.routes rather
     than flattening it eagerly, so tests/_rutas.py's rutas_planas() descends into it the same way for
-    both sides."""
+    both sides. BODY-DESPENSA-EN-CASA-1 ruling 3 later removed GET/POST /comida/despensa/enviar (the
+    "send past meals" pass) -- those two entries are removed from BEFORE here, the one place this
+    snapshot is allowed to change outside the ayuda move itself."""
 
     BEFORE = {
         ("/", ("GET",)),
@@ -80,8 +82,6 @@ class RouteSetTest(unittest.TestCase):
         ("/comida/productos/etiqueta/{propuesta_id}/descartar", ("POST",)),  # BODY-ETIQUETA-FOTO-1
         ("/comida/productos/etiqueta/{propuesta_id}/deshacer", ("POST",)),  # BODY-ETIQUETA-FOTO-1
         ("/comida/despensa/sincronizar", ("POST",)),  # BODY-DESPENSA-LECTOR-1
-        ("/comida/despensa/enviar", ("GET",)),  # BODY-DESPENSA-ENVIO-1
-        ("/comida/despensa/enviar", ("POST",)),  # BODY-DESPENSA-ENVIO-1
         ("/cuerpo/musculo/{region}", ("GET",)),  # BODY-MUSCULO-DETALLE-1
         ("/day/{day}", ("GET",)),
         ("/day/{day}/entreno/{source_id}", ("GET",)),  # BODY-ENTRENO-VISTA-SESION-1

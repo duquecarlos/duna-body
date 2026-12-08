@@ -1371,10 +1371,13 @@ def _comidas_dia_ctx(t: T, conn, person_id: int, defs: dict, dia_iso: str) -> li
         cantidades = [{"label": t("metric." + k), "valor": comun._fig_unit(t, k, por_clave[k]["amount"], defs),
                        "estimado": por_clave[k]["estimado"]}
                       for k in db.INGESTA_METRIC_KEYS if k in por_clave]
-        clave_despensa = estados.get(comida_id) if comida_id is not None else None
+        info_despensa = estados.get(comida_id) if comida_id is not None else None
+        despensa_texto = t(info_despensa["clave"], n=info_despensa["n"]) if info_despensa and info_despensa["n"] \
+            else (t(info_despensa["clave"]) if info_despensa else None)
         out.append({"hora": m["ts_local"][11:16] if m["ts_local"] else None,
                      "descripcion": m["descripcion"], "cantidades": cantidades,
-                     "despensa_texto": t(clave_despensa) if clave_despensa else None})
+                     "despensa_texto": despensa_texto,
+                     "despensa_enlace": info_despensa["enlace"] if info_despensa else None})
     return out
 
 

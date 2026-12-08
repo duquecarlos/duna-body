@@ -25,11 +25,11 @@ from __future__ import annotations
 import base64
 import json
 import os
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from urllib.parse import parse_qs, urlencode
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from .. import db, despensa_adapter, despensa_envio, despensa_llave, household, identity
@@ -89,8 +89,15 @@ def _resolver_draft(conn, person_id: int, t: T, lineas: list[dict]) -> list[dict
             continue
         out.append({"producto_id": l["producto_id"], "nombre": p["nombre_mostrado"],
                      "cantidad": l["cantidad"], "unidad": l["unidad"],
-                     "unidad_label": _unidad_label(t, l["unidad"]), "codificada": _codificar_linea(l)})
+                     "unidad_label": _unidad_label(t, l["unidad"]), "codificada": _codificar_linea(l),
+                     "origen": p["origen"]})
     return out
+
+
+def _draft_tiene_despensa(draft: list[dict]) -> bool:
+    """BODY-DESPENSA-EN-CASA-1 ruling 2: the picker's own «¿Dónde?» pre-select -- Casa, once the
+    draft names a pantry product."""
+    return any(l["origen"] == "despensa" for l in draft)
 
 
 def _producto_ctx(conn, p: dict) -> dict:
@@ -159,6 +166,7 @@ def _render_picker(conn, person_id: int, person: dict, t: T, q: str | None, line
         etiqueta_pendiente=etiqueta_pendiente, etiqueta_aplicada_id=etiqueta_aplicada_id,
         asistente_disponible=_asistente_disponible(conn, person_id),
         despensa_sin_conectar=_despensa_sin_conectar(conn, person_id),
+        draft_tiene_despensa=_draft_tiene_despensa(draft),
     )
 
 
@@ -181,14 +189,16 @@ def comida_productos_view(q: str | None = None, linea: list[str] = Query(default
     conn, person, t = comun._ctx(person_id)
     lineas = _decodificar_lineas(linea)
     etiqueta_pendiente = _etiqueta_pendiente_ctx(conn, person_id, propuesta_id) if propuesta_id else None
+    draft = _resolver_draft(conn, person_id, t, lineas)
     resp = comun._render(
         "comida_productos.html", t=t, tab="today", q=q or "", productos=_productos_ctx(conn, person_id, q),
-        draft=_resolver_draft(conn, person_id, t, lineas), unidad_opciones=_unidad_opciones(t),
+        draft=draft, unidad_opciones=_unidad_opciones(t),
         nutriente_campos=[{"key": k, "label": t("metric." + k)} for k in db.INGESTA_METRIC_KEYS], error=None,
         turnos=db.trabaja_turnos_si(conn, person_id),
         etiqueta_pendiente=etiqueta_pendiente, etiqueta_aplicada_id=aplicado_id or None,
         asistente_disponible=_asistente_disponible(conn, person_id),
         despensa_sin_conectar=_despensa_sin_conectar(conn, person_id),
+        draft_tiene_despensa=_draft_tiene_despensa(draft),
     )
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -228,9 +238,13 @@ def comida_productos_agregar(producto_id: int | None = None, cantidad: float | N
     return RedirectResponse(f"/comida/productos?{urlencode(pares)}", status_code=303)
 
 
+_DONDE_EN_CASA = {"casa": True, "comprada": False}
+
+
 @router.post("/comida/productos/guardar")
 @comun._cierra_conexion_async
-async def comida_productos_guardar(request: Request, person_id: int = Depends(identity.current_person_id)):
+async def comida_productos_guardar(request: Request, background_tasks: BackgroundTasks,
+                                    person_id: int = Depends(identity.current_person_id)):
     f = await _form_multi(request)
     conn, person, t = comun._ctx(person_id)
     q = _uno(f, "q") or None
@@ -252,7 +266,12 @@ async def comida_productos_guardar(request: Request, person_id: int = Depends(id
     day = comun._today_local(person).isoformat()
     ahora = datetime.now(ZoneInfo(person.get("timezone") or "America/Bogota"))
     ts_local = f"{day}T{ahora.strftime('%H:%M:%S')}"
-    db.crear_comida(conn, person_id, day, cantidades, descripcion, ts_local, productos=detalle)
+    en_casa = _DONDE_EN_CASA.get(_uno(f, "donde"))
+    db.crear_comida(conn, person_id, day, cantidades, descripcion, ts_local, productos=detalle, en_casa=en_casa)
+    # BODY-DESPENSA-EN-CASA-1 ruling 3: right after the save commits, best effort, never blocking
+    # this response on Hogar -- its own fresh connection (the request's own `conn` closes the
+    # instant this route returns).
+    background_tasks.add_task(despensa_envio.procesar_pendientes_en_segundo_plano, person_id)
     return RedirectResponse("/", status_code=303)
 
 
@@ -503,63 +522,3 @@ async def comida_productos_etiqueta_deshacer(propuesta_id: int, request: Request
     return _volver_a_productos(f)
 
 
-# ---- "Enviar comidas pasadas a Hogar" (BODY-DESPENSA-ENVIO-1 ruling 7) -----------------------
-
-def _parse_desde(valor: str | None, hoy: date) -> date:
-    if valor:
-        try:
-            return date.fromisoformat(valor)
-        except ValueError:
-            pass
-    return hoy - timedelta(days=despensa_envio.RANGO_PASADAS_DIAS_DEFECTO)
-
-
-@router.get("/comida/despensa/enviar")
-@comun._cierra_conexion
-def comida_despensa_enviar_view(desde: str | None = None, enviadas: int | None = None,
-                                 person_id: int = Depends(identity.current_person_id)):
-    conn, person, t = comun._ctx(person_id)
-    hoy = comun._today_local(person)
-    fecha_desde = _parse_desde(desde, hoy)
-    error = None
-    candidatos = []
-    try:
-        despensa_envio.validar_desde(fecha_desde, hoy)
-        candidatos = despensa_envio.candidatos_pasados(conn, person_id, fecha_desde, hoy)
-        for c in candidatos:
-            c["fecha"] = comun._short_date(t, date.fromisoformat(c["day"]))
-            c["hora"] = datetime.fromisoformat(c["ts_local"]).strftime("%H:%M") if c["ts_local"] else None
-    except despensa_envio.FechaInvalida:
-        error = t("comida.despensa.enviar.fecha_invalida")
-    exito = None
-    if enviadas is not None and enviadas > 0:
-        clave = "comida.despensa.enviar.exito_one" if enviadas == 1 else "comida.despensa.enviar.exito"
-        exito = t(clave, n=enviadas)
-    resp = comun._render(
-        "despensa_enviar.html", t=t, tab="today", desde=fecha_desde.isoformat(), candidatos=candidatos,
-        error=error, exito=exito, turnos=db.trabaja_turnos_si(conn, person_id),
-    )
-    resp.headers["Cache-Control"] = "no-store"
-    return resp
-
-
-@router.post("/comida/despensa/enviar")
-@comun._cierra_conexion_async
-async def comida_despensa_enviar_guardar(request: Request, person_id: int = Depends(identity.current_person_id)):
-    f = await _form_multi(request)
-    conn, _, _ = comun._ctx(person_id)
-    desde = _uno(f, "desde")
-    marcados = f.get("marcar", [])
-    filas = []
-    for valor in marcados:
-        try:
-            comida_id = int(valor)
-        except ValueError:
-            continue
-        lineas_json = _uno(f, f"lineas_{comida_id}")
-        if lineas_json:
-            filas.append({"comida_id": comida_id, "lineas_json": lineas_json})
-    n = despensa_envio.enviar_pasadas(conn, person_id, filas)
-    pares = [("desde", desde)] if desde else []
-    pares.append(("enviadas", str(n)))
-    return RedirectResponse(f"/comida/despensa/enviar?{urlencode(pares)}", status_code=303)
