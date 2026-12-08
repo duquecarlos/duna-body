@@ -49034,3 +49034,55 @@ merge too, but this is lane 2: the merge itself is left to an `-M` slice in lane
 own dispatch.
 
 **Open follow-ups:** none from this slice.
+
+### BODY-DIA-MARCAS-SOLAPE-1-M -- landed
+
+Lands BODY-DIA-MARCAS-SOLAPE-1: the wake curve's label-row packing and edge clamp in
+`_despertar_curva_svg` (`body/rutas/hoy.py`), plus `MarcasSolapeTest` in
+`tests/test_despertar_pantalla.py`. Its lane-2 worker stopped COMPLETE on
+`feat/body-dia-marcas-solape-1` from `e000acc`, commits `401fc52` (the fix and its test) and
+`0fa6fbb` (its own ledger entry), gate 7462, no deviations, no follow-ups.
+
+**What main carried since the branch's base.** Main moved with BODY-GIRO-ESTADO-HUECOS-1 (painted
+state frame fallback), BODY-DESPENSA-EN-CASA-1 (pantry cut at once, which also edits
+`body/rutas/hoy.py`) and BODY-GIRO-ESTADO-HUECOS-2 (five frames reverted to their own view) --
+`git log --oneline e000acc..main` showed ten commits across those three slices.
+
+**The merge.** `git merge --no-ff feat/body-dia-marcas-solape-1` conflicted in exactly one file,
+`DECISIONS.md` -- a pure append on each side (the feat branch's ledger entry added after main's own
+tip); resolved by keeping both blocks in full, main's first, deleting only the three marker lines,
+checked with `git diff e000acc -- DECISIONS.md` showing no removed line (its diff header only).
+`body/rutas/hoy.py` auto-merged clean: the pantry's `despensa_texto` plumbing (around line 1367) and
+the wake-curve's `_DESPERTAR_LABEL_W`/`_DESPERTAR_LABEL_GAP` constants and the row-packing body of
+`_despertar_curva_svg` (from line 1547) sit in disjoint parts of the file and git placed both without
+a conflict marker; checked by reading the merged file and grepping for both features. No other file
+conflicted. Merge commit `a76d18c`.
+
+**Gate.** `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` (groups 1 through 7 each individually
+exceeded the harness's own 600s foreground cap and were read back from their background artifact
+after completing; groups 8 and 9 finished within their foreground call). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7501**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 515 | 538.35s | green |
+| 2/9 | 698 | 655.68s | green |
+| 3/9 (holds `test_despensa_envio`, `test_pull`) | 783 | 689.49s | green |
+| 4/9 (holds `test_garmin_host`) | 946 | 634.27s | green |
+| 5/9 (holds `test_giro_imagenes`) | 791 | 623.10s | green |
+| 6/9 (holds `test_despertar_pantalla`, `test_duna_menu`, `test_mock_r2_hoy`) | 948 | 705.89s | green |
+| 7/9 (holds `test_entreno_sesion`, `test_privacidad`, `test_rendimiento_red`) | 1061 | 637.64s | green |
+| 8/9 (holds `test_giro_pintor_huecos`, `test_static_version`) | 833 | 511.50s | green |
+| 9/9 (holds `test_giro`, `test_giro_fluido`, `test_guardia_parches`) | 926 | 519.27s | green |
+
+Sum: 515+698+783+946+791+948+1061+833+926 = **7501**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** True -- the wake-curve SVG's label rows and clamp, same as the lane-2 worker's
+own finding. Reversible, no schema/route/data/wording change beyond what the lane-2 branch already
+built, within `ORCH-CARLOS-DELEGATES-TIER-1-1`'s own authorisation to merge.
+
+**Open follow-ups:** none from this slice.
+
+Branch `feat/body-dia-marcas-solape-1` deleted once this landed on `main`.
