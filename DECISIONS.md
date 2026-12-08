@@ -48576,3 +48576,92 @@ Branch `feat/body-giro-frente-1` deleted once this landed on `main`.
 Merged `--no-ff` into `main` at `2dd84ef56fb9b10c4a23a41d77f022adb4d45f32`. Tree identity proven, not
 re-gated: merge tree `b6eb9d7706f579e65a77bb752e5e3f758d89ec03` equals the slice branch tip's own
 tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
+
+## BODY-RIEL-CALIDO-1 -- the computer rail turns warm dark, like Hogar and Finanzas Personal
+
+The desk asked on 7 Dec whether Body's black computer rail stays, now that Carlos chose WARM for
+Finanzas Personal (his words, 7 Dec: "About finanzas personal, yes, and warm"). The orchestrator's
+answer, recorded in the queue that day: the rail stays DARK, because it is the Duna skeleton every
+product shares, and it turns WARM dark, so Body, Hogar and Finanzas Personal read as one family of
+personal apps.
+
+**The ruling.** Five named tokens in `body/static/body.css`'s `:root`, beside `--rail`, replace
+every rail grey literal in both `body.css` and `duna-menu.css` (the `@media (min-width:1024px)`
+`.tabs` block, `.rail-logout-btn`, the rail hover rule, and duna-menu.css's own rail button hover):
+
+| token | value | was (16c8722) |
+|---|---|---|
+| `--rail` | `#15120F` | `#121212` |
+| `--rail-tinta` | `#BDB3A5` | `#B9B6AE` |
+| `--rail-activo` | `#2A2520` | `#262626` |
+| `--rail-hover` | `#24201C` | `#1f1f1f` |
+| `--rail-press` | `#302A24` | `#2c2c2c` |
+
+`#15120F` sits just below the dark theme's own paper (`#1B1815`, `paleta-personal.css`), so the
+rail still reads as a rail rather than floating over a warm page; `--rail-activo`/`--rail-hover`/
+`--rail-press` are the personal palette's own dark wash/card/inset, one step further down. The
+active text and the brand stay `#fff` (ruling 1's own exception). None of the five change with
+`prefers-color-scheme` or `data-theme` -- the rail is dark in both themes, as before.
+
+**Contrast, measured** (pure Python, the standard WCAG relative-luminance formula, in
+`tests/test_riel_calido.py`): `--rail-tinta` on `--rail` = **9.02:1** (>= 7 required); `#fff` on
+`--rail-activo` = **15.17:1** (>= 7 required); `--rail-tinta` on `--rail-hover` = **7.82:1** (>= 4.5
+required). All three values from the ruling pass as given -- no value needed to move.
+
+**Tests.** `tests/test_paleta_compartida.py`'s `LIGHT_BODY_ONLY` table moves the `--rail` pin from
+`#121212` to `#15120F` and gains the four new tokens (same subject: Body's own tokens stay in
+body.css, out of the shared palette file). `tests/test_riel_calido.py` (new, 8 tests): no rail rule
+in either file carries any of the five old literals any more (checked within the rail's own
+extracted rule blocks, brace-counted, plus a whole-file check for the four literals --
+`#262626`/`#2c2c2c`/`#1f1f1f`/`#B9B6AE` -- that have no legitimate non-rail use in either file;
+`#121212` is checked narrowly, since `--ink` legitimately keeps that same hex for an unrelated
+reason); every rail token is warm (R>=G>=B, R>B); the three contrast pairs above; the phone's own
+`.tabs` rules (outside the desktop rail media query) byte-identical to today's main. Each literal-
+absence and warm/contrast assertion fails against 16c8722's own text (read from the spec's own
+quoted surface measurement -- the five literals it names, at the lines it names); the byte-identity
+assertion holds at both commits by design, since the phone bar is untouched.
+
+**Touches not needed.** `tests/test_static_version.py`, `tests/test_rendimiento_red.py` and
+`tests/test_css_cascada.py` (all three in `touches:`) pin nothing literal tied to the rail's
+colours -- checked by reading each whole and grepping for the five literals and any hard-coded
+byte count, hash or line number. `STATIC_HASH` is computed from the files' own bytes at import
+time, never pinned; the cascade guard's allowlist is keyed by (selector, property), not line
+number, and neither rail selector appears in it. No edit made to any of the three.
+
+**DESIGN.md.** One paragraph under "Look": the rail is the Duna skeleton, dark in both themes,
+never following the theme toggle; Body's own rail is warm dark from the personal palette, like
+Hogar and Finanzas Personal.
+
+**Gate.** `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` (group 9/9 exceeded the harness's
+own 600s foreground cap and was read back from its background artifact after completing; every
+other group finished within the foreground call). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7458**
+(7450 before this slice, +8 the new `tests/test_riel_calido.py` tests add).
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 485 | 464.18s | green |
+| 2/9 | 714 | 401.56s | green |
+| 3/9 (holds `test_riel_calido`, `test_paleta_compartida`) | 876 | 387.08s | green |
+| 4/9 (holds `test_static_version`) | 919 | 454.21s | green |
+| 5/9 | 662 | 415.61s | green |
+| 6/9 (holds `test_css_cascada`, `test_duna_menu`) | 976 | 477.34s | green |
+| 7/9 (holds `test_rendimiento_red`) | 1118 | 461.79s | green |
+| 8/9 | 769 | 535.73s | green |
+| 9/9 | 939 | 582.29s (ran past the 600s foreground cap, read back from its background artifact) | green |
+
+Sum: 485+714+876+919+662+976+1118+769+939 = **7458**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** True -- the computer's rail colour is a byte a person reads (every link, the
+active item, hover and press states on the left rail from 1024px). Reversible, no layout/route/
+data/wording change, within ORCH-CARLOS-DELEGATES-TIER-1-1's own authorisation to merge.
+
+**Open follow-ups:** none from this slice.
+
+Branch `feat/body-riel-calido-1` deleted once this landed on `main`.
+
+Merged `--no-ff` into `main` at `9c58283d1e801fae42393594ca07d182c7a00729`. Tree identity proven,
+not re-gated: merge tree `7312a1c885bbc11acee3f214dda68fabe20238b7` equals the slice branch tip's
+own tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
