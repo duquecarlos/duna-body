@@ -394,10 +394,12 @@ class VenceTextoCoberturaTest(unittest.TestCase):
 
 class CuerpoGiroLesionTest(unittest.TestCase):
     """BODY-CUERPO-GIRO-LESION-1 ruling 1: the 3D spin's own `lesion` key -- built from the SAME
-    `zonas` read `_cuerpo_hoy_ctx` already took for the 2D hatch, mapped by the SAME categoria-
-    >region function the plan's `objetivo` already uses (`anatomia.objetivo_regiones`), never a
-    second read or a second mapping. `lesion` follows `objetivo`'s own contract: None for nothing
-    to show, never an empty list (test_estados_vacios.py's leak sweep would catch a bare "[]")."""
+    `zonas` read `_cuerpo_hoy_ctx` already took for the 2D hatch. BODY-MUSCULO-LISTO-2 ruling 1:
+    mapped through `anatomia.lesion_regiones` (the injury-zone table musculo_listo's own verdict
+    reads too, so the figure and the verdict never disagree), never `objetivo_regiones` (the
+    narrower exercise table `objetivo` itself still uses). `lesion` follows `objetivo`'s own
+    contract: None for nothing to show, never an empty list (test_estados_vacios.py's leak sweep
+    would catch a bare "[]")."""
 
     def setUp(self):
         self.conn = _mkconn(self)
@@ -407,7 +409,7 @@ class CuerpoGiroLesionTest(unittest.TestCase):
         db.crear_periodo(self.conn, 1, "lesion", self.day.isoformat(), None, zonas=["hombro"])
         self.conn.commit()
         ctx = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
-        self.assertEqual(ctx["giro"]["lesion"], ["hombros"])
+        self.assertEqual(ctx["giro"]["lesion"], ["hombros", "deltoides_post"])
 
     def test_the_recovering_caption_is_unchanged_by_the_new_3d_key(self):
         # BODY-GIRO-SOLO-3D-2: the 2D hatch (`ctx["vistas"]`'s own `.limitada` list) is gone --
@@ -416,7 +418,7 @@ class CuerpoGiroLesionTest(unittest.TestCase):
         db.crear_periodo(self.conn, 1, "lesion", self.day.isoformat(), None, zonas=["hombro"])
         self.conn.commit()
         ctx = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
-        self.assertEqual(ctx["giro"]["lesion"], ["hombros"])
+        self.assertEqual(ctx["giro"]["lesion"], ["hombros", "deltoides_post"])
         self.assertIsNotNone(ctx["caption_limitada"])
 
     def test_no_open_period_leaves_lesion_absent(self):
@@ -435,7 +437,7 @@ class CuerpoGiroLesionTest(unittest.TestCase):
         self.conn.commit()
         ctx1 = hoy._cuerpo_hoy_ctx(ES, self.conn, 1, self.day)
         ctx2 = hoy._cuerpo_hoy_ctx(ES, self.conn, 2, self.day)
-        self.assertEqual(ctx1["giro"]["lesion"], ["hombros"])
+        self.assertEqual(ctx1["giro"]["lesion"], ["hombros", "deltoides_post"])
         self.assertIsNone(ctx2["giro"]["lesion"])
 
 

@@ -142,6 +142,43 @@ DE_AGUJETAS: dict[str, tuple[str, ...]] = {
     "soreness_core": ("abdomen",),
 }
 
+# BODY-MUSCULO-LISTO-2 ruling 1: an injury/molestia period's own zona word is CATEGORIA_ENUM's
+# vocabulary (what a person names when something hurts), never EJERCICIO_REGIONES' narrower
+# exercise vocabulary -- a leg injury rests the calves, shins, adductors and glutes too, not only
+# the two muscles a leg EXERCISE happens to load. This table answers "what could hurt", so it is
+# DELIBERATELY WIDER than EJERCICIO_REGIONES' own "pierna"/"espalda"/etc entries (which answer
+# "what does this exercise train") -- the two tables are never meant to agree. cardio, movilidad and
+# otro name no muscle at all, so they are absent here (ZONA_SIN_MUSCULO names them instead of a
+# muscle mapping, the same "absent means nothing" contract EJERCICIO_REGIONES' own empty maps keep).
+ZONA_REGIONES: dict[str, tuple[str, ...]] = {
+    "pierna": ("cuadriceps", "isquios", "gluteos", "aductores", "tibiales", "gemelos"),
+    "gluteo": ("gluteos",),
+    "espalda": ("dorsales", "espalda_alta", "deltoides_post", "lumbares", "trapecio"),
+    "pecho": ("pecho",),
+    "hombro": ("hombros", "deltoides_post"),
+    "brazo": ("biceps", "triceps", "antebrazos"),
+    "core": ("abdomen", "oblicuos", "lumbares"),
+}
+
+# The CATEGORIA_ENUM words that name no muscle at all -- never a candidate for ZONA_REGIONES, a
+# lesion/molestia period naming one of these rests no specific muscle (BODY-MUSCULO-LISTO-2 ruling
+# 2's "periodo" case, never "lesion").
+ZONA_SIN_MUSCULO: frozenset[str] = frozenset({"cardio", "movilidad", "otro"})
+
+
+def lesion_regiones(zonas) -> list[str] | None:
+    """BODY-MUSCULO-LISTO-2 ruling 1: every region an injury/molestia period's own zonas could
+    touch, in REGIONES' own order, or None for no zonas and for zonas that map to nothing
+    (ZONA_SIN_MUSCULO, or an unrecognised word). Reads ZONA_REGIONES above, never
+    EJERCICIO_REGIONES/CATEGORIA_GRUPOS -- "what could hurt" is wider than "what this exercise
+    trains" on purpose (see ZONA_REGIONES' own comment)."""
+    union: set[str] = set()
+    for z in zonas:
+        union |= set(ZONA_REGIONES.get(z, ()))
+    out = [r["clave"] for r in REGIONES if r["clave"] in union]
+    return out or None
+
+
 def grupos_de_categorias(categorias) -> frozenset[str]:
     """Union of glow groups for a session's own list of categoria strings -- an unrecognised,
     empty or missing categoria contributes nothing."""

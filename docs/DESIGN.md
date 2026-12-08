@@ -503,6 +503,22 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     labelled "This week so far" so it is never mistaken for the rolling figure above it. A set count that is a
     whole number prints with no decimal ("14 sets"), never a forced ".0".*
 
+47. **"Ready" is an answer from your own data, with its reasons beside it** (BODY-MUSCULO-LISTO-1, Carlos's go of 6
+    Dec on the muscle mock v2, relayed by the desk: "about the body mock, yes, go with it"). *Every muscle's own
+    "Ready -- train it today" (or whichever of the other codes applies) is read, never guessed, from pieces Body
+    already stores -- how long since its last session, last night against your usual, your shift week and its next
+    good slot, this week's sets against a target, and the opposing muscle that is behind. A missing reason is shown
+    as missing (rule 6's "falta" tone), never read as fine -- a reason reads badly only when it actually is one. An
+    open injury or a marked illness/travel day always wins over every other reading, for that muscle. This is codes
+    and figures only; never medical advice, and never a recommendation to push through soreness or an injury.
+    BODY-MUSCULO-LISTO-2: an injury rests its own zone -- the muscles its own zone word could actually touch -- and
+    never the whole body; the whole body rests only for an illness/travel day that names no zone at all. A walk is
+    movement, not training: it neither trains a muscle nor starts that muscle's own recovery window.
+    BODY-MUSCULO-LISTO-2-M: a region's own `molestia` reason is never a precedence step ahead of `recuperando`/
+    `cargado` -- a sore muscle trained yesterday reads `recuperando`, an already-overloaded sore muscle reads
+    `cargado`, both with the molestia reason still shown beside it; `molestia` alone, deciding nothing else, reads
+    `suave`.*
+
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
 light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:
