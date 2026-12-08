@@ -49869,3 +49869,9 @@ already known, named by BODY-MUSCULO-LISTO-1's own header, not a new follow-up f
 Merged `--no-ff` into `merge/body-musculo-listo-2` at `71c36ca76b5b8daadc97a4a17d3467a0fecc2588`
 (the two-file conflict resolution), then the precedence fix at
 `b5ba21e9a89286f146ef72a9789f3dccead7ce42` on that same branch.
+
+Merged `--no-ff` into `main` at `5af3a0ad6d98005e64bf3b207d2fd421d822099b`. Tree identity proven,
+not re-gated: merge tree `12492441e9bf9db43400f9aebfb1c6aceed733cb` equals the merge branch tip's
+own tree (`merge/body-musculo-listo-2` at `d4cf370e19332d74200c3777e3d4c2aed54cae70`, same tree sha),
+`git diff` between them empty. Branches `merge/body-musculo-listo-2`, `feat/body-musculo-listo-2` and
+`feat/body-musculo-listo-1` deleted; `main` checked out clean.
