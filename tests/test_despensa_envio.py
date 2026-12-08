@@ -352,6 +352,11 @@ class ActualizarParaComidaTest(unittest.TestCase):
 
 
 class BorrarParaComidaTest(unittest.TestCase):
+    """BODY-DESPENSA-TUMBA-1: `db.borrar_comida` now returns a bool (a durable despensa_tumba row
+    was written for the drain to retry), never the outbox row's own origen_id -- there is no more
+    direct, best-effort DELETE to hand it to. tests/test_despensa_tumba.py covers the tombstone's
+    own content; these keep the ORIGINAL subject (what `comida_despensa_envio` ends up holding)."""
+
     def setUp(self):
         self.conn = _conn(self)
         _hogar(self.conn, "hogar-1", 1)
@@ -365,47 +370,47 @@ class BorrarParaComidaTest(unittest.TestCase):
             "huevos", en_casa=True, productos=[{"producto_id": self.huevos, "cantidad": 2.0,
                                                  "unidad": "unidad", "nombre": "Huevos"}])
 
-    def test_deleting_a_never_sent_meal_removes_the_row_and_returns_none(self):
+    def test_deleting_a_never_sent_meal_removes_the_row_and_returns_false(self):
         comida_id = self._comida_casa()
-        origen_id = db.borrar_comida(self.conn, 1, comida_id)
-        self.assertIsNone(origen_id)
+        tumba_escrita = db.borrar_comida(self.conn, 1, comida_id)
+        self.assertFalse(tumba_escrita)
         self.assertEqual(
             self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio WHERE comida_id = ?",
                                (comida_id,)).fetchone()[0], 0)
 
-    def test_deleting_a_meal_already_applied_removes_the_row_and_returns_its_origen_id(self):
+    def test_deleting_a_meal_already_applied_removes_the_row_and_returns_true(self):
         comida_id = self._comida_casa()
         fila = _fila(self.conn, comida_id)
         self.conn.execute("UPDATE comida_despensa_envio SET estado = 'aplicada' WHERE id = ?", (fila["id"],))
         self.conn.commit()
-        origen_id = db.borrar_comida(self.conn, 1, comida_id)
-        self.assertEqual(origen_id, fila["origen_id"])
+        tumba_escrita = db.borrar_comida(self.conn, 1, comida_id)
+        self.assertTrue(tumba_escrita)
         self.assertEqual(
             self.conn.execute("SELECT COUNT(*) FROM comida_despensa_envio WHERE comida_id = ?",
                                (comida_id,)).fetchone()[0], 0)
 
-    def test_deleting_a_meal_whose_proposal_is_still_pending_in_hogar_returns_none(self):
+    def test_deleting_a_meal_whose_proposal_is_still_pending_in_hogar_returns_true(self):
         comida_id = self._comida_casa()
         fila = _fila(self.conn, comida_id)
         self.conn.execute("UPDATE comida_despensa_envio SET estado = 'propuesta' WHERE id = ?", (fila["id"],))
         self.conn.commit()
-        origen_id = db.borrar_comida(self.conn, 1, comida_id)
-        self.assertEqual(origen_id, fila["origen_id"])
+        tumba_escrita = db.borrar_comida(self.conn, 1, comida_id)
+        self.assertTrue(tumba_escrita)
 
-    def test_deleting_a_meal_already_deshecha_returns_none(self):
+    def test_deleting_a_meal_already_deshecha_returns_false(self):
         comida_id = self._comida_casa()
         fila = _fila(self.conn, comida_id)
         self.conn.execute("UPDATE comida_despensa_envio SET estado = 'deshecha' WHERE id = ?", (fila["id"],))
         self.conn.commit()
-        origen_id = db.borrar_comida(self.conn, 1, comida_id)
-        self.assertIsNone(origen_id)
+        tumba_escrita = db.borrar_comida(self.conn, 1, comida_id)
+        self.assertFalse(tumba_escrita)
 
     def test_a_hogar_origin_meal_is_deleted_with_no_signal_at_all(self):
         comida_id = db.crear_comida(
             self.conn, 1, "2026-11-29", [{"metric_key": "protein_g", "amount": 10.0, "estimado": False}],
             "huevos", en_casa=True, origen="hogar", origen_ref="ref-1")
-        origen_id = db.borrar_comida(self.conn, 1, comida_id)
-        self.assertIsNone(origen_id)
+        tumba_escrita = db.borrar_comida(self.conn, 1, comida_id)
+        self.assertFalse(tumba_escrita)
 
 
 class _DrainBase(unittest.TestCase):
@@ -660,17 +665,6 @@ class ProcesarPendientesDeleteTest(_DrainBase):
             despensa_envio.procesar_pendientes(self.conn, 1)
         fila = _fila(self.conn, comida_id)
         self.assertEqual(fila["estado"], "decide_en_hogar")
-
-
-class EnviarEliminarDirectoTest(_DrainBase):
-    def test_calls_the_adapter_directly_and_never_raises(self):
-        with mock.patch("body.despensa_adapter.eliminar", return_value=(200, {}, None)) as m:
-            despensa_envio.enviar_eliminar_directo(self.conn, 1, "body-abc")
-        m.assert_called_once_with(self.conn, 1, "body-abc")
-
-    def test_swallows_any_exception(self):
-        with mock.patch("body.despensa_adapter.eliminar", side_effect=RuntimeError("boom")):
-            despensa_envio.enviar_eliminar_directo(self.conn, 1, "body-abc")  # does not raise
 
 
 class EstadoDiaTest(unittest.TestCase):

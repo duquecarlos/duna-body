@@ -1503,15 +1503,13 @@ def _aplicar_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row, *, ori
     return {"comida_id": cid}
 
 
-def _deshacer_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> str | None:
-    """Returns the outbox row's own `origen_id` when the meal just removed had a cut already LIVE
-    at Hogar (BODY-DESPENSA-EN-CASA-1 ruling 3) -- `deshacer()` below hands this up so its own
-    caller (rutas/asistente.py's undo route) can fire a direct, best-effort DELETE. None otherwise,
-    including for a shared-pot undo (comida_compartida.deshacer_autor's own comida never carries
-    products belonging to anyone but the author -- it CAN have a live cut, but that path reaches
-    db._borrar_comida_tx through a different module boundary not wired to return one here; a
-    shared-pot delete-after-apply is rare enough, and the pot's own author-only product lines mean
-    the gap is the same bounded one `db.borrar_comida`'s own docstring already names)."""
+def _deshacer_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+    """Removes the meal `registrar_comida` created, for both the plain and shared-pot paths.
+    BODY-DESPENSA-TUMBA-1: a cut already live at Hogar now leaves a durable despensa_tumba row
+    (db._borrar_comida_tx, through either db.borrar_comida or comida_compartida.deshacer_autor) for
+    the drain to retry -- there is no longer a direct, best-effort DELETE or a bounded gap between
+    the two paths to call out here; `deshacer()` below schedules the drain unconditionally on any
+    'deshecha' outcome, exactly as after a save."""
     despues = json.loads(row["despues_json"])
     ccid = despues.get("comida_compartida_id")
     if ccid is not None:
@@ -1522,7 +1520,7 @@ def _deshacer_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> st
         return None
     cid = despues.get("comida_id")
     if cid is not None:
-        return db.borrar_comida(conn, row["person_id"], cid)
+        db.borrar_comida(conn, row["person_id"], cid)
     return None
 
 
@@ -2434,15 +2432,10 @@ def deshacer(conn: sqlite3.Connection, person_id: int, propuesta_id: int) -> dic
     # transaction, explicitly -- a raise from escribir_deshacer rolls the mark back too, so the
     # proposal stays 'aplicada' rather than reading 'deshecha' with only part of its effect undone.
     try:
-        resultado_deshacer = entrada.escribir_deshacer(conn, row)
+        entrada.escribir_deshacer(conn, row)
     except Exception:
         conn.rollback()
         raise
-    # BODY-DESPENSA-EN-CASA-1 ruling 3: only `_deshacer_registrar_comida` ever returns a value here
-    # (an outbox origen_id when the meal just removed had a cut already live at Hogar) -- every
-    # other action's own `escribir_deshacer` returns None, so this key is simply absent for them.
-    if resultado_deshacer is not None:
-        return {"estado": "deshecha", "despensa_origen_id": resultado_deshacer}
     return {"estado": "deshecha"}
 
 

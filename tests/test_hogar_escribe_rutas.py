@@ -225,9 +225,9 @@ class ApiHogarRegistrarTest(DeviceRoutesTestCase):
         db.corregir_comida(self.conn, 1, comida_id, descripcion="Huevos revueltos", en_casa=False,
                             cantidades=[{"metric_key": "protein_g", "amount": 18.0, "estimado": False}])
         self.assertEqual(_n_outbox(), 0)
-        # Deleting it still sends nothing (no direct-DELETE signal either).
-        origen_id_vivo = db.borrar_comida(self.conn, 1, comida_id)
-        self.assertIsNone(origen_id_vivo)
+        # Deleting it still sends nothing (no tombstone either).
+        tumba_escrita = db.borrar_comida(self.conn, 1, comida_id)
+        self.assertFalse(tumba_escrita)
         self.assertEqual(_n_outbox(), 0)
 
         # The SAME meal, logged through Body's own picker/agent (no Hogar origin), sends exactly one.
