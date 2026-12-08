@@ -30,6 +30,18 @@
       clamp01((AZUL.techoVerde - g) / AZUL.anchoVerde);
   }
 
+  /* BODY-GIRO-ESTADO-HUECOS-1 ruling 1/2: the census (DECISIONS.md) read a painted state frame's
+     own pixels at every region's mask, view and state, and found 29 holes left unpainted and
+     reading as bare skin -- the neck amber of one view turning to pink skin at the next, while
+     the mask agreed on the region the whole time. PIEL's five fields are the census's own skin
+     test and its "more than half the region" cutoff, one copy, read by esPiel() and by
+     pintarMusculo's own per-region decision below -- never duplicated. */
+  var PIEL = { rMin: 190, difMin: 8, difMax: 40, gbMax: 12, umbral: 0.5 };
+  function esPiel(r, g, b) {
+    var dif = r - g;
+    return r > PIEL.rMin && dif >= PIEL.difMin && dif <= PIEL.difMax && Math.abs(g - b) <= PIEL.gbMax;
+  }
+
   /* Ruling 2 (one copy of the rules): the muscle frame's own shading, read from its raw RGBA --
      giro.js's main-thread fallback decode (cargarSombraCapa) and this file's own Worker decode
      both call this, rather than each keeping its own copy of the formula. */
@@ -89,6 +101,32 @@
     var anchoRaya = o.anchoRaya, periodoRaya = o.periodoRaya, onBorde = o.onBorde, offBorde = o.offBorde,
         periodoBorde = o.periodoBorde;
 
+    /* BODY-GIRO-ESTADO-HUECOS-1 ruling 1/3: measured once per call, before the per-pixel loop
+       below -- giro.js's own cachePintura keeps whatever pintarMusculo returns for a (view,
+       estado-combo) key, so this never re-runs per animation frame. For every region whose
+       active estado has a painted frame in THIS view, count its mask pixels and how many of
+       them read as skin (esPiel, alpha > 0) in that frame; when MORE than PIEL.umbral of them
+       are skin -- a hole the painting left bare -- that region draws the code tint below
+       instead of the painting (ruling 1). A region at exactly PIEL.umbral keeps the painting. */
+    var usarPintura = [];
+    (function calcularUsoPintura() {
+      var total = [], piel = [], p0, r0, e0, IM0, n0 = L.a.length;
+      for (p0 = 0; p0 < n0; p0++) {
+        r0 = L.a[p0];
+        if (!r0) continue;
+        e0 = estadosPorRegion[r0];
+        IM0 = e0 ? imagenes[e0] : null;
+        if (!IM0) continue;
+        total[r0] = (total[r0] || 0) + 1;
+        if (IM0[p0 * 4 + 3] > 0 && esPiel(IM0[p0 * 4], IM0[p0 * 4 + 1], IM0[p0 * 4 + 2])) {
+          piel[r0] = (piel[r0] || 0) + 1;
+        }
+      }
+      for (r0 = 1; r0 < REGION.length; r0++) {
+        usarPintura[r0] = !(total[r0] > 0 && piel[r0] > total[r0] * PIEL.umbral);
+      }
+    })();
+
     var d = new Uint8ClampedArray(w * h * 4), dm = new Uint8ClampedArray(w * h * 4);
     var W = w;
     var p, n = L.a.length, r, c, x, y, lum, s, g, e, IM, oculto;
@@ -110,7 +148,7 @@
          either, and only while a highlight is actually active. */
       e = r ? estadosPorRegion[r] : null;
       oculto = !!(resalteActivo && r && !resalteSet[REGION[r]]);
-      IM = (!oculto && e && imagenes[e]) ? imagenes[e] : null;
+      IM = (!oculto && e && imagenes[e] && usarPintura[r]) ? imagenes[e] : null;
       if (IM) {
         d[p * 4] = IM[p * 4];
         d[p * 4 + 1] = IM[p * 4 + 1];

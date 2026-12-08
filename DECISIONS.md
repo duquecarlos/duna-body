@@ -48665,3 +48665,112 @@ Branch `feat/body-riel-calido-1` deleted once this landed on `main`.
 Merged `--no-ff` into `main` at `9c58283d1e801fae42393594ca07d182c7a00729`. Tree identity proven,
 not re-gated: merge tree `7312a1c885bbc11acee3f214dda68fabe20238b7` equals the slice branch tip's
 own tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
+
+## BODY-GIRO-ESTADO-HUECOS-1 -- a painted state frame now used only where it painted (2026-12-07)
+
+Carlos's figure still changed colour as it turned, and the cause was never the masks: the
+orchestrator measured 16c8722 live on invented demo data at 375px, turning the neck/trapezius
+from "little work" amber (00) to bare pink skin (01/15) while the mask agreed on the region the
+whole time, and a census of every view x state x region (surface: R > 190, 8<=R-G<=40, |G-B|<=12,
+alpha>0, more than half a region's mask pixels skin in its own painted frame) found 29 holes:
+01 subentrenado (trapecio 97%, cuello 96%), 02 subentrenado (deltoides_post 80%, trapecio 98%,
+cuello 88%), 04 subentrenado (cuello 96%), 07 sobrecargado (aductores 57%, tibiales 51%),
+09 sobrecargado (aductores 59%, tibiales 51%), 09 subentrenado (aductores 62%, tibiales 54%),
+12 recuperando (cuello 97%), 12 subentrenado (cuello 96%, lumbares 66%), 14 sobrecargado and
+14 subentrenado (deltoides_post ~80%, trapecio 98%, cuello 88%), and 15 in all four states
+(trapecio 97%, cuello 95-97%).
+
+**Ruling 1.** `pintarMusculo` (body/static/giro_pintor.js) now computes, once per call and before
+the per-pixel loop, for every region whose active estado has a painted frame in this view: how
+many of its mask pixels are skin (esPiel, alpha > 0) in that frame. A region more than half skin
+there (`usarPintura[r]` false) draws the state's own code tint (the `c * s` path already used when
+no painting exists) instead of the painting; every other region keeps its painting unchanged. The
+decision is per region per view per state.
+
+**Ruling 2.** The five thresholds (190, 8, 40, 12, 0.5) live in one named object, `PIEL`, beside
+`AZUL`, with a comment citing this slice and the census; the skin test is one small function,
+`esPiel(r, g, b)`, beside `azul()`.
+
+**Ruling 3.** The count runs once per `pintarMusculo` call -- giro.js's own `cachePintura` (BODY-
+GIRO-FLUIDO-1 ruling 1) already keeps whatever a (layer, view, period, highlight, hatch-scale) key
+resolves to, shown again rather than recomputed, so this never re-runs per animation frame.
+
+**The eleven given frames.** Copied byte for byte (shutil.copyfile) from dev-protocol's own
+`research/avatar-giro/banana/repinte-huecos/final/`, sha256-verified against the spec's own list
+before and after the copy:
+
+| file | old bytes | new bytes | delta |
+|---|---|---|---|
+| musculo-en_rango-15.webp | 120378 | 115858 | -4520 |
+| musculo-recuperando-12.webp | 61734 | 60568 | -1166 |
+| musculo-recuperando-15.webp | 121088 | 116996 | -4092 |
+| musculo-sobrecargado-14.webp | 100806 | 102332 | +1526 |
+| musculo-sobrecargado-15.webp | 122076 | 125612 | +3536 |
+| musculo-subentrenado-01.webp | 118374 | 121046 | +2672 |
+| musculo-subentrenado-02.webp | 98658 | 100108 | +1450 |
+| musculo-subentrenado-04.webp | 59716 | 60234 | +518 |
+| musculo-subentrenado-12.webp | 61026 | 61582 | +556 |
+| musculo-subentrenado-14.webp | 100792 | 102624 | +1832 |
+| musculo-subentrenado-15.webp | 120040 | 119648 | -392 |
+
+Every delta inside the ruled -4.5 KB..+3.5 KB band. `body/static/giro/estado/SHA256SUMS` rewritten
+for exactly these eleven lines (same order, same 144-line count, rehashes clean against every file
+it names); `tests/test_giro_imagenes.py`'s `DIGEST_APROBADO` moved from
+`604ed5c7b1ad121a6fac8ff7c95bd16ba76d912b819da2667ba9e06dab1055ac` (BODY-GIRO-FRENTE-1) to
+`d4f251c56487c8e4faee5aa06ef888ee7461ef2b585d66bc9b53961409c51860` (this slice's own manifest).
+
+**Three holes left to the rule, not repainted.** sobrecargado 07/09 and subentrenado 09 aductores/
+tibiales -- thin skin strips at the leg's own edge in a side view -- are covered by ruling 1 at
+render time, never redrawn. The same ruling also covers a leftover the census found on the
+ORIGINAL, unrepainted layers (not caused by this slice's repaint): triceps 51% skin over 381px on
+01 and 15 subentrenado, a seam at the shoulder's own edge.
+
+**Tests.** `tests/test_giro_pintor_huecos.py` (new, 20 tests): a pure-Python twin of `esPiel` and
+the more-than-half decision over synthetic RGBA arrays (all-skin region -> code tint; 40% skin ->
+painting; an alpha-0 pixel never counts; the boundary at exactly 50% -> painting; one pixel past
+it -> code tint), plus text assertions on giro_pintor.js in `test_giro_imagenes.py`'s own
+`GiroJsAzulConstantsTest` style: the five `PIEL` fields and their values, `esPiel` defined after
+`azul` and reading all five fields, the source comment naming this slice and "census", and the
+decision (`usarPintura`/`calcularUsoPintura`) closing before the main `for (p = 0; p < n; p++)`
+loop opens, never inside it. Checked against 16c8722: `git show
+16c8722:body/static/giro_pintor.js | grep -n "PIEL\|esPiel\|usarPintura\|calcularUsoPintura"`
+returns nothing, and that commit's own `IM = (...)` line (113) carries no `usarPintura` gate -- so
+every one of these assertions fails there.
+
+**Touches not needed.** `tests/test_static_version.py` and `tests/test_rendimiento_red.py` (both
+in `touches:`) pin no literal hash or byte-weight ceiling tied to giro_pintor.js or the eleven
+webp files -- `STATIC_HASH` is computed from the static tree's own bytes at import time, and
+`test_rendimiento_red.py` carries no reference to `giro`, `webp` or `estado` at all (checked by
+reading each file whole and grepping). No edit made to either.
+
+**DESIGN.md.** One sentence added to rule 34 (painted state colour, with the code tint as
+fallback): a painted state frame is used only where it painted; a region more than half skin in
+that frame draws the state's own code tint instead, so a muscle keeps its colour as the figure
+turns.
+
+**Gate.** `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` (groups 4 and 9 each briefly
+exceeded the harness's own 600s foreground cap and were read back from their background artifacts
+after completing; every other group finished within its foreground call). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7478**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 515 | 515.23s | green |
+| 2/9 | 694 | 547.91s | green |
+| 3/9 | 778 | 526.42s | green |
+| 4/9 (holds `test_garmin_host`) | 953 | 594.06s (ran past the 600s cap, read back from its background artifact) | green |
+| 5/9 (holds `test_giro_imagenes`) | 791 | 420.56s | green |
+| 6/9 | 928 | 441.37s | green |
+| 7/9 (holds `test_rendimiento_red`) | 1060 | 518.56s | green |
+| 8/9 (holds `test_giro_pintor_huecos`, `test_static_version`) | 833 | 466.72s | green |
+| 9/9 (holds `test_giro`, `test_giro_fluido`, `test_guardia_parches`) | 926 | 581.82s (ran past the 600s cap, read back from its background artifact) | green |
+
+Sum: 515+694+778+953+791+928+1060+833+926 = **7478**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** True -- the figure's colours in every view the census named are a byte a
+person reads. Reversible, no schema/route/data change, within ORCH-CARLOS-DELEGATES-TIER-1-1's own
+authorisation to merge.
+
+**Open follow-ups:** none from this slice.
