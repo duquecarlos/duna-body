@@ -49090,3 +49090,96 @@ Branch `feat/body-dia-marcas-solape-1` deleted once this landed on `main`.
 Merged `--no-ff` into `main` at `50125617b639e9f73cb02909300debfafa7d78f6`. Tree identity proven,
 not re-gated: merge tree `60e2bdd60dc322aaad283b3a1fe17139db204ed0` equals the merge branch tip's
 own tree (same sha), `git diff` between them empty. Branches deleted; `main` checked out clean.
+
+### BODY-DESPENSA-MIGRACION-GUARDA-1 -- the pantry rebuild now fires on an existing database
+
+URGENT HOTFIX. `80c3f1d` (BODY-DESPENSA-EN-CASA-1 + BODY-GIRO-ESTADO-HUECOS-2) shipped
+`comida_despensa_envio`'s own guarded rebuild, and every pantry read or write 500'd in production
+from the moment it deployed -- the Day page returned 500 for every day, `OperationalError` at
+`despensa_envio.py:665` (`estado_dia`'s SELECT of `cde.estado_hogar`, `ultimo_error`,
+`posible_doble`, `por_revisar_json`, `enlace`).
+
+**The cause.** `_comida_despensa_envio_needs_en_casa_rebuild` decided the rebuild with
+`"'aplicada'" not in sql`, on the theory that only the NEW table carries that literal. It does
+not: the table this rebuild replaces (`d696454`'s own DDL, shipped long before this slice) already
+CHECKs `estado_hogar IN ('pendiente', 'aplicada', 'descartada', 'vencida')` -- 'aplicada' was
+already in the table's own SQL text, in a DIFFERENT column's CHECK, on every database that ever
+existed. So the guard returned False, forever, on every existing database, and
+`_rebuild_comida_despensa_envio_table` never ran outside the test suite's own fresh databases
+(built straight from `SCHEMA`, which already carries the new shape, never through the old DDL).
+Green gate, red production -- the exact gap BODY-GIRO-ESTADO-HUECOS-2 already named for a
+different guard family: a migration test that only ever builds a FRESH database proves nothing
+about a migration.
+
+**The fix.** The guard now tests something only the NEW table has: any of its twelve new columns
+(`accion`, `aplicar`, `estimado`, `compartida`, `no_en_despensa_json`, `aplicadas`,
+`por_revisar_json`, `posible_doble`, `enlace`, `cambio_items_json`, `cerrada_estado`,
+`actualizada_en`) missing from `PRAGMA table_info`, or the new `estado` CHECK's own
+`'decide_en_hogar'` value absent from `sqlite_master.sql`. `_rebuild_comida_despensa_envio_table`
+itself is unchanged -- only WHEN it runs changed.
+
+**The reproduction.** `tests/test_despensa_migracion_vieja.py` builds `d696454`'s own DDL verbatim
+(cited in the test, named by commit) into a fresh database's `comida_despensa_envio`, inserts two
+old-shape envio rows (revision 1 history 'enviada'/'aplicada', revision 2 newest 'pendiente'), then
+calls `db.init()` the way the app's own `ensure_ready()` does on first request. Before the fix: the
+new columns never appear, `estado_dia` raises `sqlite3.OperationalError: no such column:
+cde.posible_doble`, and `GET /day/<day>` through the TestClient answers 500 -- confirmed by
+reverting the guard and re-running this module (both old rows kept their id/comida_id/estado/
+estado_hogar/origen_id regardless; those two assertions already passed before the fix, everything
+touching the new columns did not). After the fix: all 7 tests pass, including a third `init()`
+proving the rebuild does not fire again once the table is current.
+
+**Census (read-only, no edits beyond `comida_despensa_envio`).** Every other
+`_*_needs_*_rebuild`/`_*_needs_*` guard in `body/db.py` was checked for the same fragility --
+whether its needle text could already have been present in the table's OWN pre-rebuild SQL, in a
+different column's CHECK/default/comment, the way 'aplicada' was. None found: `metric_def`
+('vida'), `shift_batch` ('undone'), `conversacion_agente` ('hogar'), `goal` ('proposed'),
+`despertar_correccion` ('dormido') and every `propuesta_agente` guard (each a unique `accion` token
+such as 'anotar_sesion', 'marcar_experimento', 'registrar_dolor') each appear exactly once in
+their own table's current DDL, nowhere else in that same table, and none is a substring of an
+action name that predates it. `_precio_modelo_needs_desde` and `_inicio_sesion_needs_rebuild`
+already use a column-existence/rename check, immune to this class of bug by construction. No
+follow-up ID opened -- the census found nothing to fix.
+
+**The readable 500, `body/request_log.py`.** The desk could not read this error because the 500
+line carried only the exception's class and where it happened -- never its text (the module's own
+"never a health figure" rule). One narrow, identifier-only exception added: a
+`sqlite3.OperationalError` whose message FULLY matches `no such column: <ident>`, `no such table:
+<ident>` or `table <ident> has no column named <ident>` (`ident` = `[A-Za-z_][A-Za-z0-9_.]*`) now
+has that message appended to the 500 line -- a schema-shape error, never a health figure, since
+none of those three messages can carry one. Any other message, or any other exception class, logs
+exactly as before. `tests/test_request_log.py` gains three tests: the matching message is appended;
+a non-matching `OperationalError` ("near "73.123": syntax error") never leaks its text; a
+`ValueError` never leaks its text either.
+
+**The rule.** A migration test that only ever builds a fresh database proves nothing about a
+migration. A migration test builds the PREVIOUS schema verbatim from git and migrates it.
+
+**Gate.** `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` (groups 4 ran past the harness's
+own 600s foreground cap and was read back from its background artifact after completing; every
+other group finished within its foreground call). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7511**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 461 | 485.06s | green |
+| 2/9 (holds `test_despensa_migracion_vieja`) | 795 | 459.66s | green |
+| 3/9 (holds `test_despensa_envio`, `test_pull`) | 848 | 439.22s | green |
+| 4/9 (holds `test_garmin_host`, `test_request_log`) | 896 | 573.59s (ran past the 600s cap, read back from its background artifact) | green |
+| 5/9 (holds `test_hogar_feed`) | 691 | 471.05s | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 981 | 470.50s | green |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`) | 1061 | 520.41s | green |
+| 8/9 | 845 | 516.83s | green |
+| 9/9 (holds `test_guardia_parches`) | 933 | 503.35s | green |
+
+Sum: 461+795+848+896+691+981+1061+845+933 = **7511**, reconciled exactly against the discover
+count above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** False -- no template, i18n string or route shape changed; the Day page's own
+bytes are unchanged, it simply renders again instead of 500ing.
+
+**Open follow-ups:** none from this slice.
+
+Commit `4e2e49b9a3c5e26b69bf5929a1e06f423a2e190f` on `feat/body-despensa-migracion-guarda-1`,
+from `main` at `0d5c4b4076b203fd78e4be3b13fdeb2413ca08e3`.
