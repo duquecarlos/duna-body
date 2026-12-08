@@ -482,18 +482,26 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     highlight; closing the panel zooms back out and keeps the highlight. Under 600px the panel anchors to the
     bottom as a sheet (a grab mark, a tap on the backdrop closes it) instead of sitting centred. The panel's own
     order: the header (name, state chip), a bold verdict line in the state's own colour (`listo`/`sin_lectura`/
-    `solo_suave`/`descansar_hasta`), the why sentence (now naming when it was last trained), three tiles (this
-    week's sets against its goal or base, last trained, recovery), this week's training volume in kg against its
-    4-week average (hidden with no weighted set), the last 4 weeks as a small chart (the current week in the
-    state's own colour) with a trend sentence, a numbered "what to do next" list (never more than 3) built from
-    data codes -- `sumar_series`/`bajar_a`/`entrenar_otro`/`mantener`/`registrar` by state, `ejercicio_olvidado`
-    (the longest-forgotten main-mover exercise), `dia_turno` (a free day with no night shift ahead), `estiramiento`
-    -- and finally what trains it / stretches, now closed by default. The verdict reads `sobrecargado` as
-    `descansar_hasta` only while still inside the SAME 48h recovery window every other reading uses, `solo_suave`
-    once that window has passed -- overload never buys the muscle a later recovery day of its own. "What else can
-    I train today" (`entrenar_otro`'s own groups: empuje/tirón/core/piernas) is read from every one of the
-    figure's 19 regions at once, never the tapped region alone, so a panel never offers a group that is itself
-    resting.*
+    `solo_suave`/`descansar_hasta`), the why sentence (now naming when it was last trained), three tiles (the
+    rolling-window sets against its goal or base, last trained, recovery), that same window's training volume in
+    kg against the calendar weeks' own 4-week average (hidden with no weighted set), the last 4 weeks as a small
+    chart (the current week in the state's own colour) with a trend sentence, a numbered "what to do next" list
+    (never more than 3) built from data codes -- `sumar_series`/`bajar_a`/`entrenar_otro`/`mantener`/`registrar`
+    by state, `ejercicio_olvidado` (the longest-forgotten main-mover exercise), `dia_turno` (a free day with no
+    night shift ahead), `estiramiento` -- and finally what trains it / stretches, now closed by default. The
+    verdict reads `sobrecargado` as `descansar_hasta` only while still inside the SAME 48h recovery window every
+    other reading uses, `solo_suave` once that window has passed -- overload never buys the muscle a later
+    recovery day of its own. "What else can I train today" (`entrenar_otro`'s own groups: empuje/tirón/core/
+    piernas) is read from every one of the figure's 19 regions at once, never the tapped region alone, so a panel
+    never offers a group that is itself resting.
+
+    BODY-MUSCULO-FOCO-1-M (measured in a browser): **a figure names its own window, and two figures sharing one
+    word share one window.** The tile and the why-line read the rolling window (`estado.series` -- the last 7
+    days at dias=7, a weekly average over the window at 30/90) and say so ("Last 7 days" / "Weekly average"),
+    never "this week" for a window that rolls; the volume line reads that SAME window, never the calendar week;
+    the 4-week bars stay Monday-start calendar weeks, and the last one -- which can still be mid-week -- is
+    labelled "This week so far" so it is never mistaken for the rolling figure above it. A set count that is a
+    whole number prints with no decimal ("14 sets"), never a forced ".0".*
 
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,

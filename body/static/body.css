@@ -529,6 +529,16 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    children. The box that clips -- border-radius, overflow, aspect-ratio, the stage background,
    every max-height cap -- moves to `.giro-escena` below, exactly the box the spin frames fill. */
 .cuerpo3d-track{position:relative;touch-action:pan-y}
+/* BODY-MUSCULO-FOCO-1-M: measured in a browser at 375px -- `.giro-escena`'s own `scale(1.7)`
+   zoom (musculoEnfocar, giro.js) is a TRANSFORM on the box itself, so its own `overflow:hidden`
+   (which only clips its CHILDREN) never contains its own now-larger painted box: the zoomed
+   figure spilled past the card, widened the document's scrollWidth and threw off the fixed
+   bottom sheet's own width. `.cuerpo3d-track` stays the unclipped container
+   BODY-CUERPO-GIRO-ESCENARIO-1 made it (tests/test_giro.py's own pin on that rule) -- this
+   wrapper, added around `.giro-escena` alone (`_cuerpo_vista.html`), clips the zoom's spill at
+   the figure's own frame instead, with the SAME border-radius so the clip never cuts a square
+   corner into the figure's own rounded one. */
+.giro-escena-marco{display:block;overflow:hidden;border-radius:12px}
 /* BODY-GIRO-SOLO-3D-2: `.cuerpo-vista-btns`'s own layout now serves only the spin's own
    frente/lado/espalda jump buttons (`.giro-vista-btn`) -- the retired 2D view selector
    (`.cuerpo-vista-btn`, `.cuerpo-vista-swipe`) and the 2D hatch modifiers (`.limitada`/

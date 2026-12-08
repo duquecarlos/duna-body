@@ -20,6 +20,8 @@ from fastapi.testclient import TestClient
 from tests._db import open_conn
 
 from body import anatomia, config, db, garmin_adapter, identity, musculo, musculo_detalle, web
+from body.i18n import T
+from body.rutas import cuerpo_musculo
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -170,7 +172,7 @@ class VolumenTest(unittest.TestCase):
         volumen = datos["volumen"]
         self.assertIsNotNone(volumen)
         esperado = 50.0 * 10.0 + round(100.0 * 0.45359237, 1) * 5.0
-        self.assertAlmostEqual(volumen["semana"], esperado, places=1)
+        self.assertAlmostEqual(volumen["ventana"], esperado, places=1)
         self.assertEqual(volumen["sets_sin_peso"], 1)
 
     def test_person_correction_wins_over_the_watch_reading(self):
@@ -180,7 +182,7 @@ class VolumenTest(unittest.TestCase):
         db.correct_exercise_set(conn, 1, "garmin", "a1", 1, category="pecho", reps=6, weight_kg=20.0)
         conn.commit()
         datos = musculo_detalle.detalle(conn, 1, "pecho", DAY.isoformat(), 7)
-        self.assertAlmostEqual(datos["volumen"]["semana"], 20.0 * 6)
+        self.assertAlmostEqual(datos["volumen"]["ventana"], 20.0 * 6)
 
     def test_none_when_nothing_carries_a_weight(self):
         conn = _mkconn(self)
@@ -191,6 +193,30 @@ class VolumenTest(unittest.TestCase):
         conn = _mkconn(self)
         datos = musculo_detalle.detalle(conn, 1, "cuello", DAY.isoformat(), 7)
         self.assertIsNone(datos["volumen"])
+
+    def test_window_at_dias_30_is_a_weekly_average_not_a_bare_total(self):
+        # BODY-MUSCULO-FOCO-1-M: at 30/90 days, "ventana" is the window's total divided by
+        # dias/7 -- the SAME weekly-average divisor musculo.compute_ventana uses, never the raw
+        # total a 7-day window reads.
+        conn = _mkconn(self)
+        hace_10_dias = (DAY - timedelta(days=10)).isoformat()
+        _actividad_cargada(conn, 1, "a1", hace_10_dias, [_set(reps=10.0, weight_value=50.0, weight_unit="kg")])
+        datos = musculo_detalle.detalle(conn, 1, "pecho", DAY.isoformat(), 30)
+        volumen = datos["volumen"]
+        self.assertIsNotNone(volumen)
+        self.assertAlmostEqual(volumen["ventana"], (50.0 * 10.0) / (30 / 7), places=4)
+
+    def test_a_calendar_week_outside_the_7_day_window_never_reaches_ventana(self):
+        # A set 20 days back sits inside the query's own 4-calendar-week span (it counts toward
+        # promedio4) but well outside a 7-day rolling window -- it must never reach "ventana".
+        conn = _mkconn(self)
+        hace_20_dias = (DAY - timedelta(days=20)).isoformat()
+        _actividad_cargada(conn, 1, "a1", hace_20_dias, [_set(reps=10.0, weight_value=50.0, weight_unit="kg")])
+        datos = musculo_detalle.detalle(conn, 1, "pecho", DAY.isoformat(), 7)
+        volumen = datos["volumen"]
+        self.assertIsNotNone(volumen)
+        self.assertEqual(volumen["ventana"], 0.0)
+        self.assertAlmostEqual(volumen["promedio4"], (50.0 * 10.0) / 4)
 
 
 # ---- verdict: can I train it today -----------------------------------------------------------------
@@ -420,6 +446,38 @@ class RouteSectionsTest(unittest.TestCase):
         self.assertNotIn("77", r.text)
 
 
+# ---- BODY-MUSCULO-FOCO-1-M: the rolling window and the Monday-start calendar week can diverge ------
+
+class VentanaVsSemanaCalendarioTest(unittest.TestCase):
+    """Carlos's own measured bug (browser, 8 Dec): the panel mixed a rolling 7-day window with a
+    Monday-start calendar week under one "this week" word. A person trained on the Sunday before a
+    Tuesday builds exactly that divergence -- the Sunday counts toward the rolling 7 days but falls
+    in the PREVIOUS calendar week, so the chart's own last bar (the current week) stays empty."""
+
+    def test_the_rolling_window_and_the_calendar_week_disagree(self):
+        conn = _mkconn(self)
+        domingo = (DAY - timedelta(days=2)).isoformat()  # the Sunday before DAY's Tuesday
+        _actividad_cargada(conn, 1, "a1", domingo, [_set()] * 4)
+        datos = musculo_detalle.detalle(conn, 1, "pecho", DAY.isoformat(), 7)
+        self.assertEqual(datos["estado"]["series"], 4.0)  # the rolling 7-day window sees it
+        self.assertEqual(datos["semanas4"][-1]["series"], 0.0)  # the current calendar week does not
+
+    def test_the_tile_the_why_line_the_volume_and_the_last_bar_each_name_their_own_window(self):
+        conn = _reset_db(self)
+        pid = _mk_person(conn)
+        _use(pid)
+        domingo = (DAY - timedelta(days=2)).isoformat()
+        _actividad_cargada(conn, pid, "a1", domingo, [_set()] * 4)
+        r = client.get(f"/cuerpo/musculo/pecho?dia={DAY.isoformat()}")
+        self.assertEqual(r.status_code, 200)
+        texto = r.text
+        self.assertIn("Últimos 7 días", texto)  # the tile's own title
+        self.assertIn("4 series en los últimos 7 días", texto)  # the why-line, the same window
+        self.assertIn("en los últimos 7 días · promedio", texto)  # the volume line, the same window
+        self.assertNotIn("esta semana", texto)  # the rolling window is never called "this week"
+        self.assertIn("Esta semana (en curso)", texto)  # the chart's own last-bar label
+
+
 # ---- giro.js: VISTA_FOCO, static source checks (the suite cannot run a browser) --------------------
 
 class VistaFocoJsStaticTest(unittest.TestCase):
@@ -474,6 +532,24 @@ class VistaFocoJsStaticTest(unittest.TestCase):
                       self.js)
 
 
+class NumSeriesFormatTest(unittest.TestCase):
+    """BODY-MUSCULO-FOCO-1-M fix 3: a whole set count prints with no decimal, a fractional one
+    keeps one -- in both languages, since t.num's own thousands/decimal separators differ by
+    language but the decimals-or-not choice must not."""
+
+    def test_whole_number_prints_with_no_decimal(self):
+        self.assertEqual(cuerpo_musculo._num_series(T("es"), 14.0), "14")
+        self.assertEqual(cuerpo_musculo._num_series(T("en"), 14.0), "14")
+
+    def test_fractional_number_keeps_one_decimal(self):
+        self.assertEqual(cuerpo_musculo._num_series(T("es"), 3.8), "3,8")
+        self.assertEqual(cuerpo_musculo._num_series(T("en"), 3.8), "3.8")
+
+    def test_a_value_that_rounds_to_whole_prints_with_no_decimal(self):
+        self.assertEqual(cuerpo_musculo._num_series(T("es"), 13.96), "14")
+        self.assertEqual(cuerpo_musculo._num_series(T("en"), 13.96), "14")
+
+
 class MusculoFocoCssStaticTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -489,6 +565,22 @@ class MusculoFocoCssStaticTest(unittest.TestCase):
         inicio = self.css.index(".giro-escena{")
         fin = self.css.index("}", inicio)
         self.assertIn("transition:transform", self.css[inicio:fin])
+
+    def test_giro_escena_marco_clips_the_zoomed_scene(self):
+        # BODY-MUSCULO-FOCO-1-M: measured in a browser -- with no clip here the zoomed
+        # `.giro-escena` (scale(1.7)) spills past the card and widens the page. The clip sits on
+        # this wrapper, never on `.cuerpo3d-track` itself (tests/test_giro.py's own pin on it).
+        inicio = self.css.index(".giro-escena-marco{")
+        fin = self.css.index("}", inicio)
+        regla = self.css[inicio:fin]
+        self.assertTrue("overflow:hidden" in regla or "overflow:clip" in regla)
+
+    def test_the_wrapper_never_appears_inside_the_pinned_unclipped_track_rule(self):
+        # tests/test_giro.py pins ".cuerpo3d-track" as carrying no clip of its own -- this new
+        # wrapper must stay its own standalone selector, never folded into that rule.
+        inicio = self.css.index(".cuerpo3d-track{")
+        fin = self.css.index("}", inicio)
+        self.assertNotIn("overflow", self.css[inicio:fin])
 
 
 if __name__ == "__main__":

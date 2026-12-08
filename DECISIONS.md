@@ -49400,3 +49400,123 @@ regardless of policy, and the spec's own body never asks this lane to try.
 Not merged -- lane 2 never merges. Branch `feat/body-musculo-foco-1`, commits `0db4356` (the slice)
 and `68eb0af` (the inline-style fix the gate caught), left checked out for an -M slice to merge
 `--no-ff` into `main`.
+
+### BODY-MUSCULO-FOCO-1-M -- landed, zoom clipped, one window per label
+
+Lands BODY-MUSCULO-FOCO-1 (ORCH-CARLOS-DELEGATES-TIER-1-1: "Lands a reviewed lane-2 branch Carlos
+approved as a mock ... and fixes three defects the orchestrator measured in a browser: a clip,
+which window a label names, and number formatting... You may merge.") and fixes the three defects
+its own report named.
+
+**What main carried since the branch's base (`ed8aae2`).** `git log --oneline ed8aae2..main` showed
+ten commits across BODY-GIRO-ESTADO-HUECOS-2 (five painted state frames reverted to their own
+view), BODY-DIA-MARCAS-SOLAPE-1(-M) (the wake curve's label-row packing) and
+BODY-DESPENSA-MIGRACION-GUARDA-1(-M) (the pantry rebuild guard) -- none of them touching any file
+this slice's own `touches` names.
+
+**The merge.** `git merge --no-ff feat/body-musculo-foco-1` conflicted in exactly one file,
+`DECISIONS.md` -- a pure append on each side (the feat branch's own ledger entry added after
+main's own tip); resolved by keeping both blocks in full, main's first, deleting only the three
+marker lines, checked with `git diff ed8aae2 -- DECISIONS.md` showing zero removed lines (`grep -c
+'^-[^-]'` on that diff: 0). `docs/DESIGN.md` auto-merged clean (rule 45 and rule 46 sit in disjoint
+parts of the numbered list); no other file in `touches` conflicted.
+
+**Fix 1 -- the zoom stays inside its card.** Measured in a browser at 375px (the orchestrator's own
+report): opening a muscle's panel zooms `.giro-escena` by `scale(1.7)`, and since that transform is
+on the box itself, `.giro-escena`'s own `overflow:hidden` (which only clips its CHILDREN) never
+contained its own now-larger painted box -- the figure spilled to 527px wide, the document's
+`scrollWidth` grew to 452 at a 375px viewport, the page scrolled sideways, and the fixed bottom
+sheet (`dialog.musculo-dialog`) laid out 452px wide with its right side off screen. The first
+attempt put `overflow:hidden` on `.cuerpo3d-track` itself -- the whole gate caught this immediately:
+`tests/test_giro.py::EscenaEsLaTarimaTest::test_cuerpo3d_track_carries_no_clip_of_its_own` pins
+BODY-CUERPO-GIRO-ESCENARIO-1's own rule that the track carries no clip of its own, by design (a
+file outside this slice's own `touches`, so it could not be edited to fit). Fixed properly instead:
+a new wrapper, `.giro-escena-marco` (`body/templates/_cuerpo_vista.html`, `body/static/body.css`),
+around `.giro-escena` alone -- `display:block;overflow:hidden;border-radius:12px`, the SAME radius
+`.giro-escena` already carries, so the clip never cuts a square corner into the figure's own
+rounded one. Unzoomed, the wrapper is invisible (it exactly fits its one child); zoomed, it clips
+the spill at the figure's own frame instead of the page. `tests/test_musculo_foco.py`'s
+`MusculoFocoCssStaticTest` pins the clip on `.giro-escena-marco` and, separately, that
+`.cuerpo3d-track` itself still carries no `overflow` at all -- both the fix and `test_giro.py`'s
+own pre-existing pin proven together, not just one or the other.
+
+**Fix 2 -- one meaning per label.** The panel mixed a rolling window (`estado.series`, the model's
+own acute reading -- the last 7 days at dias=7, a weekly average over the window at 30/90) with a
+Monday-start calendar week under one "this week" word: the tile and the why-line read the rolling
+figure while the "Last 4 weeks" chart's own current-week bar and the volume line read the calendar
+week, so a person training the Sunday before a Tuesday could see "14 sets this week" beside a
+this-week bar of 4 (the orchestrator's own measured case). Every figure now names its own window,
+and two figures sharing a word share a window:
+- The tile's title and the why-line both read the rolling window and say so -- "Last 7 days" /
+  "Últimos 7 días" at dias=7 (`musculo.detalle.tile.titulo_semana`, the why-line's existing
+  `frase.semana.*` keys reworded from "this week"/"esta semana"), "Weekly average" / "Promedio
+  semanal" at 30/90 (`tile.titulo_promedio`, matching the why-line's own existing
+  `frase.promedio.*` switch -- unchanged, it already said "on average"). `_tile_semana` and the
+  template (`_musculo_detalle.html`) now read this title from context instead of a single fixed
+  `t()` call baked into the template.
+- The volume line reads the SAME window as the tile, computed in `musculo_detalle._volumen` from
+  the SAME `workout_set` rows the old calendar-only version already read (no second query) -- the
+  query's own span now reaches back to whichever is further, the 4 calendar weeks or the `dias`
+  window, since a 90-day window reaches further back than 4 calendar weeks ever do. `ventana` is
+  the window's own plain total at dias=7, that total divided by `dias/7` at 30/90 -- the SAME
+  weekly-average divisor `musculo.compute_ventana` already uses for a region's own window reading.
+  `promedio4` stays the calendar weeks' own 4-week average, unchanged.
+- The "Last 4 weeks" bars stay Monday-start calendar weeks, unchanged; the last bar's own label now
+  says "This week so far" / "Esta semana (en curso)" (`musculo.detalle.historia.semana_actual`, in
+  the SVG's own already-reserved label row below the bars) so a partial week is never read as a
+  full one.
+- `es.json`/`en.json` updated together (`frase.semana.*` reworded; `tile.semana_titulo` and the flat
+  `volumen_texto` retired, replaced by `tile.titulo_semana`/`tile.titulo_promedio` and
+  `volumen_texto.semana`/`volumen_texto.promedio`, the removed/added keys "stay used or removed
+  together" as the spec asked); `tests/test_i18n_paridad.py` reruns green unmodified (same-key-set
+  and literal-call-exists checks, no new dynamic prefix). `docs/DESIGN.md` rule 46 gains the rule in
+  words: a figure names its own window; two figures sharing a word share a window.
+- `tests/test_musculo_foco.py`'s new `VentanaVsSemanaCalendarioTest` builds exactly the
+  orchestrator's own case -- a person trained the Sunday before DAY's Tuesday (2027-06-15) -- and
+  asserts, both directly (`musculo_detalle.detalle`'s own `estado.series`/`semanas4[-1].series`
+  disagree: 4 vs 0) and through the route's own rendered fragment, that the tile's title, the
+  why-line, the volume line and the chart's last bar each carry their own window's number and
+  label, never "this week"/"esta semana" for the rolling figure.
+
+**Fix 3 -- whole sets print whole.** Every set count on this panel went through a literal
+`t.num(round(x, 1), 1)` call, which always forced one decimal even on a whole number ("14.0 / 3.8
+sets"). One helper, `cuerpo_musculo._num_series(t, x)` -- `t.num(v, 0 if v == int(v) else 1)` on
+`v = round(x, 1)` -- now backs every one of those call sites (`_frase_estado`, `_tile_semana`,
+`_historia_svg`'s per-bar and objetivo/base labels, `_sugerencia_ctx`'s `bajar_a` detail). Set
+counts that are not whole (faltan counts, already integers from `math.ceil`) are unaffected.
+`tests/test_musculo_foco.py`'s new `NumSeriesFormatTest` proves both branches in both languages,
+including a value that *rounds* to whole (13.96 -> "14", not "14.0").
+
+**Gate**, `gate_paralelo: 9 groups`, run ONCE on the final merge-branch tree (after the clip fix
+above landed; the first, aborted `.cuerpo3d-track` approach was never committed). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7565**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 451 | 494.51s | green |
+| 2/9 (holds `test_hoy_escritorio`, `test_giro_fluido`, `test_giro_imagenes`, `test_avatar_tema`, `test_accesibilidad`) | 754 | 559.65s | green |
+| 3/9 (holds `test_entreno_calendario`, `test_musculo`, `test_giro_ventanas_color`) | 810 | 608.24s | green |
+| 4/9 (holds `test_garmin_host`, `test_musculo_19`, `test_web_entry`, `test_hoy_avatar_centro`) | 967 | 541.31s | green |
+| 5/9 (holds `test_i18n_paridad`, `test_anatomia_regiones`) | 743 | 478.43s | green |
+| 6/9 (holds `test_mock_r2_hoy`, `test_despertar_pantalla`) | 933 | 543.95s | green |
+| 7/9 (holds `test_seguridad`, `test_privacidad`, `test_ancho_completo`, `test_tendencias_arreglo`, `test_graficos_eje`) | 1141 | 660.47s | green |
+| 8/9 (holds `test_cuerpo_vista`, `test_musculo_detalle`, `test_avatar3d`, `test_static_version`, `test_rendimiento_red`) | 826 | 682.07s | green |
+| 9/9 (holds `test_giro`, `test_musculo_foco`, `test_rendimiento`, `test_guardia_parches`) | 940 | 787.51s | green |
+
+Sum: 451+754+810+967+743+933+1141+826+940 = **7565**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Deviation from the spec's own suggested fix for Fix 1.** The spec itself anticipated this: "read
+giro.js/body.css to pick the right one ... if it would [cut something], clip a wrapper added for
+this." `.cuerpo3d-track` looked like "the element that holds `.giro-escena`" at first reading, but
+carries its own pinned invariant (`tests/test_giro.py`, outside `touches`) that it stays unclipped
+by design (BODY-CUERPO-GIRO-ESCENARIO-1) -- caught by running the whole gate before committing,
+never guessed. The wrapper path the spec named as a fallback is what shipped.
+
+**Customer bytes.** True -- the panel's own tile titles, why-line wording, volume line, the chart's
+last-bar label, every set-count's own decimal, and the figure's own zoom no longer widening the
+page are all bytes a person sees. No schema or migration; no cross-repo contract or DTO change;
+reversible (CSS/template/i18n/one route module only). Within `ORCH-CARLOS-DELEGATES-TIER-1-1`'s own
+authorisation to merge.
+
+**Open follow-ups:** none from this slice.

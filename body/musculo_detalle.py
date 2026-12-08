@@ -321,17 +321,27 @@ def _dia_turno(conn, person_id: int, d: date, piso: datetime | None) -> str | No
     return None
 
 
-def _volumen(conn, person_id: int, region: str, d: date, semanas4: list[dict]) -> dict | None:
-    """BODY-MUSCULO-FOCO-1: this week's and the 4-week average's training volume for `region` --
+def _volumen(conn, person_id: int, region: str, d: date, semanas4: list[dict], dias: int) -> dict | None:
+    """BODY-MUSCULO-FOCO-1: this window's and the 4-week average's training volume for `region` --
     weight_kg x reps x the exercise's own region weight, active/not-excluded sets, the person's
     own correction first (the same CASE pattern `_ultima_vez_por_categoria` already uses), a
     watch set's weight converted to kilograms by its unit (db._peso_kg_de_reloj, the SAME
     conversion `db.exercise_sets` already applies for display). None when nothing in the span
-    carries a weight at all; a set missing weight or reps counts in `sets_sin_peso` only."""
+    carries a weight at all; a set missing weight or reps counts in `sets_sin_peso` only.
+
+    BODY-MUSCULO-FOCO-1-M: `ventana` now reads the SAME window the tile/why-line carry (the last
+    `dias` days ending at `d`) instead of the Monday-start calendar week -- the panel used to mix
+    the two under one "this week" word. At dias==7 it is the plain total; at 30/90 it is that
+    total divided by dias/7, the SAME weekly-average divisor `musculo.compute_ventana` already
+    uses for a region's own window reading. `promedio4` stays the calendar weeks' own 4-week
+    average, from the SAME rows and the SAME query -- the window and the 4 calendar weeks can
+    differ in length now, so the query spans whichever reaches further back, never a second read."""
     pares = dict(_inversa_ejercicios(region))
     if not pares:
         return None
-    span_start = date.fromisoformat(semanas4[0]["semana"])
+    calendario_inicio = date.fromisoformat(semanas4[0]["semana"])
+    ventana_inicio = d - timedelta(days=dias - 1)
+    span_start = min(calendario_inicio, ventana_inicio)
     rows = conn.execute(
         "SELECT a.day AS day, w.set_type, w.corrected_by_person, w.excluded_by_person, "
         "w.garmin_category, w.person_category, w.garmin_reps, w.person_reps, "
@@ -341,6 +351,7 @@ def _volumen(conn, person_id: int, region: str, d: date, semanas4: list[dict]) -
         "WHERE w.person_id = ? AND a.day BETWEEN ? AND ?",
         (person_id, span_start.isoformat(), d.isoformat())).fetchall()
     por_semana: dict[str, float] = {s["semana"]: 0.0 for s in semanas4}
+    total_ventana = 0.0
     sets_sin_peso = 0
     tiene_peso = False
     for r in rows:
@@ -362,13 +373,17 @@ def _volumen(conn, person_id: int, region: str, d: date, semanas4: list[dict]) -
             sets_sin_peso += 1
             continue
         tiene_peso = True
-        semana = fechas.lunes_de(date.fromisoformat(r["day"])).isoformat()
+        carga = peso_kg * reps * peso_region
+        dia_fila = date.fromisoformat(r["day"])
+        semana = fechas.lunes_de(dia_fila).isoformat()
         if semana in por_semana:
-            por_semana[semana] += peso_kg * reps * peso_region
+            por_semana[semana] += carga
+        if dia_fila >= ventana_inicio:
+            total_ventana += carga
     if not tiene_peso:
         return None
     return {
-        "semana": por_semana[semanas4[-1]["semana"]],
+        "ventana": total_ventana if dias == 7 else total_ventana / (dias / 7),
         "promedio4": sum(por_semana.values()) / 4,
         "sets_sin_peso": sets_sin_peso,
     }
@@ -408,7 +423,7 @@ def detalle(conn, person_id: int, region: str, dia: str, dias: int) -> dict | No
         "ultima": ultima,
         "dias_desde": estado.dias_desde_ultima,
         "recuperacion": recuperacion,
-        "volumen": _volumen(conn, person_id, region, d, semanas4),
+        "volumen": _volumen(conn, person_id, region, d, semanas4, dias),
         "veredicto": _veredicto(estado.estado, recuperacion),
         "libres_hoy": libres_hoy,
         "ejercicios": ejercicios,

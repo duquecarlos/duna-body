@@ -36,7 +36,12 @@
     {# role="slider" needs keyboard focus; a native <button> is focusable with no explicit
        `tabindex` attribute (tests/test_accesibilidad.py's rule (h) sweeps the whole app for one
        and is vacuous today -- a div+tabindex would make it the first). `type="button"` keeps it
-       out of any form; `all:unset` in body.css strips the browser's own button chrome. #}
+       out of any form; `all:unset` in body.css strips the browser's own button chrome.
+       BODY-MUSCULO-FOCO-1-M: `.giro-escena-marco` wraps the stage alone (never `.cuerpo3d-track`,
+       which tests/test_giro.py pins as unclipped) so the muscle-focus zoom's own `scale(1.7)`
+       transform on `.giro-escena` is clipped at the figure's own frame instead of spilling into
+       the page -- measured in a browser, body.css's own comment on this wrapper has the detail. #}
+    <div class="giro-escena-marco">
     <button type="button" class="giro-escena" role="slider" aria-label="{{ t('cuerpo.giro.aria') }}"
             aria-valuemin="0" aria-valuemax="338" aria-valuenow="0"
             aria-valuetext="{{ t('cuerpo.giro.vista.frente') }}">
@@ -58,6 +63,7 @@
       <canvas class="giro-meta-b" aria-hidden="true"></canvas>
       <div class="giro-cargando">{{ t('cuerpo.giro.cargando') }}</div>
     </button>
+    </div>
     <span class="giro-pista">{{ t('cuerpo.giro.pista') }}</span>
     <div class="giro-esfera" aria-hidden="true"></div>
     <p class="giro-angulo">{{ t('cuerpo.giro.vista.frente') }}</p>

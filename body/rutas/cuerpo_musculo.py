@@ -2,11 +2,17 @@
 body/musculo_detalle.py's data, opened by a tap on the figure (body/static/giro.js).
 
 BODY-MUSCULO-FOCO-1 (ORCH-CARLOS-DELEGATES-TIER-1-1): Carlos, 7 Dec, dictated to the desk -- the
-panel now opens with a verdict line ("can I train it today"), a last-trained/recovery/this-week
-tile row, a volume row, a 4-week chart and a numbered "what to do next" list, built from
+panel now opens with a verdict line ("can I train it today"), a last-trained/recovery/rolling-
+window tile row, a volume row, a 4-week chart and a numbered "what to do next" list, built from
 body/musculo_detalle.py's richer `detalle()` result. Every sentence is one literal `t()` call per
 branch (tests/test_i18n_paridad.py's dynamic-prefix guard), the same discipline `_frase_estado`
 already followed.
+
+BODY-MUSCULO-FOCO-1-M: measured in a browser, the tile and the why-line were reading a rolling
+window (`estado.series`) under the word "this week" while the chart's own last bar was a
+Monday-start calendar week -- two different numbers under one word. Every figure here now names
+its own window (`_num_series`/`_tile_semana`/`_volumen_ctx`/`_historia_svg`'s own last-bar label),
+and two figures sharing a word share a window.
 """
 from __future__ import annotations
 
@@ -29,22 +35,32 @@ _HISTORIA_PLOT_H = 58
 _HISTORIA_LABEL_H = 10
 
 
+def _num_series(t, x: float) -> str:
+    """BODY-MUSCULO-FOCO-1-M: a whole set count prints with no decimal ("14 sets"), a fractional
+    one keeps its one decimal ("3.8 sets") -- every set count this panel shows goes through this,
+    never a literal `t.num(round(x, 1), 1)` call that forced one decimal even on a whole number."""
+    v = round(x, 1)
+    return t.num(v, 0 if v == int(v) else 1)
+
+
 def _frase_estado(t, dias: int, e: dict, ultima_valor: str | None) -> str:
-    """Ruling 4's state sentence («12 series esta semana · tu base 9»), one literal t() call per
-    branch -- never a key built at runtime (tests/test_i18n_paridad.py's dynamic-prefix guard).
-    BODY-MUSCULO-FOCO-1: now also names when this region was last trained, when known
-    (`ultima_valor`, already localized -- "hoy"/"ayer"/"hace {n} días")."""
+    """Ruling 4's state sentence («12 series en los últimos 7 días · tu base 9»), one literal t()
+    call per branch -- never a key built at runtime (tests/test_i18n_paridad.py's dynamic-prefix
+    guard). BODY-MUSCULO-FOCO-1: now also names when this region was last trained, when known
+    (`ultima_valor`, already localized -- "hoy"/"ayer"/"hace {n} días"). BODY-MUSCULO-FOCO-1-M:
+    the dias==7 branch now says WHICH window `series` is -- the last 7 days, a rolling window,
+    never "this week" (a calendar week this reading never actually was)."""
     if e["estado"] == "sin_datos":
         base = t("musculo.detalle.frase.sin_datos")
     else:
-        series_txt = t.num(round(e["series"], 1), 1)
+        series_txt = _num_series(t, e["series"])
         semana = dias == 7
         if e["objetivo_series"] is not None:
-            objetivo_txt = t.num(round(e["objetivo_series"], 1), 1)
+            objetivo_txt = _num_series(t, e["objetivo_series"])
             base = (t("musculo.detalle.frase.semana.meta", series=series_txt, objetivo=objetivo_txt) if semana
                     else t("musculo.detalle.frase.promedio.meta", series=series_txt, objetivo=objetivo_txt))
         elif e["base_semanal"] is not None:
-            base_txt = t.num(round(e["base_semanal"], 1), 1)
+            base_txt = _num_series(t, e["base_semanal"])
             base = (t("musculo.detalle.frase.semana.base", series=series_txt, base=base_txt) if semana
                     else t("musculo.detalle.frase.promedio.base", series=series_txt, base=base_txt))
         else:
@@ -99,14 +115,20 @@ def _veredicto_texto(t, veredicto: dict) -> str:
     return t("musculo.detalle.veredicto.descansar_hasta", dia=dia_nombre, parte=parte)
 
 
-def _tile_semana(t, e: dict) -> dict:
+def _tile_semana(t, dias: int, e: dict) -> dict:
+    """BODY-MUSCULO-FOCO-1-M: the tile's own title now says WHICH window `e["series"]` was counted
+    over -- "Last 7 days" at dias==7 (the same rolling window the why-line reads), "Weekly
+    average" at 30/90 (the SAME window the why-line's own frase.promedio.* switch already names),
+    never the bare "This week" a rolling window never actually is."""
+    titulo = t("musculo.detalle.tile.titulo_semana") if dias == 7 else t("musculo.detalle.tile.titulo_promedio")
     objetivo = e["objetivo_series"] if e["objetivo_series"] is not None else e["base_semanal"]
-    series_txt = t.num(round(e["series"], 1), 1)
+    series_txt = _num_series(t, e["series"])
     if objetivo is None:
-        return {"texto": t("musculo.detalle.tile.semana_sola", series=series_txt), "pct": None}
-    objetivo_txt = t.num(round(objetivo, 1), 1)
+        return {"titulo": titulo, "texto": t("musculo.detalle.tile.semana_sola", series=series_txt), "pct": None}
+    objetivo_txt = _num_series(t, objetivo)
     pct = max(0.0, min(1.0, e["series"] / objetivo)) if objetivo else 0.0
-    return {"texto": t("musculo.detalle.tile.semana_con_objetivo", series=series_txt, objetivo=objetivo_txt),
+    return {"titulo": titulo,
+            "texto": t("musculo.detalle.tile.semana_con_objetivo", series=series_txt, objetivo=objetivo_txt),
             "pct": pct}
 
 
@@ -125,12 +147,20 @@ def _tile_recuperacion(t, recuperacion: dict) -> dict:
     return {"etiqueta": dia_nombre, "sub": parte}
 
 
-def _volumen_ctx(t, volumen: dict | None) -> dict | None:
+def _volumen_ctx(t, dias: int, volumen: dict | None) -> dict | None:
+    """BODY-MUSCULO-FOCO-1-M: the SAME window as the tile -- `volumen["ventana"]` is already
+    the last `dias` days' own total (dias==7) or weekly average over that window (30/90),
+    musculo_detalle._volumen's own split; the 4-week average stays the calendar weeks it always
+    was, named as such."""
     if volumen is None:
         return None
-    semana_txt = t("musculo.detalle.volumen_kg", n=t.num(round(volumen["semana"])))
+    ventana_txt = t("musculo.detalle.volumen_kg", n=t.num(round(volumen["ventana"])))
     promedio_txt = t("musculo.detalle.volumen_kg", n=t.num(round(volumen["promedio4"])))
-    return {"texto": t("musculo.detalle.volumen_texto", semana=semana_txt, promedio=promedio_txt)}
+    if dias == 7:
+        texto = t("musculo.detalle.volumen_texto.semana", ventana=ventana_txt, promedio=promedio_txt)
+    else:
+        texto = t("musculo.detalle.volumen_texto.promedio", ventana=ventana_txt, promedio=promedio_txt, dias=dias)
+    return {"texto": texto}
 
 
 def _tendencia_texto(t, tendencia: dict) -> str:
@@ -152,7 +182,14 @@ def _historia_svg(aria: str, t, semanas4: list[dict], objetivo: float | None, ba
     already uses), the three earlier ones stay the existing `.c-other` muted token. The block
     target, when one exists, is a dashed reference line labelled "goal {n}"/"baseline {n}" at its
     right end (`base_tipo` says which) -- `.chart-svg`/`.stroke-muted`/`.c-other` are reused byte
-    for byte from body/rutas/tendencias.py's own racha chart, never a second copy of the look."""
+    for byte from body/rutas/tendencias.py's own racha chart, never a second copy of the look.
+
+    BODY-MUSCULO-FOCO-1-M: these bars are Monday-start calendar weeks, same as ever -- but the
+    tile/why-line/volume above read a ROLLING window instead, and the two can disagree the moment
+    `dia` is not a Monday (a set logged the Sunday before counts toward the rolling 7 days but
+    not toward this still-mostly-empty calendar week). The last bar's own label, in the
+    `_HISTORIA_LABEL_H` row this SVG already reserved below the bars, says so: a partial week is
+    never read as if it were a full one."""
     n = len(semanas4)
     tope = max([s["series"] for s in semanas4] + ([objetivo] if objetivo else []) + [1])
     top, h = _HISTORIA_TOP, _HISTORIA_PLOT_H
@@ -171,16 +208,21 @@ def _historia_svg(aria: str, t, semanas4: list[dict], objetivo: float | None, ba
                 attrs = ' class="c-other"'
             partes.append(f'<rect x="{x0:.1f}" y="{base_y - alto:.1f}" width="{bar_w:.1f}" height="{alto:.1f}"'
                           f'{attrs}/>')
-        valor_txt = html.escape(t.num(round(s["series"], 1), 1))
+        valor_txt = html.escape(_num_series(t, s["series"]))
         partes.append(f'<text x="{x0 + bar_w / 2:.1f}" y="{top - 5}" text-anchor="middle" '
                       f'class="musculo-historia-etiqueta">{valor_txt}</text>')
+        if i == n - 1:
+            actual_txt = html.escape(t("musculo.detalle.historia.semana_actual"))
+            partes.append(f'<text x="{x0 + bar_w / 2:.1f}" y="{base_y + _HISTORIA_LABEL_H - 2:.1f}" '
+                          f'text-anchor="middle" '
+                          f'class="musculo-historia-etiqueta musculo-historia-etiqueta-muted">{actual_txt}</text>')
     if objetivo:
         y_obj = base_y - (objetivo / tope) * h
         partes.append(f'<line x1="0" y1="{y_obj:.1f}" x2="{_HISTORIA_WIDTH - 2}" y2="{y_obj:.1f}" '
                       f'class="stroke-muted" stroke-width="1.2" stroke-dasharray="4 4" '
                       f'vector-effect="non-scaling-stroke"/>')
         clave = "musculo.detalle.historia.meta_label" if base_tipo == "meta" else "musculo.detalle.historia.base_label"
-        etiqueta = html.escape(t(clave, n=t.num(round(objetivo, 1), 1)))
+        etiqueta = html.escape(t(clave, n=_num_series(t, objetivo)))
         partes.append(f'<text x="{_HISTORIA_WIDTH}" y="{y_obj - 3:.1f}" text-anchor="end" '
                       f'class="musculo-historia-etiqueta musculo-historia-etiqueta-muted">{etiqueta}</text>')
     full_h = base_y + _HISTORIA_LABEL_H
@@ -214,7 +256,7 @@ def _sugerencia_ctx(t, s: dict) -> dict:
                    if "faltan" in s else t("musculo.detalle.sug.sumar_series.detalle_sin"))
     elif codigo == "bajar_a":
         titulo = t("musculo.detalle.sug.bajar_a.titulo")
-        detalle = (t("musculo.detalle.sug.bajar_a.detalle_con", objetivo=t.num(round(s["objetivo"], 1), 1))
+        detalle = (t("musculo.detalle.sug.bajar_a.detalle_con", objetivo=_num_series(t, s["objetivo"]))
                    if "objetivo" in s else t("musculo.detalle.sug.bajar_a.detalle_sin"))
     elif codigo == "entrenar_otro":
         titulo = t("musculo.detalle.sug.entrenar_otro.titulo")
@@ -285,10 +327,10 @@ def musculo_detalle_fragmento(region: str, dias: int = 7, dia: str | None = None
     return comun._render(
         "_musculo_detalle.html", t=t, nombre=nombre, estado_texto=estado_texto, color=color, frase=frase,
         veredicto_texto=veredicto_texto,
-        tile_semana=_tile_semana(t, datos["estado"]),
+        tile_semana=_tile_semana(t, dias, datos["estado"]),
         tile_ultima=_tile_ultima(t, datos["ultima"], dias_desde_mostrar),
         tile_recuperacion=_tile_recuperacion(t, datos["recuperacion"]),
-        volumen=_volumen_ctx(t, datos["volumen"]),
+        volumen=_volumen_ctx(t, dias, datos["volumen"]),
         historia_svg=historia_svg, tendencia_texto=tendencia_texto,
         ejercicios=ejercicios, estiramientos=estiramientos, sugerencias=sugerencias,
     )
