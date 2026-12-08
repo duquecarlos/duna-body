@@ -534,10 +534,13 @@ class PeriodoGeneralTest(unittest.TestCase):
 
 
 class MolestiaTest(unittest.TestCase):
-    """BODY-MUSCULO-LISTO-2 ruling 2: molestia (training through a mild issue) is its own
-    precedence step -- veredicto `suave`, reason `molestia` -- and wins over `recuperando`."""
+    """BODY-MUSCULO-LISTO-2-M: `molestia` is never its own precedence step ahead of
+    `recuperando`/`cargado` -- the less careful reading for a region that is sore AND was also
+    trained yesterday, or is already overloaded. Its own reason shows beside whichever verdict
+    actually decided it, so the person sees both; alone, deciding nothing else, it still reads
+    `suave`."""
 
-    def test_molestia_zone_is_suave_other_regions_stay_listo(self):
+    def test_molestia_alone_is_suave_other_regions_stay_listo(self):
         conn = _mkconn(self)
         _escenario_base(conn, region="hombros")
         _escenario_base(conn, region="pecho")
@@ -550,14 +553,33 @@ class MolestiaTest(unittest.TestCase):
         self.assertEqual(razon["figuras"], {"kind": "molestia", "start_day": DAY_ISO})
         self.assertEqual(musculo_listo.listo(datos, "pecho").veredicto, "listo")
 
-    def test_molestia_wins_over_recuperando(self):
+    def test_recuperando_wins_over_molestia_with_both_reasons(self):
         conn = _mkconn(self)
-        _actividad(conn, PID, "a1", (DAY - timedelta(1)).isoformat(), "hombro", 3)  # would be recuperando
+        _actividad(conn, PID, "a1", (DAY - timedelta(1)).isoformat(), "hombro", 3)  # recuperando by time
         _sueno_hrv(conn, PID, DAY)
         _periodo_abierto(conn, PID, "molestia", DAY_ISO, zonas=["hombro"])
         r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "hombros")
-        self.assertEqual(r.veredicto, "suave")
+        self.assertEqual(r.veredicto, "recuperando")
         self.assertTrue(any(x["codigo"] == "molestia" for x in r.razones))
+        self.assertTrue(any(x["codigo"] == "recuperacion" for x in r.razones))
+
+    def test_cargado_wins_over_molestia_with_both_reasons(self):
+        conn = _mkconn(self)
+        acute_start = DAY - timedelta(6)
+        base_end = acute_start - timedelta(1)
+        base_start = base_end - timedelta(27)
+        for i in range(4):
+            _actividad(conn, PID, f"base{i}", (base_start + timedelta(7 * i)).isoformat(), "hombro", 2)
+        _actividad(conn, PID, "spike0", acute_start.isoformat(), "hombro", 5)
+        _actividad(conn, PID, "spike1", (acute_start + timedelta(1)).isoformat(), "hombro", 5)
+        _sueno_hrv(conn, PID, DAY)
+        _periodo_abierto(conn, PID, "molestia", DAY_ISO, zonas=["hombro"])
+        estados = musculo.compute(conn, DAY_ISO, PID)
+        self.assertEqual(estados["hombros"].estado, "sobrecargado")
+        r = musculo_listo.listo(musculo_listo.leer(conn, PID, DAY_ISO), "hombros")
+        self.assertEqual(r.veredicto, "cargado")
+        self.assertTrue(any(x["codigo"] == "molestia" for x in r.razones))
+        self.assertTrue(any(x["codigo"] == "recuperacion" for x in r.razones))
 
 
 class SeriesSemanaSoloSeriesTest(unittest.TestCase):

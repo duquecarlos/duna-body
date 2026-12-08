@@ -18,8 +18,9 @@ further statements.
 dated after `dia` is read except the shift week (ruling 4 is explicitly about the days AHEAD of
 `dia`, since a plan needs to look forward).
 
-The verdict (ruling 2) is the first code that applies, in this order: lesion, periodo, molestia
-(carried as veredicto `suave`), recuperando, cargado, suave, sin_historial, listo. Every number
+The verdict (ruling 2) is the first code that applies, in this order: lesion, periodo, recuperando,
+cargado, suave -- molestia in this region, or the short-night / off-a-night-shift rule --
+sin_historial, listo. Every number
 this module invents on top of what it reads -- the soreness threshold, how many days make a slot
 "good", how far `mejor_hoy` looks ahead, the balance pair floor and ratio, and the tono
 (ok/aviso/falta) each reason gets when the spec names the figure but not the exact cut -- lives in
@@ -33,13 +34,20 @@ one): (ruling 1) an injury zone now reads anatomia.ZONA_REGIONES/lesion_regiones
 table for "what could hurt", never EJERCICIO_REGIONES' narrower "what this exercise trains" one, so
 a leg injury no longer leaves the calves/shins/adductors/glutes reading "listo"; (ruling 2) `lesion`
 rests only the zones a period actually names, `periodo` (every region) is now only for a row with
-no mapped zone at all, and `molestia` (training through a mild issue) is its own precedence step --
-`suave` with its own reason -- never read as `lesion`; (ruling 3) a walk no longer counts as leg
+no mapped zone at all, and `molestia` (training through a mild issue) gets its own reason -- never
+read as `lesion`; (ruling 3) a walk no longer counts as leg
 training in musculo.ACTIVIDAD_GRUPOS, so a daily walker's legs are not permanently "recuperando";
 (ruling 4) the weekly/balance set counts use `solo_series=True`, so a run or a ride never counts as
 a "set"; (ruling 5) the tibiales-gemelos balance pair is gone (nothing a watch records trains the
 shins); (ruling 6) the `recuperacion`/`semana` reasons' own `tono` now matches what actually decided
 the verdict, not a guess from a different figure.
+
+BODY-MUSCULO-LISTO-2-M (merge review, ruling 2 precedence): `molestia` is never its own precedence
+step ahead of `recuperando`/`cargado` -- the less careful reading. A region's own molestia reason
+still appears whenever that region carries one and neither `lesion` nor `periodo` decided, WHATEVER
+the final verdict, so the person sees both: a sore muscle trained yesterday reads `recuperando` with
+both reasons; an already-overloaded sore muscle reads `cargado` with both reasons; molestia alone,
+deciding nothing else, reads `suave`.
 """
 from __future__ import annotations
 
@@ -463,9 +471,12 @@ def listo(datos: Datos, region: str) -> Resultado:
     recuperacion = _datos_recuperacion(datos, region, dias_desde_ultima)
     noche = _datos_noche(datos)
 
-    # BODY-MUSCULO-LISTO-2 ruling 2: lesion (this region's own zone) wins, then periodo (a
-    # whole-body excluding row with no mapped zone), then molestia (`suave` with its own reason) --
-    # `capa` carries whichever of the three fired, for `_razones` below; None for none of them.
+    # BODY-MUSCULO-LISTO-2 ruling 2, reordered by BODY-MUSCULO-LISTO-2-M: lesion (this region's own
+    # zone) wins, then periodo (a whole-body excluding row with no mapped zone) -- `capa` carries
+    # whichever of those two fired. `molestia` is never a precedence step ahead of `recuperando`/
+    # `cargado` -- the less careful reading for a sore region that was also trained yesterday or is
+    # already overloaded -- but its reason still shows whenever this region carries one and neither
+    # `lesion` nor `periodo` decided, whatever the verdict below turns out to be.
     capa: tuple[str, dict] | None = None
     fila_lesion = datos.periodo_lesion.get(region)
     fila_molestia = datos.periodo_molestia.get(region)
@@ -475,19 +486,19 @@ def listo(datos: Datos, region: str) -> Resultado:
     elif datos.periodo_general is not None:
         veredicto = "periodo"
         capa = ("periodo", datos.periodo_general)
-    elif fila_molestia is not None:
-        veredicto = "suave"
-        capa = ("molestia", fila_molestia)
-    elif recuperacion["recuperando"]:
-        veredicto = "recuperando"
-    elif estado.estado == "sobrecargado":
-        veredicto = "cargado"
-    elif _suave(datos, noche):
-        veredicto = "suave"
-    elif dias_desde_ultima is None:
-        veredicto = "sin_historial"
     else:
-        veredicto = "listo"
+        if fila_molestia is not None:
+            capa = ("molestia", fila_molestia)
+        if recuperacion["recuperando"]:
+            veredicto = "recuperando"
+        elif estado.estado == "sobrecargado":
+            veredicto = "cargado"
+        elif fila_molestia is not None or _suave(datos, noche):
+            veredicto = "suave"
+        elif dias_desde_ultima is None:
+            veredicto = "sin_historial"
+        else:
+            veredicto = "listo"
 
     semana = _semana_region(datos, region, dias_desde_ultima, veredicto)
     razones = _razones(datos, dias_desde_ultima, veredicto, recuperacion, noche, semana, capa)
