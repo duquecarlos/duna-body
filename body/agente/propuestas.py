@@ -1471,8 +1471,16 @@ def _drift_aplicar_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) 
                for c in compartida_con)
 
 
-def _aplicar_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+def _aplicar_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row, *, origen: str | None = None,
+                               origen_ref: str | None = None) -> dict:
+    """`origen`/`origen_ref` (BODY-DESPENSA-EN-CASA-1 ruling 1b): given ONLY when this proposal is
+    being applied through Hogar's own door (rutas/mcp_remoto.llamar_herramienta(..., origin="hogar")
+    by way of api_hogar_registrar) -- `aplicar()` below reads them off that SAME call rather than
+    inferring them afterwards, and carries them down to db.crear_comida in this SAME transaction, so
+    despensa_envio.actualizar_para_comida (called from inside that write) already sees
+    comida.origen = 'hogar' the first time it looks, and never sends this meal back to Hogar."""
     despues = json.loads(row["despues_json"])
+    en_casa = despues.get("en_casa")
     compartida_con = despues.get("compartida_con")
     if compartida_con:
         comensales = [{"person_id": row["person_id"],
@@ -1482,7 +1490,7 @@ def _aplicar_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> dic
         resultado = comida_compartida.compartir_comida(
             conn, row["person_id"], day=despues["day"], ts_local=despues.get("ts_local"),
             descripcion=despues.get("descripcion"), comensales=comensales, origen="body",
-            origen_ref=str(row["id"]))
+            origen_ref=str(row["id"]), productos=despues.get("productos"), en_casa=en_casa)
         autor_porcion = conn.execute(
             "SELECT comida_id FROM comida_compartida_porcion WHERE comida_compartida_id = ? AND person_id = ?",
             (resultado["comida_compartida_id"], row["person_id"]),
@@ -1490,11 +1498,20 @@ def _aplicar_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> dic
         return {"comida_id": autor_porcion["comida_id"], "comida_compartida_id": resultado["comida_compartida_id"]}
     cid = db.crear_comida(conn, row["person_id"], despues["day"], despues["cantidades"],
                            despues.get("descripcion"), despues.get("ts_local"), despues.get("momento"),
-                           productos=despues.get("productos"))
+                           productos=despues.get("productos"), en_casa=en_casa, origen=origen,
+                           origen_ref=origen_ref)
     return {"comida_id": cid}
 
 
-def _deshacer_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
+def _deshacer_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> str | None:
+    """Returns the outbox row's own `origen_id` when the meal just removed had a cut already LIVE
+    at Hogar (BODY-DESPENSA-EN-CASA-1 ruling 3) -- `deshacer()` below hands this up so its own
+    caller (rutas/asistente.py's undo route) can fire a direct, best-effort DELETE. None otherwise,
+    including for a shared-pot undo (comida_compartida.deshacer_autor's own comida never carries
+    products belonging to anyone but the author -- it CAN have a live cut, but that path reaches
+    db._borrar_comida_tx through a different module boundary not wired to return one here; a
+    shared-pot delete-after-apply is rare enough, and the pot's own author-only product lines mean
+    the gap is the same bounded one `db.borrar_comida`'s own docstring already names)."""
     despues = json.loads(row["despues_json"])
     ccid = despues.get("comida_compartida_id")
     if ccid is not None:
@@ -1502,10 +1519,11 @@ def _deshacer_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> No
         # still-pending portion of this same meal -- an already-applied portion of another eater is
         # theirs and is left exactly as it is.
         comida_compartida.deshacer_autor(conn, row["person_id"], ccid)
-        return
+        return None
     cid = despues.get("comida_id")
     if cid is not None:
-        db.borrar_comida(conn, row["person_id"], cid)
+        return db.borrar_comida(conn, row["person_id"], cid)
+    return None
 
 
 # -- corregir_comida (BODY-COMIDA-CORREGIR-1: this module calls db.corregir_comida directly,
@@ -1515,12 +1533,14 @@ def _deshacer_registrar_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> No
 # different meals on the same day are both real, never a same-day replacement.) -------------------
 
 def _comida_estado_coincide(conn: sqlite3.Connection, person_id: int, comida_id: int, estado: dict) -> bool:
-    fila = conn.execute("SELECT day, ts_local, descripcion FROM comida WHERE id = ? AND person_id = ?",
+    fila = conn.execute("SELECT day, ts_local, descripcion, en_casa FROM comida WHERE id = ? AND person_id = ?",
                         (comida_id, person_id)).fetchone()
     if fila is None:
         return False
+    en_casa_actual = None if fila["en_casa"] is None else bool(fila["en_casa"])
     if (fila["day"] != estado["day"] or fila["ts_local"] != estado.get("ts_local")
-            or fila["descripcion"] != estado.get("descripcion")):
+            or fila["descripcion"] != estado.get("descripcion")
+            or en_casa_actual != estado.get("en_casa")):
         return False
     cantidades_actuales = {r["metric_key"]: r["amount"] for r in conn.execute(
         "SELECT metric_key, amount FROM ingesta WHERE comida_id = ?", (comida_id,))}
@@ -1550,7 +1570,7 @@ def _aplicar_corregir_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> None
     despues = json.loads(row["despues_json"])
     db.corregir_comida(conn, row["person_id"], despues["comida_id"], ts_local=despues.get("ts_local"),
                        day=despues["day"], descripcion=despues["descripcion"], cantidades=despues["cantidades"],
-                       productos=despues.get("productos"))
+                       productos=despues.get("productos"), en_casa=despues.get("en_casa"))
 
 
 def _deshacer_corregir_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> None:
@@ -1558,10 +1578,11 @@ def _deshacer_corregir_comida(conn: sqlite3.Connection, row: sqlite3.Row) -> Non
     despues = json.loads(row["despues_json"])
     # BODY-COMIDA-PRODUCTO-1-B: `antes["productos"]` is always a full snapshot (ruling A's "a
     # correction's undo puts the old lines back"), so it is passed explicitly here every time,
-    # whether or not the correction being undone itself touched products.
+    # whether or not the correction being undone itself touched products. `antes["en_casa"]`
+    # (BODY-DESPENSA-EN-CASA-1) is the same kind of full snapshot.
     db.corregir_comida(conn, row["person_id"], despues["comida_id"], ts_local=antes.get("ts_local"),
                        day=antes["day"], descripcion=antes["descripcion"], cantidades=antes["cantidades"],
-                       productos=antes.get("productos"))
+                       productos=antes.get("productos"), en_casa=antes.get("en_casa"))
 
 
 # -- crear_producto (BODY-COMIDA-PRODUCTO-1-B ruling B: insert-shaped, like registrar_comida --
@@ -2325,7 +2346,11 @@ def _reemplazar_pendientes_mismo_dia(conn: sqlite3.Connection, person_id: int, a
                              (json.dumps(despues, ensure_ascii=False), p["id"]))
 
 
-def aplicar(conn: sqlite3.Connection, person_id: int, propuesta_id: int) -> dict:
+def aplicar(conn: sqlite3.Connection, person_id: int, propuesta_id: int, *, origen: str | None = None,
+            origen_ref: str | None = None) -> dict:
+    """`origen`/`origen_ref` (BODY-DESPENSA-EN-CASA-1 ruling 1b): forwarded ONLY to
+    `_aplicar_registrar_comida` -- every other action's own `escribir_aplicacion` keeps its plain
+    `(conn, row)` call, unchanged. See that function's own docstring."""
     row = _fila_o_ajena(conn, person_id, propuesta_id)
     if row["estado"] != "propuesta":
         return {"estado": "ya_resuelta"}
@@ -2346,7 +2371,10 @@ def aplicar(conn: sqlite3.Connection, person_id: int, propuesta_id: int) -> dict
     if not _marcar(conn, propuesta_id, person_id, "propuesta", "aplicada", ahora_iso):
         conn.rollback()
         return {"estado": "ya_resuelta"}
-    creado = entrada.escribir_aplicacion(conn, row)
+    if row["accion"] == "registrar_comida" and (origen is not None or origen_ref is not None):
+        creado = _aplicar_registrar_comida(conn, row, origen=origen, origen_ref=origen_ref)
+    else:
+        creado = entrada.escribir_aplicacion(conn, row)
     if creado is not None:
         if "goal_id" in creado:
             with conn:
@@ -2406,10 +2434,15 @@ def deshacer(conn: sqlite3.Connection, person_id: int, propuesta_id: int) -> dic
     # transaction, explicitly -- a raise from escribir_deshacer rolls the mark back too, so the
     # proposal stays 'aplicada' rather than reading 'deshecha' with only part of its effect undone.
     try:
-        entrada.escribir_deshacer(conn, row)
+        resultado_deshacer = entrada.escribir_deshacer(conn, row)
     except Exception:
         conn.rollback()
         raise
+    # BODY-DESPENSA-EN-CASA-1 ruling 3: only `_deshacer_registrar_comida` ever returns a value here
+    # (an outbox origen_id when the meal just removed had a cut already live at Hogar) -- every
+    # other action's own `escribir_deshacer` returns None, so this key is simply absent for them.
+    if resultado_deshacer is not None:
+        return {"estado": "deshecha", "despensa_origen_id": resultado_deshacer}
     return {"estado": "deshecha"}
 
 

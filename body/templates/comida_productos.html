@@ -22,6 +22,12 @@
     {% for l in draft %}<input type="hidden" name="linea" value="{{ l.codificada }}">{% endfor %}
     <input type="hidden" name="q" value="{{ q }}">
     <input type="text" name="descripcion" class="field mb-12" placeholder="{{ t('comida.productos.titulo') }}" aria-label="{{ t('comida.productos.titulo') }}">
+    <div class="q" id="donde-pregunta">{{ t('comida.productos.donde_pregunta') }}</div>
+    <input type="hidden" name="donde" id="donde-input" value="{{ 'casa' if draft_tiene_despensa else '' }}">
+    <div class="seg mb-12">
+      <button type="button" class="btn donde-btn {{ 'on' if draft_tiene_despensa }}" data-donde="casa" aria-pressed="{{ 'true' if draft_tiene_despensa else 'false' }}">{{ t('comida.productos.donde_casa') }}</button>
+      <button type="button" class="btn donde-btn" data-donde="comprada" aria-pressed="false">{{ t('comida.productos.donde_comprada') }}</button>
+    </div>
     <button class="btn" type="submit">{{ t('comida.productos.guardar_comida') }}</button>
   </form>
 </div>
@@ -130,4 +136,5 @@
 <script src="{{ static_url('imagen_reducir.js') }}" defer></script>
 <script src="{{ static_url('etiqueta_foto.js') }}" defer></script>
 <script src="{{ static_url('despensa_sync.js') }}" defer></script>
+<script src="{{ static_url('comida_donde.js') }}" defer></script>
 {% endblock %}

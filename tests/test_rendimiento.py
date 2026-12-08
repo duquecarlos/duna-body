@@ -230,10 +230,6 @@ _CEILINGS = {
     # entirely. This sweep carries no Authorization header and no BODY_ADMIN_TOKEN env, so the route
     # answers 503 before opening a database connection at all -- measured 0 statements, ceil(0 * 1.3) = 0.
     "/admin/usage/daily": 0,
-    # BODY-DESPENSA-ENVIO-1: the past-meals backlog page's own GET, default 7-day window over this
-    # file's own fixture (a real household, no despensa key saved). Measured 38 statements,
-    # ceil(38 * 1.3) = 50.
-    "/comida/despensa/enviar": 50,
     "/comida/productos": 29,
     "/comida/productos/agregar": 17,
     # BODY-MUSCULO-DETALLE-1: the muscle detail fragment, on this file's own fixture's "pecho"

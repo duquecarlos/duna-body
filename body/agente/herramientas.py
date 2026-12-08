@@ -728,6 +728,8 @@ _PARAM_REGISTRAR_COMIDA = {
             "-- si no). Se deja vacío cuando no se da; nunca se adivina a partir de una palabra "
             "distinta ('mañana' no es un momento). Un valor que no sea una de esas claves se "
             "rechaza nombrando las que sí son válidas para esa persona.")},
+        # BODY-DESPENSA-EN-CASA-1 ruling 2: omitida y con algo de la despensa en 'productos' -> true.
+        "en_casa": {"type": "boolean"},
     },
     "required": ["descripcion"],
     "additionalProperties": False,
@@ -748,6 +750,9 @@ _PARAM_CORREGIR_COMIDA = {
         "descripcion": {"type": "string"},
         "cantidades": {"type": "array", "items": _PARAM_CANTIDAD_COMIDA, "minItems": 1},
         "productos": {"type": "array", "items": _PARAM_PRODUCTO_LINEA},
+        # BODY-DESPENSA-EN-CASA-1 ruling 1: left out keeps the meal's current en_casa, like day/
+        # descripcion above.
+        "en_casa": {"type": "boolean"},
     },
     "required": ["comida_id"],
     "additionalProperties": False,
@@ -3908,10 +3913,22 @@ def _mezclar_cantidades_producto(conn: sqlite3.Connection, person_id: int, t: T,
     return detalle
 
 
+def _tiene_linea_despensa(conn: sqlite3.Connection, lineas_detalle: list[dict] | None) -> bool:
+    """BODY-DESPENSA-EN-CASA-1 ruling 2: whether any of this meal's own resolved product lines
+    names a pantry product -- the default `en_casa` an omitted call falls back to."""
+    if not lineas_detalle:
+        return False
+    ids = [l["producto_id"] for l in lineas_detalle]
+    marcadores = ",".join("?" * len(ids))
+    return conn.execute(
+        f"SELECT 1 FROM producto WHERE id IN ({marcadores}) AND origen = 'despensa' LIMIT 1", ids
+    ).fetchone() is not None
+
+
 def _registrar_comida(conn: sqlite3.Connection, person_id: int, conversacion_id: int, descripcion: str,
                        cantidades: list | None = None, day: str | None = None, hora: str | None = None,
                        compartida_con: list | None = None, momento: str | None = None,
-                       productos: list | None = None) -> dict:
+                       productos: list | None = None, en_casa: bool | None = None) -> dict:
     """Proposes one spoken meal as a single call (BODY-COMIDA-1 ruling 3): estimate every nutrient
     you can from the person's own words -- never ask them to weigh food -- say which amounts are
     estimates, and name caffeine/alcohol with the time when the person gives one. Insert-shaped,
@@ -3932,18 +3949,19 @@ def _registrar_comida(conn: sqlite3.Connection, person_id: int, conversacion_id:
 
     BODY-HOGAR-ESCRIBE-1-W ruling 3: `momento` names which of the person's own meal moments this
     is (any clave `comidas.momentos` returns for them); left out, the moment is derived from
-    `ts_local` as before this argument existed. Refused BY NAME when it is not one of theirs."""
+    `ts_local` as before this argument existed. Refused BY NAME when it is not one of theirs.
+
+    BODY-DESPENSA-EN-CASA-1 ruling 2: `en_casa` -- true (cooked at home), false (bought /
+    restaurant) or omitted. Omitted AND this meal names at least one pantry product: true (Carlos's
+    own default -- a meal naming pantry products is almost always cooked at home). Omitted and no
+    pantry product: left unstated (None)."""
     descripcion = (descripcion or "").strip()
     if not descripcion:
         raise ToolError("falta la descripción de la comida")
     if not cantidades and not productos:
         raise ToolError("se necesita al menos una cantidad o un producto")
-    if productos and compartida_con:
-        # BODY-COMIDA-PRODUCTO-1: body/comida_compartida.py's own compartir_comida rebuilds
-        # `cantidades` from a plain {metric_key: amount} dict and has no `productos` parameter of
-        # its own (comida_compartida.py is not in this slice's `touches:`), which would silently
-        # drop the product lines -- refused BY NAME instead, never a silent loss.
-        raise ToolError("no se pueden combinar productos con una comida compartida en esta versión")
+    if en_casa is not None and not isinstance(en_casa, bool):
+        raise ToolError("en_casa debe ser verdadero o falso")
     t = T(db.person(conn, person_id)["language"])
     catalogo = set(db.INGESTA_METRIC_KEYS)
     vistas = set()
@@ -3975,8 +3993,10 @@ def _registrar_comida(conn: sqlite3.Connection, person_id: int, conversacion_id:
     day = day or _hoy_local(conn, person_id)
     _dia_no_futuro(conn, person_id, day)
     ts_local = f"{day}T{hora_hhmmss}" if hora_hhmmss is not None else None
+    en_casa_efectivo = en_casa if en_casa is not None else \
+        (True if _tiene_linea_despensa(conn, lineas_detalle) else None)
     despues = {"descripcion": descripcion, "cantidades": limpias, "day": day,
-               "ts_local": ts_local, "momento": momento}
+               "ts_local": ts_local, "momento": momento, "en_casa": en_casa_efectivo}
     if lineas_detalle is not None:
         despues["productos"] = lineas_detalle
     if compartida_con:
@@ -4002,7 +4022,8 @@ def _registrar_comida(conn: sqlite3.Connection, person_id: int, conversacion_id:
 
 def _corregir_comida(conn: sqlite3.Connection, person_id: int, conversacion_id: int, comida_id: int,
                       hora: str | None = None, day: str | None = None, descripcion: str | None = None,
-                      cantidades: list | None = None, productos: list | None = None) -> dict:
+                      cantidades: list | None = None, productos: list | None = None,
+                      en_casa: bool | None = None) -> dict:
     """Proposes correcting a MEAL as a unit (ORCH-CARLOS-DELEGATES-TIER-1-1, BODY-COMIDA-CORREGIR-1:
     one correction the person means as one change is ONE proposal, never one per nutrient row).
     A field left out keeps its current value, the same convention `_corregir_periodo` already
@@ -4019,12 +4040,13 @@ def _corregir_comida(conn: sqlite3.Connection, person_id: int, conversacion_id: 
     tell apart, in an already-merged stored amount, what came from a product and what came from
     free text, so changing the product lines always means resending the full resulting amounts
     too (refused BY NAME otherwise)."""
-    if hora is None and day is None and descripcion is None and cantidades is None and productos is None:
+    if (hora is None and day is None and descripcion is None and cantidades is None and productos is None
+            and en_casa is None):
         raise ToolError("se necesita al menos un campo para corregir")
     if productos is not None and cantidades is None:
         raise ToolError("para corregir los productos de la comida también hay que dar las cantidades resultantes")
     fila = conn.execute(
-        "SELECT day, ts_local, descripcion FROM comida WHERE id = ? AND person_id = ?",
+        "SELECT day, ts_local, descripcion, en_casa FROM comida WHERE id = ? AND person_id = ?",
         (comida_id, person_id)).fetchone()
     if fila is None:
         raise ToolError(f"comida desconocida: {comida_id!r}")
@@ -4083,10 +4105,12 @@ def _corregir_comida(conn: sqlite3.Connection, person_id: int, conversacion_id: 
     else:
         nuevas_cantidades = cantidades_actuales
         lineas_detalle = None
+    en_casa_actual = None if fila["en_casa"] is None else bool(fila["en_casa"])
+    nuevo_en_casa = en_casa if en_casa is not None else en_casa_actual
     antes = {"day": fila["day"], "ts_local": fila["ts_local"], "descripcion": fila["descripcion"],
-             "cantidades": cantidades_actuales, "productos": productos_actuales}
+             "cantidades": cantidades_actuales, "productos": productos_actuales, "en_casa": en_casa_actual}
     despues = {"comida_id": comida_id, "day": nuevo_day, "ts_local": nuevo_ts_local,
-               "descripcion": nueva_descripcion, "cantidades": nuevas_cantidades}
+               "descripcion": nueva_descripcion, "cantidades": nuevas_cantidades, "en_casa": nuevo_en_casa}
     if productos is not None:
         # BODY-COMIDA-PRODUCTO-1: an explicit `productos` (even []) always replaces the meal's
         # whole product-line set -- attached even when `lineas_detalle` ends up empty (clearing
@@ -5497,8 +5521,9 @@ HERRAMIENTAS = [
                      "cafeína y alcohol cuando la persona la dé. Si la persona dice que comió con alguien de "
                      "su hogar, agrega 'compartida_con': una entrada por esa persona (su nombre, su propia "
                      "porción en nutrientes, y el texto de la porción si lo dio, por ejemplo 'la mitad'); esa "
-                     "persona recibe su porción para aplicarla ella misma, nunca entra a su registro sola -- "
-                     "'productos' no se puede combinar con 'compartida_con' todavía. "
+                     "persona recibe su porción para aplicarla ella misma, nunca entra a su registro sola. "
+                     "'en_casa' (opcional): true si la comida se hizo en casa, false si se compró o fue en un "
+                     "restaurante; si no la das y 'productos' nombra algo de la despensa, se asume true. "
                      "'momento', si lo das, debe ser una de las claves propias de la persona (ver la "
                      "descripción de ese campo); un valor que no sea una de ellas se rechaza nombrando las "
                      "que sí son válidas para esa persona. Si la persona nombra un producto que ya tiene "
@@ -5520,7 +5545,9 @@ HERRAMIENTAS = [
                      "comida -- nunca se combina con lo que ya tenía. 'productos', cuando se da, reemplaza "
                      "por completo el conjunto de productos de la comida (una lista vacía los quita todos) -- "
                      "solo se puede dar junto con 'cantidades', ya que las cantidades resultantes también "
-                     "cambian. No la corrige: registra la propuesta para que la persona la apruebe en el chat.",
+                     "cambian. 'en_casa' (opcional): true si la comida se hizo en casa, false si se compró o "
+                     "fue en un restaurante; si no la das, queda como estaba. No la corrige: registra la "
+                     "propuesta para que la persona la apruebe en el chat.",
      "parametros": _PARAM_CORREGIR_COMIDA, "funcion": _corregir_comida},
     {"nombre": "buscar_productos", "tipo": "lectura", "nivel": "ninguno",
      "descripcion": "Busca entre los productos que esta persona ya tiene guardados (los suyos propios y, si "

@@ -433,8 +433,15 @@ class DespensaLlaveExportDeleteTest(unittest.TestCase):
         self._insert_row(1, "conectada")
         data = privacidad.export_person(self.conn, 1)
         self.assertEqual(data["despensa"], {"conectada": True, "estado": "conectada",
-                                             "guardada_en": "2026-11-29T00:00:00+00:00"})
+                                             "guardada_en": "2026-11-29T00:00:00+00:00", "nivel": None})
         self.assertNotIn("not-a-real-ciphertext-marker", json.dumps(data))
+
+    def test_export_shows_nivel(self):
+        self._insert_row(1, "conectada")
+        self.conn.execute("UPDATE despensa_llave SET nivel = 'lectura' WHERE person_id = 1")
+        self.conn.commit()
+        data = privacidad.export_person(self.conn, 1)
+        self.assertEqual(data["despensa"]["nivel"], "lectura")
 
     def test_export_not_connected_state_is_conectada_false(self):
         self._insert_row(1, "rechazada")

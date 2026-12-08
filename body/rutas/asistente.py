@@ -16,10 +16,10 @@ import os
 import sys
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-from .. import anatomia, comidas, db, history, horizonte, identity, nutriente_objetivo, turnos_costo
+from .. import anatomia, comidas, db, despensa_envio, history, horizonte, identity, nutriente_objetivo, turnos_costo
 from ..agente import bucle as agente_bucle
 from ..agente import cliente as agente_cliente
 from ..agente import conversacion as agente_conversacion
@@ -585,7 +585,18 @@ def _tarjeta_registrar_comida(t: T, defs: dict, despues: dict, antes_json: dict 
     lineas = [t("asistente.propuesta.ingesta_descripcion", descripcion=despues["descripcion"]), linea_fecha]
     if cantidades_txt:
         lineas.append(cantidades_txt)
+    en_casa_txt = _en_casa_txt(t, despues.get("en_casa"))
+    if en_casa_txt:
+        lineas.append(en_casa_txt)
     return None, "\n".join(lineas), None
+
+
+def _en_casa_txt(t: T, en_casa: bool | None) -> str | None:
+    """BODY-DESPENSA-EN-CASA-1 ruling 6: the agent card's own «En casa» / «Comprada / restaurante»
+    line -- shown only when the meal's own en_casa is known."""
+    if en_casa is None:
+        return None
+    return t("asistente.propuesta.comida_en_casa" if en_casa else "asistente.propuesta.comida_comprada")
 
 
 def _hora_o_fecha_corta(t: T, day: str, ts_local: str | None) -> str:
@@ -621,6 +632,10 @@ def _comida_cambios_lista(t: T, defs: dict, antes: dict, despues: dict) -> list[
         elif a is not None and d is not None and a["amount"] != d["amount"]:
             cambios.append(t("asistente.propuesta.comida_cambio_cantidad_valor", metric=metric,
                              valor=comun._fig_unit(t, k, d["amount"], defs)))
+    if despues.get("en_casa") != antes.get("en_casa"):
+        en_casa_txt = _en_casa_txt(t, despues.get("en_casa"))
+        if en_casa_txt:
+            cambios.append(en_casa_txt)
     return cambios
 
 
@@ -1491,7 +1506,8 @@ def asistente_adjunto(mensaje_id: int, n: int, person_id: int = Depends(identity
                      headers={"Cache-Control": "private", "X-Content-Type-Options": "nosniff"})
 
 
-def _propuesta_respuesta(conn, person_id: int, propuesta_id: int, accion, *, ruta: str = "") -> JSONResponse:
+def _propuesta_respuesta(conn, person_id: int, propuesta_id: int, accion, *, ruta: str = "",
+                          background_tasks: BackgroundTasks | None = None) -> JSONResponse:
     try:
         resultado = accion(conn, person_id, propuesta_id)
     except agente_propuestas.PropuestaAjena:
@@ -1509,6 +1525,17 @@ def _propuesta_respuesta(conn, person_id: int, propuesta_id: int, accion, *, rut
     # the JS card guessing which sentence a shared "propuesta_desactualizada" means.
     if ruta == "deshacer" and resultado.get("estado") == "propuesta_desactualizada":
         resultado = {**resultado, "estado": "deshacer_desactualizado"}
+    # BODY-DESPENSA-EN-CASA-1 ruling 3: right after the apply/undo commits, best effort, same as
+    # rutas/comida.py's own save route -- cheap and safe to schedule even for a propuesta that was
+    # never about a meal at all (nothing pending, nothing sent). `despensa_origen_id`
+    # (agente_propuestas.deshacer's own addition) fires the ONE direct DELETE a meal fully removed
+    # with a cut already live at Hogar still needs (db.borrar_comida's own return value).
+    if background_tasks is not None and resultado.get("estado") in ("aplicada", "deshecha"):
+        background_tasks.add_task(despensa_envio.procesar_pendientes_en_segundo_plano, person_id)
+        origen_id = resultado.get("despensa_origen_id")
+        if origen_id:
+            background_tasks.add_task(despensa_envio.enviar_eliminar_directo_en_segundo_plano,
+                                       person_id, origen_id)
     conn.close()
     return JSONResponse(resultado)
 
@@ -1590,9 +1617,11 @@ def asistente_conversacion_eliminar(conversacion_id: str, person_id: int = Depen
 
 @router.post("/asistente/propuestas/{propuesta_id}/aplicar")
 @comun._cierra_conexion
-def propuesta_aplicar(propuesta_id: int, person_id: int = Depends(identity.current_person_id)):
+def propuesta_aplicar(propuesta_id: int, background_tasks: BackgroundTasks,
+                       person_id: int = Depends(identity.current_person_id)):
     conn, _, _ = comun._ctx(person_id)
-    return _propuesta_respuesta(conn, person_id, propuesta_id, agente_propuestas.aplicar, ruta="aplicar")
+    return _propuesta_respuesta(conn, person_id, propuesta_id, agente_propuestas.aplicar, ruta="aplicar",
+                                 background_tasks=background_tasks)
 
 
 @router.post("/asistente/propuestas/{propuesta_id}/descartar")
@@ -1604,9 +1633,11 @@ def propuesta_descartar(propuesta_id: int, person_id: int = Depends(identity.cur
 
 @router.post("/asistente/propuestas/{propuesta_id}/deshacer")
 @comun._cierra_conexion
-def propuesta_deshacer(propuesta_id: int, person_id: int = Depends(identity.current_person_id)):
+def propuesta_deshacer(propuesta_id: int, background_tasks: BackgroundTasks,
+                        person_id: int = Depends(identity.current_person_id)):
     conn, _, _ = comun._ctx(person_id)
-    return _propuesta_respuesta(conn, person_id, propuesta_id, agente_propuestas.deshacer, ruta="deshacer")
+    return _propuesta_respuesta(conn, person_id, propuesta_id, agente_propuestas.deshacer, ruta="deshacer",
+                                 background_tasks=background_tasks)
 
 
 # ---- BODY-AGENTE-VOZ-1: voice in, transcribed server-side, never sent on its own -------------

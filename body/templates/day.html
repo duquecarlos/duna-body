@@ -70,7 +70,7 @@
   {% if ventana.ayuno_previo %}<p class="note mt-6 mb-0">{{ t('day.ventana.ayuno_previo', horas=ventana.ayuno_previo) }}</p>{% endif %}
 </div>
 <h2>{{ t('day.comidas.titulo') }}</h2>
-{% if comidas %}<ul class="list">{% for m in comidas %}<li>{% if m.hora %}<span class="note">{{ m.hora }}</span> {% endif %}{% if m.descripcion %}<strong>{{ m.descripcion }}</strong><br>{% endif %}<span class="note">{% for c in m.cantidades %}{{ c.label }}: {% if c.estimado %}<span class="approx">≈</span>{% endif %}{{ c.valor }}{% if not loop.last %}&nbsp;· {% endif %}{% endfor %}</span>{% if m.despensa_texto %}<br><span class="note">{{ m.despensa_texto }}</span>{% endif %}</li>{% endfor %}</ul>
+{% if comidas %}<ul class="list">{% for m in comidas %}<li>{% if m.hora %}<span class="note">{{ m.hora }}</span> {% endif %}{% if m.descripcion %}<strong>{{ m.descripcion }}</strong><br>{% endif %}<span class="note">{% for c in m.cantidades %}{{ c.label }}: {% if c.estimado %}<span class="approx">≈</span>{% endif %}{{ c.valor }}{% if not loop.last %}&nbsp;· {% endif %}{% endfor %}</span>{% if m.despensa_texto %}<br><span class="note">{% if m.despensa_enlace %}<a href="{{ m.despensa_enlace }}" target="_blank" rel="noopener">{{ m.despensa_texto }}</a>{% else %}{{ m.despensa_texto }}{% endif %}</span>{% endif %}</li>{% endfor %}</ul>
 {% else %}<p class="note">{{ t('day.comidas.vacio') }}</p>{% endif %}
 {% if objetivos_nutriente %}
 <h2>{{ t('nutriente.hoy.titulo') }}</h2>

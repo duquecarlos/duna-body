@@ -673,18 +673,15 @@ def _sincronizar_despensa_seguro(conn, person_id: int) -> None:
 
 
 def _enviar_despensa_seguro(conn, person_id: int) -> None:
-    """BODY-DESPENSA-ENVIO-1 ruling 6: the outbox drain -- sends this person's own 'pendiente'
-    rows, then reads back the outcome of 'enviada' ones still waiting in Hogar. Never a Garmin
-    failure, never stops the pull for this or the next person, never for `--backfill`: caught,
-    printed as a counts-only line with the exception TYPE, nothing else happens."""
+    """BODY-DESPENSA-EN-CASA-1 ruling 3: the outbox drain -- this person's own retry, for whatever
+    FastAPI BackgroundTasks (or mcp.py's own synchronous call) could not complete right after a
+    meal's own save. Never a Garmin failure, never stops the pull for this or the next person,
+    never for `--backfill`: caught, printed as a counts-only line with the exception TYPE, nothing
+    else happens."""
     try:
-        envio = despensa_envio.enviar_pendientes(conn, person_id)
-        if envio["enviadas"] or envio["rechazadas"]:
-            print(f"despensa_envio: {envio['enviadas']} enviadas, {envio['rechazadas']} rechazadas", flush=True)
-        resultado = despensa_envio.leer_resultados(conn, person_id)
-        if resultado["consultadas"] or resultado["vencidas"]:
-            print(f"despensa_envio: {resultado['consultadas']} consultadas, {resultado['vencidas']} vencidas",
-                  flush=True)
+        envio = despensa_envio.procesar_pendientes(conn, person_id)
+        if envio["procesadas"] or envio["en_espera"]:
+            print(f"despensa_envio: {envio['procesadas']} procesadas, {envio['en_espera']} en espera", flush=True)
     except Exception as e:
         print(f"despensa_envio failed: {errores.texto_seguro(e)}", flush=True)
 

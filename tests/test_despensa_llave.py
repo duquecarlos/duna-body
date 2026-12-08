@@ -91,6 +91,18 @@ class RoundTripTest(unittest.TestCase):
         with self.assertRaises(InvalidTag):
             despensa_llave.leer(self.conn, 2)
 
+    def test_marcar_nivel_round_trip(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.marcar_nivel(self.conn, 1, "lectura")
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["nivel"], "lectura")
+        despensa_llave.marcar_nivel(self.conn, 1, "escritura")
+        self.assertEqual(despensa_llave.estado(self.conn, 1)["nivel"], "escritura")
+
+    def test_marcar_nivel_refuses_an_unknown_value(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        with self.assertRaises(ValueError):
+            despensa_llave.marcar_nivel(self.conn, 1, "admin")
+
     def test_saving_a_new_key_resets_estado_to_sin_probar(self):
         despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
         despensa_llave.marcar(self.conn, 1, "rechazada", error="403")
@@ -122,8 +134,14 @@ class RoundTripTest(unittest.TestCase):
         self.assertEqual(
             despensa_llave.estado(self.conn, 1),
             {"estado": None, "guardada_en": None, "estado_en": None, "ultimo_error": None,
-             "completa_en": None, "reintentar_despues_de": None, "proponer": None},
+             "completa_en": None, "reintentar_despues_de": None, "proponer": None, "nivel": None},
         )
+
+    def test_saving_a_new_key_also_resets_nivel(self):
+        despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
+        despensa_llave.marcar_nivel(self.conn, 1, "escritura")
+        despensa_llave.guardar(self.conn, 1, "llave-de-prueba-nueva")
+        self.assertIsNone(despensa_llave.estado(self.conn, 1)["nivel"])
 
     def test_proponer_defaults_true_once_a_key_is_saved(self):
         despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
@@ -420,20 +438,23 @@ class SettingsPageTest(unittest.TestCase):
     def test_proponer_toggle_hidden_with_no_key_saved(self):
         r = client.get("/settings")
         self.assertNotIn("/settings/despensa/proponer", r.text)
-        self.assertNotIn("/comida/despensa/enviar", r.text)
 
     def test_proponer_toggle_shown_once_a_key_is_saved(self):
         despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
         self.conn.commit()
         r = client.get("/settings")
-        self.assertIn("Proponer a Hogar lo que como", r.text)
+        self.assertIn("Descontar de la despensa las comidas hechas en casa", r.text)
         self.assertIn("/settings/despensa/proponer", r.text)
 
-    def test_enviar_pasadas_link_shown_once_a_key_is_saved(self):
+    def test_nivel_lectura_warning_shown_only_with_a_lectura_key(self):
         despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)
         self.conn.commit()
         r = client.get("/settings")
-        self.assertIn('href="/comida/despensa/enviar"', r.text)
+        self.assertNotIn("Esta llave solo permite leer", r.text)
+        despensa_llave.marcar_nivel(self.conn, 1, "lectura")
+        self.conn.commit()
+        r = client.get("/settings")
+        self.assertIn("Esta llave solo permite leer", r.text)
 
     def test_proponer_toggle_posts_si(self):
         despensa_llave.guardar(self.conn, 1, LLAVE_DEMO)

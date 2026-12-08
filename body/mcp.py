@@ -61,7 +61,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import IO
 from zoneinfo import ZoneInfo
 
-from . import db, errores, garmin_cuenta, pc_cliente
+from . import db, despensa_envio, errores, garmin_cuenta, pc_cliente
 from .agente import ajustes, bucle
 from .agente import conversacion as agente_conversacion
 from .agente import herramientas
@@ -669,6 +669,14 @@ def _aplicar_propuesta_mcp(sesion: _Sesion, argumentos: dict) -> dict:
     db.marcar_aplicada_via_mcp(sesion.conn, propuesta_id)
     sesion.tope_aplicaciones.registrar()
     sesion.contar_aplicacion()
+    # BODY-DESPENSA-EN-CASA-1 ruling 3: this door has no FastAPI BackgroundTasks of its own (a
+    # stdio JSON-RPC loop, not an HTTP request) -- a synchronous, best-effort send right here,
+    # never raised past this call: cheap and safe even when this proposal was never about a meal
+    # at all (nothing pending, nothing sent).
+    try:
+        despensa_envio.procesar_pendientes(sesion.conn, sesion.person_id)
+    except Exception:
+        pass
     return {"propuesta_id": propuesta_id, "estado": resultado["estado"]}
 
 

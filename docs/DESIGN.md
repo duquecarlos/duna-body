@@ -461,6 +461,11 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     is always one of its rows, named "estás aquí" when it's the current one, with "Tu cuenta Duna"
     last. Hidden entirely outside hosted mode, or on a page with no person signed in.*
 
+45. **A meal cooked at home cuts the pantry at once** (BODY-DESPENSA-EN-CASA-1, Carlos's own "every meal, if done in
+    the house, have to automatically reduce the pantry", relayed by the Personal desk 30 Nov). *A Casa meal with
+    pantry products takes them off Hogar's pantry right away, with undo there; a guess from the meal's own words,
+    with no product line to be sure of, is only ever a proposal Hogar still has to apply.*
+
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
 light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

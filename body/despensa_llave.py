@@ -55,11 +55,12 @@ def guardar(conn: sqlite3.Connection, person_id: int, llave: str) -> None:
     with conn:
         conn.execute(
             "INSERT INTO despensa_llave (person_id, llave_cifrada, nonce, guardada_en, estado, "
-            "estado_en, ultimo_error, completa_en, reintentar_despues_de) VALUES "
-            "(?, ?, ?, ?, 'sin_probar', NULL, NULL, NULL, NULL) "
+            "estado_en, ultimo_error, completa_en, reintentar_despues_de, nivel) VALUES "
+            "(?, ?, ?, ?, 'sin_probar', NULL, NULL, NULL, NULL, NULL) "
             "ON CONFLICT(person_id) DO UPDATE SET llave_cifrada = excluded.llave_cifrada, "
             "nonce = excluded.nonce, guardada_en = excluded.guardada_en, estado = 'sin_probar', "
-            "estado_en = NULL, ultimo_error = NULL, completa_en = NULL, reintentar_despues_de = NULL",
+            "estado_en = NULL, ultimo_error = NULL, completa_en = NULL, reintentar_despues_de = NULL, "
+            "nivel = NULL",
             (person_id, cifrado, nonce, now),
         )
 
@@ -94,15 +95,17 @@ def estado(conn: sqlite3.Connection, person_id: int) -> dict:
     -- never the key. `estado` is None when this person has never saved one (no row), one of
     ESTADOS otherwise. `estado_en` doubles as "this person's own last sync attempt" (BODY-
     DESPENSA-LECTOR-1 ruling 5a): `marcar` below sets it on every outcome, success or not.
-    `proponer` (BODY-DESPENSA-ENVIO-1 ruling 2) is None with no row, else a bool."""
+    `proponer` (BODY-DESPENSA-ENVIO-1 ruling 2) is None with no row, else a bool. `nivel`
+    (BODY-DESPENSA-EN-CASA-1 ruling 5) is None with no row or not known yet, else 'lectura' or
+    'escritura'."""
     row = conn.execute(
         "SELECT estado, guardada_en, estado_en, ultimo_error, completa_en, reintentar_despues_de, "
-        "proponer FROM despensa_llave WHERE person_id = ?",
+        "proponer, nivel FROM despensa_llave WHERE person_id = ?",
         (person_id,),
     ).fetchone()
     if row is None:
         return {"estado": None, "guardada_en": None, "estado_en": None, "ultimo_error": None,
-                "completa_en": None, "reintentar_despues_de": None, "proponer": None}
+                "completa_en": None, "reintentar_despues_de": None, "proponer": None, "nivel": None}
     d = dict(row)
     d["proponer"] = bool(d["proponer"])
     return d
@@ -125,6 +128,17 @@ def marcar(conn: sqlite3.Connection, person_id: int, estado_nuevo: str, error: s
             "reintentar_despues_de = ? WHERE person_id = ?",
             (estado_nuevo, now, error, reintentar_despues_de, person_id),
         )
+
+
+def marcar_nivel(conn: sqlite3.Connection, person_id: int, nivel: str) -> None:
+    """BODY-DESPENSA-EN-CASA-1 ruling 5: records this person's own key tier -- 'lectura' or
+    'escritura' -- from Hogar's own `llave_permiso` on a pantry read, or set directly by
+    body/despensa_adapter.py on a 403 `aplicar_requiere_escritura`/`requiere_escritura` (lectura) or
+    a successful apply/PUT/DELETE (escritura). No-op when this person has no key saved at all."""
+    if nivel not in ("lectura", "escritura"):
+        raise ValueError(f"nivel desconocido: {nivel!r}")
+    with conn:
+        conn.execute("UPDATE despensa_llave SET nivel = ? WHERE person_id = ?", (nivel, person_id))
 
 
 def avanzar_completa(conn: sqlite3.Connection, person_id: int, fecha: str) -> None:

@@ -347,7 +347,8 @@ async def api_hogar_registrar(request: Request,
                  "estado": "ya_estaba"},
                 headers={"Cache-Control": "no-store"})
     data = mcp_remoto.llamar_herramienta(conn, person_id, nombre, argumentos, None,
-                                          puede_aplicar=False, auto_aplicar=True, origin="hogar")
+                                          puede_aplicar=False, auto_aplicar=True, origin="hogar",
+                                          origin_ref=ref)
     if "error" in data:
         respuesta = {"ok": False, "error": _mensaje_error_hogar(data, nombre, idioma)}
         # BODY-HOGAR-NOTA-SESION-GUARD-1 ruling 3: a stable machine word Hogar can branch on
