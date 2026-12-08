@@ -49792,3 +49792,80 @@ no conflicts) before this slice's own fixes. Per the lane-2 contract, this slice
 it stops COMPLETE on its own branch; a later `-M` slice lands both.
 
 **Open follow-ups.** None named by this slice.
+
+### BODY-MUSCULO-LISTO-2-M -- landed (2026-12-06)
+
+Lands BODY-MUSCULO-LISTO-2 (and, through it, BODY-MUSCULO-LISTO-1) onto `main`: `body/musculo_listo.py`
+(new), `body/musculo.py` (ruling 3's walk-removal from `ACTIVIDAD_GRUPOS`, ruling 4's `solo_series`
+argument on `series_por_dia`), `body/anatomia.py` (ruling 1's `lesion_regiones`), `body/rutas/hoy.py`
+(the 3D spin's own `lesion` key now reads `anatomia.lesion_regiones`, the same table the verdict
+reads, instead of the narrower `objetivo_regiones`), `docs/DESIGN.md` (renumbered rule, both sides'
+`44` kept, the branch's own re-numbered to `47`), `DECISIONS.md` (both appended blocks kept, main's
+first), and the new/touched test modules (`test_musculo_listo`, `test_musculo`, `test_anatomia_regiones`,
+`test_bloque_tipo`, `test_hoy`). `test_musculo_19`, `test_musculo_detalle`, `test_meta_musculo`,
+`test_lesion_zona`, `test_periodo_molestia`, `test_entreno_calendario`, `test_despensa_pulido`,
+`test_demo`, `test_rendimiento` were in `touches` as the ceiling/census set; none needed a change --
+all were already green against the merged tree.
+
+**The merge.** `main` at `3d2cba8fdd64f7ee5e0215ed4e32bf2be87913fe..f5af47a0fc0a5821de05cc92efa65afd5ea1b617`
+(49 commits, four other `-M` landings since the lane cut) merged cleanly except two files.
+`DECISIONS.md`: a pure append conflict, both sides' blocks kept, main's first, verified
+(`git diff <merge-base> -- DECISIONS.md` shows only added lines). `docs/DESIGN.md`: both sides had
+added their own rule `44`; main's three rules (`44` Duna menu, `45` despensa en casa, `46` músculo
+foco) kept as written, the branch's own rule renumbered to `47`, no paragraph dropped.
+
+**The precedence fix (this slice's own work).** The orchestrator's diff read found one of the lane-2
+worker's own six findings left half-fixed: ruling 2 says molestia reads `suave` "unless an earlier
+code applies", but the branch's own `listo()` put the `molestia` branch BEFORE `recuperando` and
+`cargado` -- a region that is sore AND was trained yesterday, or is already overloaded, read the
+gentler "suave" instead of the more careful "recuperando"/"cargado". Reordered to lesion, periodo,
+recuperando, cargado, suave (molestia-in-this-region OR the noche rule), sin_historial, listo --
+`molestia`'s own reason (`capa`) is no longer tied to the verdict it used to force; it is computed
+once a region clears lesion/periodo, and attached whenever that region carries a molestia row,
+*whatever* the following ladder decides. New/changed tests in `MolestiaTest`
+(`tests/test_musculo_listo.py`): `test_recuperando_wins_over_molestia_with_both_reasons` (a sore
+region trained yesterday now reads `recuperando`, both the `recuperacion` and `molestia` reasons
+present) and `test_cargado_wins_over_molestia_with_both_reasons` (an overloaded sore region reads
+`cargado`, same two reasons) replace the old `test_molestia_wins_over_recuperando`, which asserted
+the now-wrong order; `test_molestia_alone_is_suave_other_regions_stay_listo` (renamed from
+`..._zone_is_suave...`) is unchanged in behaviour -- molestia with nothing else deciding still reads
+`suave`. The module's own docstring (verdict order, ruling-2 paragraph) and `docs/DESIGN.md` rule 47
+were updated to match.
+
+**The demo's own leg readings, measured.** BODY-MUSCULO-LISTO-2's ruling 3 (a walk no longer counts
+as leg training) was already on the lane-2 branch before this slice; measured here, on a 35-day demo
+home seeded under this session's own scratchpad (never `~/.body-app`): across the 30 days with a
+full history, 16 (day, leg-region) readings for person 1's `cuadriceps`/`isquios`/`gluteos` move from
+`recuperando` or `cargado` (walking counted as leg training, the old reading) to `listo` or `suave`
+(walking not counted, the current reading) -- `gemelos`/`tibiales`/`aductores` were unaffected in
+this seed (no soreness key or balance pair of their own triggered by the activities seeded). Counts
+and dates only; no figure from a real database.
+
+**The gate**, on the merge branch's final tree (`git rev-parse HEAD^{tree}` of the fix commit),
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each a separate
+foreground call: group 1 504/504 (694.81s, carries `test_demo`'s own ~630s), group 2 729/729
+(754.02s, carries `test_musculo_listo`), group 3 876/876 (737.44s, carries `test_musculo`,
+`test_entreno_calendario`), group 4 922/922 (791.57s, carries `test_meta_musculo`), group 5 755/755
+(769.83s, carries `test_bloque_tipo`), group 6 944/944 (768.18s, carries `test_musculo_19`,
+`test_periodo_molestia`), group 7 1085/1085 (790.58s, carries `test_anatomia_regiones`,
+`test_lesion_zona`), group 8 940/940 (787.60s, carries `test_musculo_detalle`), group 9 880/880
+(621.62s, carries `test_rendimiento`, `test_guardia_parches`). Sum 7635, reconciled against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` on the same tree
+(7635) -- every module exactly once, one clean pass. All nine green.
+
+**Customer bytes.** True: the 3D figure's own injury layer (`lesion` key, `hoy.py`) now follows the
+wider injury-zone table, and the legs' colour after a walk-only day changes now that a walk earns no
+recovery window of its own. No screen reads `musculo_listo` yet (BODY-MUSCULO-PANTALLA-2 is its own
+later slice) -- today's bytes changed are the ones BODY-MUSCULO-LISTO-2's own six findings already
+touched; this slice's own precedence fix changes no byte a customer reads yet, only
+`musculo_listo`'s own unread return value.
+
+No schema or migration change; no cross-repo contract or DTO change. Reversible. Within
+`ORCH-CARLOS-DELEGATES-TIER-1-1`'s own authorisation ("plus one precedence put as it was ruled").
+
+**Open follow-ups.** None named by this slice -- BODY-MUSCULO-PANTALLA-2 (the screen itself) is
+already known, named by BODY-MUSCULO-LISTO-1's own header, not a new follow-up from here.
+
+Merged `--no-ff` into `merge/body-musculo-listo-2` at `71c36ca76b5b8daadc97a4a17d3467a0fecc2588`
+(the two-file conflict resolution), then the precedence fix at
+`b5ba21e9a89286f146ef72a9789f3dccead7ce42` on that same branch.
