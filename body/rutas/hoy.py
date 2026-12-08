@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import html
 import json
+import math
 import statistics
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -15,9 +16,9 @@ from fastapi.responses import RedirectResponse
 from markupsafe import Markup
 
 from .. import (anatomia, captura_sueno, comida_compartida, compartir, cuenta, db, despensa_envio, despertar_real,
-                fechas, fuentes, garmin_cuenta, giro, goals, history, horizonte, household, identity, musculo,
-                noche_inusual, nutriente_objetivo, pull, readiness, recuperacion, reentrada, registro_cobertura,
-                turnos_costo, tutoriales, ventana_comida, vence, viajes)
+                fechas, fuentes, garmin_cuenta, giro, goals, graficos_eje, history, horizonte, household, identity,
+                musculo, noche_inusual, nutriente_objetivo, pull, readiness, recuperacion, reentrada,
+                registro_cobertura, turnos_costo, tutoriales, ventana_comida, vence, viajes)
 from ..agente import conversacion as agente_conversacion
 from ..agente import herramientas as agente_herramientas
 from ..agente import propuestas as agente_propuestas
@@ -1539,6 +1540,15 @@ def _despertar_curva_puntos(conn, person_id: int, zona: str, desde: datetime, ha
     return crudo
 
 
+# BODY-DIA-MARCAS-SOLAPE-1 (ORCH-CARLOS-DELEGATES-TIER-1-1): a mark's own HH:MM label box, for the
+# row-collision check below -- the same character-count width estimate every other server-built
+# chart axis uses (graficos_eje.label_px), a 5-character "00:00" at the app's own .tick font, since
+# two labels must never be judged to clear each other on an estimate narrower than the real glyphs.
+_DESPERTAR_LABEL_W = math.ceil(graficos_eje.label_px("00:00"))
+# The minimum clear gap kept between two labels' own boxes on the same row.
+_DESPERTAR_LABEL_GAP = 4.0
+
+
 def _despertar_curva_svg(t: T, puntos: list[tuple[datetime, float]], desde: datetime, hasta: datetime,
                           garmin_dt: datetime, marcas: list[datetime], width: int = 320, height: int = 100
                           ) -> str | None:
@@ -1550,9 +1560,20 @@ def _despertar_curva_svg(t: T, puntos: list[tuple[datetime, float]], desde: date
     defines) left undrawn rather than bridged, never a line across it. Garmin's own recorded end
     gets a dashed vertical mark; `marcas` (up to one per tipo -- the proposed/corrected time for
     sueno, for levantado, or both) each get their own, every mark a plain HH:MM label -- `.tick`,
-    no other axis numbers (DESIGN rule 13 BODY-ESTILOS-1: every colour a fixed class). None when
-    there is no heart-rate point in the window at all -- the caller shows nothing, never an empty
-    chart inviting a tap over nothing (DESIGN rule 6)."""
+    no other axis numbers (DESIGN rule 13 BODY-ESTILOS-1: every colour a fixed class). BODY-DIA-
+    MARCAS-SOLAPE-1: every mark (Garmin's own, then each of `marcas`, in that order) keeps its own
+    line and its own label, but a label whose box (`_DESPERTAR_LABEL_W` wide) would come within
+    `_DESPERTAR_LABEL_GAP` of another already placed on the same row drops to the next row down
+    instead -- marks sorted by x, each given the first row (from the top) that clears every label
+    already in it. Each row beyond the first adds one label height (12 units, the same 12 the
+    first row's own offset already uses) to both the viewBox height and the rendered `height`
+    attribute, since the SVG's `preserveAspectRatio="none"` would otherwise squash the curve
+    against a taller label column. A label's own rendered x is then clamped to
+    [`_DESPERTAR_LABEL_W`/2, width - `_DESPERTAR_LABEL_W`/2] so it never sits half outside the
+    viewBox at either end of the window -- the one change this makes even to a row with no
+    collision at all; the dashed line itself stays at the mark's true x. None when there is no
+    heart-rate point in the window at all -- the caller shows nothing, never an empty chart
+    inviting a tap over nothing (DESIGN rule 6)."""
     if not puntos:
         return None
     lo = min(v for _, v in puntos)
@@ -1598,19 +1619,38 @@ def _despertar_curva_svg(t: T, puntos: list[tuple[datetime, float]], desde: date
             shapes.append(f'<polyline fill="none" class="stroke-body" stroke-width="2" '
                           f'vector-effect="non-scaling-stroke" stroke-linejoin="round" points="{" ".join(r)}"/>')
 
-    def marca(dt: datetime, cls: str) -> str:
-        xx = x(dt)
+    todas = [(garmin_dt, "stroke-muted")] + [(marca_dt, "stroke-body") for marca_dt in marcas]
+    xs = [x(dt) for dt, _ in todas]
+    fila_de = [0] * len(todas)
+    bordes: list[float] = []  # each row's own right-most label edge placed so far
+    for i in sorted(range(len(todas)), key=lambda i: (xs[i], i)):
+        izq, der = xs[i] - _DESPERTAR_LABEL_W / 2, xs[i] + _DESPERTAR_LABEL_W / 2
+        for fila, borde in enumerate(bordes):
+            if izq >= borde + _DESPERTAR_LABEL_GAP:
+                bordes[fila] = der
+                fila_de[i] = fila
+                break
+        else:
+            bordes.append(der)
+            fila_de[i] = len(bordes) - 1
+    filas_extra = len(bordes) - 1
+
+    def marca(i: int, dt: datetime, cls: str) -> str:
+        xx = xs[i]
+        tx = max(_DESPERTAR_LABEL_W / 2, min(width - _DESPERTAR_LABEL_W / 2, xx))
+        ty = top + h + 12 + fila_de[i] * 12
         return (f'<line x1="{xx:.1f}" y1="{top}" x2="{xx:.1f}" y2="{top + h}" class="{cls}" '
                f'stroke-width="1" stroke-dasharray="2 3"/>'
-               f'<text x="{xx:.1f}" y="{top + h + 12:.1f}" text-anchor="middle" class="tick">'
+               f'<text x="{tx:.1f}" y="{ty:.1f}" text-anchor="middle" class="tick">'
                f'{html.escape(dt.strftime("%H:%M"))}</text>')
 
-    shapes.append(marca(garmin_dt, "stroke-muted"))
-    for marca_dt in marcas:
-        shapes.append(marca(marca_dt, "stroke-body"))
+    for i, (dt, cls) in enumerate(todas):
+        shapes.append(marca(i, dt, cls))
 
     aria = html.escape(t("day.despertar.curva_aria", desde=desde.strftime("%H:%M"), hasta=hasta.strftime("%H:%M")))
-    return (f'<svg viewBox="0 0 {width} {top + h + 20}" width="100%" height="{height}" role="img" '
+    vb_h = top + h + 20 + filas_extra * 12
+    height_total = height + filas_extra * 12
+    return (f'<svg viewBox="0 0 {width} {vb_h}" width="100%" height="{height_total}" role="img" '
             f'aria-label="{aria}" preserveAspectRatio="none" class="chart-svg">{"".join(shapes)}</svg>')
 
 

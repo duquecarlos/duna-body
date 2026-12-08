@@ -48944,3 +48944,145 @@ Branch `feat/body-giro-estado-huecos-2` deleted once this landed on `main`.
 Merged `--no-ff` into `main` at `d8745110a467f85ea2b9b69b5f61328a01c89eca`. Tree identity proven,
 not re-gated: merge tree `39d82dcb59f324f3f0f281fde851c09ef73bafc2` equals the slice branch tip's
 own tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
+
+## BODY-DIA-MARCAS-SOLAPE-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-dia-marcas-solape-1`, not merged
+
+The desk, 7 Dec, relaying Carlos ("keep moving everything"), asked for a friction pass on Body at
+375 px. Clean: the "Duna ▾" menu (no overflow, panel 6 px under its button, every row 44 px, closes
+on Escape and on a tap outside, focus back on its button); nothing opens by itself on Today,
+Shifts, Trends, Goals or Settings; Trends -> tap a day on a chart -> "Open the day" -> Back returns
+to the same range and the same scroll. One fault: Día's wake curve (`_despertar_curva_svg`,
+`body/rutas/hoy.py`) wrote every mark's HH:MM under its line at the same height, so two marks
+minutes apart printed on top of each other -- the demo's own "06:00"/"06:10" on 12 Nov read as
+"06:0810".
+
+**The fix.** Every mark (Garmin's own recorded end, then each of `marcas`, in that order) sorts by
+x and gets the first row, from the top, whose label box clears the label already placed in that row
+by a fixed gap -- a classic greedy row-packing scan, one pass, never reordering the SVG's own
+painting order. Two module constants beside the function:
+
+- `_DESPERTAR_LABEL_W = math.ceil(graficos_eje.label_px("00:00"))` = **36** (5 characters at
+  `graficos_eje.TICK_FONT`=12/`CHAR_W`=7.2, the same character-count width estimate every other
+  server-built chart axis already uses, through the shared `body/graficos_eje.py` -- already in
+  this slice's own `ORCH-CARLOS-DELEGATES-TIER-1-1`); already a whole number, so "rounded up"
+  changes nothing numerically.
+- `_DESPERTAR_LABEL_GAP = 4.0` -- the minimum clear gap kept between two labels' own boxes on the
+  same row.
+
+Each row beyond the first adds 12 units (the same offset the first row's own label-to-line gap
+already used) to BOTH the viewBox height and the rendered `height` attribute -- the SVG's own
+`preserveAspectRatio="none"` would otherwise squash the curve against a taller label column. A
+label's own rendered x is then clamped to `[_DESPERTAR_LABEL_W/2, width - _DESPERTAR_LABEL_W/2]` so
+it never sits half outside the viewBox at either end of the window; this is the one change made
+even to a row with no collision at all -- the dashed line itself always stays at the mark's true,
+unclamped x, and row assignment itself is computed from the unclamped x too (only the rendered
+label moves). With no collision and no edge mark, the function's own output is unchanged, byte for
+byte, from the pre-slice code -- proven directly in the test below, not merely asserted.
+
+**tests/test_despertar_pantalla.py**, new `MarcasSolapeTest` beside the existing `CurvaSvgTest`
+(invented times only, a four-hour window at the default width=320 so 1.333 viewBox units/minute --
+two marks 10 minutes apart sit well inside the 40-unit collision threshold, two marks 2+ hours
+apart clear it easily):
+- the 7 Dec case (Garmin 04:06, marks 06:00/06:10): 06:00 and 06:10 land on different rows, 04:06
+  shares the first row with 06:00.
+- three marks within ten minutes: three different rows, and both the viewBox height and the
+  rendered `height` grow by exactly 24 (two extra rows x 12 units), checked against a second call
+  with one non-colliding mark as the zero-extra-rows baseline.
+- two marks far apart, neither at an edge: the new function's output is byte-for-byte equal to
+  `_curva_svg_vieja`, a verbatim copy of the pre-slice function kept inside the test file for this
+  one comparison (not imported from `hoy.py`, so a later edit to the real function can never make
+  this pin silently track the thing it is meant to catch).
+- a mark at the window's very start and one at its very end: both labels' own boxes stay fully
+  inside `[0, width]` (checked as the rendered x sitting in `[half-width, width-half-width]`, not
+  merely the bare center).
+
+Each of the first three cases was proven to FAIL against the pre-slice code, not just reasoned
+about: `_despertar_curva_svg`'s body was reverted to its exact pre-slice text in the working tree
+(the fixed version safely committed first), `MarcasSolapeTest` run alone, and all three failed --
+`98.0 == 98.0` (06:00/06:10 sharing a row), `1 != 3` (three marks collapsing to one row), `0.0 not
+>= 18.0` (the start-edge label's x left unclamped) -- while `test_sin_colision_sin_cambio` passed,
+exactly as expected since that case IS the pre-slice code, called a second way. `hoy.py` was then
+restored from the commit (`git checkout -- body/rutas/hoy.py`) and the full module re-run green.
+
+**Gate**, `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` (groups 2, 4, 5, 6, 7, 8 and 9 each
+individually exceeded the harness's own 600s foreground cap and were read back from their
+background artifact after completing; groups 1 and 3 finished within the foreground call). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7462**
+(7458 before this slice, +4 the new `MarcasSolapeTest` cases add).
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 485 | 515.86s | green |
+| 2/9 | 714 | 592.78s | green |
+| 3/9 (holds `test_riel_calido`, `test_paleta_compartida`) | 876 | 496.92s | green |
+| 4/9 | 919 | 540.59s | green |
+| 5/9 | 662 | 577.08s | green |
+| 6/9 (holds `test_despertar_pantalla`, `test_css_cascada`, `test_duna_menu`) | 980 | 799.58s | green |
+| 7/9 (holds `test_graficos_eje`, `test_rendimiento_red`) | 1118 | 848.40s | green |
+| 8/9 | 769 | 687.03s | green |
+| 9/9 (holds `test_rendimiento`) | 939 | 605.62s | green |
+
+Sum: 485+714+876+919+662+980+1118+769+939 = **7462**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** True -- one SVG's own label rows and their rendered x, on Día's wake curve.
+Reversible, no schema/route/data/wording change, within this slice's own `approval-reason`
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`, verbatim): "Where three time labels sit inside one server-built
+SVG; no schema, route, data or wording change; reversible. You may merge." -- authorising the
+merge too, but this is lane 2: the merge itself is left to an `-M` slice in lane 1, per this lane's
+own dispatch.
+
+**Open follow-ups:** none from this slice.
+
+### BODY-DIA-MARCAS-SOLAPE-1-M -- landed
+
+Lands BODY-DIA-MARCAS-SOLAPE-1: the wake curve's label-row packing and edge clamp in
+`_despertar_curva_svg` (`body/rutas/hoy.py`), plus `MarcasSolapeTest` in
+`tests/test_despertar_pantalla.py`. Its lane-2 worker stopped COMPLETE on
+`feat/body-dia-marcas-solape-1` from `e000acc`, commits `401fc52` (the fix and its test) and
+`0fa6fbb` (its own ledger entry), gate 7462, no deviations, no follow-ups.
+
+**What main carried since the branch's base.** Main moved with BODY-GIRO-ESTADO-HUECOS-1 (painted
+state frame fallback), BODY-DESPENSA-EN-CASA-1 (pantry cut at once, which also edits
+`body/rutas/hoy.py`) and BODY-GIRO-ESTADO-HUECOS-2 (five frames reverted to their own view) --
+`git log --oneline e000acc..main` showed ten commits across those three slices.
+
+**The merge.** `git merge --no-ff feat/body-dia-marcas-solape-1` conflicted in exactly one file,
+`DECISIONS.md` -- a pure append on each side (the feat branch's ledger entry added after main's own
+tip); resolved by keeping both blocks in full, main's first, deleting only the three marker lines,
+checked with `git diff e000acc -- DECISIONS.md` showing no removed line (its diff header only).
+`body/rutas/hoy.py` auto-merged clean: the pantry's `despensa_texto` plumbing (around line 1367) and
+the wake-curve's `_DESPERTAR_LABEL_W`/`_DESPERTAR_LABEL_GAP` constants and the row-packing body of
+`_despertar_curva_svg` (from line 1547) sit in disjoint parts of the file and git placed both without
+a conflict marker; checked by reading the merged file and grepping for both features. No other file
+conflicted. Merge commit `a76d18c`.
+
+**Gate.** `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` (groups 1 through 7 each individually
+exceeded the harness's own 600s foreground cap and were read back from their background artifact
+after completing; groups 8 and 9 finished within their foreground call). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7501**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 515 | 538.35s | green |
+| 2/9 | 698 | 655.68s | green |
+| 3/9 (holds `test_despensa_envio`, `test_pull`) | 783 | 689.49s | green |
+| 4/9 (holds `test_garmin_host`) | 946 | 634.27s | green |
+| 5/9 (holds `test_giro_imagenes`) | 791 | 623.10s | green |
+| 6/9 (holds `test_despertar_pantalla`, `test_duna_menu`, `test_mock_r2_hoy`) | 948 | 705.89s | green |
+| 7/9 (holds `test_entreno_sesion`, `test_privacidad`, `test_rendimiento_red`) | 1061 | 637.64s | green |
+| 8/9 (holds `test_giro_pintor_huecos`, `test_static_version`) | 833 | 511.50s | green |
+| 9/9 (holds `test_giro`, `test_giro_fluido`, `test_guardia_parches`) | 926 | 519.27s | green |
+
+Sum: 515+698+783+946+791+948+1061+833+926 = **7501**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** True -- the wake-curve SVG's label rows and clamp, same as the lane-2 worker's
+own finding. Reversible, no schema/route/data/wording change beyond what the lane-2 branch already
+built, within `ORCH-CARLOS-DELEGATES-TIER-1-1`'s own authorisation to merge.
+
+**Open follow-ups:** none from this slice.
+
+Branch `feat/body-dia-marcas-solape-1` deleted once this landed on `main`.
