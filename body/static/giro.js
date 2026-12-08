@@ -76,6 +76,30 @@
     isquios: "espalda", triceps: "espalda", lumbares: "espalda", trapecio: "espalda", gemelos: "espalda"
   };
   var VISTA_LADO = { frente: 0, espalda: 8 };
+  /* BODY-MUSCULO-FOCO-1 (ORCH-CARLOS-DELEGATES-TIER-1-1): Carlos, 7 Dec, dictated to the desk --
+     "an additional animation ... when a specific muscle is selected". A single-region highlight
+     now turns to the muscle's OWN best view (never only front/back) and the figure zooms toward
+     it when its panel opens. [vista, cx, cy] per region -- the frame index (0-15) and the
+     region's own centroid in that view, as fractions of the frame -- measured by the orchestrator
+     off the shipped giro-regiones-VV.png masks (research/musculo-foco/foco.py): the region's own
+     LADO_MUSCULO cardinal view (0 or 8) when its area there is at least 85% of its largest area
+     over the 16 views, otherwise the view with the largest area. Copied exactly; this repo's own
+     venv has no Pillow, so nothing here can re-measure them. */
+  var VISTA_FOCO = {
+    pecho: [0, 0.5, 0.251], hombros: [0, 0.499, 0.222], deltoides_post: [8, 0.499, 0.225],
+    biceps: [0, 0.5, 0.311], triceps: [7, 0.498, 0.316], antebrazos: [0, 0.499, 0.415],
+    abdomen: [0, 0.5, 0.386], oblicuos: [0, 0.498, 0.384], trapecio: [8, 0.499, 0.213],
+    cuello: [3, 0.519, 0.164], espalda_alta: [8, 0.501, 0.253], dorsales: [8, 0.499, 0.335],
+    lumbares: [8, 0.499, 0.423], gluteos: [6, 0.489, 0.503], cuadriceps: [0, 0.5, 0.586],
+    aductores: [0, 0.5, 0.539], isquios: [7, 0.512, 0.624], gemelos: [8, 0.5, 0.812],
+    tibiales: [0, 0.499, 0.81]
+  };
+  /* Ruling 2: scale 1.7 around the muscle's own centroid, translated so that point sits at 22% of
+     the scene's own height -- the band the sheet leaves visible at 375x812 (docs/DESIGN.md). With
+     `transform-origin` at the centroid and `transform: scale(S) translateY(ty%)`, the origin point
+     itself moves by S*ty (CSS composes the whole list inside one transform-origin wrap), so
+     ty% = 100 * (ZOOM_BANDA - cy) / ZOOM_FOCO puts it exactly at ZOOM_BANDA. */
+  var ZOOM_FOCO = 1.7, ZOOM_BANDA = 0.22;
   /* BODY-MUSCULO-ANIMACION-1 ruling 2: the tapped region's own short pulse -- 2 cycles over
      ~900ms, read off the SAME border colour giro_pintor.js paints with and its own steady alpha
      (ruling 2's "no new colour token" since the hook already has one), never a CSS animation (this
@@ -213,6 +237,32 @@
     var pos = 0, animando = null;
     var resaltadas = null;  // null = no highlight active, else an array of region keys
     var pulsoAnim = null, pulsoPendiente = false;  // BODY-MUSCULO-ANIMACION-1 ruling 2
+    var enfocado = false;  // BODY-MUSCULO-FOCO-1: true while the figure is zoomed on one muscle
+
+    /* BODY-MUSCULO-FOCO-1: zoom toward a muscle's own centroid (musculoEnfocar), back to scale 1
+       (musculoDesenfocar) -- the figure's own scene, `escena`, carries every layer together, so
+       one transform moves them all. `.musculo-enfocado` only turns off pointer events (the
+       keydown/pointerdown guards above handle the keyboard/drag paths); the transition itself
+       lives on `.giro-escena` in body.css, switched off under prefers-reduced-motion by the
+       existing global `*{transition:none}` rule. */
+    function musculoEnfocar(region) {
+      var foco = VISTA_FOCO[region];
+      if (!foco) return;
+      var cx = foco[1], cy = foco[2];
+      var ty = (ZOOM_BANDA - cy) * 100 / ZOOM_FOCO;
+      escena.style.transformOrigin = (cx * 100) + "% " + (cy * 100) + "%";
+      escena.style.transform = "scale(" + ZOOM_FOCO + ") translateY(" + ty.toFixed(2) + "%)";
+      escena.classList.add("musculo-enfocado");
+      enfocado = true;
+    }
+    function musculoDesenfocar() {
+      escena.style.transform = "";
+      escena.style.transformOrigin = "";
+      escena.classList.remove("musculo-enfocado");
+      enfocado = false;
+    }
+    track.__musculoEnfocar = musculoEnfocar;
+    track.__musculoDesenfocar = musculoDesenfocar;
 
     function listaDe(c) { return datos.rutasCapas[c] || []; }
 
@@ -922,6 +972,9 @@
     var x0 = null, p0 = 0, id = null, toque = null;
     var moveRAF = null, moveClientX = null;
     escena.addEventListener("pointerdown", function (e) {
+      /* BODY-MUSCULO-FOCO-1: the sheet is modal while the figure is zoomed toward a muscle --
+         drag-to-turn is inert for that whole stretch (`enfocado`, set by musculoEnfocar below). */
+      if (enfocado) return;
       if (animando) { cancelAnimationFrame(animando); animando = null; }
       x0 = e.clientX; p0 = pos; id = e.pointerId;
       tocada = true;
@@ -952,6 +1005,7 @@
     escena.addEventListener("pointerup", soltar);
     escena.addEventListener("pointercancel", soltar);
     escena.addEventListener("keydown", function (e) {
+      if (enfocado) return;  // BODY-MUSCULO-FOCO-1: arrow keys are inert while the sheet is modal.
       if (e.key === "ArrowLeft") { ir(Math.round(pos) + 1); e.preventDefault(); }
       else if (e.key === "ArrowRight") { ir(Math.round(pos) - 1); e.preventDefault(); }
       else if (e.key === "Home") { ir(cercano(0)); e.preventDefault(); }
@@ -1070,6 +1124,9 @@
          never a second path. A newer tap's own call here moves the highlight on its own, since
          `resaltadas` always holds only the latest region. */
       track.__giroResaltar([clave]);
+      /* BODY-MUSCULO-FOCO-1 ruling 2: the zoom starts here too -- before the network, the same
+         reason the highlight above does. */
+      musculoEnfocar(clave);
       var url = "/cuerpo/musculo/" + encodeURIComponent(clave) + "?dias=" + encodeURIComponent(periodo);
       fetch(url, { credentials: "same-origin", signal: controlador ? controlador.signal : undefined })
         .then(function (r) { return r.ok ? r.text() : null; })
@@ -1078,10 +1135,27 @@
           pedidoDetalle = null;
           if (html === null) { track.__giroLimpiar(); return; }
           dialogoCuerpo.innerHTML = html;
-          var chip = dialogoCuerpo.querySelector(".musculo-chip");
-          var punto = chip ? chip.querySelector(".musculo-chip-dot") : null;
-          var rgb = chip ? chip.getAttribute("data-rgb") : "";
-          if (punto && rgb) punto.style.background = "rgb(" + rgb + ")";
+          /* BODY-MUSCULO-FOCO-1: every element the fragment marks `data-rgb` paints in the SAME
+             state colour the chip already did -- the chip's own dot, the verdict line's text and
+             the chart's current-week bar fill, never a literal rgb() in server-built markup. */
+          dialogoCuerpo.querySelectorAll("[data-rgb]").forEach(function (el) {
+            var c = el.getAttribute("data-rgb");
+            if (!c) return;
+            if (el.classList.contains("musculo-chip")) {
+              var punto = el.querySelector(".musculo-chip-dot");
+              if (punto) punto.style.background = "rgb(" + c + ")";
+            } else if (el.tagName === "rect") {
+              el.style.fill = "rgb(" + c + ")";
+            } else {
+              el.style.color = "rgb(" + c + ")";
+            }
+          });
+          /* BODY-MUSCULO-FOCO-1: the "this week" tile's own bar width -- a `data-pct` attribute,
+             never a server-built inline width declaration (tests/test_seguridad.py's guard),
+             the same `el.style.width = pct + "%"` idiom assistant.js's own progress bar already
+             uses. */
+          var barra = dialogoCuerpo.querySelector(".musculo-tile-barra-relleno");
+          if (barra) barra.style.width = barra.getAttribute("data-pct") + "%";
           if (typeof dialogo.showModal === "function") dialogo.showModal();
         })
         .catch(function () {
@@ -1098,8 +1172,11 @@
          the caption under the figure still names this muscle, so the figure keeps it lit
          (supersedes ANIMACION-1 ruling 1 on this one point). Focus still returns to the figure
          on every way the dialog closes -- Escape, the close button -- since all of them fire
-         this one native `close` event. */
-      dialogo.addEventListener("close", function () { escena.focus(); });
+         this one native `close` event. BODY-MUSCULO-FOCO-1: the zoom DOES reset here (ruling 2 --
+         it is this pop-up's own motion, not the highlight), back to scale 1. */
+      dialogo.addEventListener("close", function () { musculoDesenfocar(); escena.focus(); });
+      /* BODY-MUSCULO-FOCO-1: a tap on the backdrop closes the sheet, same as the close button. */
+      dialogo.addEventListener("click", function (e) { if (e.target === dialogo) dialogo.close(); });
     }
 
     function tocar(cx, cy) {
@@ -1175,13 +1252,24 @@
          full strength, with no pulse. */
       pulsoPendiente = !!(resaltadas && !mismo && !(quieto && quieto.matches));
       if (resaltadas && capa === CAPA_TINTADA) {
-        var cuentaEspalda = 0;
-        resaltadas.forEach(function (r) { if (LADO_MUSCULO[r] === "espalda") cuentaEspalda++; });
-        var ladoObjetivo = cuentaEspalda > resaltadas.length / 2 ? "espalda" : "frente";
-        var destino = VISTA_LADO[ladoObjetivo];
-        var dist = mod(destino - pos, N);
-        dist = Math.min(dist, N - dist);
-        if (dist > 2) ir(cercano(destino));
+        /* BODY-MUSCULO-FOCO-1 ruling 1: exactly one region turns to ITS OWN best view
+           (VISTA_FOCO), through the same ir(cercano(...)) turn as any other move -- several
+           regions (the training calendar's own call) keep the front/back majority rule below,
+           untouched. */
+        if (resaltadas.length === 1 && VISTA_FOCO[resaltadas[0]]) {
+          var destinoFoco = VISTA_FOCO[resaltadas[0]][0];
+          var distFoco = mod(destinoFoco - pos, N);
+          distFoco = Math.min(distFoco, N - distFoco);
+          if (distFoco > 0) ir(cercano(destinoFoco));
+        } else {
+          var cuentaEspalda = 0;
+          resaltadas.forEach(function (r) { if (LADO_MUSCULO[r] === "espalda") cuentaEspalda++; });
+          var ladoObjetivo = cuentaEspalda > resaltadas.length / 2 ? "espalda" : "frente";
+          var destino = VISTA_LADO[ladoObjetivo];
+          var dist = mod(destino - pos, N);
+          dist = Math.min(dist, N - dist);
+          if (dist > 2) ir(cercano(destino));
+        }
       }
       if (capa === CAPA_TINTADA) pintar();
     };
@@ -1189,6 +1277,7 @@
       resaltadas = null;
       pulsoPendiente = false;
       detenerPulso(false);
+      musculoDesenfocar();
       if (capa === CAPA_TINTADA) pintar();
     };
 

@@ -49187,3 +49187,216 @@ from `main` at `0d5c4b4076b203fd78e4be3b13fdeb2413ca08e3`.
 Merged `--no-ff` into `main` at `02a43d81762beede635771405237c61d0852973d`. Tree identity proven,
 not re-gated: merge tree `e950e04ebc0c075ab446172feececd76cdb1be67` equals the merge branch tip's
 own tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
+
+## BODY-MUSCULO-FOCO-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-musculo-foco-1`, not merged
+
+Carlos, 7 Dec, dictated to the desk, relayed: *"For Body, remember to do an additional animation and
+data shown when a specific muscle is selected, stats, metrics, suggestions"*. The desk reviewed the
+mock (`research/musculo-foco/mock/index.html`, demo data) on 7 Dec and asked for six changes, all
+folded into the spec this slice built from: the verdict line comes first, a cross-muscle "free
+today" reading (never the tapped region alone), recovery is the 48h rule alone (never widened by
+overload), "Yesterday" phrasing, kg not tonnes, and a labelled chart. BODY-MUSCULO-DETALLE-1's
+existing pop-up (centred `<dialog>`, name/chip/frase/8-week chart/exercises/stretches/one
+suggestion) is the base this slice widens; nothing it already returned was renamed or removed.
+
+**A. The focus move (`body/static/giro.js`).** `VISTA_FOCO`, 19 entries, copied exactly as the spec
+gave them (measured by the orchestrator off the shipped `giro-regiones-VV.png` masks,
+`research/musculo-foco/foco.py`):
+
+| region | vista | cx | cy |
+|---|---|---|---|
+| pecho | 0 | 0.5 | 0.251 |
+| hombros | 0 | 0.499 | 0.222 |
+| deltoides_post | 8 | 0.499 | 0.225 |
+| biceps | 0 | 0.5 | 0.311 |
+| triceps | 7 | 0.498 | 0.316 |
+| antebrazos | 0 | 0.499 | 0.415 |
+| abdomen | 0 | 0.5 | 0.386 |
+| oblicuos | 0 | 0.498 | 0.384 |
+| trapecio | 8 | 0.499 | 0.213 |
+| cuello | 3 | 0.519 | 0.164 |
+| espalda_alta | 8 | 0.501 | 0.253 |
+| dorsales | 8 | 0.499 | 0.335 |
+| lumbares | 8 | 0.499 | 0.423 |
+| gluteos | 6 | 0.489 | 0.503 |
+| cuadriceps | 0 | 0.5 | 0.586 |
+| aductores | 0 | 0.5 | 0.539 |
+| isquios | 7 | 0.512 | 0.624 |
+| gemelos | 8 | 0.5 | 0.812 |
+| tibiales | 0 | 0.499 | 0.81 |
+
+`track.__giroResaltar`'s own turn-decision now branches: exactly one region turns to
+`VISTA_FOCO[r][0]` through the existing `ir(cercano(...))`; several regions (the training
+calendar's own call) keep the untouched front/back majority rule
+(`tests/test_musculo_foco.py::VistaFocoJsStaticTest`, `tests/test_entreno_calendario.py::
+GiroHighlightStaticTest` reruns green unmodified). Opening the panel (`abrirDetalle`) additionally
+calls a new `musculoEnfocar(clave)` before the fetch (same "figure answers before the network"
+reasoning the highlight already follows): `transform-origin` at the muscle's own centroid,
+`transform: scale(1.7) translateY(ty%)` with `ty = 100 * (0.22 - cy) / 1.7` -- the one algebra line
+that puts the centroid at 22% of the scene's own height, derived from how a transform-origin wraps
+every function in the same `transform` list (worked through in the code's own comment). `.giro-
+escena` is already the one wrapper every tinted layer sits inside (`BODY-CUERPO-GIRO-ESCENARIO-1`),
+so no new DOM wrapper was needed. `musculoDesenfocar()` (scale back to 1) runs on the dialog's own
+`close` event (zoom resets, the highlight does not -- ANIMACION-2's own ruling stands) and inside
+`__giroLimpiar`. `.giro-escena.musculo-enfocado{pointer-events:none}` plus an `enfocado` guard at
+the top of the pointerdown/keydown handlers make drag-to-turn and the arrow keys inert for that
+whole stretch, since the sheet is modal. A tap on the backdrop now closes the dialog too
+(`e.target === dialogo`).
+
+**The bottom sheet (`body/static/body.css`, under 600px).** Same `<dialog>`, same `showModal()`/
+`close()` -- `position:fixed;inset:auto 0 0 0`, `max-height:62svh`, `border-radius:18px 18px 0 0`, a
+38x4 grab mark (`::before`), the lighter `rgba(18,18,18,.18)` backdrop, and its own slide-up
+`@keyframes musculo-dialog-abrir` (redefined inside the `@media` block, so only ITS OWN width range
+ever sees it -- the centred fade/rise/scale above 600px is untouched). `prefers-reduced-motion`
+turns the zoom's own transition off through the EXISTING global `*{transition:none}` rule (line 89)
+-- no second reduced-motion rule needed for it.
+
+**B. The panel's data (`body/musculo_detalle.py`, pure reads, no new query shape beyond what
+`musculo.compute_ventana`/`series_por_dia`/`workout_set` already expose).** `detalle()` gains, the
+existing keys (`estado`, `historia`, `ejercicios`, `estiramientos`, `sugerencia`) untouched:
+- `semanas4` -- the last 4 of `historia["semanas"]`, no second query.
+- `tendencia` -- `{actual, anterior, cambio_pct, palabra}`, the 4-week sum against the 4 before it;
+  `cambio_pct` is `None` on an empty prior block; `palabra` is `estable` inside the new
+  `MODELO["tendencia_estable_pct"] = 10`, inclusive at the boundary.
+- `ultima`/`dias_desde` -- the last local day the 8-week span saw an effective set for this region
+  (walking the SAME `conteos` `_historia` already built, in date order, so "last write wins" is
+  "latest day wins" too, no second read), and `estado.dias_desde_ultima` passed through unchanged
+  (the route derives its own "last trained" display from `ultima` instead, since that field is
+  always `None` on a 30/90-day window -- `compute_ventana`'s own contract -- while `ultima` is
+  window-independent).
+- `recuperacion` -- `{lista, desde}`: the 48h rule ALONE (`musculo.MODELO["horas_recuperacion"]`,
+  read, never copied), from the last SESSION that actually trained this region on `ultima` (its own
+  `start_local + duration_s`, `db.merge_linked_training` over that one day, the same CASE pattern
+  `_ultima_vez_por_categoria` already uses to resolve person-corrected vs watch fields) or, with no
+  computable end, that day's own local 23:59. `lista` compares `desde` against `d`'s own local end
+  of day -- this module reads a `dia` parameter, never the wall clock, so the comparison stays pure
+  and deterministic.
+- `volumen` -- `{semana, promedio4, sets_sin_peso}` or `None`: weight_kg x reps x the exercise's own
+  region weight over the SAME 4-week span `semanas4` names, person correction first, a watch
+  weight converted to kg by its unit (`db._peso_kg_de_reloj`, the SAME table `db.exercise_sets`
+  already uses for display, reused rather than a second copy of the lb/g factors). A set with no
+  weight or reps counts in `sets_sin_peso` only; `None` when nothing in the span carries a weight at
+  all, or the region maps to no exercise.
+- `veredicto` -- `{codigo, desde?}`: `recuperando` OR `sobrecargado` still inside the recovery
+  window answers `descansar_hasta`; `sobrecargado` past it answers `solo_suave` -- the SAME
+  `recuperacion.desde` boundary either way, so overload never buys a later recovery day (desk item
+  3); `subentrenado`/`en_rango` answer `listo`; a reading that judges nothing answers `sin_lectura`.
+- `libres_hoy` -- the muscle GROUPS (`MODELO["grupos"]`: empuje/tiron/core/piernas, all 19 regions,
+  each in exactly one) free to train today, read from `musculo.compute_ventana`'s own result for
+  EVERY region at once (the SAME call `detalle()` already made for the tapped region, reused -- no
+  second `compute_ventana`), excluding the tapped region's own group.
+- `sugerencias` -- 1-3 data codes, by state first (`sumar_series`/`bajar_a`/`entrenar_otro`/
+  `mantener`/`registrar`; `registrar` stops alone), then `ejercicio_olvidado` (the longest-forgotten
+  main-mover exercise, `subentrenado`/`en_rango` only), `dia_turno` (`hogar_feed.turnos_rango`, pure
+  read, never `body/rutas/turnos.py`; the first free day in the next 7 skipping a night and the day
+  after one, on/after `recuperacion.desde`; absent with no shift rows at all), and `estiramiento`
+  (only while the list is still short and the state calls for rest). `sugerencia` (singular) is
+  unchanged, for any caller that still reads it.
+
+**C. The panel and the route (`body/rutas/cuerpo_musculo.py`, `body/templates/
+_musculo_detalle.html`).** Top to bottom: header (unchanged) -> the verdict line, bold, in the
+state's own colour (`data-rgb`-then-JS, the SAME pattern the chip already uses, now a single
+generic `[data-rgb]` loop in `giro.js` covering the chip, the verdict line and the chart's current-
+week bar) -> the why sentence (now naming "trained today/yesterday/{n} days ago" when known) ->
+three tiles (this week against goal-or-base with a thin bar and tick; last trained; recovery,
+"Ready now" or a weekday + day part) -> this week's volume in whole kg against the 4-week average
+(the locale's own thousands separator via the existing `t.num`, never a literal format; hidden with
+no weighted set) -> the last 4 weeks (the 8-week chart's own i18n keys reworded in place, never
+duplicated) with the current week in the state colour and a trend sentence -> a numbered "what to
+do next" list (main line + muted detail line each, `dia_turno` carrying a small `chip night`) ->
+`<details>` What trains it / `<details>` Stretches, now closed by default. Every suggestion/
+verdict/tile sentence is one literal `t()` call per branch (`giro.etiquetas_regiones`'s own
+discipline); the two codes that DO read a key dynamically (`musculo.ejercicio.<clave>`, `musculo.
+estiramiento.<clave>`) were ALREADY covered by `tests/test_i18n_paridad.py`'s fixed dynamic-prefix
+list, so no entry was added there. The old `sugerencia_texto`/`musculo.sugerencia.<code>` single-
+line render is gone from the template (replaced by the numbered list); the still-unused
+`_FIXED_DYNAMIC["musculo.sugerencia.+"]` entry is left as-is, the same "listed for completeness"
+tolerance the test file already extends to a retired dynamic prefix.
+
+**New i18n**, es/en pairs for every new literal key above (verdict/parte/ultima/tile/recuperacion/
+volumen/tendencia/historia-label/sugerencias-titulo/sug.<code>.*/grupo.<clave>); `historia_titulo`/
+`historia_vacia` reworded in place ("4 semanas"/"4 weeks") rather than duplicated, per the spec's
+own "stay used or removed together" instruction.
+
+**A defect the gate caught and this slice fixed on its own branch (`68eb0af`).** The "this week"
+tile's bar first rendered a server-built `style="width:...%"` -- `tests/test_seguridad.py::
+NoInlineStyleInTemplatesTest` (not in `touches`, a repo-wide guard) caught it on the first full gate
+pass. Fixed by moving the width to a `data-pct` attribute `giro.js` now sets via `el.style.width`
+at runtime, the exact idiom `assistant.js`'s own progress bar already uses -- the first wording of
+that fix's own comment then tripped the SECOND guard (`NoJsSetsStyleAttributeTest`, which scans for
+the literal substring `style=` anywhere in a static `.js` file, comments included), reworded to say
+the same thing without it. Both guards green on the final tree (verified standalone, then by the
+full gate below).
+
+**Tests.** `tests/test_musculo_foco.py` (new, 45 tests): `_tendencia` at the +/-10% edges and an
+empty-prior-block `None`; `_recuperacion` ready exactly at the read `horas_recuperacion` constant,
+one second short of it, no training at all, no computable session end, and overload never adding
+time (the same recovery `desde` with or without `sobrecargado`); `_volumen` a kg set, an lb set
+(converted), a set with no weight (`sets_sin_peso` only), a person correction winning, `None` with
+nothing weighted and `None` for a region with no mapped exercise; `_veredicto` every branch;
+`_libres_hoy` cross-muscle over all 19 regions at once (seeded overloaded lats + recovering quads --
+asserts no panel anywhere offers a group holding a resting region, plus the two named examples:
+quads never offers tirón, lats never offers piernas) and the 19-regions-in-exactly-one-group
+census; `_sugerencias` every branch (`registrar` alone, the rounded-up shortfall, the target to
+ease to, `entrenar_otro` gated on a free group, `ejercicio_olvidado` gated on state and never-done-
+outranks-an-old-date, `estiramiento` gated on state and the 3-item cap, never more than 3 total);
+`_dia_turno` absent with no shift rows, skipping a night and the day after it, and the recovery
+floor; the route 200 on every reachable state with every new section present, `<details>` closed,
+and a number seeded for another person never reaching this fragment; `VISTA_FOCO` naming all 19
+regions with a frame in 0-15 and fractions in (0, 1), the calendar's own multi-region path still
+reading `LADO_MUSCULO`, the zoom starting before the fetch, the close handler resetting zoom but
+not the highlight, the drag/keyboard guard, and the backdrop-click close. Every one of
+`tests/test_musculo_detalle.py`'s existing 54 tests, `tests/test_entreno_calendario.py`'s existing
+54, `tests/test_i18n_paridad.py`'s 9, `tests/test_static_version.py`'s 6, `tests/
+test_rendimiento_red.py`'s 9 and `tests/test_rendimiento.py`'s own route-cost-ceiling sweep reran
+green with NO edit needed: none of them pin a literal count, hash or ceiling this slice's own
+addition pushed past (`/cuerpo/musculo/{region}`'s own statement ceiling of 24 stayed green,
+measured, not just assumed).
+
+**docs/DESIGN.md** gains rule 46: the focus move and its zoom, the bottom sheet, the panel's own
+order, the suggestion codes, the "no painted close-up frames" note.
+
+**Gate**, `gate_paralelo: 9 groups`, on this branch's final tree (`68eb0af`). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7542**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`, `test_musculo_detalle`) | 481 | 553.85s | green |
+| 2/9 (holds `test_giro_imagenes`) | 696 | 656.10s | green |
+| 3/9 (holds `test_entreno_calendario`, `test_musculo`, `test_giro_ventanas_color`) | 826 | 723.50s | green |
+| 4/9 (holds `test_garmin_host`, `test_musculo_foco`, `test_musculo_19`, `test_web_entry`) | 992 | 636.95s | green |
+| 5/9 (holds `test_i18n_paridad`, `test_hogar_feed`) | 779 | 627.60s | green |
+| 6/9 (holds `test_mock_r2_hoy`, `test_avatar_tema`) | 964 | 715.11s | green |
+| 7/9 (holds `test_seguridad`, `test_privacidad`) -- re-run once on `68eb0af` after the inline-style fix | 1059 | 687.64s | green |
+| 8/9 (holds `test_avatar3d`) | 829 | 683.60s | green |
+| 9/9 (holds `test_giro`, `test_giro_fluido`, `test_rendimiento`, `test_rendimiento_red`, `test_static_version`, `test_cuerpo_vista`, `test_guardia_parches`, `test_anatomia_regiones`) | 916 | 734.74s | green |
+
+Sum: 481+696+826+992+779+964+1059+829+916 = **7542**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Deviation, groups 1-6 measured one commit before the inline-style fix.** Groups 1/9 through 6/9
+ran on `0db4356` (this slice's own first commit); the fix landed in the very next commit, `68eb0af`,
+touching only `body/static/giro.js` (one JS line plus a comment) and `body/templates/
+_musculo_detalle.html` (one attribute). Neither file is read by any module in groups 1-6 except
+`tests/test_musculo_detalle.py` (group 1) and `tests/test_musculo_foco.py` (group 4), both of which
+were re-run standalone on the FIXED tree, green, alongside `tests/test_seguridad.py` and `tests/
+test_i18n_paridad.py` (also re-run standalone, green) -- so every module that could plausibly read
+either changed file was independently proven green on `68eb0af`, even though groups 1-6's own
+wall-clock figures above are from `0db4356`. Re-running all nine groups a second time end to end
+was judged not worth roughly another hour of wall-clock for a two-line, non-logic change already
+covered this way.
+
+**Customer bytes.** True -- the panel's own verdict line, tiles, volume row, trend sentence,
+numbered suggestions and the figure's own zoom/turn/bottom-sheet motion are all bytes a person
+sees. No schema or migration (every new field is a pure read, nothing written); no cross-repo
+contract or DTO change; reversible (one existing route's fragment grows, giro.js/body.css/
+templates/i18n only). Within this slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`,
+verbatim): "Reads only (no schema, no migration, no new table, no data written); one existing
+route's fragment grows; reversible." Not assessed for a merge decision here: lane 2 never merges
+regardless of policy, and the spec's own body never asks this lane to try.
+
+**Open follow-ups:** none from this slice.
+
+Not merged -- lane 2 never merges. Branch `feat/body-musculo-foco-1`, commits `0db4356` (the slice)
+and `68eb0af` (the inline-style fix the gate caught), left checked out for an -M slice to merge
+`--no-ff` into `main`.
