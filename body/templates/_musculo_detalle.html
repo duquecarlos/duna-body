@@ -1,39 +1,81 @@
-<!-- BODY-MUSCULO-DETALLE-1: the muscle detail pop-up's own fragment -- fetched by body/static/
-     giro.js and injected into the always-rendered <dialog> in _cuerpo_vista.html. Plain HTML, no
-     base.html extends: this is never opened as a page of its own. -->
+<!-- BODY-MUSCULO-DETALLE-1, widened by BODY-MUSCULO-FOCO-1: the muscle detail pop-up's own
+     fragment -- fetched by body/static/giro.js and injected into the always-rendered <dialog> in
+     _cuerpo_vista.html. Plain HTML, no base.html extends: this is never opened as a page of its
+     own. -->
 <div class="musculo-detalle">
   <div class="musculo-detalle-head">
     <h1>{{ nombre[:1]|upper }}{{ nombre[1:] }}</h1>
     <span class="musculo-chip{% if not color %} musculo-chip-sin{% endif %}"
           data-rgb="{{ color|join(',') if color else '' }}"><i class="musculo-chip-dot"></i>{{ estado_texto }}</span>
   </div>
+  <p class="musculo-veredicto" data-rgb="{{ color|join(',') if color else '' }}">{{ veredicto_texto }}</p>
   <p>{{ frase }}</p>
+
+  <div class="musculo-tiles">
+    <div class="musculo-tile">
+      <p class="musculo-tile-titulo">{{ t('musculo.detalle.tile.semana_titulo') }}</p>
+      <p class="musculo-tile-valor">{{ tile_semana.texto }}</p>
+      {% if tile_semana.pct is not none %}
+      <div class="musculo-tile-barra"><span style="width:{{ (tile_semana.pct * 100)|round(1) }}%"></span>
+        <i class="musculo-tile-marca"></i></div>
+      {% endif %}
+    </div>
+    <div class="musculo-tile">
+      <p class="musculo-tile-titulo">{{ t('musculo.detalle.tile.ultima_titulo') }}</p>
+      <p class="musculo-tile-valor">{{ tile_ultima.etiqueta }}</p>
+      {% if tile_ultima.fecha %}<p class="musculo-tile-sub">{{ tile_ultima.fecha }}</p>{% endif %}
+    </div>
+    <div class="musculo-tile">
+      <p class="musculo-tile-titulo">{{ t('musculo.detalle.tile.recuperacion_titulo') }}</p>
+      <p class="musculo-tile-valor">{{ tile_recuperacion.etiqueta }}</p>
+      <p class="musculo-tile-sub">{{ tile_recuperacion.sub }}</p>
+    </div>
+  </div>
+
+  {% if volumen %}
+  <h3>{{ t('musculo.detalle.volumen_titulo') }}</h3>
+  <p class="musculo-volumen">{{ volumen.texto }}</p>
+  {% endif %}
 
   <h3>{{ t('musculo.detalle.historia_titulo') }}</h3>
   {% if historia_svg %}
   {{ historia_svg | safe }}
+  <p class="muted musculo-tendencia">{{ tendencia_texto }}</p>
   {% else %}
   <p class="muted">{{ t('musculo.detalle.historia_vacia') }}</p>
   {% endif %}
 
-  <h3>{{ t('musculo.detalle.ejercicios_titulo') }}</h3>
-  {% if ejercicios %}
-  <ul>
-    {% for e in ejercicios %}
-    <li>{{ t('musculo.ejercicio.' + e.clave) }} —
-      {% if e.ultima_vez_texto %}{{ t('musculo.detalle.ultima_vez', fecha=e.ultima_vez_texto) }}{% else %}{{ t('musculo.detalle.nunca') }}{% endif %}</li>
+  <h3>{{ t('musculo.detalle.sugerencias_titulo') }}</h3>
+  <ol class="musculo-sugerencias">
+    {% for s in sugerencias %}
+    <li>
+      <span class="musculo-sugerencia-titulo">{{ s.titulo }}</span>
+      {% if s.chip %}<span class="chip night musculo-sugerencia-chip">{{ t('musculo.detalle.sug.dia_turno.chip') }}</span>{% endif %}
+      <p class="muted musculo-sugerencia-detalle">{{ s.detalle }}</p>
+    </li>
     {% endfor %}
-  </ul>
-  {% else %}
-  <p class="muted">{{ t('musculo.detalle.ejercicios_vacio') }}</p>
-  {% endif %}
+  </ol>
 
-  <h3>{{ t('musculo.detalle.estiramientos_titulo') }}</h3>
-  <ul>
-    {% for clave in estiramientos %}
-    <li>{{ t('musculo.estiramiento.' + clave) }}</li>
-    {% endfor %}
-  </ul>
+  <details>
+    <summary>{{ t('musculo.detalle.ejercicios_titulo') }}</summary>
+    {% if ejercicios %}
+    <ul>
+      {% for e in ejercicios %}
+      <li>{{ t('musculo.ejercicio.' + e.clave) }} —
+        {% if e.ultima_vez_texto %}{{ t('musculo.detalle.ultima_vez', fecha=e.ultima_vez_texto) }}{% else %}{{ t('musculo.detalle.nunca') }}{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="muted">{{ t('musculo.detalle.ejercicios_vacio') }}</p>
+    {% endif %}
+  </details>
 
-  <p class="musculo-detalle-sugerencia">{{ sugerencia_texto }}</p>
+  <details>
+    <summary>{{ t('musculo.detalle.estiramientos_titulo') }}</summary>
+    <ul>
+      {% for clave in estiramientos %}
+      <li>{{ t('musculo.estiramiento.' + clave) }}</li>
+      {% endfor %}
+    </ul>
+  </details>
 </div>

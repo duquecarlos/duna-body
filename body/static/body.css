@@ -561,8 +561,14 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    drawn on it keeps the light theme's own --muted rather than following dark theme's
    lighter one. BODY-CUERPO-GIRO-PISTA-1: the hint moved out of the stage below, so it no
    longer needs this pin and follows the ambient theme's --muted instead. */
-.giro-escena{all:unset;display:block;position:relative;width:100%;height:100%;overflow:hidden;border-radius:12px;aspect-ratio:816/1432;touch-action:pan-y;cursor:grab;background:var(--figura-lienzo);--muted:#6B6358}
+.giro-escena{all:unset;display:block;position:relative;width:100%;height:100%;overflow:hidden;border-radius:12px;aspect-ratio:816/1432;touch-action:pan-y;cursor:grab;background:var(--figura-lienzo);--muted:#6B6358;transition:transform .55s ease-out}
 .giro-escena.arrastrando{cursor:grabbing}
+/* BODY-MUSCULO-FOCO-1: zoomed toward one muscle while its panel is open (giro.js sets the actual
+   transform/transform-origin per muscle) -- drag-to-turn and the vista buttons are inert for that
+   whole stretch (the sheet is modal), the keydown guard covers the keyboard path. The transition
+   above turns off under prefers-reduced-motion through the existing global `*{transition:none}`
+   rule (line 89), no second rule needed here. */
+.giro-escena.musculo-enfocado{pointer-events:none}
 .giro-escena img,.giro-escena canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;pointer-events:none}
 .giro-escena img.b{opacity:0}
 /* BODY-GIRO-FLUIDO-1 ruling 4: a frame whose own colours are not ready yet (giro.js is still
@@ -766,6 +772,19 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 @media (prefers-reduced-motion:reduce){
   .musculo-dialog[open],.musculo-dialog[open]::backdrop{animation:none}
 }
+/* BODY-MUSCULO-FOCO-1 (desk review 7 Dec, item 5): under 600px the pop-up anchors to the bottom
+   as a sheet instead of sitting centred -- same element, same showModal()/close(), just a
+   different shape; a tap on the backdrop closes it (giro.js). Redefining `musculo-dialog-abrir`
+   inside this query only changes which keyframes apply while it matches (the centred fade/rise/
+   scale above stays the >=600px animation). */
+@media (max-width:599.98px){
+  .musculo-dialog{position:fixed;inset:auto 0 0 0;width:100%;max-width:none;max-height:62svh;
+    margin:0;border-radius:18px 18px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.28);padding-top:22px}
+  .musculo-dialog::before{content:"";position:absolute;top:8px;left:50%;transform:translateX(-50%);
+    width:38px;height:4px;border-radius:2px;background:var(--line)}
+  .musculo-dialog::backdrop{background:rgba(18,18,18,.18)}
+  @keyframes musculo-dialog-abrir{from{opacity:0;transform:translateY(100%)}to{opacity:1;transform:translateY(0)}}
+}
 .musculo-dialog-cerrar{position:absolute;top:6px;right:6px}
 .musculo-dialog-cuerpo{padding-top:8px}
 .musculo-chip{display:inline-flex;align-items:center;min-height:28px;padding:2px 10px;border:1px solid var(--soft);
@@ -779,6 +798,28 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .musculo-detalle ul{margin:0;padding-left:18px}
 .musculo-detalle li{margin-bottom:4px}
 .musculo-detalle .muted{color:var(--muted)}
+/* BODY-MUSCULO-FOCO-1: the verdict line -- bold, in the tapped muscle's own state colour, the
+   SAME data-rgb-then-JS pattern the chip already uses (giro.js). */
+.musculo-veredicto{font-weight:700;margin:2px 0 6px;color:var(--ink)}
+.musculo-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.musculo-tile{background:var(--wash);border-radius:10px;padding:8px}
+.musculo-tile-titulo{font-size:11px;color:var(--muted);margin:0 0 2px}
+.musculo-tile-valor{font-size:14px;font-weight:700;margin:0;color:var(--ink)}
+.musculo-tile-sub{font-size:11px;color:var(--muted);margin:1px 0 0}
+.musculo-tile-barra{position:relative;height:5px;border-radius:3px;background:var(--soft);margin-top:6px}
+.musculo-tile-barra span{display:block;height:100%;border-radius:3px;background:var(--body)}
+.musculo-tile-marca{position:absolute;top:-2px;right:0;width:2px;height:9px;background:var(--ink2)}
+.musculo-volumen{margin:0;font-size:14px}
+.musculo-tendencia{margin:4px 0 0}
+.musculo-historia-etiqueta{font-size:9px;fill:var(--muted)}
+.musculo-historia-etiqueta-muted{fill:var(--muted)}
+.musculo-sugerencias{margin:0;padding-left:20px}
+.musculo-sugerencias li{margin-bottom:8px}
+.musculo-sugerencia-titulo{font-weight:600}
+.musculo-sugerencia-chip{margin-left:6px;min-height:0;padding:1px 8px;font-size:11px}
+.musculo-sugerencia-detalle{margin:2px 0 0}
+.musculo-detalle summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--ink2);margin-top:14px}
+.musculo-detalle details[open] summary{margin-bottom:6px}
 .cuerpo3d-ver-detalle{display:inline-flex;align-items:center;min-height:32px;margin-top:6px;padding:0 10px;
   border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);font:inherit;
   font-size:13px;cursor:pointer}
