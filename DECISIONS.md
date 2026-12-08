@@ -48863,3 +48863,78 @@ landed on `main`.
 Merged `--no-ff` into `main` at `94ebfd8be668a67dd9a7e9b2ebf1c291e9ea1e8f`. Tree identity proven,
 not re-gated: merge tree `6bc53ee1c91cb2d0e0d93d629af6db4d1aa4f412` equals the merge branch tip's
 own tree (same sha), `git diff` between them empty. Branches deleted; `main` checked out clean.
+
+### BODY-GIRO-ESTADO-HUECOS-2 -- five frames back
+
+BODY-GIRO-ESTADO-HUECOS-1 (`d696454`) shipped 11 repainted state frames; 5 of them carried the
+WRONG VIEW'S OUTLINE. Hosted on invented demo data at 375px on 7 Dec, turning to view 15 (and 01)
+showed black bands down the edges of the arms, the shins and under the neck: **21942 opaque black
+pixels** on the tint canvas. Measured on the files: where `giro/giro-VV.webp` (the muscle layer) is
+opaque and the state frame is transparent, the frame's alpha differs from its own view's layer in
+**22393 mask pixels**. That held for `musculo-en_rango-15`, `musculo-recuperando-15`,
+`musculo-sobrecargado-15` and `musculo-subentrenado-15`, each with its alpha equal to `giro-01`'s
+exactly, and for `musculo-subentrenado-01`, whose alpha equalled `giro-15`'s exactly. The `e000acc`
+versions of all five matched their own view with 0 differing pixels. The other 6 repaints
+(`recuperando-12`, `sobrecargado-14`, `subentrenado-02/04/12/14`) matched their own view exactly and
+stayed, untouched by this slice.
+
+**Cause.** The orchestrator's research copy of the layers (`research/avatar-giro/banana/repinte-
+huecos/final/`, HUECOS-1's own source) stored views 01 and 15 swapped, and the five repaint sources
+came from it. `pintarMusculo` copies the frame's RGB (0,0,0 where it is transparent) under the
+layer's own alpha -- a swapped outline shows up as black wherever the layer is solid and the frame
+is not.
+
+**The fix.** `git checkout e000acc -- <path>` for each of the five files; sha256 and size confirmed
+against main's own `e000acc` bytes before the rewrite:
+
+| file | sha256 | bytes |
+|---|---|---|
+| musculo-en_rango-15.webp | `184dad02ab3a6e395f9ee5f6c9761d28fad5e720ece031f5de810c766aa0f11f` | 120378 |
+| musculo-recuperando-15.webp | `bf29b74a16d0e2e793574bb6f086351ad8f1443703ad185086d96d2c10c66779` | 121088 |
+| musculo-sobrecargado-15.webp | `80901bdb130d0d17c67fea9a676b5fa31f6944462e6fe8d73f8723d6fbb2b848` | 122076 |
+| musculo-subentrenado-15.webp | `041105296b545993ac6e88fa2b111c28d5b1dcbb824fd9430f7eea9cf727ea28` | 120040 |
+| musculo-subentrenado-01.webp | `f3186f71d0fe43a7ed5a6b62f9dd4fced4d1f59f090ab3bca15f633517515055` | 118374 |
+
+`body/static/giro/estado/SHA256SUMS` rewritten for exactly these five lines, same order, same
+144-line count; `git diff e000acc -- body/static/giro/estado/SHA256SUMS` shows exactly the six
+repaints that stayed and nothing else. `tests/test_giro_imagenes.py`'s `DIGEST_APROBADO` moved from
+`d4f251c56487c8e4faee5aa06ef888ee7461ef2b585d66bc9b53961409c51860` (HUECOS-1) to
+`0abee8f0616aafa9ffb5a6590e6d5cedefcae65df7608ad8a3aae45563a99f1d` (this slice's own manifest).
+`tests/test_giro_pintor_huecos.py` names no file by filename -- it tests the fallback rule and the
+`PIEL` constants only, so nothing in it referred to any of the five as REPAINTED; no edit needed.
+`tests/test_static_version.py` (`STATIC_HASH` computed from the static tree's own bytes at import
+time) and `tests/test_rendimiento_red.py` (no reference to `giro`, `webp`, `estado` or any of the
+five filenames) pin no literal hash or byte-weight ceiling tied to these five files -- checked by
+reading each file whole and grepping; no edit made to either.
+
+**DESIGN.md.** Rule 34's HUECOS-1 sentence now also says that 6 of the 11 repaints shipped and that
+the other 5 (views 01/15) are the originals, their holes covered by the fallback rule above, plus
+one new rule sentence: **a state frame's alpha must equal its own view's layer frame
+(`giro/giro-VV.webp`) pixel for pixel; a frame drawn on another view's outline paints black wherever
+the layer is solid and the frame is not.**
+
+**Gate.** `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` (groups 6, 7, 8 and 9 each ran past
+the harness's own 600s foreground cap and were read back from their background artifacts after
+completing; every other group finished within its foreground call). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7497**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 515 | 481.52s | green |
+| 2/9 | 698 | 452.79s | green |
+| 3/9 | 783 | 441.44s | green |
+| 4/9 (holds `test_garmin_host`) | 946 | 488.31s | green |
+| 5/9 (holds `test_giro_imagenes`) | 791 | 450.49s | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 944 | 578.12s (ran past the 600s cap, read back from its background artifact) | green |
+| 7/9 (holds `test_privacidad`, `test_entreno_sesion`, `test_rendimiento_red`) | 1061 | 619.20s (ran past the 600s cap, read back from its background artifact) | green |
+| 8/9 (holds `test_giro_pintor_huecos`, `test_static_version`) | 833 | 809.42s (ran past the 600s cap, read back from its background artifact) | green |
+| 9/9 (holds `test_giro`, `test_giro_fluido`, `test_guardia_parches`) | 926 | 776.61s (ran past the 600s cap, read back from its background artifact) | green |
+
+Sum: 515+698+783+946+791+944+1061+833+926 = **7497**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** True -- five images change, reverting to main's own `e000acc` bytes. Reversible,
+no schema/route/data change, within ORCH-CARLOS-DELEGATES-TIER-1-1's own authorisation to merge.
+
+**Open follow-ups:** none from this slice.
