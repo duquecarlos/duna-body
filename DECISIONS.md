@@ -48774,3 +48774,9 @@ person reads. Reversible, no schema/route/data change, within ORCH-CARLOS-DELEGA
 authorisation to merge.
 
 **Open follow-ups:** none from this slice.
+
+Branch `feat/body-giro-estado-huecos-1` deleted once this landed on `main`.
+
+Merged `--no-ff` into `main` at `4d95db5bc5ce8a445148609c0969d4bfaeaf557f`. Tree identity proven,
+not re-gated: merge tree `0db71885cef18076c8f936646750d4511e0ef5a8` equals the slice branch tip's
+own tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
