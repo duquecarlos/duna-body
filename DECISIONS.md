@@ -48938,3 +48938,9 @@ above -- every module ran exactly once, whole gate GREEN.
 no schema/route/data change, within ORCH-CARLOS-DELEGATES-TIER-1-1's own authorisation to merge.
 
 **Open follow-ups:** none from this slice.
+
+Branch `feat/body-giro-estado-huecos-2` deleted once this landed on `main`.
+
+Merged `--no-ff` into `main` at `d8745110a467f85ea2b9b69b5f61328a01c89eca`. Tree identity proven,
+not re-gated: merge tree `39d82dcb59f324f3f0f281fde851c09ef73bafc2` equals the slice branch tip's
+own tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
