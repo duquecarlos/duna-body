@@ -52,9 +52,12 @@ def actividad(conn, person_id: int, day: str, source_id: str) -> dict | None:
     """This one activity, read the same merged way Día's own list already folds a linked pair
     (BODY-ENTRENO-VINCULO-1 ruling 3) -- `source_id` is always the merged (watch) identity for a
     linked pair, the same id Día's own row carries. None for another person's id, or a day/
-    source_id this person has no activity under (ruling 1's 404)."""
+    source_id this person has no activity under (ruling 1's 404) -- and, BODY-ENTRENO-EN-VIVO-1-M2,
+    for a session still `en_curso`: this page has no "in progress" copy of its own, so it 404s the
+    same way and leaves the in-progress view to the player screen."""
     filas = db.merge_linked_training(conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day = ? ORDER BY start_local",
+        "SELECT * FROM activity WHERE person_id = ? AND day = ? AND estado_sesion = 'completa' "
+        "ORDER BY start_local",
         (person_id, day)).fetchall())
     for f in filas:
         if f["source_id"] == source_id:
@@ -93,13 +96,15 @@ def sesiones_anteriores(conn, person_id: int, a: dict, columnas: str) -> list:
         nombre_norm = _normaliza_nombre(a.get("name"))
         candidatas = conn.execute(
             f"SELECT {columnas}, name, day, start_local FROM activity WHERE person_id = ? AND type = ? "
-            "AND NOT (source = ? AND source_id = ?) AND day <= ? ORDER BY day DESC, start_local DESC",
+            "AND estado_sesion = 'completa' AND NOT (source = ? AND source_id = ?) AND day <= ? "
+            "ORDER BY day DESC, start_local DESC",
             (person_id, tipo, a["source"], a["source_id"], a["day"])).fetchall()
         filas = [f for f in candidatas if _normaliza_nombre(f["name"]) == nombre_norm and _es_anterior(a, f)]
     else:
         candidatas = conn.execute(
             f"SELECT {columnas}, day, start_local FROM activity WHERE person_id = ? AND type = ? "
-            "AND NOT (source = ? AND source_id = ?) AND day <= ? ORDER BY day DESC, start_local DESC",
+            "AND estado_sesion = 'completa' AND NOT (source = ? AND source_id = ?) AND day <= ? "
+            "ORDER BY day DESC, start_local DESC",
             (person_id, tipo, a["source"], a["source_id"], a["day"])).fetchall()
         filas = [f for f in candidatas if _es_anterior(a, f)]
     return filas[:HISTORIAL_CANDIDATAS]

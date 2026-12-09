@@ -234,7 +234,8 @@ def _actividades_con_detalle(conn: sqlite3.Connection, person_id: int, zona: str
     desde = (hoy - timedelta(days=DETALLE_VENTANA_DIAS)).isoformat()
     filas = conn.execute(
         "SELECT source, source_id, type, day, start_local, duration_s FROM activity WHERE "
-        "person_id = ? AND day >= ? ORDER BY day DESC, start_local DESC LIMIT ?",
+        "person_id = ? AND day >= ? AND estado_sesion = 'completa' ORDER BY day DESC, "
+        "start_local DESC LIMIT ?",
         (person_id, desde, DETALLE_VENTANA_MAX),
     ).fetchall()
     out = []

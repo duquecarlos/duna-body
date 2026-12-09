@@ -2548,7 +2548,8 @@ def _leer_entreno(conn: sqlite3.Connection, person_id: int, day: str | None = No
     # session, same as `db.load_day` -- unaffected by ruling 1's own widened WHERE, which already
     # fetches every row either half could be.
     actividades = db.merge_linked_training(conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? ORDER BY day, start_local",
+        "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? AND estado_sesion = "
+        "'completa' ORDER BY day, start_local",
         (person_id, ini, fin),
     ).fetchall())
     persona = db.person(conn, person_id)
@@ -2665,7 +2666,8 @@ def _comparar_entreno(conn: sqlite3.Connection, person_id: int, fecha: str, indi
     if dia_d > hoy:
         raise ToolError("'fecha' no puede ser una fecha futura")
     actividades = db.merge_linked_training(conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day = ? ORDER BY start_local",
+        "SELECT * FROM activity WHERE person_id = ? AND day = ? AND estado_sesion = 'completa' "
+        "ORDER BY start_local",
         (person_id, fecha)).fetchall())
     posicion = len(actividades) - 1 if indice is None else indice
     if not actividades or not (0 <= posicion < len(actividades)):
@@ -3126,6 +3128,13 @@ def _planear_entreno(conn: sqlite3.Connection, person_id: int, conversacion_id: 
     return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
 
 
+# BODY-ENTRENO-EN-VIVO-1-M2 ruling 4: Spanish-only, like every other plain raise in this module
+# (ToolError's own class docstring) -- never i18n, since the string isn't in this slice's touches.
+_MENSAJE_ENTRENO_EN_VIVO = (
+    "esa sesión sigue en curso; termínala o descártala desde el entrenador antes de corregirla por aquí"
+)
+
+
 def _resolver_sesion_entreno_dia(conn: sqlite3.Connection, person_id: int, day: str) -> tuple | None:
     """The day's own training session for a correction (BODY-CORREGIR-MEDIDA-ENTRENO-1 ruling 2):
     the watch's own strength activity (`type = 'strength_training'`) when there is one, else the
@@ -3139,26 +3148,37 @@ def _resolver_sesion_entreno_dia(conn: sqlite3.Connection, person_id: int, day: 
     returns the MANUAL identity instead -- the same one `db.merge_linked_training` already reads
     for a linked pair's own sets -- so a registrar/corregir after the sync lands on the person's
     own rows and never creates a second copy under the watch row. A watch row with no such link,
-    or whose named manual session no longer exists, resolves to the watch row exactly as before."""
+    or whose named manual session no longer exists, resolves to the watch row exactly as before.
+
+    BODY-ENTRENO-EN-VIVO-1-M2 ruling 4: a session still `en_curso` (a live manual session this
+    day, however it carries a real `type` now) is never resolved for a correction -- refused with
+    a clear ToolError instead, since the live session is edited only through the session
+    functions (empezar/registrar_serie/terminar/descartar_sesion_en_vivo)."""
     actividad = conn.execute(
-        "SELECT source, source_id, vinculo_manual FROM activity WHERE person_id = ? AND day = ? AND "
-        "type = 'strength_training' ORDER BY start_local LIMIT 1", (person_id, day),
+        "SELECT source, source_id, vinculo_manual, estado_sesion FROM activity WHERE person_id = ? "
+        "AND day = ? AND type = 'strength_training' ORDER BY start_local LIMIT 1", (person_id, day),
     ).fetchone()
     if actividad is not None:
         if actividad["vinculo_manual"] is not None:
             manual = conn.execute(
-                "SELECT source, source_id FROM activity WHERE person_id = ? AND source = 'manual' AND "
-                "source_id = ?", (person_id, actividad["vinculo_manual"]),
+                "SELECT source, source_id, estado_sesion FROM activity WHERE person_id = ? AND source = 'manual' "
+                "AND source_id = ?", (person_id, actividad["vinculo_manual"]),
             ).fetchone()
             if manual is not None:
+                if manual["estado_sesion"] == "en_curso":
+                    raise ToolError(_MENSAJE_ENTRENO_EN_VIVO)
                 return manual["source"], manual["source_id"]
+        if actividad["estado_sesion"] == "en_curso":
+            raise ToolError(_MENSAJE_ENTRENO_EN_VIVO)
         return actividad["source"], actividad["source_id"]
     actividad = conn.execute(
-        "SELECT source, source_id FROM activity WHERE person_id = ? AND day = ? AND source = 'manual' "
-        "AND type IS NULL ORDER BY start_local LIMIT 1", (person_id, day),
+        "SELECT source, source_id, estado_sesion FROM activity WHERE person_id = ? AND day = ? AND "
+        "source = 'manual' AND type IS NULL ORDER BY start_local LIMIT 1", (person_id, day),
     ).fetchone()
     if actividad is None:
         return None
+    if actividad["estado_sesion"] == "en_curso":
+        raise ToolError(_MENSAJE_ENTRENO_EN_VIVO)
     return actividad["source"], actividad["source_id"]
 
 
@@ -3454,11 +3474,13 @@ def _descartar_series(conn: sqlite3.Connection, person_id: int, conversacion_id:
         raise ToolError("se necesita al menos una serie")
     t = T(db.person(conn, person_id)["language"])
     actividad = conn.execute(
-        "SELECT source, source_id FROM activity WHERE person_id = ? AND day = ? AND type = 'strength_training' "
-        "ORDER BY start_local LIMIT 1", (person_id, day),
+        "SELECT source, source_id, estado_sesion FROM activity WHERE person_id = ? AND day = ? AND "
+        "type = 'strength_training' ORDER BY start_local LIMIT 1", (person_id, day),
     ).fetchone()
     if actividad is None:
         raise ToolError(t("agente.error.entreno_sin_actividad_fuerza", day=day))
+    if actividad["estado_sesion"] == "en_curso":
+        raise ToolError(_MENSAJE_ENTRENO_EN_VIVO)
     source, source_id = actividad["source"], actividad["source_id"]
     existentes = {s["set_order"]: s for s in db.exercise_sets(conn, person_id, source, source_id)}
     vistos, entradas = set(), []
@@ -3572,7 +3594,8 @@ def _emparejar_tiempos_reloj(conn: sqlite3.Connection, person_id: int, conversac
     t = T(db.person(conn, person_id)["language"])
     candidatas = conn.execute(
         "SELECT source, source_id, start_local, name, vinculo_manual FROM activity WHERE "
-        "person_id = ? AND day = ? AND type = 'strength_training' ORDER BY start_local",
+        "person_id = ? AND day = ? AND type = 'strength_training' AND estado_sesion = 'completa' "
+        "ORDER BY start_local",
         (person_id, dia),
     ).fetchall()
     if not candidatas:
@@ -4452,7 +4475,7 @@ def _marcar_habito(conn: sqlite3.Connection, person_id: int, conversacion_id: in
         source, source_id = actividad.get("source"), actividad.get("source_id")
         a = conn.execute(
             "SELECT name, type, duration_s, day FROM activity WHERE person_id = ? AND source = ? "
-            "AND source_id = ?", (person_id, source, source_id)).fetchone()
+            "AND source_id = ? AND estado_sesion = 'completa'", (person_id, source, source_id)).fetchone()
         if a is None or a["day"] != day:
             raise ToolError(f"actividad desconocida ese día: {source!r}/{source_id!r}")
         actividad_despues = {"source": source, "source_id": source_id, "nombre": a["name"], "tipo": a["type"],

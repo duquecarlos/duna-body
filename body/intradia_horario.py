@@ -47,7 +47,7 @@ def horas_actividad_por_dia(conn, person_id: int, cache: dict) -> dict[str, set[
         return cache["horas_actividad"]
     rows = conn.execute(
         "SELECT start_local, duration_s FROM activity WHERE person_id = ? "
-        "AND start_local IS NOT NULL AND duration_s IS NOT NULL",
+        "AND start_local IS NOT NULL AND duration_s IS NOT NULL AND estado_sesion = 'completa'",
         (person_id,),
     ).fetchall()
     out: dict[str, set[int]] = defaultdict(set)

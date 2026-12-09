@@ -339,7 +339,8 @@ def _primero_ultimo_dato(conn: sqlite3.Connection, person_id: int, fuente: str,
         row = conn.execute(
             "SELECT MIN(day) AS a, MAX(day) AS b FROM "
             "(SELECT day FROM daily_metric WHERE person_id = ? AND source = 'garmin' "
-            "UNION SELECT day FROM activity WHERE person_id = ?)", (person_id, person_id),
+            "UNION SELECT day FROM activity WHERE person_id = ? AND estado_sesion = 'completa')",
+            (person_id, person_id),
         ).fetchone()
     elif fuente == "metrica_umbral":
         row = conn.execute(

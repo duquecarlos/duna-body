@@ -125,7 +125,8 @@ def _cubiertos_cintura(conn, person_id: int, d0: str, d1: str) -> set[str]:
 
 def _cubiertos_entreno(conn, person_id: int, d0: str, d1: str) -> set[str]:
     dias = _dias_cubiertos(
-        conn, person_id, "SELECT DISTINCT day FROM activity WHERE person_id = ? AND day BETWEEN ? AND ?",
+        conn, person_id, "SELECT DISTINCT day FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? "
+        "AND estado_sesion = 'completa'",
         (person_id,), d0, d1)
     dias |= {d.isoformat() for d in
              horizonte._planes_hechos_fuerza(conn, person_id, date.fromisoformat(d0), date.fromisoformat(d1))}
@@ -171,8 +172,9 @@ def _nunca_cintura(conn, person_id: int) -> bool:
 
 
 def _nunca_entreno(conn, person_id: int) -> bool:
-    tiene_activity = conn.execute("SELECT EXISTS(SELECT 1 FROM activity WHERE person_id = ?)",
-                                  (person_id,)).fetchone()[0]
+    tiene_activity = conn.execute(
+        "SELECT EXISTS(SELECT 1 FROM activity WHERE person_id = ? AND estado_sesion = 'completa')",
+        (person_id,)).fetchone()[0]
     tiene_plan_hecho = conn.execute(
         "SELECT EXISTS(SELECT 1 FROM plan WHERE person_id = ? AND status = 'done' "
         "AND ejercicios_json IS NOT NULL)", (person_id,)).fetchone()[0]

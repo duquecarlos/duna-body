@@ -494,7 +494,8 @@ def _actividades_hoy(conn, person_id: int, today_local: date) -> list[dict]:
     # needs every column (the link itself, both halves' own name/day) to fold the pair, so this
     # reads `SELECT *` rather than naming the four columns the caller actually wants.
     rows = db.merge_linked_training(conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day = ? ORDER BY start_local",
+        "SELECT * FROM activity WHERE person_id = ? AND day = ? AND estado_sesion = 'completa' "
+        "ORDER BY start_local",
         (person_id, today_local.isoformat())).fetchall())
     return [{"name": r["name"], "type": r["type"], "start_local": r["start_local"],
              "duration_s": r["duration_s"]} for r in rows]
@@ -749,7 +750,8 @@ def _entrenado_hoy_categorias(conn, person_id: int, today_local: date) -> list:
     (db.exercise_sets' own set_type/corrected_by_person/excluded_by_person selection, reproduced
     here rather than looped once per activity, since body/db.py is outside this slice's touches)."""
     rows = db.merge_linked_training(conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day = ? ORDER BY start_local",
+        "SELECT * FROM activity WHERE person_id = ? AND day = ? AND estado_sesion = 'completa' "
+        "ORDER BY start_local",
         (person_id, today_local.isoformat())).fetchall())
     ids = [a["sets_source_id"] for a in rows]
     if not ids:
@@ -992,8 +994,8 @@ def _checkin_hoy_candidatas(conn, person_id: int) -> list[dict]:
     per day. The exact CHECKIN_HOY_HORAS window is checked in Python below, in the person's own
     timezone, same merge-linked-pair fold Hoy's own `_actividades_hoy` already applies."""
     rows = db.merge_linked_training(conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND start_local IS NOT NULL "
-        "ORDER BY start_local DESC LIMIT 5", (person_id,)).fetchall())
+        "SELECT * FROM activity WHERE person_id = ? AND start_local IS NOT NULL AND "
+        "estado_sesion = 'completa' ORDER BY start_local DESC LIMIT 5", (person_id,)).fetchall())
     return [dict(r) for r in rows]
 
 

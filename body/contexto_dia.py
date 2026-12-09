@@ -130,7 +130,7 @@ def _turno_por_dia(conn, person_id: int, desde: str, hasta: str) -> dict[str, di
 def _actividad_por_dia(conn, person_id: int, desde: str, hasta: str) -> dict[str, dict]:
     rows = conn.execute(
         "SELECT day, COUNT(*) AS n, SUM(duration_s) AS dur FROM activity "
-        "WHERE person_id = ? AND day BETWEEN ? AND ? GROUP BY day",
+        "WHERE person_id = ? AND day BETWEEN ? AND ? AND estado_sesion = 'completa' GROUP BY day",
         (person_id, desde, hasta),
     ).fetchall()
     return {r["day"]: {"actividades": r["n"], "minutos": (r["dur"] or 0.0) / 60} for r in rows}
@@ -144,7 +144,7 @@ def _recuperacion_por_dia(conn, person_id: int, desde: str, hasta: str) -> dict[
         "JOIN activity a ON a.person_id = ra.person_id AND a.source = ra.activity_source "
         "AND a.source_id = ra.activity_source_id "
         "WHERE ra.person_id = ? AND ra.modelo_version = ? AND a.day BETWEEN ? AND ? "
-        "AND ra.minutos IS NOT NULL GROUP BY a.day",
+        "AND a.estado_sesion = 'completa' AND ra.minutos IS NOT NULL GROUP BY a.day",
         (person_id, recuperacion.VERSION, desde, hasta),
     ).fetchall()
     return {r["day"]: r["rec"] for r in rows}
