@@ -201,7 +201,15 @@ def _procesar_uno(item, conn, person_id: int, idioma: str, *, puede_aplicar: boo
                                               auto_aplicar=puede_escribir)
         if "error" in data:
             texto = _mensaje_error(data, nombre_str, idioma)
-            return _responder(id_, resultado={"content": [{"type": "text", "text": texto}], "isError": True})
+            resultado = {"content": [{"type": "text", "text": texto}], "isError": True}
+            # BODY-MCP-LISTA-CAMBIADA-1-M: the same "_meta": {"motivo": ...} shape stdio local
+            # (mcp.py's own `_procesar_mensaje`) already adds, carried only when the refusal set
+            # one -- `data["motivo"]` is already `ToolError.codigo` forwarded by mcp_remoto.py's
+            # own `llamar_herramienta` (BODY-HOGAR-NOTA-SESION-GUARD-1 ruling 3's mechanism).
+            motivo = data.get("motivo")
+            if motivo is not None:
+                resultado["_meta"] = {"motivo": motivo}
+            return _responder(id_, resultado=resultado)
         contenido = _contenido_llamada(data["tipo"], data["salida"], data["aviso_reloj"], idioma)
         return _responder(id_, resultado={"content": contenido})
     if es_notificacion:
