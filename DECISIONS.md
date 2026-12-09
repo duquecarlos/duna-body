@@ -50124,3 +50124,10 @@ may merge."
 
 **Open follow-ups.** None named by this slice. `SOLO` in `scripts/gate_paralelo.py` stays empty;
 nothing in this slice's own audit found a module that must run alone.
+
+Branch `feat/body-gate-cambiados-1` (base `main` at `f4f122726661c620b300c138505c2f5f931daf45`),
+commits `7e87ab385f7758eac15ec28e6ba5dca7d5c49b96` and
+`51d981ffea556451bc4a0aa0d567a05c2596d5fd`. Merged `--no-ff` into `main` at
+`a9e78a9544d7a15d97fbeb7415629ead082b8b37`. Tree identity proven, not re-gated: merge tree
+`94140a76c5a2746491942e14ee8af5ae719db4f9` equals the branch tip's own tree (same sha), `git diff`
+between them empty. Branch `feat/body-gate-cambiados-1` deleted; `main` checked out clean.
