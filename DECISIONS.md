@@ -50131,3 +50131,89 @@ commits `7e87ab385f7758eac15ec28e6ba5dca7d5c49b96` and
 `a9e78a9544d7a15d97fbeb7415629ead082b8b37`. Tree identity proven, not re-gated: merge tree
 `94140a76c5a2746491942e14ee8af5ae719db4f9` equals the branch tip's own tree (same sha), `git diff`
 between them empty. Branch `feat/body-gate-cambiados-1` deleted; `main` checked out clean.
+
+## BODY-LEER-TURNOS-ALCANCE-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-leer-turnos-alcance-1`, not merged
+
+**The desk, 7 Dec 2026.** `leer_turnos` told Carlos his last confirmed batch was from 6 Nov with 5
+days, while his Enel schedule runs into January. Measured on `3bbc01c`: `_leer_turnos`
+(`body/agente/herramientas.py` ~2276) returned only `shift_import.latest_confirmed` -- the newest
+confirmed IMPORT FILE by `received`, and that one file's own `day_count` -- never how far the
+person's confirmed shifts actually reach. The desk saw `propuestos.batch_count == 0`, so the later
+days had come in an earlier, bigger file whose own `received` just happened to sort before the
+small one's. The tool answered "which file arrived last" when the question was "until when are my
+shifts known".
+
+**The fix: read `shift` itself, not the newest file.** New `_reach_confirmados(conn, person_id,
+desde=None)` runs one plain `SELECT day, kind FROM shift WHERE person_id = ? [AND day >= ?]` --
+every source counted (`source` is `'manual'`, `'personal:<file>'` or `'patron:<file>'`, never
+filtered), no change to `body/shift_import.py` (Tier 1, untouched). `_leer_turnos`'s answer now
+carries:
+- `confirmados`: `primer_dia`, `ultimo_dia` (the last day a shift STARTS -- `shift.day`'s own
+  meaning, unchanged), `dias` (distinct days with any shift row, `off` included, the same count
+  `shift_import.summary_proposed`'s own `day_count` already uses for the proposed side), `noches`
+  (distinct days whose kind is `'night'`), and nested `desde_hoy` -- the same four fields counted
+  from `_hoy_local` (unchanged helper) on -- so "until when do I know my shifts" is one field, not
+  two separately-shaped ones. `None` when there are no confirmed shifts at all; `desde_hoy` is
+  `None` (inside a non-null `confirmados`) when nothing confirmed reaches today or later.
+- `ultimo_lote_confirmado` (renamed from `ultimo_confirmado`, same two fields `recibido`/`dias`):
+  the newest FILE's own day count stays visible, now under a name that cannot be mistaken for the
+  whole schedule's reach. Grepped every reader of the old key -- only `_leer_turnos` itself ever
+  read or wrote it (no test, template or i18n string named it) -- so the rename touches nothing
+  outside `body/agente/herramientas.py`.
+
+**The tool's description** (~5167) now says what it returns: "Hasta cuándo están confirmados sus
+turnos, cuántos desde hoy, qué hay propuesto pendiente de confirmar, y qué archivo llegó último."
+No English twin and no catalog test pins this description's text (checked: `READ_TOOLS` lists in
+`tests/test_persona_fuga.py` and `tests/test_agente_bucle.py` assert only the tool's NAME and its
+`nivel_datos`, never its description).
+
+**Tests, invented demo data only** (`tests/test_agente_leer_turnos.py`, new, imports
+`tests/_isolate.py` first): the 7 Dec case itself -- a small batch (5 days, in the past relative to
+"today") confirmed with a LATER `received` than a big batch (59 days, reaching into the future)
+confirmed earlier -- asserts `ultimo_lote_confirmado` stays the small file while
+`confirmados.ultimo_dia` reaches the big batch's own last day; a manual `shift` row (no batch at
+all) counts; two different-kind days with one `night` among them count `dias=2, noches=1`
+(distinct-day, not distinct-row); `desde_hoy` keeps only today-or-later days out of a three-day
+spread (past/today/future); `desde_hoy` is `None` when every confirmed day is in the past (while
+`confirmados` itself stays non-null); another person's manual shift never appears in person 1's
+`confirmados` (`None`); no shifts at all -> both `confirmados` and `ultimo_lote_confirmado` are
+`None`. **Confirmed against `3bbc01c`:** `git show 3bbc01c:body/agente/herramientas.py` shows
+`_leer_turnos` returning only `{"propuestos": ..., "ultimo_confirmado": ...}` -- no `confirmados`
+key at all -- so every one of these tests' `out["confirmados"][...]` accesses raises `KeyError` on
+that commit; not re-run against a checked-out copy (no module swap needed to see the key is simply
+absent).
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test -- every day, count and received timestamp above is invented demo data. No network reached; no
+push, no fetch.
+
+**Gate**, `scripts/gate_paralelo.py`, on this branch's own tree. Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7454**. All
+nine groups, each its own foreground call, `.venv/Scripts/python.exe scripts/gate_paralelo.py
+--grupo k/9`:
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 516 | 499.48s | green |
+| 2/9 | 710 | 414.40s | green |
+| 3/9 | 848 | 484.22s | green |
+| 4/9 | 890 | 844.50s (moved to the harness's own background past its own 600s foreground cap, read back to completion) | green |
+| 5/9 | 696 | 540.82s (background, read to completion) | green |
+| 6/9 (holds `test_isolate_limpieza`, `test_host_backup`) | 1002 | 640.45s (background, read to completion) | green |
+| 7/9 (holds `test_seguridad`) | 1079 | 989.86s (background, read to completion) | green |
+| 8/9 (holds `test_agente_leer_turnos`, `test_shift_import`) | 761 | 1060.84s (background, read to completion) | green |
+| 9/9 (holds `test_rendimiento`, `test_cuenta_rp`, `test_hogar_cuenta_1`) | 952 | 1013.58s (background, read to completion) | green |
+
+Sum: 516+710+848+890+696+1002+1079+761+952 = **7454**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** False -- `leer_turnos` is an assistant tool the model reads, never a page a
+person reads directly; no schema or migration change (one new read-only helper function plus a
+rename of an existing dict key, no new table or column); no cross-repo contract or DTO change;
+reversible. This slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`) covers exactly
+this: "A read-only assistant tool's answer and description; no schema, no migration, no route;
+`body/shift_import.py` (Tier 1) is NOT touched. Shift times are not a health figure (the tool's own
+nivel 'ninguno'). Reversible. Lane 2: no merge; an -M slice in lane 1 lands it." -- stopping before
+merge, as a lane-2 slice, per that same approval text.
+
+**Open follow-ups:** none raised by this slice.

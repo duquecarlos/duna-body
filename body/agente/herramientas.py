@@ -2278,12 +2278,41 @@ def _leer_meta(conn: sqlite3.Connection, person_id: int, goal_id: int) -> dict:
     }
 
 
+def _reach_confirmados(conn: sqlite3.Connection, person_id: int, desde: str | None = None) -> dict | None:
+    """Every confirmed shift in `shift` (any source: imported, manual, pattern-expanded), not just
+    the newest imported file -- `desde`, when given, keeps only days from that day on, for the
+    'desde_hoy' half of the answer. `ultimo_dia` is the last day a shift STARTS (`shift.day`'s own
+    meaning)."""
+    where = "person_id = ?"
+    args: list = [person_id]
+    if desde is not None:
+        where += " AND day >= ?"
+        args.append(desde)
+    rows = conn.execute(
+        f"SELECT day, kind FROM shift WHERE {where}", args
+    ).fetchall()
+    if not rows:
+        return None
+    days = {r["day"] for r in rows}
+    nights = {r["day"] for r in rows if r["kind"] == "night"}
+    return {
+        "primer_dia": min(days),
+        "ultimo_dia": max(days),
+        "dias": len(days),
+        "noches": len(nights),
+    }
+
+
 def _leer_turnos(conn: sqlite3.Connection, person_id: int) -> dict:
     confirmado = shift_import.latest_confirmed(conn, person_id)
+    confirmados = _reach_confirmados(conn, person_id)
+    if confirmados is not None:
+        confirmados["desde_hoy"] = _reach_confirmados(conn, person_id, desde=_hoy_local(conn, person_id))
     return {
         "propuestos": shift_import.summary_proposed(conn, person_id),
-        "ultimo_confirmado": ({"recibido": confirmado["received"], "dias": confirmado["day_count"]}
-                               if confirmado else None),
+        "confirmados": confirmados,
+        "ultimo_lote_confirmado": ({"recibido": confirmado["received"], "dias": confirmado["day_count"]}
+                                    if confirmado else None),
     }
 
 
@@ -5188,7 +5217,8 @@ HERRAMIENTAS = [
      "descripcion": "El detalle de una meta: su plan, sus hábitos y sus verificaciones semanales ya existentes.",
      "parametros": _PARAM_META, "funcion": _leer_meta},
     {"nombre": "leer_turnos", "tipo": "lectura", "nivel": "ninguno",
-     "descripcion": "Los turnos propuestos pendientes de confirmar y el último lote confirmado.",
+     "descripcion": "Hasta cuándo están confirmados sus turnos, cuántos desde hoy, qué hay propuesto "
+                    "pendiente de confirmar, y qué archivo llegó último.",
      "parametros": _SIN_PARAMETROS, "funcion": _leer_turnos},
     {"nombre": "leer_costo_turnos", "tipo": "lectura", "nivel": "resumen",
      "descripcion": "Cuánto cuesta una semana de turnos nocturnos y cuántos días tarda en recuperarse, "
