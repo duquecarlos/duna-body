@@ -403,6 +403,13 @@ def _seed_person(conn, person_id: int, tag: str) -> dict:
     # delete-all coverage, and estado/guardada_en carry nothing a screen or export could leak
     # between A and B beyond the generic row-count check (the key itself is never exported).
     despensa_llave.guardar(conn, person_id, f"llave-de-prueba-zz{tag.lower()}-not-real")
+    # BODY-DESPENSA-TUMBA-1: despensa_tumba is person-owned (its own person_id column, same census
+    # treatment as despensa_llave above) -- no marker needed, the census only checks export/
+    # delete-all coverage, and origen_id/dia carry nothing about what was eaten.
+    conn.execute(
+        "INSERT INTO despensa_tumba (person_id, origen_id, dia, creada_en) VALUES (?, ?, ?, ?)",
+        (person_id, f"zz-tumba-{tag.lower()}-not-real", DAYS[-1], f"{DAYS[-1]}T12:00:00+00:00"),
+    )
     cuenta.create_session(conn, person_id, f"sid-zz{tag.lower()}")
     # BODY-MCP-HTTP-1: /mcp authenticates through Cuenta introspection, never body/dispositivo.py --
     # cuenta_sub links this person to the fake assistant key _fake_introspect (below) answers for.

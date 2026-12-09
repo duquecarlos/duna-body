@@ -1765,5 +1765,59 @@ class DunaProductosColumnFreshDbTest(unittest.TestCase):
         self.assertIsNone(row["duna_productos"])
 
 
+class DespensaTumbaTableMigrationTest(unittest.TestCase):
+    """BODY-DESPENSA-TUMBA-1: a database that predates `despensa_tumba` gains the table (and its
+    (person_id, estado) index), empty, with no other table's row count disturbed; a fresh database
+    gets the exact same shape; and running init() twice is a no-op either way. The more rigorous
+    reproduction against 49c015d's own verbatim schema (no despensa_tumba at all) lives in
+    tests/test_despensa_tumba.py; this one follows the project's own fresh-table migration pattern
+    (e.g. PracticaTableMigrationTest above)."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        db.init(self.conn)
+        self.conn.execute("DROP TABLE despensa_tumba")
+        self.conn.execute(
+            "INSERT INTO ajuste_agente (person_id, updated_at) VALUES (1, '2026-11-09T00:00:00+00:00')"
+        )
+        self.conn.commit()
+
+    def test_migration_recreates_the_table_empty_without_touching_others(self):
+        db.init(self.conn)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despensa_tumba").fetchone()[0], 0)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM ajuste_agente").fetchone()[0], 1)
+
+    def test_migration_is_idempotent(self):
+        db.init(self.conn)
+        db.init(self.conn)
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despensa_tumba").fetchone()[0], 0)
+
+    def test_migrated_database_accepts_a_row_and_keeps_its_index(self):
+        db.init(self.conn)
+        self.conn.execute(
+            "INSERT INTO despensa_tumba (person_id, origen_id, dia, creada_en) VALUES "
+            "(1, 'body-zz', '2026-11-09', '2026-11-09T00:00:00+00:00')"
+        )
+        self.conn.commit()
+        self.assertEqual(self.conn.execute("SELECT COUNT(*) FROM despensa_tumba").fetchone()[0], 1)
+        idx = self.conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_despensa_tumba_person_estado'"
+        ).fetchone()
+        self.assertIsNotNone(idx)
+
+
+class DespensaTumbaFreshDbTest(unittest.TestCase):
+    """A fresh database already carries `despensa_tumba` and its index -- no migration needed."""
+
+    def test_fresh_database_has_the_table_and_index(self):
+        conn = _conn(self)
+        db.init(conn)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM despensa_tumba").fetchone()[0], 0)
+        idx = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_despensa_tumba_person_estado'"
+        ).fetchone()
+        self.assertIsNotNone(idx)
+
+
 if __name__ == "__main__":
     unittest.main()

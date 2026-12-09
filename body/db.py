@@ -878,6 +878,31 @@ CREATE TABLE IF NOT EXISTS comida_despensa_envio (
 CREATE INDEX IF NOT EXISTS idx_comida_despensa_envio_comida ON comida_despensa_envio(comida_id);
 CREATE INDEX IF NOT EXISTS idx_comida_despensa_envio_estado ON comida_despensa_envio(estado);
 
+-- BODY-DESPENSA-TUMBA-1 (BODY-DESPENSA-DESHACER-DURABLE-1-INV's own finding, ORCH-CARLOS-DELEGATES-
+-- TIER-1-1): a meal fully deleted whose cut was already LIVE at Hogar leaves no comida_despensa_envio
+-- row behind (it is FK'd to the comida row that is about to disappear too) -- this table is the
+-- durable, person-scoped pointer that survives the delete, so the drain (body/despensa_envio.py's
+-- procesar_pendientes) can retry the one DELETE Hogar still owes an answer to until it gets one,
+-- instead of a single best-effort call that a down Hogar simply lost. Person-scoped like
+-- despensa_llave above (never a hogar_id -- the DELETE goes out with the person's OWN key, exactly
+-- as before). No meal text, no item, no quantity: this row is a pointer to Hogar's own proposal,
+-- nothing about what was eaten. `origen_id` is the SAME token comida_despensa_envio minted for that
+-- row -- Hogar's own idempotency key and DELETE path segment. `dia` is the deleted meal's own day,
+-- kept only so a later visible flag can place it (BODY-DESPENSA-TUMBA-AVISO-1). `estado` turns
+-- 'perdida' after 14 days still 'pendiente' (ruling 4) and is never sent again.
+CREATE TABLE IF NOT EXISTS despensa_tumba (
+    id            INTEGER PRIMARY KEY,
+    person_id     INTEGER NOT NULL REFERENCES person(id),
+    origen_id     TEXT NOT NULL UNIQUE,
+    dia           TEXT NOT NULL,
+    estado        TEXT NOT NULL DEFAULT 'pendiente' CHECK (estado IN ('pendiente', 'perdida')),
+    intentos      INTEGER NOT NULL DEFAULT 0,
+    ultimo_error  TEXT,
+    creada_en     TEXT NOT NULL,
+    actualizada_en TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_despensa_tumba_person_estado ON despensa_tumba(person_id, estado);
+
 -- A proposal the assistant made: nothing on the target changes until the person taps Aplicar in
 -- the chat (agent-capabilities-v1 section 2 + amendment 1, BODY-ASISTENTE-PROPUESTAS-1).
 CREATE TABLE IF NOT EXISTS propuesta_agente (
@@ -5133,17 +5158,15 @@ def crear_comida(conn: sqlite3.Connection, person_id: int, day: str, cantidades:
                                  en_casa=en_casa, origen=origen, origen_ref=origen_ref, compartida=compartida)
 
 
-def _borrar_comida_tx(conn: sqlite3.Connection, person_id: int, comida_id: int) -> str | None:
+def _borrar_comida_tx(conn: sqlite3.Connection, person_id: int, comida_id: int) -> bool:
     """`borrar_comida`'s own body, without its own `with conn:` -- same reason as `_crear_comida_tx`
     above (body/comida_compartida.py's own undo, which removes a comida alongside its own rows).
-    Returns the outbox row's own `origen_id` when its cut was already LIVE at Hogar (BODY-DESPENSA-
-    EN-CASA-1 ruling 3's "deleted: DELETE by origen_id") -- the comida row (and so its FK'd outbox
-    row) is gone by the time any caller could send that DELETE, so the caller fires it as a direct,
-    best-effort call (never a durably retried outbox row: comida_despensa_envio has no column of
-    its own to find the right person once comida_id no longer resolves, and this slice's approval
-    bounds it to exactly four new columns, none of them that). None when there was nothing live to
-    undo at Hogar (never sent, already a plain proposal, already closed/undone there, or this
-    person has no key at all)."""
+    Returns True when its cut was already LIVE at Hogar (BODY-DESPENSA-TUMBA-1): the comida row
+    (and so its FK'd outbox row) is gone by the time any caller could send that DELETE, so
+    despensa_envio.borrar_para_comida leaves a durable despensa_tumba row behind instead, for the
+    drain (procesar_pendientes) to retry until Hogar answers -- never a direct, best-effort call.
+    False when there was nothing live to undo at Hogar (never sent, already a plain proposal,
+    already closed/undone there, or this person has no key at all)."""
     fila = conn.execute(
         "SELECT day FROM comida WHERE id = ? AND person_id = ?", (comida_id, person_id)
     ).fetchone()
@@ -5157,17 +5180,17 @@ def _borrar_comida_tx(conn: sqlite3.Connection, person_id: int, comida_id: int) 
     # reasoning as every other child row above (comida_producto.comida_id carries no CASCADE).
     conn.execute("DELETE FROM comida_producto WHERE comida_id = ?", (comida_id,))
     from . import despensa_envio  # local import: see _crear_comida_tx's own comment
-    origen_id_vivo = despensa_envio.borrar_para_comida(conn, comida_id)
+    tumba_escrita = despensa_envio.borrar_para_comida(conn, person_id, comida_id)
     conn.execute("DELETE FROM comida WHERE id = ?", (comida_id,))
     for metric_key in claves:
         _recalcular_ingesta_dia(conn, person_id, day, metric_key)
-    return origen_id_vivo
+    return tumba_escrita
 
 
-def borrar_comida(conn: sqlite3.Connection, person_id: int, comida_id: int) -> str | None:
+def borrar_comida(conn: sqlite3.Connection, person_id: int, comida_id: int) -> bool:
     """Deletes a meal and every one of its own `ingesta` children together (ruling 3's "Deshacer
-    removes them together"), recalculating each touched key's day total afterwards. Returns the
-    outbox row's own `origen_id` when a live Hogar cut still needs a direct DELETE call -- see
+    removes them together"), recalculating each touched key's day total afterwards. Returns True
+    when a live Hogar cut left a durable despensa_tumba row for the drain to retry -- see
     `_borrar_comida_tx` above."""
     with conn:
         return _borrar_comida_tx(conn, person_id, comida_id)

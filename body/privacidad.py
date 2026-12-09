@@ -122,6 +122,11 @@ FULLY_HANDLED_TABLES = {
     # either (same comida_id -> comida.person_id reach) -- exported as counts per estado only,
     # deleted by hand alongside comida_producto, below.
     "producto",
+    # BODY-DESPENSA-TUMBA-1: unlike comida_despensa_envio above, this one DOES carry a literal
+    # person_id (ruling 1 -- it must outlive the comida row it points at), so the generic
+    # person_id=? scope already covers it. No meal content, exported as counts per estado only,
+    # like despensa_envio_estados.
+    "despensa_tumba",
 }
 # raw_payload: kind/date only, never the stored JSON payload. garmin_cuenta: the connected-since
 # date only, never the encrypted token (BODY-GARMIN-HOST-1). dispositivo: name/scopes/dates only,
@@ -379,6 +384,10 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
     despensa_envio_estados = {r["estado"]: r["n"] for r in conn.execute(
         "SELECT cde.estado AS estado, COUNT(*) AS n FROM comida_despensa_envio cde "
         "JOIN comida c ON c.id = cde.comida_id WHERE c.person_id = ? GROUP BY cde.estado", (person_id,))}
+    # BODY-DESPENSA-TUMBA-1: same treatment as despensa_envio_estados just above -- counts per
+    # estado only, never the origen_id (Hogar's own proposal id) or the day.
+    despensa_tumba_estados = {r["estado"]: r["n"] for r in conn.execute(
+        "SELECT estado, COUNT(*) AS n FROM despensa_tumba WHERE person_id = ? GROUP BY estado", (person_id,))}
     # aplicar_mcp (BODY-MCP-APLICAR-1, ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 7): the person's own
     # setting that lets their personal assistant apply a change it proposed, in their own export.
     ajustes = {"nivel_datos": agente_ajustes.nivel_datos(conn, person_id),
@@ -468,6 +477,7 @@ def export_person(conn: sqlite3.Connection, person_id: int) -> dict:
         "productos_nutricion": productos_nutricion_mia,
         "comida_producto": comida_producto_filas,
         "despensa_envio_estados": despensa_envio_estados,
+        "despensa_tumba_estados": despensa_tumba_estados,
         "vida": vida,
         "experimentos": experimentos,
         "horizonte": horizonte,
@@ -706,6 +716,10 @@ def delete_person(conn: sqlite3.Connection, person_id: int) -> None:
         conn.execute("DELETE FROM consentimiento WHERE person_id = ?", (person_id,))
         conn.execute("DELETE FROM garmin_cuenta WHERE person_id = ?", (person_id,))
         conn.execute("DELETE FROM despensa_llave WHERE person_id = ?", (person_id,))
+        # BODY-DESPENSA-TUMBA-1: the documented ruling stands -- deleting an account never calls
+        # Hogar (no DELETE is ever sent for these). This person's own pending tombstones are simply
+        # dropped, like every other row this sweep removes.
+        conn.execute("DELETE FROM despensa_tumba WHERE person_id = ?", (person_id,))
         conn.execute("DELETE FROM dispositivo WHERE person_id = ?", (person_id,))
         conn.execute("DELETE FROM mensaje_agente WHERE person_id = ?", (person_id,))
         conn.execute("DELETE FROM conversacion_agente WHERE person_id = ?", (person_id,))

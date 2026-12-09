@@ -50427,3 +50427,86 @@ Merged `--no-ff` into `main` at `c914101620aaa6a5f207419aa8fae106edc41c59`. Tree
 not re-gated: merge tree `04d3421c86fd43ea589a72eb76b236a1c7b7aa9c` equals the branch tip's own
 tree (same sha), `git diff` between them empty. Branches `feat/body-mcp-lista-cambiada-1` and
 `merge/body-mcp-lista-cambiada-1` deleted; `main` checked out clean.
+
+### BODY-DESPENSA-TUMBA-1 -- deleting a meal Hogar already cut is now retried until Hogar answers
+
+**The gap (BODY-DESPENSA-DESHACER-DURABLE-1-INV's own finding).** A meal fully deleted whose
+pantry cut is already LIVE at Hogar fired one best-effort DELETE -- fire, forget, move on -- that a
+down Hogar simply lost: no row, no retry, no record anything was ever owed. The shared-pot
+author-undo path (`comida_compartida.deshacer_autor`) fired none at all; a cut Hogar had already
+applied just stayed applied.
+
+**The table.** `despensa_tumba` (additive, `CREATE TABLE IF NOT EXISTS`, person-scoped) holds no
+meal content: `person_id`, `origen_id` (the same token `comida_despensa_envio` minted for that
+row -- Hogar's own idempotency key and DELETE path segment), `dia` (the deleted meal's own day,
+kept only so the next slice's visible flag can place it), `estado` (`'pendiente'` ->
+`'perdida'`), `intentos`, `ultimo_error`, `creada_en`, `actualizada_en`. A pointer to Hogar's own
+proposal, nothing about what was eaten.
+
+**The drain's answers** (`despensa_envio._procesar_tumba`, drained before the outbox itself,
+sharing its per-person cap and key backoff): 200/204/404 delete the row -- Hogar no longer has the
+cut, done. 401 and 403 keep the row and mark the key (403: `despensa_adapter.eliminar` already
+dropped the key to `'lectura'`, the row stays `'pendiente'` with `ultimo_error='403'` so a future
+escritura key can still retry it, no backoff; 401 falls into the same catch-all as 429/5xx/network
+and gets the key's own `Retry-After` backoff). 429/5xx/network count an attempt
+(`intentos + 1`), record `ultimo_error`, and back off exactly as the outbox's own
+`_marcar_llave_en_espera` does. A row still `'pendiente'` 14 days after it was written
+(`TUMBA_DIAS_PERDIDA`) becomes `'perdida'` and is never retried again -- the next slice
+(BODY-DESPENSA-TUMBA-AVISO-1) makes that loss visible on the Day page.
+
+**Account deletion and moving hosts.** Deleting an account drops a person's own `despensa_tumba`
+rows outright (`privacidad.py`) -- it still sends nothing to Hogar; the cut, if any, stays applied
+there. Moving hosts skips the table, same as the outbox: `mudanza.py` names it "pending DELETEs
+to the source host's Hogar; never moved".
+
+**The contract backs a repeat DELETE as a no-op**, `docs/contracts/despensa-v1.md:278-282`:
+
+    DELETE /api/hogar/despensa/propuestas/origen/{origen}/{origen_id}
+      200 {"estado": "deshecha"}, also on a repeat and for a pending proposal (GET then shows it "descartada")
+
+so a tombstone drained after Hogar already answered once still gets a plain 200, never a 409 or a
+404 fight.
+
+**The branch worker's own three deviations, as it reported them:** tests were written together
+with the code, not before it; the migration test (`test_despensa_migracion_vieja.py`) drops the
+new table starting from a fresh database, because commit `49c015d` predates `despensa_tumba` and
+has no such table to copy forward; and the assistant route (`rutas/asistente.py`) already drains
+unconditionally on every call, so no second drain call was needed there.
+
+### BODY-DESPENSA-TUMBA-1-M -- landed
+
+Landed on `main`: the `despensa_tumba` table and its drain (`db.py`, `despensa_envio.py`), the
+callers updated to the new bool return of `db._borrar_comida_tx` / `db.borrar_comida`
+(`agente/propuestas.py`'s undo, `comida_compartida.deshacer_autor`), the account-deletion and
+host-move handling (`privacidad.py`, `mudanza.py`), and the test suite named in `touches`. The
+census seed (`tests/test_persona_fuga.py`, commit `a53e194`) gave `TableCensusTest`'s
+person-seeding fixture a row in the new table, closing the one red the branch worker's own merge
+left behind.
+
+Gate on this tree (`7180492b2e81d54bfc955cf186d8f2cc5aa499ff`), `scripts/gate_paralelo.py --grupo
+k/9` for k = 1..9, each a foreground call (groups 3-9 ran past the 600s cap and were read back
+from their own background artifacts):
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 | 515 | (recorded before this continuation) | green |
+| 2/9 | 748 | (recorded before this continuation) | green |
+| 3/9 | 905 | 514.50s | green |
+| 4/9 | 931 | 612.23s (past the 600s cap, read back) | green |
+| 5/9 | 808 | 729.74s (past the 600s cap, read back) | green |
+| 6/9 | 973 | 626.91s (past the 600s cap, read back) | green |
+| 7/9 | 1065 | 685.57s (past the 600s cap, read back) | green |
+| 8/9 | 839 | 617.44s (past the 600s cap, read back) | green |
+| 9/9 | 937 | 715.84s (past the 600s cap, read back) | green |
+
+Sum: 515+748+905+931+808+973+1065+839+937 = **7721**, reconciled exactly against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == 7721.
+`--estado` reports `7180492b2e81d54bfc955cf186d8f2cc5aa499ff discover=7721 G=9: 9/9 grupos verdes
+(COMPLETO)`.
+
+The first run of this slice died in the Windows Update reboot at 02:31 on 9 Dec 2026, after gate
+groups 1/9 and 2/9 had already been recorded green on this same tree; this continuation
+(BODY-DESPENSA-TUMBA-1-M.W) ran groups 3/9 through 9/9 and landed the branch.
+
+**Next slice:** BODY-DESPENSA-TUMBA-AVISO-1 -- the visible flag on the Day page for a tombstone
+that gave up (`'perdida'`), so a lost DELETE is not silent to the person.

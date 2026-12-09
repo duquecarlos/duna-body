@@ -1728,5 +1728,31 @@ class DespensaEnvioSkippedTest(MudanzaTestCase):
         self.assertEqual(dest.execute("SELECT COUNT(*) FROM comida_despensa_envio").fetchone()[0], 0)
 
 
+class DespensaTumbaSkippedTest(MudanzaTestCase):
+    """BODY-DESPENSA-TUMBA-1 ruling 6: a pending DELETE owed to the SOURCE host's own Hogar --
+    never moved, same treatment as comida_despensa_envio just above."""
+
+    def test_despensa_tumba_is_skipped_and_no_row_moves(self):
+        source = self._new_source()
+        source.execute(
+            "INSERT INTO despensa_tumba (person_id, origen_id, dia, creada_en) VALUES "
+            "(?, 'body-tumba-a', '2026-11-10', '2026-11-10T08:00:00+00:00')", (db.DEFAULT_PERSON_ID,))
+        source.commit()
+        source.close()
+
+        reports, ok = mudanza.importar(self.source_path, CUENTA_SUB, apply=True)
+        self.assertTrue(ok)
+        by_name = self._reports_by_name(reports)
+        self.assertTrue(by_name["despensa_tumba"].skipped_table)
+        self.assertIsNone(by_name["despensa_tumba"].counts)
+        self.assertEqual(
+            mudanza.SKIPPED_TABLES["despensa_tumba"],
+            "pending DELETEs to the source host's Hogar; never moved",
+        )
+
+        dest = db.connect()
+        self.assertEqual(dest.execute("SELECT COUNT(*) FROM despensa_tumba").fetchone()[0], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

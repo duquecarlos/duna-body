@@ -1525,17 +1525,14 @@ def _propuesta_respuesta(conn, person_id: int, propuesta_id: int, accion, *, rut
     # the JS card guessing which sentence a shared "propuesta_desactualizada" means.
     if ruta == "deshacer" and resultado.get("estado") == "propuesta_desactualizada":
         resultado = {**resultado, "estado": "deshacer_desactualizado"}
-    # BODY-DESPENSA-EN-CASA-1 ruling 3: right after the apply/undo commits, best effort, same as
-    # rutas/comida.py's own save route -- cheap and safe to schedule even for a propuesta that was
-    # never about a meal at all (nothing pending, nothing sent). `despensa_origen_id`
-    # (agente_propuestas.deshacer's own addition) fires the ONE direct DELETE a meal fully removed
-    # with a cut already live at Hogar still needs (db.borrar_comida's own return value).
+    # BODY-DESPENSA-EN-CASA-1 ruling 3, drain extended by BODY-DESPENSA-TUMBA-1: right after the
+    # apply/undo commits, best effort, same as rutas/comida.py's own save route -- cheap and safe
+    # to schedule even for a propuesta that was never about a meal at all (nothing pending, nothing
+    # sent). The SAME drain now also retries any durable despensa_tumba row a meal fully removed
+    # with a cut already live at Hogar just left behind (db.borrar_comida / comida_compartida.
+    # deshacer_autor, through db._borrar_comida_tx) -- there is no longer a separate direct DELETE.
     if background_tasks is not None and resultado.get("estado") in ("aplicada", "deshecha"):
         background_tasks.add_task(despensa_envio.procesar_pendientes_en_segundo_plano, person_id)
-        origen_id = resultado.get("despensa_origen_id")
-        if origen_id:
-            background_tasks.add_task(despensa_envio.enviar_eliminar_directo_en_segundo_plano,
-                                       person_id, origen_id)
     conn.close()
     return JSONResponse(resultado)
 
