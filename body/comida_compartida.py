@@ -10,7 +10,11 @@ Every eater's own words, portion and nutrients live on their own `comida_compart
 is THEIRS to apply or discard (ruling (a), the person's own consent ruling: "nothing enters a log
 without its owner's tap"). Applying or discarding writes through db.crear_comida/db._borrar_comida_tx,
 the SAME one writer of `comida` every other meal already uses -- a shared meal's own portion is an
-ordinary meal once it lands (ruling (b): "each eater's applied row is their own").
+ordinary meal once it lands (ruling (b): "each eater's applied row is their own"). `deshacer_autor`
+below passes db._borrar_comida_tx's own bool back up (BODY-DESPENSA-TUMBA-1) -- the author's undo
+of an applied, live-at-Hogar cut now leaves a durable despensa_tumba row exactly like any other
+meal's own delete, closing the gap BODY-DESPENSA-DESHACER-DURABLE-1-INV found (this path never fired
+even the old best-effort DELETE).
 """
 from __future__ import annotations
 
@@ -229,19 +233,22 @@ def pendientes(conn: sqlite3.Connection, person_id: int) -> list[dict]:
     return out
 
 
-def deshacer_autor(conn: sqlite3.Connection, autor_person_id: int, comida_compartida_id: int) -> None:
+def deshacer_autor(conn: sqlite3.Connection, autor_person_id: int, comida_compartida_id: int) -> bool:
     """BODY-COMIDA-1's own undo, extended for a shared meal (ruling 4): removes the author's own
     `comida`, discards every still-pending portion of this same parent -- an already-applied
     portion of another eater is theirs and is left exactly as it is. Called from
     body/agente/propuestas.py's `_deshacer_registrar_comida`; a no-op once already undone (the
-    author's portion is no longer 'aplicada'), so a drifted or repeated undo writes nothing."""
+    author's portion is no longer 'aplicada'), so a drifted or repeated undo writes nothing.
+    Returns db._borrar_comida_tx's own bool (BODY-DESPENSA-TUMBA-1): True when the author's own cut
+    was already live at Hogar and a durable despensa_tumba row was written for it, False otherwise
+    (including the no-op case)."""
     porcion = conn.execute(
         "SELECT id, estado, comida_id FROM comida_compartida_porcion WHERE comida_compartida_id = ? "
         "AND person_id = ?",
         (comida_compartida_id, autor_person_id),
     ).fetchone()
     if porcion is None or porcion["estado"] != "aplicada" or porcion["comida_id"] is None:
-        return
+        return False
     now = _now()
     comida_id = porcion["comida_id"]
     with conn:
@@ -252,9 +259,10 @@ def deshacer_autor(conn: sqlite3.Connection, autor_person_id: int, comida_compar
             "WHERE id = ?",
             (now, porcion["id"]),
         )
-        db._borrar_comida_tx(conn, autor_person_id, comida_id)
+        tumba_escrita = db._borrar_comida_tx(conn, autor_person_id, comida_id)
         conn.execute(
             "UPDATE comida_compartida_porcion SET estado = 'descartada', decided_at = ? "
             "WHERE comida_compartida_id = ? AND estado = 'pendiente'",
             (now, comida_compartida_id),
         )
+    return tumba_escrita

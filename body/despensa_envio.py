@@ -2,7 +2,9 @@
 its own pantry draw-down at Hogar (Main's despensa-v1 contract, section 4b v3 -- Body's own copy,
 docs/contracts/despensa-v1.md, is the authority for the wire shape). Owns `comida_despensa_envio`:
 building a meal's own apply/proposal content, the drain (sending a row's own next action and
-reading back its outcome) and the day view's own per-meal status read. Calls Hogar ONLY through
+reading back its outcome) and the day view's own per-meal status read. Also owns `despensa_tumba`
+(BODY-DESPENSA-TUMBA-1): the durable pointer a fully deleted meal's own live Hogar cut leaves
+behind, drained by the SAME `procesar_pendientes` before the outbox itself. Calls Hogar ONLY through
 body/despensa_adapter.py's own aplicar_o_proponer/revisar/eliminar (ruling 1: despensa_adapter is
 the only reader of despensa_llave.leer) -- never httpx, never the plain key.
 
@@ -19,7 +21,7 @@ import re
 import sqlite3
 import unicodedata
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from . import comidas, db, despensa_adapter, despensa_llave, household, i18n
@@ -410,19 +412,27 @@ def _marcar_eliminar_si_corresponde(conn: sqlite3.Connection, comida_id: int, an
     # already 'pendiente'+'delete' (idempotent no-op), or terminal/rechazada: nothing to do.
 
 
-def borrar_para_comida(conn: sqlite3.Connection, comida_id: int) -> str | None:
-    """A meal fully deleted (db.borrar_comida). Ruling 1b: a Hogar-origin meal never had a row.
-    When the cut was never live at Hogar (never sent, already a plain proposal still pending there,
-    or already closed/undone), the outbox row is simply deleted -- nothing left to do. When the cut
-    IS live (applied, or needing a decision in Hogar), the comida row is about to disappear (and so
-    its outbox row, FK'd to it), so there is no way to keep a durable row for the drain to retry
-    (comida_despensa_envio carries no person_id of its own). Returns that row's own `origen_id` so
-    the caller can fire a direct, best-effort DELETE instead -- see db._borrar_comida_tx."""
+def borrar_para_comida(conn: sqlite3.Connection, person_id: int, comida_id: int) -> bool:
+    """A meal fully deleted (db.borrar_comida / db._borrar_comida_tx). Ruling 1b: a Hogar-origin
+    meal never had a row. When the cut was never live at Hogar (never sent, already a plain
+    proposal still pending there, or already closed/undone), the outbox row is simply deleted --
+    nothing left to do. When the cut IS live (applied, or needing a decision in Hogar), the comida
+    row is about to disappear (and so its outbox row, FK'd to it), so BODY-DESPENSA-TUMBA-1 writes a
+    durable, person-scoped `despensa_tumba` row -- the SAME origen_id, the meal's own day -- in this
+    SAME transaction, for the drain (`procesar_pendientes` below) to retry until Hogar answers.
+    Returns True exactly when that tombstone was written, False otherwise (including a Hogar-origin
+    meal) -- every caller schedules `procesar_pendientes_en_segundo_plano(person_id)` on True,
+    exactly as after a save."""
     fila = _ultima_fila(conn, comida_id)
     conn.execute("DELETE FROM comida_despensa_envio WHERE comida_id = ?", (comida_id,))
-    if fila is not None and fila["estado"] in _ESTADOS_YA_EN_HOGAR:
-        return fila["origen_id"]
-    return None
+    if fila is None or fila["estado"] not in _ESTADOS_YA_EN_HOGAR:
+        return False
+    dia = conn.execute("SELECT day FROM comida WHERE id = ?", (comida_id,)).fetchone()["day"]
+    conn.execute(
+        "INSERT OR IGNORE INTO despensa_tumba (person_id, origen_id, dia, creada_en) VALUES (?, ?, ?, ?)",
+        (person_id, fila["origen_id"], dia, _now()),
+    )
+    return True
 
 
 # ---- the drain: one row's own next action against Hogar ----------------------------------------
@@ -564,13 +574,65 @@ def _marcar_llave_en_espera(conn: sqlite3.Connection, person_id: int, status: in
         despensa_llave.marcar(conn, person_id, "sin_respuesta", motivo, reintentar_despues_de=reintentar)
 
 
+# ---- BODY-DESPENSA-TUMBA-1: the durable tombstone, drained before the outbox itself ------------
+
+TUMBA_DIAS_PERDIDA = 14
+
+
+def _tumbas_pendientes(conn: sqlite3.Connection, person_id: int, limite: int) -> list[sqlite3.Row]:
+    return conn.execute(
+        "SELECT * FROM despensa_tumba WHERE person_id = ? AND estado = 'pendiente' "
+        "ORDER BY creada_en LIMIT ?",
+        (person_id, limite),
+    ).fetchall()
+
+
+def _marcar_tumbas_perdidas(conn: sqlite3.Connection, person_id: int) -> None:
+    """Ruling 4: a tombstone still 'pendiente' TUMBA_DIAS_PERDIDA days after it was written is
+    never sent again -- kept, 'perdida', for the visible flag of the next slice
+    (BODY-DESPENSA-TUMBA-AVISO-1)."""
+    limite = (datetime.now(timezone.utc) - timedelta(days=TUMBA_DIAS_PERDIDA)).isoformat(timespec="seconds")
+    conn.execute(
+        "UPDATE despensa_tumba SET estado = 'perdida', actualizada_en = ? "
+        "WHERE person_id = ? AND estado = 'pendiente' AND creada_en < ?",
+        (_now(), person_id, limite),
+    )
+
+
+def _procesar_tumba(conn: sqlite3.Connection, person_id: int, fila: sqlite3.Row) -> str:
+    """Ruling 4's own answers for one tombstone row. 200/204/404 -- Hogar no longer has the cut
+    (the contract's repeat DELETE also answers 200, docs/contracts/despensa-v1.md:278-282) -- the
+    row is deleted, 'hecho'. 403 requiere_escritura -- despensa_adapter.eliminar already marked the
+    key 'lectura'; the row stays 'pendiente' with ultimo_error '403', 'hecho' (not a backoff: a
+    future escritura key can still retry it). Anything else (0 no key, 401, 429, 5xx, network) --
+    intentos + 1, ultimo_error, the key's own backoff exactly as `_marcar_llave_en_espera` does for
+    the outbox, 'en_espera' (stop this run)."""
+    status, cuerpo, reintentar = despensa_adapter.eliminar(conn, person_id, fila["origen_id"])
+    if status in (200, 204, 404):
+        conn.execute("DELETE FROM despensa_tumba WHERE id = ?", (fila["id"],))
+        return "hecho"
+    if status == 403:
+        conn.execute(
+            "UPDATE despensa_tumba SET ultimo_error = ?, actualizada_en = ? WHERE id = ?",
+            ("403", _now(), fila["id"]),
+        )
+        return "hecho"
+    conn.execute(
+        "UPDATE despensa_tumba SET intentos = intentos + 1, ultimo_error = ?, actualizada_en = ? WHERE id = ?",
+        (str(status) if status else "red", _now(), fila["id"]),
+    )
+    _marcar_llave_en_espera(conn, person_id, status, reintentar)
+    return "en_espera"
+
+
 def procesar_pendientes(conn: sqlite3.Connection, person_id: int) -> dict:
-    """The drain (ruling 3): sends this person's own 'pendiente' rows, oldest first, at most
-    CAP_ENVIO_POR_PERSONA per run, honouring a pending Retry-After backoff on the key. Called right
-    after a meal's own save commits (through FastAPI BackgroundTasks, best effort), from mcp.py's
-    apply path, and periodically by body/pull.py's own drain -- safe to call twice: each row is
-    guarded by its own `estado = 'pendiente'` the UPDATE only ever flips once per call. Returns
-    counts only -- never a line's own content."""
+    """The drain (ruling 3/4): sends this person's own pending tombstones FIRST (BODY-DESPENSA-
+    TUMBA-1, oldest first), then the outbox's own 'pendiente' rows, oldest first, sharing
+    CAP_ENVIO_POR_PERSONA and the key's own Retry-After backoff between the two. Called right
+    after a meal's own save or delete commits (through FastAPI BackgroundTasks, best effort), from
+    mcp.py's apply path, and periodically by body/pull.py's own drain -- safe to call twice: each
+    row is guarded by its own `estado = 'pendiente'` the UPDATE only ever flips once per call.
+    Returns counts only -- never a line's own content."""
     llave_estado = despensa_llave.estado(conn, person_id)
     if llave_estado["guardada_en"] is None:
         return {"procesadas": 0, "en_espera": 0}
@@ -580,6 +642,16 @@ def procesar_pendientes(conn: sqlite3.Connection, person_id: int) -> dict:
     procesadas = en_espera = 0
     restantes = CAP_ENVIO_POR_PERSONA
     with conn:
+        _marcar_tumbas_perdidas(conn, person_id)
+        for fila in _tumbas_pendientes(conn, person_id, restantes):
+            resultado = _procesar_tumba(conn, person_id, fila)
+            restantes -= 1
+            if resultado == "en_espera":
+                en_espera += 1
+                return {"procesadas": procesadas, "en_espera": en_espera}
+            procesadas += 1
+            if restantes <= 0:
+                break
         while restantes > 0:
             filas = _filas_pendientes(conn, person_id, restantes)
             if not filas:
@@ -616,28 +688,6 @@ def procesar_pendientes_en_segundo_plano(person_id: int) -> None:
         pass
     finally:
         conn.close()
-
-
-def enviar_eliminar_directo_en_segundo_plano(person_id: int, origen_id: str) -> None:
-    """Same connection shape as `procesar_pendientes_en_segundo_plano` above, for the one direct,
-    best-effort DELETE `db.borrar_comida`'s own return value asks for (see `borrar_para_comida`)."""
-    conn = db.connect()
-    try:
-        db.ensure_ready(conn)
-        enviar_eliminar_directo(conn, person_id, origen_id)
-    finally:
-        conn.close()
-
-
-def enviar_eliminar_directo(conn: sqlite3.Connection, person_id: int, origen_id: str) -> None:
-    """A meal fully deleted whose cut was already live at Hogar (db.borrar_comida's own return
-    value) -- a direct, best-effort DELETE, never a durably retried row (see
-    `borrar_para_comida`'s own docstring for why). Never raises: a network failure here just leaves
-    the cut applied in Hogar, undoable by hand there."""
-    try:
-        despensa_adapter.eliminar(conn, person_id, origen_id)
-    except Exception:
-        pass
 
 
 # ---- the day view's own per-meal line -----------------------------------------------------------
