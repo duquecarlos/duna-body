@@ -50258,3 +50258,117 @@ Merged `--no-ff` into `main` at `79466e73dd4c86bb70fbaafec92c7f918126a69a`. Tree
 re-gated: merge tree `dbf0d8bd066bd5bf9819a92e09593ae37c442053` equals the branch tip's own tree
 (same sha), `git diff` between them empty. Branches `feat/body-leer-turnos-alcance-1` and
 `merge/body-leer-turnos-alcance-1` deleted; `main` checked out clean.
+
+### BODY-MCP-LISTA-CAMBIADA-1 -- a stale tool list says so
+
+BODY-MCP-LISTA-CAMBIADA-1-INV (OBSERVED on 49c015d) found that all four MCP doors (stdio LOCAL and
+REMOTE mode, the device-key HTTP door `/api/asistente/mcp/llamar`, the Cuenta-key `/mcp` door)
+answer `initialize` with `capabilities.tools={}` and never send `notifications/tools/list_changed`;
+after a deploy renames a tool or an argument, a connected client got an `isError: true` result with
+a plain validation sentence and could not tell a stale cached tool list from its own mistake.
+Neither mechanism can honestly push a notification: LOCAL mode is a frozen process with no deploy
+in its own lifetime, and the hosted `/mcp` door is stateless per request.
+
+**The fix (rulings 1-2).** The three schema-SHAPE errors -- unknown tool, missing required
+parameter, unrecognized parameter -- now raise `ToolError(..., codigo="lista_cambiada")`
+(`body/agente/herramientas.py`'s shared `_validar_parametros` for the two parameter raises, its
+`ejecutar`'s own unknown-tool check, and `body/mcp.py`'s own duplicate unknown-tool raise in
+`_llamar_herramienta` -- the one every MCP door's own dispatch actually hits first, since it
+short-circuits before `herramientas.ejecutar` is ever called for an unmapped name). Every other
+validation error (a bad enum, a bad type, a bad date) keeps `codigo=None` and its text byte-for-
+byte unchanged -- it is the caller's own mistake, not a stale list. Each of the three now appends
+one sentence to its existing (unchanged) first part: " -- si Body se actualizó, la lista de
+herramientas pudo cambiar: vuelve a pedir tools/list (o reconecta el conector) antes de
+reintentar." Both the code string and the sentence live once, as `herramientas.CODIGO_LISTA_
+CAMBIADA`/`herramientas.AVISO_LISTA_CAMBIADA`, read by `mcp.py`'s own duplicate raise site rather
+than copied by hand.
+
+**Language finding (ruling 2).** Nothing translates a `ToolError`'s message today:
+`body/errores.py`'s `texto_propio` returns `str(exc)` verbatim, and `mcp.py`'s own
+`_error_remoto_a_rehuso`'s `"herramienta_rechazada"` branch passes the hosted door's raw `mensaje`
+through as-is regardless of the caller's own `idioma`. So this stays Spanish-only, like every other
+message in this module -- no new i18n key, nothing to translate for an English-speaking caller.
+
+**Every door carries the code (ruling 3), confirmed by test, not just by the one shared raise:**
+- **Stdio LOCAL mode** (`mcp.py`'s `_procesar_mensaje`, `tools/call`'s own `except
+  herramientas.ToolError`): the `isError` result now adds `"_meta": {"motivo": e.codigo}` only
+  when `e.codigo is not None` -- every other `ToolError`'s bytes on the wire are byte-for-byte
+  unchanged (confirmed: a bad date still produces no `_meta` at all).
+- **The device-key HTTP door** (`/api/asistente/mcp/llamar`, `body/rutas/mcp_remoto.py`'s
+  `llamar_herramienta`): already forwarded any `ToolError.codigo` as a top-level `"motivo"` field
+  (BODY-HOGAR-NOTA-SESION-GUARD-1 ruling 3's own mechanism) -- needed no code change, only test
+  confirmation that the new code reaches the wire the same way.
+- **REMOTE mode's own stdio proxy** (the Personal desk's MCP client, `mcp.py`'s
+  `_error_remoto_a_rehuso`): its `"herramienta_rechazada"` branch now reads the hosted door's own
+  `data.get("motivo")` and carries it onto the `_RehusoClienteMCP` it raises, so the SAME
+  `_procesar_mensaje` branch above adds `_meta.motivo` for a remote refusal exactly as it does for
+  a local one -- one code path, not two.
+- **The Cuenta-key `/mcp` door** (`body/rutas/mcp_http.py`, outside this slice's `touches`):
+  its own `tools/call` handling already embeds the full `ToolError` message text (including the
+  new sentence) in the `isError` result's content, since it renders `data["mensaje"]` verbatim --
+  so a client reading that door's text DOES see "tools/list" named. It does NOT get a structured
+  `_meta.motivo` field, because adding one needs a change to `mcp_http.py`'s own `_procesar_uno`,
+  which is not in this slice's `touches`. Noted here rather than silently left: a caller that reads
+  the sentence gets the fix; one that branches only on a structured code does not, through this one
+  door, until a slice that touches `mcp_http.py` closes it.
+
+**No capability change (ruling 4).** `initialize` still answers `capabilities.tools={}` on every
+door (confirmed unchanged by test) -- Body advertises no `listChanged` support, because no door can
+honestly send the notification: LOCAL mode is a frozen process for its whole lifetime, and the
+hosted `/mcp` door has no connection to push anything down. The REMOTE-mode background-poll idea
+(the Personal desk's own client periodically re-reading `tools/list` and surfacing a real
+`notifications/tools/list_changed` to whatever downstream client it serves) is a follow-up, only
+worth building if a client is shown to actually keep one stdio process open across a Body deploy --
+today's own client reconnects per session, which already re-reads `tools/list` at `initialize`.
+
+**Tests.** `tests/test_mcp_lista_cambiada.py`, new: 13 tests, run first against the pre-fix tree to
+confirm they failed for the right reason (`StdioSchemaShapeTest.test_unknown_tool_carries_the_code`
+failed on `AssertionError: 'tools/list' not found in "herramienta desconocida: 'esto_no_existe'"` --
+no `_meta` at all on that pre-fix response), then green after the fix. Covers: the three
+schema-shape raises through stdio LOCAL mode (content text + `_meta.motivo`), through the device-key
+HTTP door (`motivo` field), and through REMOTE mode's own stdio proxy (`_meta.motivo` after a faked
+hosted-door response); a bad date (the callers-own-mistake case) proven to add neither text nor
+`_meta` on any of the three; `initialize`'s `capabilities` proven unchanged; a direct unit test of
+`_error_remoto_a_rehuso` carrying (and not carrying) `codigo`. `test_mcp.py`, `test_mcp_http.py`,
+`test_mcp_remoto.py`, `test_mcp_cliente_remoto.py`: no existing assertion compared a WHOLE message
+for any of the three raises, so none needed updating -- the one existing partial-match assertion on
+an unknown-tool message (`test_mcp_remoto.py`'s `test_unknown_tool_is_the_generic_code`, an
+`assertIn`) still passes unchanged.
+
+**Gate.** `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each a
+foreground call. Discover count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7524**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 434 | 642.44s (ran past the 600s cap, read back from its background artifact) | green |
+| 2/9 | 816 | 700.32s (ran past the 600s cap, read back) | green |
+| 3/9 (holds `test_vivo_arbol_real`) | 843 | 792.94s (ran past the 600s cap, read back) | green |
+| 4/9 (holds `test_mcp_lista_cambiada`, `test_garmin_host`) | 992 | 752.29s (ran past the 600s cap, read back) | green |
+| 5/9 (holds `test_mcp`, `test_mcp_copia_pc`, `test_mcp_aplicar`, `test_mcp_pendientes`) | 756 | 758.89s (ran past the 600s cap, read back) | green |
+| 6/9 (holds `test_mock_r2_hoy`) | 865 | 718.17s (ran past the 600s cap, read back) | green |
+| 7/9 (holds `test_privacidad`, `test_isolate_limpieza`) | 1080 | 850.20s (ran past the 600s cap, read back) | green |
+| 8/9 (holds `test_mcp_http`, `test_mcp_remoto`, `test_avatar3d`) | 862 | 943.67s (ran past the 600s cap, read back) | green |
+| 9/9 (holds `test_guardia_parches`) | 876 | 857.21s (ran past the 600s cap, read back) | green |
+
+Sum: 434+816+843+992+756+865+1080+862+876 = **7524**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN. `tests/_tiempos_gate.json` gained one new
+entry, `"test_mcp_lista_cambiada": 13`, measured standalone (`Ran 13 tests in 12.860s`).
+
+**Customer bytes.** False -- no template, screen, or i18n key changed; this slice is MCP-protocol
+surface only (ruling text/codes a model-facing tool-calling client reads), never anything a person
+reads on a Body screen.
+
+**Open follow-ups:**
+- A REMOTE-mode background poll giving the Personal desk's own MCP client a real
+  `notifications/tools/list_changed`, only once a client is shown to keep one stdio process open
+  across a Body deploy (ruling 4) -- not raised as a numbered follow-up ID, since no such client is
+  known to exist today.
+- `body/rutas/mcp_http.py`'s own `/mcp` door could carry `_meta.motivo` the same structured way the
+  other three doors now do; today it carries only the sentence inside the message text. Left for a
+  slice whose `touches` includes `mcp_http.py`.
+
+Commit `1270720b1ee33a2d17c656a20878d1008ae5f15c` on `feat/body-mcp-lista-cambiada-1`, from `main`
+at `49c015d99ae52c165fa454e00214609170a9bcea`. Lane 2 worktree: not merged, left on its own branch
+for an `-M` slice to land.
+own tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.

@@ -5779,13 +5779,27 @@ class ToolError(Exception):
     `codigo`, when given, is a stable machine word an outside caller (never this module's own
     local-stdio/in-app callers) can branch on without parsing the localized message -- body/
     rutas/mcp_remoto.py's own `llamar_herramienta` carries it onto the wire as `motivo`
-    (BODY-HOGAR-NOTA-SESION-GUARD-1 ruling 3 is the first raise to set it; every other raise in
-    this module leaves it None, unchanged). mcp.py's own `RehusoMCP` IS-A ToolError and keeps
-    setting `self.codigo` itself, so it is unaffected by this."""
+    (BODY-HOGAR-NOTA-SESION-GUARD-1 ruling 3 was the first raise to set it; BODY-MCP-LISTA-
+    CAMBIADA-1 is the second -- the three schema-shape raises below, via `CODIGO_LISTA_CAMBIADA`.
+    Every other raise in this module leaves it None, unchanged). mcp.py's own `RehusoMCP` IS-A
+    ToolError and keeps setting `self.codigo` itself, so it is unaffected by this."""
 
     def __init__(self, mensaje: str, codigo: str | None = None):
         super().__init__(mensaje)
         self.codigo = codigo
+
+
+# BODY-MCP-LISTA-CAMBIADA-1 ruling 1: the three schema-SHAPE errors -- unknown tool, missing
+# required parameter, unrecognized parameter -- are the ones a stale client-side tool list (after
+# a deploy renamed a tool or an argument) produces; every other validation error (wrong enum,
+# wrong type, a bad date) is the caller's own mistake and keeps codigo=None, text unchanged.
+# Nothing translates a ToolError's message today (body/errores.py's texto_propio returns str(exc)
+# verbatim; body/mcp.py's _error_remoto_a_rehuso's own "herramienta_rechazada" branch passes it
+# through as-is regardless of idioma) -- ruling 2, so this stays Spanish-only, like every other
+# message in this module.
+CODIGO_LISTA_CAMBIADA = "lista_cambiada"
+AVISO_LISTA_CAMBIADA = (" -- si Body se actualizó, la lista de herramientas pudo cambiar: vuelve a "
+                         "pedir tools/list (o reconecta el conector) antes de reintentar.")
 
 
 # BODY-SYNC-VIVO-2 ruling 2: the `lectura` tools whose answer is TODAY's own figures -- leer_hoy
@@ -5833,11 +5847,13 @@ def _validar_parametros(schema: dict, params: dict) -> None:
     props = schema.get("properties", {})
     for clave in schema.get("required", ()):
         if clave not in params:
-            raise ToolError(f"falta el parámetro requerido: {clave!r}")
+            raise ToolError(f"falta el parámetro requerido: {clave!r}" + AVISO_LISTA_CAMBIADA,
+                             codigo=CODIGO_LISTA_CAMBIADA)
     if not schema.get("additionalProperties", True):
         extra = sorted(set(params) - set(props))
         if extra:
-            raise ToolError(f"parámetro(s) no reconocido(s): {extra}")
+            raise ToolError(f"parámetro(s) no reconocido(s): {extra}" + AVISO_LISTA_CAMBIADA,
+                             codigo=CODIGO_LISTA_CAMBIADA)
     for clave, valor in params.items():
         spec = props.get(clave)
         if spec is None:
@@ -5862,7 +5878,8 @@ def ejecutar(conn: sqlite3.Connection, person_id: int, nombre: str, params: dict
         raise ToolError(f"nivel inválido: {nivel!r}; debe ser uno de {ajustes.NIVELES}")
     entrada = _BY_NAME.get(nombre)
     if entrada is None:
-        raise ToolError(f"herramienta desconocida: {nombre!r}")
+        raise ToolError(f"herramienta desconocida: {nombre!r}" + AVISO_LISTA_CAMBIADA,
+                         codigo=CODIGO_LISTA_CAMBIADA)
     if _RANK[entrada["nivel"]] > _RANK[nivel]:
         raise ToolError(f"{nombre!r} requiere nivel_datos >= {entrada['nivel']!r}; el ajuste actual es {nivel!r}")
     params = params or {}

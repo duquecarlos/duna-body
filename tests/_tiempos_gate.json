@@ -162,6 +162,7 @@
   "test_mcp_cliente_remoto": 9,
   "test_mcp_copia_pc": 24,
   "test_mcp_http": 60,
+  "test_mcp_lista_cambiada": 13,
   "test_mcp_pendientes": 31,
   "test_mcp_remoto": 120,
   "test_mcp_visible": 82,
