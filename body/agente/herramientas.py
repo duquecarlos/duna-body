@@ -2278,11 +2278,17 @@ def _leer_meta(conn: sqlite3.Connection, person_id: int, goal_id: int) -> dict:
     }
 
 
+# Kinds that do not make a day a work day (body/db.py SHIFT_KINDS: "morning", "afternoon", "night",
+# "day", "off", "other" -- only 'off' is excluded here).
+_RETIRO_KINDS = ("off",)
+
+
 def _reach_confirmados(conn: sqlite3.Connection, person_id: int, desde: str | None = None) -> dict | None:
     """Every confirmed shift in `shift` (any source: imported, manual, pattern-expanded), not just
     the newest imported file -- `desde`, when given, keeps only days from that day on, for the
-    'desde_hoy' half of the answer. `ultimo_dia` is the last day a shift STARTS (`shift.day`'s own
-    meaning)."""
+    'desde_hoy' half of the answer. `primer_dia`/`ultimo_dia` span every kind, days off included:
+    the schedule is known through that day. `dias` counts only days with a work shift (not only
+    'off'); `libres` counts days whose only shifts are 'off'."""
     where = "person_id = ?"
     args: list = [person_id]
     if desde is not None:
@@ -2293,13 +2299,16 @@ def _reach_confirmados(conn: sqlite3.Connection, person_id: int, desde: str | No
     ).fetchall()
     if not rows:
         return None
-    days = {r["day"] for r in rows}
+    all_days = {r["day"] for r in rows}
+    work_days = {r["day"] for r in rows if r["kind"] not in _RETIRO_KINDS}
+    free_days = all_days - work_days
     nights = {r["day"] for r in rows if r["kind"] == "night"}
     return {
-        "primer_dia": min(days),
-        "ultimo_dia": max(days),
-        "dias": len(days),
+        "primer_dia": min(all_days),
+        "ultimo_dia": max(all_days),
+        "dias": len(work_days),
         "noches": len(nights),
+        "libres": len(free_days),
     }
 
 

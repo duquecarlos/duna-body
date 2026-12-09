@@ -92,8 +92,8 @@ class LeerTurnosAlcanceTest(unittest.TestCase):
         )
         out = herramientas.ejecutar(conn, person_id, "leer_turnos", {}, "ninguno")
         self.assertEqual(out["confirmados"], {
-            "primer_dia": dia, "ultimo_dia": dia, "dias": 1, "noches": 0,
-            "desde_hoy": {"primer_dia": dia, "ultimo_dia": dia, "dias": 1, "noches": 0},
+            "primer_dia": dia, "ultimo_dia": dia, "dias": 1, "noches": 0, "libres": 0,
+            "desde_hoy": {"primer_dia": dia, "ultimo_dia": dia, "dias": 1, "noches": 0, "libres": 0},
         })
 
     def test_nights_counted_by_distinct_day(self):
@@ -135,6 +135,43 @@ class LeerTurnosAlcanceTest(unittest.TestCase):
         out = herramientas.ejecutar(conn, person_id, "leer_turnos", {}, "ninguno")
         self.assertIsNotNone(out["confirmados"])
         self.assertIsNone(out["confirmados"]["desde_hoy"])
+
+    def test_a_week_of_five_work_days_and_two_days_off(self):
+        """A day off is not a shift: `dias` counts only the work days, `libres` counts the days
+        off separately, and `ultimo_dia` still reaches the last day off when it is the last day
+        the schedule is known through."""
+        conn = _mkconn(self)
+        person_id = db.local_person_id(conn)
+        hoy = herramientas._hoy_local(conn, person_id)
+        hoy_d = herramientas.date.fromisoformat(hoy)
+        week = [_dia(hoy_d + timedelta(days=i)) for i in range(1, 8)]
+        kinds = ["morning", "morning", "morning", "morning", "morning", "off", "off"]
+        _propose_and_confirm(conn, person_id, "turnos-semana.json", "2026-12-01T08:00:00",
+                              "2026-12-01T08:00:01", list(zip(week, kinds)))
+        out = herramientas.ejecutar(conn, person_id, "leer_turnos", {}, "ninguno")
+        self.assertEqual(out["confirmados"]["dias"], 5)
+        self.assertEqual(out["confirmados"]["libres"], 2)
+        self.assertEqual(out["confirmados"]["ultimo_dia"], week[-1])
+
+    def test_a_day_with_both_an_off_row_and_a_work_row_counts_as_a_work_day(self):
+        conn = _mkconn(self)
+        person_id = db.local_person_id(conn)
+        hoy = herramientas._hoy_local(conn, person_id)
+        hoy_d = herramientas.date.fromisoformat(hoy)
+        dia = _dia(hoy_d + timedelta(days=4))
+        conn.execute(
+            "INSERT INTO shift (person_id, day, kind, start_local, end_local, source) "
+            "VALUES (?, ?, 'off', NULL, NULL, 'manual')",
+            (person_id, dia),
+        )
+        conn.execute(
+            "INSERT INTO shift (person_id, day, kind, start_local, end_local, source) "
+            "VALUES (?, ?, 'morning', ?, ?, 'manual')",
+            (person_id, dia, f"{dia}T07:00", f"{dia}T15:00"),
+        )
+        out = herramientas.ejecutar(conn, person_id, "leer_turnos", {}, "ninguno")
+        self.assertEqual(out["confirmados"]["dias"], 1)
+        self.assertEqual(out["confirmados"]["libres"], 0)
 
     def test_another_persons_shifts_never_appear(self):
         conn = _mkconn(self)
