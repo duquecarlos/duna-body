@@ -659,10 +659,20 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    a rail's own item order never gaps -- never CSS `order`, so a screen reader gets the same order
    the eye does (ruling 5). The figure is never rendered twice. ---------- */
 .hoy-top-caja{container-type:inline-size}
-@media (min-width:768px){
+/* BODY-HOY-COLUMNAS-ASISTENTE-1: the tablet grid itself (next rule) moved from this `@media
+   (min-width:768px)` viewport query to a `@container (min-width:640px)` query on `.hoy-top-caja`
+   (already a size container, above) -- the two tracks need only 320 + 16 + 280 = 616px, and a
+   768px VIEWPORT with the assistant docked open left a narrower CONTAINER than that, so `.hoy-top`
+   fell out of this grid into one-column DOM order while the viewport itself was still desktop-wide
+   (the same overflow/placement class of defect BODY-REDISENO-2-TENDENCIAS-PULIDO-1 fixed on
+   Trends). The figure's own height caps below stay keyed to the VIEWPORT (a docked assistant never
+   changes how tall the figure should be), so they stay in this `@media` block unchanged. */
+@container (min-width:640px){
   .hoy-top{display:grid;grid-template-columns:minmax(320px,1fr) clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max));gap:16px;align-items:start;grid-auto-flow:dense}
   .hoy-figura{grid-column:1}
   .hoy-listo,#checkin-hoy,.hoy-vence,.hoy-primeros-pasos,.hoy-dia,.hoy-plan-semana{grid-column:2}
+}
+@media (min-width:768px){
   .hoy-figura .giro-escena{max-height:min(78vh,720px)}
   /* ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: Shifts/Trends pass this SECOND class alongside
      `hoy-figura` (never in place of it -- the mobile 60svh cap below is still shared); same
@@ -879,28 +889,31 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 @media (min-width:1024px){.hero-tendencias{margin:0 -40px 20px;height:clamp(280px,20vw,420px)}
   .hero-tendencias-texto{padding:28px 60% 28px 40px}}
 
-/* BODY-REDISENO-2-TENDENCIAS-PULIDO-1 ruling 1: the SAME container-query technique BODY-HOY-
-   AVATAR-CENTRO-1/2 give `.hoy-top-caja` (`container-type:inline-size` on the parent, the grid on
-   its own child -- a container query never styles its own container -- a `@media` tablet
-   fallback, a `@container` desktop rule a docked assistant's own narrower rail falls out of back
-   onto), now carrying the drawing's own three BLOCKS, never figure+mover alone: left = biggest
-   mover, then what pulled readiness down; centre = the figure; right = the measures grid (with
-   its own heading), then fasted vs fed. Phone (<768px) is plain stacked DOM order, the same order
-   every wider column reads top to bottom: figure, mover, medidas, pulldown, ayuno -- CSS grid
-   placement only, never `order`, so a screen reader gets this same order at every width. Retires
-   the old two-child figure/mover wrapper (BODY-REDISENO-2-TENDENCIAS ruling 2) and its own 1024px
-   threshold -- the same threshold defect BODY-HOY-AVATAR-CENTRO-2 fixed on Today: at a 1280px
-   window the container is 965px, already past that 1024px query, so its three-column variant
-   never even engaged there -- the figure sat at 596px wide beside the mover sentence alone, the
-   surface this slice measured. */
+/* BODY-REDISENO-2-TENDENCIAS-PULIDO-1 ruling 1, re-shaped by BODY-TENDENCIAS-COLUMNAS-1
+   (ORCH-CARLOS-DELEGATES-TIER-1-1, the desk 6 Dec: the figure's own height used to size its own
+   row, so a short mover/measures column left the grid's first row mostly empty beside it, and any
+   block with no placement of its own fell in under the figure instead of at the top): the figure
+   now SPANS every row (`grid-row:1 / -1`) in both shapes below, so its height never sizes a row a
+   neighbour sits in, and every other child takes automatic rows in DOM order -- a page with no
+   mover starts with #pulldown at the top, with no empty gap over it. The placement rule applies to
+   EVERY child (`.tendencias-cols>*`), then the exceptions for the figure and (at 880px) the
+   measures grid, so a block added later with no rule of its own still lands beside the figure,
+   never under it; the first child after the figure also gets its own top margin zeroed, so it
+   lines up with the figure's own top edge. Below a 640px container it is plain stacked DOM order --
+   figure, mover, its night sentence, measures, pulldown, fasted-vs-fed -- the same order every
+   wider shape reads top to bottom, CSS grid placement only, never `order`, so a screen reader gets
+   this same order at every width. Both desktop thresholds are `@container` queries on the SAME
+   technique BODY-HOY-AVATAR-CENTRO-1/2 give `.hoy-top-caja` (`container-type:inline-size` on the
+   parent, the grid on its own child -- a container query never styles its own container), so a
+   docked assistant's own narrower rail falls back a shape, never a viewport query. */
 .tendencias-cols-caja{container-type:inline-size}
-@media (min-width:768px){
+@container (min-width:640px){
   .tendencias-cols{display:grid;
     grid-template-columns:minmax(320px,1fr) clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max));
-    gap:18px;align-items:start}
-  .tendencias-cols>.cuerpo-card{grid-column:1}
-  .tendencias-cols>.tendencias-mover,.tendencias-cols>.tendencias-medidas,
-  .tendencias-cols>#pulldown,.tendencias-cols>#ayuno{grid-column:2}
+    grid-template-rows:repeat(4,auto) 1fr;gap:18px;align-items:start}
+  .tendencias-cols>*{grid-column:2}
+  .tendencias-cols>.cuerpo-card{grid-column:1;grid-row:1 / -1}
+  .tendencias-cols>.cuerpo-card + *{margin-top:0}
 }
 /* Ruling 1's own threshold is Today's 880px (BODY-HOY-AVATAR-CENTRO-2), not a new number. Tracks
    minmax(0,1fr) minmax(320px,360px) minmax(0,1fr): the figure is the BOUNDED middle track here
@@ -908,14 +921,20 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
    360px ceiling first and the two equal 1fr sides share whatever is left, which keeps the figure
    centred regardless of container width. Measured at a 1280px window (container 965px): sides
    (965 - 360 - 2*18) / 2 = 284.5px each, figure 360px, figure centre at 284.5 + 18 + 180 = 482.5px
-   = 965/2 exactly -- centred to the pixel, not just within 4px. */
+   = 965/2 exactly -- centred to the pixel, not just within 4px. The measures grid also spans every
+   row here (584-622px tall on the demo, BODY-TENDENCIAS-COLUMNAS-1's own measurement), so #ayuno
+   moves from the right column to the left, beside the mover and #pulldown, instead of sizing a
+   short right-column row of its own; with nothing for the left column (no mover, no #pulldown, no
+   #ayuno) the grid drops to two columns -- figure and measures, no empty third. */
 @container (min-width:880px){
-  .tendencias-cols{grid-template-columns:minmax(0,1fr) minmax(320px,360px) minmax(0,1fr)}
-  .tendencias-cols>.cuerpo-card{grid-column:2;grid-row:1}
-  .tendencias-cols>.tendencias-mover{grid-column:1;grid-row:1}
-  .tendencias-cols>#pulldown{grid-column:1;grid-row:2}
-  .tendencias-cols>.tendencias-medidas{grid-column:3;grid-row:1}
-  .tendencias-cols>#ayuno{grid-column:3;grid-row:2}
+  .tendencias-cols{grid-template-columns:minmax(0,1fr) minmax(320px,360px) minmax(0,1fr);
+    grid-template-rows:repeat(3,auto) 1fr}
+  .tendencias-cols>*{grid-column:1}
+  .tendencias-cols>.cuerpo-card{grid-column:2;grid-row:1 / -1}
+  .tendencias-cols>.tendencias-medidas{grid-column:3;grid-row:1 / -1}
+  .tendencias-cols:not(:has(.tendencias-mover,#pulldown,#ayuno)){grid-template-columns:minmax(0,1fr) minmax(320px,360px)}
+  .tendencias-cols:not(:has(.tendencias-mover,#pulldown,#ayuno))>.cuerpo-card{grid-column:1}
+  .tendencias-cols:not(:has(.tendencias-mover,#pulldown,#ayuno))>.tendencias-medidas{grid-column:2}
 }
 
 /* Ruling 2: the fasted-vs-fed SVG (two dots on a shared scale, body/rutas/tendencias.py's

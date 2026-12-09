@@ -135,6 +135,18 @@ class TabletDesktopGridCssTest(unittest.TestCase):
         container = self.compact.rindex("@container(min-width:880px){", 0, idx)
         self.assertGreater(idx, container)
 
+    def test_640px_container_comes_before_the_880px_one_and_no_media_grid_remains(self):
+        """BODY-HOY-COLUMNAS-ASISTENTE-1: the tablet grid's own `@container (min-width:640px)`
+        query sits, in source order, before the `@container (min-width:880px)` desktop one, and
+        `.hoy-top{display:grid` never sits inside a `@media` viewport query any more."""
+        idx_640 = self.compact.index("@container(min-width:640px){")
+        idx_880 = self.compact.index("@container(min-width:880px){")
+        self.assertLess(idx_640, idx_880)
+        idx_grid = self.compact.index(".hoy-top{display:grid")
+        self.assertGreater(idx_grid, idx_640)
+        self.assertLess(idx_grid, idx_880)
+        self.assertNotIn("@media(min-width:768px){.hoy-top{display:grid", self.compact)
+
     def test_desktop_left_rail_is_readiness_and_dia(self):
         self.assertIn(".hoy-listo,.hoy-dia{grid-column:1}", self.compact)
 

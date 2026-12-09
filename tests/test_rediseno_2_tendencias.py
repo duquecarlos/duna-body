@@ -700,16 +700,52 @@ class TendenciasColsCssTest(unittest.TestCase):
         cols_rule_idx = self.css.index(".tendencias-cols{display:grid", caja_idx)
         self.assertGreater(cols_rule_idx, caja_idx)
 
+    def test_two_column_rule_is_a_container_query_at_640px(self):
+        """BODY-TENDENCIAS-COLUMNAS-1: moved off `@media (min-width:768px)` so a docked assistant's
+        narrower CONTAINER (never just a narrower viewport) falls it back to one column."""
+        compact = self.css.replace(" ", "").replace("\n", "")
+        idx = compact.index(".tendencias-cols{display:grid")
+        container = compact.rindex("@container(min-width:640px){", 0, idx)
+        self.assertGreater(idx, container)
+        self.assertNotIn("@media(min-width:768px){.tendencias-cols{display:grid", compact)
+
     def test_880px_threshold_places_each_block_in_its_drawn_column(self):
         caja_idx = self.css.index(".tendencias-cols-caja")
         block = self.css[self.css.index("@container (min-width:880px)", caja_idx):]
         block = block[:block.index("\n\n")]
-        self.assertIn(".tendencias-cols>.cuerpo-card{grid-column:2", block)
-        self.assertIn(".tendencias-cols>.tendencias-mover{grid-column:1", block)
-        self.assertIn(".tendencias-cols>#pulldown{grid-column:1", block)
-        self.assertIn(".tendencias-cols>.tendencias-medidas{grid-column:3", block)
-        self.assertIn(".tendencias-cols>#ayuno{grid-column:3", block)
+        self.assertIn(".tendencias-cols>.cuerpo-card{grid-column:2;grid-row:1 / -1}", block)
+        self.assertIn(".tendencias-cols>.tendencias-medidas{grid-column:3;grid-row:1 / -1}", block)
+        self.assertIn(".tendencias-cols>*{grid-column:1}", block)
+        self.assertIn("#ayuno", block)
+        self.assertNotIn(".tendencias-cols>#ayuno{grid-column:3", block)
         self.assertNotIn("order:", block)
+
+    def test_figure_spans_every_row_in_both_shapes(self):
+        compact = self.css.replace(" ", "").replace("\n", "")
+        self.assertIn(".tendencias-cols>.cuerpo-card{grid-column:1;grid-row:1/-1}", compact)
+        self.assertIn(".tendencias-cols>.cuerpo-card{grid-column:2;grid-row:1/-1}", compact)
+
+    def test_no_block_has_a_fixed_row_except_the_figure_and_the_measures(self):
+        caja_idx = self.css.index(".tendencias-cols-caja")
+        fin = self.css.index("Ruling 2: the fasted-vs-fed SVG", caja_idx)
+        bloque = self.css[caja_idx:fin]
+        for linea in bloque.splitlines():
+            if "grid-row" not in linea or "{" not in linea:
+                continue
+            self.assertTrue(
+                ".cuerpo-card" in linea or ".tendencias-medidas" in linea,
+                f"unexpected grid-row placement: {linea}")
+
+    def test_ayuno_sits_in_column_1_at_880px(self):
+        caja_idx = self.css.index(".tendencias-cols-caja")
+        block = self.css[self.css.index("@container (min-width:880px)", caja_idx):]
+        block = block[:block.index("\n\n")]
+        compact = block.replace(" ", "").replace("\n", "")
+        # the blanket rule places every child (figure and measures excepted) in column 1,
+        # and #ayuno carries no rule of its own moving it elsewhere.
+        self.assertIn(".tendencias-cols>*{grid-column:1}", compact)
+        self.assertNotIn("#ayuno{grid-column:3", compact)
+        self.assertNotIn("#ayuno{grid-column:2", compact)
 
 
 # ------------------------------------------------------------------ BODY-REDISENO-2-TENDENCIAS-
