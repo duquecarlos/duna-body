@@ -50253,3 +50253,8 @@ read-only helper, no new table or column); no cross-repo contract or DTO change;
 untouched; reversible. You may merge."
 
 **Open follow-ups:** none raised by this slice.
+
+Merged `--no-ff` into `main` at `79466e73dd4c86bb70fbaafec92c7f918126a69a`. Tree identity proven, not
+re-gated: merge tree `dbf0d8bd066bd5bf9819a92e09593ae37c442053` equals the branch tip's own tree
+(same sha), `git diff` between them empty. Branches `feat/body-leer-turnos-alcance-1` and
+`merge/body-leer-turnos-alcance-1` deleted; `main` checked out clean.
