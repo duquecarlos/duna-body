@@ -149,7 +149,8 @@ def _duracion_top_tercil(conn: sqlite3.Connection, person_id: int, row) -> bool:
     if row["duration_s"] is None:
         return False
     duraciones = [r["duration_s"] for r in conn.execute(
-        "SELECT duration_s FROM activity WHERE person_id = ? AND type = ? AND duration_s IS NOT NULL",
+        "SELECT duration_s FROM activity WHERE person_id = ? AND type = ? AND duration_s IS NOT NULL "
+        "AND estado_sesion = 'completa'",
         (person_id, row["type"])).fetchall()]
     if len(duraciones) < 3:
         return False
@@ -176,7 +177,8 @@ def _dias_activos_en_brecha(conn: sqlite3.Connection, person_id: int, dia_sesion
     if desde > fin:
         return 0
     fila = conn.execute(
-        "SELECT COUNT(DISTINCT day) AS n FROM activity WHERE person_id = ? AND day >= ? AND day <= ?",
+        "SELECT COUNT(DISTINCT day) AS n FROM activity WHERE person_id = ? AND day >= ? AND day <= ? "
+        "AND estado_sesion = 'completa'",
         (person_id, desde, fin)).fetchone()
     return fila["n"]
 
@@ -208,7 +210,8 @@ def _reentrada(conn: sqlite3.Connection, person_id: int, dia: date) -> dict | No
 def _tras_carga(conn: sqlite3.Connection, person_id: int, dia: date) -> dict | None:
     ayer = (dia - timedelta(1)).isoformat()
     filas = conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day = ? ORDER BY start_local",
+        "SELECT * FROM activity WHERE person_id = ? AND day = ? AND estado_sesion = 'completa' "
+        "ORDER BY start_local",
         (person_id, ayer),
     ).fetchall()
     if not filas:

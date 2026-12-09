@@ -44,6 +44,7 @@ def ultima_vez(conn: sqlite3.Connection, person_id: int, ejercicio: str, *, ante
         "FROM workout_set w JOIN activity a ON a.person_id = w.person_id "
         "AND a.source = w.activity_source AND a.source_id = w.activity_source_id "
         "WHERE w.person_id = ? AND w.set_type = 'active' AND w.excluded_by_person = 0 "
+        "AND a.estado_sesion = 'completa' "
         "AND (CASE WHEN w.corrected_by_person THEN w.person_exercise ELSE w.garmin_exercise END) = ? "
         "AND (? IS NULL OR COALESCE(a.start_local, a.day) < ?) "
         "ORDER BY COALESCE(a.start_local, a.day) DESC LIMIT 1",
@@ -106,7 +107,7 @@ def ultimas_veces(conn: sqlite3.Connection, person_id: int, source: str, source_
            "FROM workout_set w JOIN activity a ON a.person_id = w.person_id "
            "AND a.source = w.activity_source AND a.source_id = w.activity_source_id "
            "WHERE w.person_id = ? AND w.set_type = 'active' AND w.excluded_by_person = 0 "
-           "AND NOT (a.source = ? AND a.source_id = ?) ")
+           "AND a.estado_sesion = 'completa' AND NOT (a.source = ? AND a.source_id = ?) ")
     parametros = [person_id, source, source_id]
     if pareja is not None:
         sql += "AND NOT (a.source = ? AND a.source_id = ?) "

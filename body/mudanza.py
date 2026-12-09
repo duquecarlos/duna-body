@@ -146,8 +146,11 @@ REGISTRY: tuple[TableSpec, ...] = (
               fk_remap=("goal_id",), fk_table={"goal_id": "goal"}),
     TableSpec("goal_enlace", scope="parent", parent_fk="goal_id", parent_table="goal",
               match_cols=("goal_id", "app"), fk_remap=("goal_id",), fk_table={"goal_id": "goal"}),
+    # BODY-ENTRENO-EN-VIVO-1 ruling 1: id_exported=True (new) so activity's own plan_id below can
+    # remap to this person's own plan row at the destination, the same precedent practica's own
+    # id_exported above follows -- plan must be processed (and id_exported) before activity.
     TableSpec("plan", match_cols=None, fk_remap=("goal_id",), fk_table={"goal_id": "goal"},
-              other_person_filter=_hogar_filter),
+              other_person_filter=_hogar_filter, id_exported=True),
     TableSpec("conversacion_agente", match_cols=None, id_exported=True),
     TableSpec("mensaje_agente", match_cols=None, fk_remap=("conversacion_id",),
               fk_table={"conversacion_id": "conversacion_agente"}),
@@ -175,7 +178,10 @@ REGISTRY: tuple[TableSpec, ...] = (
     # no `tipo` to widen the key with, unlike despertar_correccion above.
     TableSpec("llegada_sueno", match_cols=("person_id", "day")),
     TableSpec("raw_payload", match_cols=("person_id", "day", "kind", "source")),
-    TableSpec("activity", match_cols=("person_id", "source", "source_id")),
+    # BODY-ENTRENO-EN-VIVO-1 ruling 1: plan_id (new, nullable -- most rows carry none) remaps
+    # through fk_remap like any other FK, after `plan` above, whose id map it depends on.
+    TableSpec("activity", match_cols=("person_id", "source", "source_id"),
+              fk_remap=("plan_id",), fk_table={"plan_id": "plan"}),
     TableSpec("workout_set",
               match_cols=("person_id", "activity_source", "activity_source_id", "set_order")),
     TableSpec("activity_detail",

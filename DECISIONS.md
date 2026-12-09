@@ -50512,3 +50512,248 @@ groups 1/9 and 2/9 had already been recorded green on this same tree; this conti
 that gave up (`'perdida'`), so a lost DELETE is not silent to the person.
 
 Merged `--no-ff` into `main` at `f70c9a66e94a898e1d9ea1c2c683a198fbb70821`.
+
+### BODY-ENTRENO-EN-VIVO-1 -- a live session on activity
+
+A session that has started but not finished: the backend for the player that follows the muscle
+round's "Add to Today" (BODY-MUSCULO-LISTO-2's own screen, lane 1). Accepts BODY-ENTRENO-EN-VIVO-1-
+INV's option B (logs/worker-body-entreno-en-vivo-1-inv-body-app-20261208T122442.json): a session
+today is one `activity` row plus its `workout_set` rows, with no state -- a state column on
+`activity`, filtered everywhere a reader counts or shows a session. Tier 1, branch only
+(`feat/body-entreno-en-vivo-1`, cut from `main` at `e280e2740f66319cb80415dc189a4cfce95277ee`); no
+merge in this slice (ORCH-CARLOS-DELEGATES-TIER-1-1 -- an -M slice in lane 1 lands it).
+
+**Ruling 1 -- schema, additive, on `activity`** (body/db.py:467-468 in SCHEMA, the guarded ALTER at
+body/db.py:2096-2100, the same vinculo_manual/vinculo_separado shape right above it):
+`estado_sesion TEXT NOT NULL DEFAULT 'completa' CHECK (estado_sesion IN ('en_curso', 'completa'))`
+and `plan_id INTEGER REFERENCES plan(id) ON DELETE SET NULL`. No `abandonada` state -- ruling 2
+closes an idle session itself. A partial unique index, one `en_curso` row per person
+(`idx_activity_en_curso_unica`, body/db.py:2102-2103, the last-resort guard, the same shape
+`idx_horizonte_meta_musculo_vigente` uses) -- every existing row, and every watch-synced row after
+this slice, reads `completa`; nothing anyone sees changes until a screen starts a live session.
+
+**Ruling 2 -- an idle session closes itself and keeps its sets.** `SESION_INACTIVA_HORAS = 6`
+(body/db.py:4083). `cerrar_sesiones_inactivas(conn, person_id, ahora)` (body/db.py:4095-4141): a
+session `en_curso` whose newest set's own timestamp (or its start, with no set) is older than the
+floor becomes `completa` with `duration_s` set (start to that last set) if it has a set, or is
+deleted outright (nothing happened) if it does not. Both `start_local` and every live-set
+timestamp are the person's own LOCAL wall clock (`_ahora_local_de`, body/db.py:4086-4092, converted
+from the caller's own tz-aware `ahora`), so the idle subtraction is always comparing like with
+like. Called at the start of a new live session (ruling 3) and once per person in the sync path --
+`body/pull.py:1061`, inside `_pull_hoy_persona` (the shared per-person path both the --hoy sweep
+and the on-demand trigger run through), run unconditionally before the Garmin fetch since idleness
+is judged by the local clock alone.
+
+**Ruling 3 -- one open session per person.** `empezar_sesion_en_vivo(conn, person_id, ahora, *,
+plan_id=None, tipo, nombre)` (body/db.py:4144-4181): closes idle ones first, returns the one still
+open if any (resume, creates nothing), otherwise creates the row -- source 'manual', the
+`create_manual_session` source_id scheme, `start_local` = `ahora`'s local time, `type` = `tipo` (so
+a finished live session classifies the same way a watch row of that type would), `estado_sesion =
+'en_curso'` -- never through `create_manual_session` itself, which would also run the watch-side
+auto-link before the session is finished (ruling 5).
+
+**Ruling 4 -- writing, finishing, discarding; all person-scoped.**
+`registrar_serie_en_vivo(conn, person_id, source_id, ahora, *, set_order=None, category=None,
+exercise=None, reps=None, weight_kg=None, note=None)` (body/db.py:4184-4216): refused unless the
+session is this person's own and still `en_curso`; reuses `correct_exercise_set`'s own ON CONFLICT
+DO UPDATE upsert shape, timestamped with the session's own local clock; `set_order` auto-increments
+when not given. `terminar_sesion_en_vivo(conn, person_id, source_id, ahora)` (body/db.py:4219-4247):
+sets `completa` and `duration_s`; when `plan_id` is set, marks that plan row `done` through
+`anotar_sesion_plan` (db.py:5711, the one writer of `plan.status`, never a second UPDATE path --
+its current note/origin ride through unchanged); then runs `_enlazar_reloj_unico` once, so a watch
+row that already synced before this session finished links to it now.
+`descartar_sesion_en_vivo(conn, person_id, source_id)` (body/db.py:4250-4263): deletes an `en_curso`
+session and its sets outright, same person-scoping.
+
+**Ruling 5 -- readers never see a half-done session, and a bug this slice found and fixed along
+the way.** `estado_sesion = 'completa'` added at: body/musculo.py:157 (`series_por_dia`) and :457
+(`_categorias_con_conteo`); body/entreno_racha.py:49 (`_filas`); body/entreno_calendario.py:86
+(`mes`) and :193 (`dia`); body/history.py:89 (`coverage`'s `activity_count`) and :137 (`training`);
+body/horizonte.py:284 (`_sesiones_cardio`); body/practicas.py:257 (`_calcular_actividad`), :548
+(`resumen`) and :614 (`sugerencias`). The two auto-link candidate queries in db.py also gained the
+filter -- `_enlazar_sesion_manual_unica`'s manual-session candidates (db.py:3190-3195) and
+`_enlazar_reloj_unico`'s own two queries, `otra_manual_sin_enlazar` (db.py:3212-3217) and its
+watch-row candidates (db.py:3220-3225). Two more db.py readers outside the investigation's own list
+got the same filter, since they count or show sessions too: `candidatos_union_entreno`
+(db.py:3284-3290, the "Unir" tool's own candidate pair) and `load_day` (db.py:3369-3376, Hoy/Día's
+and the assistant's `leer_dia`'s shared reader).
+
+Fixing `_enlazar_reloj_unico`'s watch-row candidates query surfaced a real bug this slice's own
+`tipo` parameter (ruling 3) introduced: that query used to find watch rows implicitly, by relying
+on a manual session's `type` always being NULL (`create_manual_session`'s own hardcoded NULL,
+"there is no manual type") -- a manual LIVE session now carries a real `type` (`strength_training`,
+etc.), so the query started matching the FINISHING session against ITSELF, self-linking
+`vinculo_manual` to its own `source_id` and then vanishing from every linked-pair-aware reader (the
+same drop a real linked pair's manual half gets). Caught by this slice's own tests (`
+tests/test_entreno_en_vivo.py`'s `LectoresFiltranTest` and `VinculoRelojTest` both failed before the
+fix), fixed by adding `AND source != 'manual'` to that one query (db.py:3222) -- the exact
+historical invariant it had leaned on, now stated explicitly.
+
+**Ruling 6 -- censuses.** `body/mudanza.py`: `estado_sesion` is an ordinary column (`match_cols` was
+already set, but the row copy itself is fully generic -- `_do_insert` copies every column present,
+proven by `tests/test_mudanza.py`'s own `PeriodZonasMudanzaTest` precedent). `plan_id` is a
+surrogate id, which was NOT generic -- `plan` gained `id_exported=True` (mudanza.py:148, the same
+precedent `practica`'s own id_exported comment gives) and `activity` gained
+`fk_remap=("plan_id",), fk_table={"plan_id": "plan"}` (mudanza.py:179-180), so a moved live-or-
+finished session's own plan link resolves to the DESTINATION's plan row, never the source's raw
+id. Proven in `ActivityEstadoSesionYPlanIdMudanzaTest` by seeding an unrelated plan row at the
+destination first, so the two databases' ids genuinely diverge. `body/privacidad.py`: both
+`export_person`'s activity export (`SELECT * FROM activity`) and `delete_person`'s delete-all
+(`DELETE FROM activity WHERE person_id = ?`) were already generic -- no code change, only
+`ActividadEstadoSesionExportDeleteTest` (`tests/test_privacidad.py`) proving an `en_curso` row
+exports and deletes in full, never filtered by state (export/delete-all are the person's own
+honest copy of everything, unlike every reader in ruling 5). `tests/test_persona_fuga.py`'s
+`_seed_person` seeds an `en_curso` session for person A only (never B, so the partial unique index
+is never exercised across the two seeded persons at once) -- person-owned the same way as every
+other row the census already covers, no new marker needed.
+
+**Tests** (`tests/test_entreno_en_vivo.py`, 22 tests): the full lifecycle (start, three sets,
+"close the phone" -- a fresh connection against the same file -- resume with its three sets,
+finish: `completa`, duration set, plan row `done`); a second start resuming the open one; idle past
+the floor with sets (`completa`, counted by `entreno_racha.sesiones_fuerza`) and without (gone);
+discard, and discarding an already-finished session refused; every filtered reader from ruling 5
+ignoring the session then counting it (`musculo.series_por_dia`, `entreno_racha.sesiones_fuerza`,
+`entreno_calendario.mes`/`dia`, `history.training`, `db.load_day`, `practicas.dias_estado`,
+`horizonte._sesiones_cardio`); a watch row synced mid-workout not linking, then linking once
+finished; another person refused on write/finish/discard and never resuming as their own; the
+partial unique index refusing a second `en_curso` row at the raw SQL level.
+`tests/test_migraciones.py`'s `ActivityEstadoSesionPlanIdMigrationTest`/`...FreshDbTest`: an old
+database gains both columns, every existing row reads `completa` with `plan_id` NULL, the index is
+live on the migrated table too.
+
+**The gate**: `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, each a
+separate foreground call, on this branch's final tree -- group 1 517/517, group 2 709/709, group 3
+866/866, group 4 957/957, group 5 754/754, group 6 965/965, group 7 1213/1213, group 8 833/833
+(carries `test_entreno_en_vivo`), group 9 850/850. Sum 7664, reconciled against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` on the same tree
+(7664) -- every module exactly once, one clean pass. All nine green.
+
+**Customer bytes.** False: no route, no screen -- the player is built with the muscle screens
+(lane 1). Every existing row reads `completa` exactly as before; nothing anyone sees changes until
+a screen calls `empezar_sesion_en_vivo`.
+
+Additive schema (two nullable/defaulted columns, one partial unique index), the investigation's own
+recommendation; reversible. Within `ORCH-CARLOS-DELEGATES-TIER-1-1`'s own authorisation -- branch
+only, the -M lands it.
+
+**Open follow-ups**, readers outside this slice's own `touches` that count or show sessions and so
+will need the same `estado_sesion = 'completa'` filter once a screen can create an `en_curso` row:
+`body/rutas/hoy.py` (Hoy's own direct `SELECT * FROM activity WHERE person_id = ? AND day = ?`,
+three call sites -- the highest-traffic gap, independent of `db.load_day` above); `body/
+entreno_sesion.py` (the per-session detail page, `/day/{day}/entreno/{source_id}`); `body/
+entreno_historial.py` ("last time you did X", used by the Session screen and the assistant's
+`leer_entreno`); `body/cobertura.py`'s `_actividades_con_detalle` (the coaching "coverage" window);
+`body/ayuno_entreno.py` (the fasting-window card's own session read); `body/contexto_dia.py`'s
+`_actividad_por_dia`/`_recuperacion_por_dia`; `body/intradia_horario.py`'s
+`horas_actividad_por_dia`; `body/reentrada.py` (the re-entry tercile and gap-day counts);
+`body/registro_cobertura.py`'s `_cubiertos_entreno`/`_nunca_entreno`; `body/sistemas.py`'s
+zone-minutes window; `body/recuperacion.py`'s `recalcular` (would cost a recovery estimate against
+an unfinished session); and, owned by lane 1's own two trees (the muscle panel and the assistant
+doors, not looked at here per this dispatch's own boundary): `body/musculo_detalle.py`,
+`body/agente/herramientas.py` and `body/agente/propuestas.py`.
+
+### BODY-ENTRENO-EN-VIVO-1-M2 -- landed; no reader shows a live session as finished
+
+Lands BODY-ENTRENO-EN-VIVO-1 (`feat/body-entreno-en-vivo-1` at `6f6e6d7`, cut from `main` at
+`e280e2740f66319cb80415dc189a4cfce95277ee`) and closes the reader gap its own ledger entry listed
+as follow-ups, so no screen or tool can ever show a half-done workout as a finished one before a
+screen can create an `en_curso` row at all. ORCH-CARLOS-DELEGATES-TIER-1-1's own authorisation for
+this -M2 slice: additive schema only (two defaulted columns, one partial unique index -- every
+existing row reads `completa`), no customer-facing bytes, so the merge needed no further approval.
+
+**The merge.** `main` gained BODY-MUSCULO-FOCO-2 (`ba544dd`) since `e280e27`, touching
+`body/musculo_detalle.py`/`body/rutas/cuerpo_musculo.py` -- disjoint from the build's own
+`body/musculo.py` changes, so the two-stage merge conflicted only textually, in two files: `
+DECISIONS.md` (both sides' appended ledger blocks kept, main's first, every line unchanged -- `git
+diff <merge-base> -- DECISIONS.md` showed only added lines) and `tests/test_migraciones.py` (both
+sides' migration test classes kept -- `DespensaTumbaTableMigrationTest`/`FreshDbTest` from main,
+`ActivityEstadoSesionPlanIdMigrationTest`/`FreshDbTest` from the feature branch). No conflict in
+any file outside `touches`. Merge commit `d55d4c0`.
+
+**The readers, filtered** (same literal `estado_sesion = 'completa'` the build itself used, never
+a second spelling): `body/rutas/hoy.py`'s three direct `SELECT * FROM activity WHERE person_id = ?
+AND day = ?`/no-day call sites (`_actividades_hoy`, `_entrenado_hoy_categorias`,
+`_checkin_hoy_candidatas`); `body/entreno_historial.py`'s `ultima_vez`/`ultimas_veces` candidate
+queries; `body/entreno_sesion.py`'s own `sesiones_anteriores` (the pool `comparaciones` and
+`ayuno_entreno.comparar` both read -- outside the investigation's named list, found by the grep
+census); `body/cobertura.py`'s `_actividades_con_detalle`; `body/registro_cobertura.py`'s
+`_cubiertos_entreno`/`_nunca_entreno`; `body/ayuno_entreno.py`'s `comparar_tendencias` (its own
+`comparar` already rode on the now-filtered `sesiones_anteriores`); `body/contexto_dia.py`'s
+`_actividad_por_dia`/`_recuperacion_por_dia`; `body/intradia_horario.py`'s
+`horas_actividad_por_dia` (belt-and-suspenders -- a live row's own `duration_s IS NOT NULL`
+already excludes it in practice); `body/reentrada.py`'s `_duracion_top_tercil` (same
+belt-and-suspenders reasoning), `_dias_activos_en_brecha`, `_tras_carga`; `body/sistemas.py`'s own
+`leer` activity read; `body/recuperacion.py`'s `recalcular` (never estimates against an unfinished
+session -- `estudio`'s own join needed no change, since no row is ever written for a live
+session); `body/musculo_detalle.py`'s `_ultima_vez_por_categoria`, `_recuperacion`, `_volumen`; one
+more reader outside the build's own three in `body/practicas.py` (`_primero_ultimo_dato`'s own
+MIN/MAX day-range query, found by the same census, folded in since it is the same file).
+
+**The assistant.** `body/agente/herramientas.py`: `_leer_entreno`'s own activity read and
+`_comparar_entreno`'s candidate query filtered, same as every other reader above. Every WRITER
+that would edit a session -- `_resolver_sesion_entreno_dia` (shared by `registrar_entreno`,
+`corregir_entreno`, `registrar_dolor`: both its own candidate queries gained the check, since a
+live manual session now carries a real `type` and the first query alone could otherwise resolve to
+it), `descartar_series`'s own candidate query, and `_emparejar_tiempos_reloj`'s own candidates --
+refuses an `en_curso` row with a plain Spanish `ToolError` (`_MENSAJE_ENTRENO_EN_VIVO`) rather than
+silently reaching for the live session or creating a parallel one for the same day.
+`_marcar_habito`'s own activity-evidence read filtered too, so a live session can never be cited as
+"done" evidence. `unir_sesiones`/`separar_sesion` needed no change at all: their own candidate
+queries (`db.candidatos_union_entreno`, the auto-link invariant the build's own ruling 5 already
+enforces) can never resolve to a live row in the first place -- proven by test, not merely argued.
+`body/agente/propuestas.py` needed no change: every apply/drift function there reads a session
+already resolved at propose time (now always `completa`, since `completa` never reverts to
+`en_curso`), so there is no race to close.
+
+**Not i18n.** The ToolError sentence above is a plain hardcoded Spanish string, never a new i18n
+key -- `body/i18n/en.json`/`es.json` are outside this slice's `touches`, and the module's own
+`ToolError` class docstring already notes most of its raises stay Spanish-only, untranslated
+(an earlier draft of this slice DID add an i18n key to both files before this was caught and
+reverted -- `git diff` confirms zero net change to either file).
+
+**The per-session page's decision.** `entreno_sesion.actividad` now reads
+`estado_sesion = 'completa'` too, so a day/source_id whose only matching row is `en_curso` 404s --
+the exact same path an unknown source_id already takes, since this page has no "in progress" copy
+of its own; the in-progress view stays the player screen's job (lane 1). Covers the GET route and
+both its POST siblings (`/checkin`, `/dolor`), which resolve the same `actividad()` before writing.
+
+**Tests** (`tests/test_entreno_en_vivo_lectores.py`, 33 tests): one demo person with a finished
+session (`DIA`, watch-synced, one `pecho`/`press` set at 50 kg) and a live one (`DIA2`, the real
+`empezar_sesion_en_vivo`/`registrar_serie_en_vivo` writers, its own set at a deliberately
+implausible 999 kg so a leak reads as an obviously wrong number, never a figure close enough to
+pass unnoticed) -- every filtered reader above counts/shows only the finished one (`Lectores
+IgnoranLaSesionEnVivoTest`); a person with ONLY a live session still reads `_nunca_entreno=True`
+and `comparar_tendencias=None` (`PersonaConSoloUnaSesionEnVivoTest`); the per-session route 404s
+the live one and 200s the finished one on GET and both POSTs (`EntrenoSesionRouteTest`); every
+editing tool (`corregir_entreno`, `registrar_entreno`, `descartar_series`, `unir_sesiones`,
+`emparejar_tiempos_reloj`, `marcar_habito`) refuses the live session
+(`EscritoresEntrenoRehusanLaSesionEnVivoTest`); another person's live session never appears for
+this person, and this person's never appears for another. Three tests (intradia_horario,
+reentrada's tercile, musculo_detalle's recovery window) force an inconsistent row (`estado_sesion =
+'en_curso'` WITH `duration_s` set, which no real writer ever produces) to prove the
+belt-and-suspenders filters by SQL directly, past the natural `duration_s IS NOT NULL` exclusion
+every real live row already gets.
+
+**The gate**: `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k = 1..9, run
+TWICE on this tree -- once before a Tier-1-boundary fix (an i18n key added outside `touches`,
+caught and reverted) and once after, both times every group green, both times reconciled against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` (7783) on that
+exact tree. Final run: group 1 473/473, group 2 865/865, group 3 922/922, group 4 860/860, group 5
+775/775, group 6 1026/1026, group 7 1094/1094, group 8 806/806, group 9 962/962. Sum 7783,
+reconciled, every module exactly once.
+
+**Customer bytes.** True, narrowly: the per-session page's own 404 for an `en_curso` source_id (no
+screen reaches that state yet -- lane 1 builds the player -- so nothing any current screen shows
+changes), and the assistant's new refusal sentence when a tool would otherwise touch a live
+session (also unreachable today, since no screen can start one). Both are consequences of the
+additive schema already accepted, not new customer-facing data; merge policy A's three stop
+conditions (schema, customer bytes, cross-repo contract) were judged against this ACTUAL diff --
+no migration beyond the already-accepted additive columns, no cross-repo contract -- and the merge
+proceeded under `ORCH-CARLOS-DELEGATES-TIER-1-1`'s own "you may merge" within its stated bound.
+
+**Deploy.** Still the additive schema step alone (two defaulted columns, one partial unique index)
+-- every existing row still reads `completa`; this slice adds no new column and no new table.
+Needs a backup first at deploy, same as the build's own entry already said.
+
+Branches `merge/body-entreno-en-vivo-1` and `feat/body-entreno-en-vivo-1` deleted after merging
+`--no-ff` into `main`; `main` checked out clean.

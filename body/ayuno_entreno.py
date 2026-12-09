@@ -228,7 +228,7 @@ def comparar_tendencias(conn, person_id: int, desde: str | None, hasta: str | No
     outright, the same "no card" choice entreno_racha.racha_semanal already makes for a person who
     has never logged a strength session. A window WITH sessions but nothing bucketed to compare
     still returns a dict (an honest empty state, never a blank card)."""
-    where = "person_id = ? AND type IS NOT NULL AND start_local IS NOT NULL"
+    where = "person_id = ? AND type IS NOT NULL AND start_local IS NOT NULL AND estado_sesion = 'completa'"
     params: list = [person_id]
     if desde and hasta:
         where += " AND day BETWEEN ? AND ?"

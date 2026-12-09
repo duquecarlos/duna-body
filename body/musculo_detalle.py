@@ -86,7 +86,7 @@ def _ultima_vez_por_categoria(conn, person_id: int) -> dict[str, str]:
         "AS categoria, MAX(a.day) AS ultimo "
         "FROM workout_set w JOIN activity a ON a.person_id = w.person_id AND a.source = w.activity_source "
         "AND a.source_id = w.activity_source_id "
-        "WHERE w.person_id = ? AND "
+        "WHERE w.person_id = ? AND a.estado_sesion = 'completa' AND "
         "(CASE WHEN w.corrected_by_person THEN 'active' ELSE w.set_type END) = 'active' "
         "AND w.excluded_by_person = 0 "
         "GROUP BY categoria",
@@ -173,7 +173,9 @@ def _recuperacion(conn, person_id: int, region: str, ultima: str | None, d: date
     horas = musculo.MODELO["horas_recuperacion"]
     if ultima is None:
         return {"lista": True, "desde": None}
-    filas = conn.execute("SELECT * FROM activity WHERE person_id = ? AND day = ?", (person_id, ultima)).fetchall()
+    filas = conn.execute(
+        "SELECT * FROM activity WHERE person_id = ? AND day = ? AND estado_sesion = 'completa'",
+        (person_id, ultima)).fetchall()
     merged = db.merge_linked_training(filas)
     fin_sesion: datetime | None = None
     if merged:
@@ -371,7 +373,7 @@ def _volumen(conn, person_id: int, region: str, d: date, dias: int) -> dict | No
         "w.garmin_weight_value, w.garmin_weight_unit, w.person_weight_kg "
         "FROM workout_set w JOIN activity a ON a.person_id = w.person_id AND "
         "a.source = w.activity_source AND a.source_id = w.activity_source_id "
-        "WHERE w.person_id = ? AND a.day BETWEEN ? AND ?",
+        "WHERE w.person_id = ? AND a.day BETWEEN ? AND ? AND a.estado_sesion = 'completa'",
         (person_id, span_start.isoformat(), d.isoformat())).fetchall()
     total_ventana = 0.0
     total_4sem = 0.0

@@ -190,6 +190,15 @@ def _seed_person(conn, person_id: int, tag: str) -> dict:
         {"ejercicio": f"ZZ{tag}-EJERCICIO", "zona": "hombro", "dolor_durante": 3, "dolor_despues": 2,
          "movimiento": None},
     ])
+    # BODY-ENTRENO-EN-VIVO-1 ruling 6: an `en_curso` session, A only -- person-owned the same way
+    # as every row above (its own person_id column), so the generic export/delete-all sweep already
+    # covers it; no marker needed, same reasoning recuperacion_actividad above gives. Seeded for A
+    # alone (never B) so UnlinkedSweepTest/LinkedSharingSweepTest's own cross-person 404/leak checks
+    # exercise a session that is still half-done -- exactly the state ruling 5's readers refuse to
+    # show -- without a second person's own open session colliding with the partial unique index.
+    if tag == "A":
+        db.empezar_sesion_en_vivo(conn, person_id, datetime.fromisoformat(f"{DAYS[-1]}T15:00:00+00:00"),
+                                   tipo="strength_training", nombre=f"ZZ{tag}-ENVIVO (not a rendered marker)")
     # ORCH-CARLOS-DELEGATES-TIER-1-1 (BODY-PARTIDO-2): set_pregunta/set_pregunta_item/
     # set_pregunta_respuesta are person-owned -- set_pregunta_item reached through
     # set_pregunta_id, not its own person_id column (same census treatment as habit via

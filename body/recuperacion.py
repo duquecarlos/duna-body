@@ -171,7 +171,7 @@ def recalcular(conn, person_id: int) -> dict:
     rows = conn.execute(
         "SELECT a.source AS source, a.source_id AS source_id, a.day AS day, "
         "a.start_local AS start_local, a.duration_s AS duration_s FROM activity a "
-        "WHERE a.person_id = ? AND NOT EXISTS ("
+        "WHERE a.person_id = ? AND a.estado_sesion = 'completa' AND NOT EXISTS ("
         "SELECT 1 FROM recuperacion_actividad r WHERE r.person_id = a.person_id "
         "AND r.activity_source = a.source AND r.activity_source_id = a.source_id "
         "AND r.modelo_version = ?)",

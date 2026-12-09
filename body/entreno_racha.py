@@ -46,7 +46,7 @@ def _filas(conn: sqlite3.Connection, person_id: int):
         "  SELECT 1 FROM workout_set ws WHERE ws.person_id = a.person_id AND "
         "  ws.activity_source = a.source AND ws.activity_source_id = a.source_id AND "
         "  ws.set_type = 'active' AND ws.excluded_by_person = 0"
-        ") AS con_set FROM activity a WHERE a.person_id = ?",
+        ") AS con_set FROM activity a WHERE a.person_id = ? AND a.estado_sesion = 'completa'",
         (person_id,),
     ).fetchall()
 

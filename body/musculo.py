@@ -154,7 +154,8 @@ def series_por_dia(conn, person_id: int, desde: date, hasta: date,
     set, whatever ACTIVIDAD_GRUPOS says it is worth for musculo.compute's own recovery/overload
     judgment."""
     rows = conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? ORDER BY day, start_local",
+        "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? AND estado_sesion = "
+        "'completa' ORDER BY day, start_local",
         (person_id, desde.isoformat(), hasta.isoformat())).fetchall()
     por_dia: dict[str, list] = {}
     for r in rows:
@@ -453,7 +454,7 @@ def _categorias_con_conteo(conn, person_id: int, desde: date, hasta: date) -> di
     not only the unmapped ones). db.merge_linked_training works over a whole range, not only a
     single day (its own docstring), so this is one pair of statements regardless of the range."""
     rows = conn.execute(
-        "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ?",
+        "SELECT * FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? AND estado_sesion = 'completa'",
         (person_id, desde.isoformat(), hasta.isoformat())).fetchall()
     merged = db.merge_linked_training(rows)
     ids = [a["sets_source_id"] for a in merged]

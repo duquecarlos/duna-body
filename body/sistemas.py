@@ -148,7 +148,8 @@ def leer(conn, person_id: int, day: str) -> Datos:
     span_start = (date.fromisoformat(day) - timedelta(_MAX_VENTANA - 1)).isoformat()
 
     rows = conn.execute(
-        "SELECT source, source_id, day, type FROM activity WHERE person_id = ? AND day BETWEEN ? AND ?",
+        "SELECT source, source_id, day, type FROM activity WHERE person_id = ? AND day BETWEEN ? AND ? "
+        "AND estado_sesion = 'completa'",
         (person_id, span_start, day)).fetchall()
     actividades = [dict(r) for r in rows]
 
