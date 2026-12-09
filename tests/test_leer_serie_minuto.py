@@ -283,10 +283,13 @@ class StatementCountTest(unittest.TestCase):
         # no night found, so no further sueno_minuto_a_minuto statement either way -- + ONE more
         # for BODY-LEER-SERIE-MINUTO-FRESCURA-1's own `dias_parciales` check
         # (db.intradia_almacenado's raw_payload lookup on this single-day window; no raw_payload
-        # row exists here, so it returns before its own person() lookup). The refresh itself
-        # (pull.actualizar_intradia_si_corresponde) opens its OWN connection and is never traced
-        # here -- only this tool's own connection is counted.
-        self.assertEqual(n_corto, 9)
+        # row exists here, so it returns before its own person() lookup) -- + ONE more for ORCH-
+        # CARLOS-DELEGATES-TIER-1-1 ruling 3's own `datos_hasta` (herramientas._datos_hasta's one
+        # combined raw_payload statement for this same partial day; the window here is always
+        # shorter than a day, so it never already holds the day's own full series to reuse). The
+        # refresh itself (pull.actualizar_intradia_si_corresponde) opens its OWN connection and is
+        # never traced here -- only this tool's own connection is counted.
+        self.assertEqual(n_corto, 10)
 
 
 class RefrescoVentanaTest(unittest.TestCase):

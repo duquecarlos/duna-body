@@ -1215,6 +1215,16 @@ def pull_hoy_ahora(person_id: int) -> str:
         conn.close()
 
 
+def _hora_reloj_vivo(t, momento: datetime, hoy_local: date) -> str:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: the one day-aware "{hora}" builder `reloj_vivo.
+    ultimo_sync` already used (today -> plain HH:MM, an earlier day -> "D mon, HH:MM") -- now also
+    shared by `reloj_vivo.sincronizando_desde`, so the two can never spell the same instant two
+    different ways."""
+    if momento.date() == hoy_local:
+        return momento.strftime("%H:%M")
+    return f"{momento.day} {t('date.months')[momento.month - 1][:3]}, {momento.strftime('%H:%M')}"
+
+
 def texto_estado_vivo(t, conn, person_id: int, tz: ZoneInfo, hoy_local: date) -> str | None:
     """BODY-SYNC-VIVO-2 ruling 3: the plain sentence Hoy's own «Tu reloj» live card and the
     assistant's `leer_estado_reloj` answer both show for the SAME state -- built here once, shared,
@@ -1222,33 +1232,32 @@ def texto_estado_vivo(t, conn, person_id: int, tz: ZoneInfo, hoy_local: date) ->
     wins:
 
       1. a pull for this person is running right now (`_PULL_EN_CURSO`, the one in-process guard
-         `pull_hoy_ahora`/`pull_persona_ahora` both take) -> "syncing".
+         `pull_hoy_ahora`/`pull_persona_ahora` both take) -> "syncing" -- widened by ORCH-CARLOS-
+         DELEGATES-TIER-1-1 ruling 1: when `reloj_sincronizo_en` is ALSO known, the sentence names
+         it too (`reloj_vivo.sincronizando_desde`), so a pull in flight never hides the watch's own
+         last contact; unknown stays the plain "syncing" sentence.
       2. the last recorded attempt failed with a backoff still ahead of it
          (`garmin_cuenta.estado_sync`'s own `reintentar_despues_de`, set only for a 429/5xx/
          connection-timeout failure -- `garmin_cuenta.registrar_intento`'s own ruling 2) -> names
          when it failed and when it tries again, both in the person's own zone.
       3. the watch's own last-contact instant is known (`reloj_sincronizo_en`) -> names when, with
-         the day spelled out (the app's own abbreviated-month spelling, the same
-         `comun._short_date`/`hoy.py`'s `_dia_mes` already use -- duplicated here rather than
-         imported, since neither a route module nor this one may import the other for one helper)
-         when it is not today.
+         the day spelled out (`_hora_reloj_vivo`, the SAME builder state 1 now shares).
 
     None of the three -> None (no card, no claim) -- a person never connected, or connected but
     never yet attempted and never yet watch-synced."""
-    if person_id in _PULL_EN_CURSO:
-        return t("reloj_vivo.sincronizando")
     estado = garmin_cuenta.estado_sync(conn, person_id)
+    if person_id in _PULL_EN_CURSO:
+        if estado["reloj_sincronizo_en"] is not None:
+            momento = datetime.fromisoformat(estado["reloj_sincronizo_en"]).astimezone(tz)
+            return t("reloj_vivo.sincronizando_desde", hora=_hora_reloj_vivo(t, momento, hoy_local))
+        return t("reloj_vivo.sincronizando")
     if estado["reintentar_despues_de"] is not None:
         hora = datetime.fromisoformat(estado["ultimo_intento_en"]).astimezone(tz).strftime("%H:%M")
         reintento = datetime.fromisoformat(estado["reintentar_despues_de"]).astimezone(tz).strftime("%H:%M")
         return t("reloj_vivo.fallo_reintento", hora=hora, reintento=reintento)
     if estado["reloj_sincronizo_en"] is not None:
         momento = datetime.fromisoformat(estado["reloj_sincronizo_en"]).astimezone(tz)
-        if momento.date() == hoy_local:
-            hora = momento.strftime("%H:%M")
-        else:
-            hora = f"{momento.day} {t('date.months')[momento.month - 1][:3]}, {momento.strftime('%H:%M')}"
-        return t("reloj_vivo.ultimo_sync", hora=hora)
+        return t("reloj_vivo.ultimo_sync", hora=_hora_reloj_vivo(t, momento, hoy_local))
     return None
 
 
@@ -1640,6 +1649,9 @@ def _pull_intradia_pendientes(conn, person_id: int, hoy: date, token_str: str | 
 # exactly those two columns) or delay the next scheduled pull's own puede_intentar check.
 _ULTIMO_INTENTO_FRESCURA_INTRADIA: dict[tuple[int, str], datetime] = {}
 INTRADIA_FRESCURA_ESPACIO_MIN = 30
+# ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 4: the floor under the exception below -- a retry the
+# instant the watch uploads would just race the same sync that triggered it.
+INTRADIA_FRESCURA_ESPACIO_MIN_TRAS_SYNC = 2
 
 
 def actualizar_intradia_si_corresponde(person_id: int, day: str) -> bool:
@@ -1653,13 +1665,20 @@ def actualizar_intradia_si_corresponde(person_id: int, day: str) -> bool:
     `_pull_intradia_pendientes` already uses: hosted (`garmin_cuenta.leer`/`.guardar`), else the
     local adapter's own stored token -- but only when `day` is today or yesterday in the person's
     own zone and not yet stored complete (`db.intradia_almacenado`), and at most once per
-    (person_id, day) every `INTRADIA_FRESCURA_ESPACIO_MIN` minutes (the in-process dict above).
+    (person_id, day) every `INTRADIA_FRESCURA_ESPACIO_MIN` minutes (the in-process dict above) --
+    ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 4 widens that: inside those 30 minutes, a new try is
+    allowed anyway once the watch's OWN stored last-sync (`garmin_cuenta.estado_sync`'s
+    `reloj_sincronizo_en`) is later than this (person_id, day)'s own last try AND at least
+    `INTRADIA_FRESCURA_ESPACIO_MIN_TRAS_SYNC` minutes have passed since that try -- read-only, no
+    Garmin call to find out; no upload since (or unknown) keeps the full 30-minute wait, same as
+    before this ruling. Compares aware UTC instants throughout.
 
     Returns False whenever no on-demand fetch was attempted (an older day, a future day, an
-    already-complete day, the 30-minute guard, or anything that keeps this from even deciding --
-    an unknown person, say) OR one was attempted and it succeeded -- the stored data already
-    answers either way. Returns True -- never raises -- when one was attempted and failed or was
-    refused (no Garmin connection, a Garmin error, any other unexpected failure)."""
+    already-complete day, the 30-minute guard with no newer upload to lift it, or anything that
+    keeps this from even deciding -- an unknown person, say) OR one was attempted and it succeeded
+    -- the stored data already answers either way. Returns True -- never raises -- when one was
+    attempted and failed or was refused (no Garmin connection, a Garmin error, any other
+    unexpected failure)."""
     conn = db.connect()
     try:
         db.ensure_ready(conn)
@@ -1676,8 +1695,15 @@ def actualizar_intradia_si_corresponde(person_id: int, day: str) -> bool:
         clave = (person_id, day)
         ahora = datetime.now(timezone.utc)
         ultimo = _ULTIMO_INTENTO_FRESCURA_INTRADIA.get(clave)
-        if ultimo is not None and (ahora - ultimo).total_seconds() < INTRADIA_FRESCURA_ESPACIO_MIN * 60:
-            return False
+        if ultimo is not None:
+            segundos_desde_ultimo = (ahora - ultimo).total_seconds()
+            if segundos_desde_ultimo < INTRADIA_FRESCURA_ESPACIO_MIN * 60:
+                reloj_sincronizo_en = garmin_cuenta.estado_sync(conn, person_id)["reloj_sincronizo_en"]
+                subio_despues = (reloj_sincronizo_en is not None
+                                 and datetime.fromisoformat(reloj_sincronizo_en) > ultimo)
+                espera_cumplida = segundos_desde_ultimo >= INTRADIA_FRESCURA_ESPACIO_MIN_TRAS_SYNC * 60
+                if not (subio_despues and espera_cumplida):
+                    return False
         _ULTIMO_INTENTO_FRESCURA_INTRADIA[clave] = ahora
         try:
             if cuenta.hosted():

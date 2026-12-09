@@ -46,6 +46,8 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
    "No comparison yet" (enough data to show, too little history to judge it against) is its own honest state, never
    folded into "no data" -- a muscle with sets in a 30/90-day window but too few prior weeks for a baseline reads
    "Not enough history to compare yet" (`historial_corto`), not "No training data" (BODY-DESPENSA-PULIDO-1).
+   While a day's own minute data is still arriving, Body says up to what time it has it, rather than reading an empty
+   stretch after that minute as the watch having nothing (ORCH-CARLOS-DELEGATES-TIER-1-1).
 7. **Shifts are the axis.** *Days are banded by shift kind (bar + tint + word: Día, Noche, Descanso), on every
    time chart.*
 8. **Simple by default, detail on demand** (Sencillo/Detallado). *Hoy shows 4 figures; "Ver todo" opens the rest.

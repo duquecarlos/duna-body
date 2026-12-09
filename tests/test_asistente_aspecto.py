@@ -194,6 +194,39 @@ class AssistantJsGeometryTest(unittest.TestCase):
         self.assertIn('panelEl.removeAttribute("aria-modal")', self.text)
 
 
+class AssistantMarginWriterTest(unittest.TestCase):
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 10: --asis-mr (main's own right margin) has exactly
+    one writer, `actualizarMargen`, and that writer gives the closed, desktop state the rail's own
+    MEASURED width -- never a bare "0px" -- the 56px strip a hardcoded zero left overlapping the
+    page's right edge from 1024px with the panel closed."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = (_STATIC / "assistant.js").read_text(encoding="utf-8")
+
+    def test_asis_mr_is_written_only_inside_actualizarMargen(self):
+        self.assertIn("function actualizarMargen(px)", self.text)
+        cuerpo = self.text.split("function actualizarMargen(px)", 1)[1].split("\n  function aplicarTamano", 1)[0]
+        total = self.text.count('setProperty("--asis-mr"')
+        dentro = cuerpo.count('setProperty("--asis-mr"')
+        self.assertGreaterEqual(dentro, 1)
+        self.assertEqual(total, dentro, "a write to --asis-mr happens outside actualizarMargen too")
+
+    def test_the_one_writer_measures_the_rail_for_the_closed_desktop_state(self):
+        cuerpo = self.text.split("function actualizarMargen(px)", 1)[1].split("\n  function aplicarTamano", 1)[0]
+        self.assertIn("!panelAbierto", cuerpo)
+        self.assertIn("rielEl", cuerpo)
+        self.assertIn("getBoundingClientRect", cuerpo)
+
+    def test_runs_on_close_resize_and_initial_closed_load(self):
+        cerrar_cuerpo = self.text.split("function cerrar(explicito)", 1)[1].split("\n  }\n", 1)[0]
+        self.assertIn("actualizarMargen();", cerrar_cuerpo)
+        resize_cuerpo = self.text.split('addEventListener("resize"', 1)[1].split("});", 1)[0]
+        self.assertIn("actualizarMargen();", resize_cuerpo)
+        init_cuerpo = self.text.split('abiertoGuardado === "0"', 1)[1].split("} else {", 1)[0]
+        self.assertIn("actualizarMargen();", init_cuerpo)
+
+
 class AsistentePanelStackingGuardTest(unittest.TestCase):
     """BODY-ASISTENTE-MOVIL-1: a static CSS check (these tests have no browser, so no real
     layout) that the panel's effective z-index outranks every fixed/sticky element body.css
