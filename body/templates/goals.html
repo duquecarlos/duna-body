@@ -1,15 +1,91 @@
 {% extends "base.html" %}
+{% from "_cuerpo_vista.html" import cuerpo_vista with context %}
 {% block title %}{{ t('nav.goals') }} · {{ t('app.name') }}{% endblock %}
 {% block main %}
+{# BODY-REDISENO-2-METAS shared ruling B: the painted hero, phone full-bleed band -- rendered only
+   when body/static/escenas/metas.webp exists (the six scene paintings land in a later slice);
+   otherwise today's plain title row, unchanged. #}
+{% if hero %}
+<div class="hero-metas">
+  <img class="hero-metas-img" src="{{ static_url('escenas/metas.webp') }}" alt="">
+  <div class="hero-metas-texto">
+    <h1>{{ t('nav.goals') }}</h1>
+    <p class="sub">{{ t('goals.sub') }}</p>
+  </div>
+  <a class="btn hero-metas-btn" href="/goals/new">{{ t('goals.new_btn') }}</a>
+</div>
+{% else %}
 <div class="top">
   <div><h1>{{ t('nav.goals') }}</h1><p class="sub">{{ t('goals.sub') }}</p></div>
   <a class="btn" href="/goals/new">{{ t('goals.new_btn') }}</a>
 </div>
+{% endif %}
 
 {% if empty %}
 <div class="card empty">
   <p class="read mt-0">{{ t('goals.empty_text') }}</p>
   <a class="btn on mt-10" href="/goals/new">{{ t('goals.new_btn') }}</a>
+</div>
+{% endif %}
+
+{# Ruling 1-4: the active training block's own figure (muscle layer lit by this week's per-muscle
+   targets), its sets-by-muscle bars, the block's own weeks strip, and this week's sessions with
+   muscle dots -- absent together without an active horizon goal (ruling 2). Ruling C: the figure
+   takes the centre column from 880px, the SAME container-query mechanism BODY-HOY-AVATAR-CENTRO-1/
+   BODY-REDISENO-2-TENDENCIAS-PULIDO-1 already build (`.metas-cols-caja`/`.metas-cols` below). #}
+{% if bloque %}
+<div class="metas-cols-caja">
+<div class="metas-cols">
+  <div class="metas-plan-col">
+    <div class="card">
+      <div class="row items-baseline">
+        <div class="q m-0">{{ bloque.titulo }}</div>
+        {% if bloque.bloque %}<a class="k" href="{{ bloque.calendario_href }}">{{ t('goals.plan.calendario_link') }}</a>{% endif %}
+      </div>
+      {% if bloque.musculo %}
+      <ul class="plan mt-8">
+        {% for m in bloque.musculo %}
+        <li class="block">
+          <div class="row"><div>{{ m.label }}</div><span class="k">{{ m.texto }}</span></div>
+          <svg class="barra" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="6" rx="3" class="c-inset"/><rect width="{{ m.pct }}" height="6" rx="3" class="{{ m.bar_cls }}"/></svg>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="note mt-8 mb-0">{{ t('goals.plan.musculo_vacio') }}</p>
+      {% endif %}
+      {% if bloque.bloque %}
+      <div class="bloque-semanas mt-10" role="img" aria-label="{{ bloque.bloque.subtitulo }}">
+        {% for s in bloque.bloque.strip %}
+        <span class="bloque-semana-cell {{ s.clase }}" aria-label="{{ s.aria }}">
+          <span class="bloque-semana-num">{{ s.numero }}</span>
+          {% if s.mini %}<span class="bloque-semana-mini">{{ s.mini }}</span>{% endif %}
+        </span>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </div>
+    <div class="card">
+      <div class="q">{{ t('goals.week.sessions_title') }}</div>
+      <div class="metas-semana-grid mt-8">
+        {% for d in bloque.sesiones %}
+        <a class="metas-dia{% if d.noche %} noche{% endif %}" href="{{ d.href }}" aria-label="{{ d.aria }}"
+           {% if d.regiones %}data-regiones="{{ d.regiones | map(attribute='region') | join(',') }}"{% endif %}>
+          <span class="k">{{ d.dow }}</span>
+          <span class="metas-dia-que">{{ d.que }}</span>
+          {% if d.regiones %}
+          <span class="metas-dia-dots">{% for r in d.regiones %}<span class="metas-dot" data-estado="{{ r.estado }}"></span>{% endfor %}</span>
+          {% endif %}
+        </a>
+        {% endfor %}
+      </div>
+      <p class="note mt-8 mb-0">{{ t('goals.week.hint') }}</p>
+    </div>
+  </div>
+  <div class="metas-figura-col">
+    {{ cuerpo_vista(t, bloque.cuerpo, 'hoy-figura hoy-figura-compacta') }}
+  </div>
+</div>
 </div>
 {% endif %}
 
@@ -22,6 +98,9 @@
     <div class="k text-right">{{ c.target_text }}</div>
   </div>
   {% if c.pct is not none %}<svg class="bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="0" width="{{ c.pct }}" height="6" class="c-body"></rect></svg>{% endif %}
+  {# Ruling 5: a metric goal with enough evaluated weeks gets a "why" sentence instead of a bare
+     verdict chip -- the chip above still names on/off at a glance, this adds the cause. #}
+  {% if c.why %}<p class="read mt-6 mb-0">{{ c.why }}</p>{% endif %}
   {% if c.started %}<div class="k">{{ c.started }} <span class="chip">{{ t('goals.from_data') }}</span></div>{% endif %}
   <span class="chev chev-low">›</span>
 </a>
@@ -39,6 +118,17 @@
 </div>
 {% endfor %}
 </div>
+
+{# Ruling 6: the household card, right after the goals list -- the Hogar-recipes card the mock
+   also draws here is NOT built in this slice (BODY-METAS-HOGAR-RECETAS-1 builds it next); its
+   place stays empty. #}
+{% if hogar %}
+<div class="card">
+  <div class="q">{{ t('goals.household_title') }}</div>
+  <p class="k mt-2 mb-0">{{ hogar.shared_goal }}</p>
+  {% for m in hogar.members %}<div class="row k py-4">{{ m.name }}<span class="chip {{ m.cls }}">{{ m.verdict }}</span></div>{% endfor %}
+</div>
+{% endif %}
 
 <h2>{{ t('goals.section_experiments') }}</h2>
 {% if experiments_empty %}

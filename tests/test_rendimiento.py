@@ -265,14 +265,20 @@ _CEILINGS = {
     # "no start_local" return, comparar's own early "no type" return) -- measured 16 statements
     # with and without this slice's own code, ceiling unchanged. BODY-ENTRENO-VINCULO-2: raised to
     # 30 -- see the comment above this table for why.
-    "/day/{day}/entreno/{source_id}": 156,
+    # BODY-REDISENO-2-METAS: this file's own fixture now carries one more real logged strength
+    # session (demo.py's new Tuesday activity+workout_set, BODY-REDISENO-2-METAS ruling 2), which
+    # widens this route's own comparable-sessions pool -- measured 184, ceil(184 * 1.3) = 240.
+    "/day/{day}/entreno/{source_id}": 240,
     "/entreno/calendario": 47,
     "/entreno/calendario/dia/{day}": 16,
     "/experiments/{experiment_id}": 27,
     "/garmin": 9,
     "/garmin/estado-vivo": 6,  # BODY-SYNC-VIVO-2: measured 4 (local mode's early 404, same path as
                                # /garmin's own), ceil(4 * 1.3) = 6
-    "/goals": 75,
+    # BODY-REDISENO-2-METAS: the active-block card (figure, muscle bars, weeks strip, this week's
+    # sessions, each read once per request) and each active metric goal's own "why" comparison --
+    # measured 103, ceil(103 * 1.3) = 134.
+    "/goals": 134,
     "/goals/new": 20,
     "/goals/{goal_id}": 33,
     "/healthz": 3,

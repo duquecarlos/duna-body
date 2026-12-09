@@ -20,6 +20,19 @@ RULE_VERSION = "metas-v2"
 MIN_METRIC_DAYS = 4             # fewer days with data this week -> on_track = NULL, an honest gap
 MILESTONE_ON_TRACK_PCT = 0.70   # share of due habits that must be done for a milestone week to be on track
 
+# BODY-REDISENO-2-METAS ruling 5, MODELO v1: the Goals list's own "why" sentence -- a metric
+# goal's evaluated weeks (goal_check rows with on_track already decided, never re-judged here),
+# split into its on-track ("best") and off-track weeks, compared on a FIXED list of factors Body
+# already measures per week, in the mock's own order. `piso` is each factor's own unit -- sessions
+# for zona2/fuerza/turno_noche, minutes for sueno_prom -- below which an on/off difference is
+# noise, never named as a cause.
+RAZON_FACTORES: tuple[str, ...] = ("zona2", "fuerza", "turno_noche", "sueno_prom")
+RAZON_MODELO = {
+    "version": 1,
+    "min_semanas": 4,
+    "piso": {"zona2": 1.0, "fuerza": 1.0, "turno_noche": 1.0, "sueno_prom": 30.0},
+}
+
 
 def goal_access(conn, goal_id: int, person_id: int) -> str | None:
     """'creator' if this person created goal G, 'member' if G is visibility='household', kind=
@@ -377,3 +390,43 @@ def personas_con_meta_activa(conn) -> list[int]:
         ids.update(r["person_id"] for r in conn.execute(
             f"SELECT person_id FROM hogar_miembro WHERE hogar_id IN ({placeholders})", hogares))
     return sorted(ids)
+
+
+def razon_meta(rows: list[dict], valores: dict[str, dict[str, float | None]]) -> dict | None:
+    """BODY-REDISENO-2-METAS ruling 5: the Goals list's own "why" comparison -- pure, no
+    connection (goals.py sits BELOW horizonte.py in this app's own import graph, so the per-week
+    reads themselves live in body/rutas/metas.py, which can import horizonte; this function is
+    just RAZON_MODELO's own decision over whatever it is handed).
+
+    `rows` is this goal's own evaluated weeks (goal_check rows with on_track already decided,
+    `{"week_start", "on_track"}`, never re-judged here); `valores[factor][week_start]` is that
+    week's own figure for one of RAZON_FACTORES, or missing/None when that week has no reading.
+
+    Splits `rows` into on-track ("best") and off-track weeks; for each factor whose on/off average
+    both exist, the one with the largest |on - off| difference that clears RAZON_MODELO's own
+    floor for its unit becomes the answer (`factor`, `mas` -- whether the best weeks' own average
+    is the HIGHER one --, both averages, and `n`, how many best weeks). None when there are fewer
+    than `min_semanas` evaluated weeks, when every evaluated week fell on one side only (nothing to
+    compare), or when no factor clears its floor -- the caller then keeps the plain verdict chip,
+    never a guessed cause."""
+    if len(rows) < RAZON_MODELO["min_semanas"]:
+        return None
+    on_weeks = [r["week_start"] for r in rows if r["on_track"]]
+    off_weeks = [r["week_start"] for r in rows if not r["on_track"]]
+    if not on_weeks or not off_weeks:
+        return None
+    mejor = None
+    for factor in RAZON_FACTORES:
+        por_semana = valores.get(factor, {})
+        on_vals = [v for w in on_weeks if (v := por_semana.get(w)) is not None]
+        off_vals = [v for w in off_weeks if (v := por_semana.get(w)) is not None]
+        if not on_vals or not off_vals:
+            continue
+        on_avg, off_avg = statistics.fmean(on_vals), statistics.fmean(off_vals)
+        diff = abs(on_avg - off_avg)
+        if diff < RAZON_MODELO["piso"][factor]:
+            continue
+        if mejor is None or diff > mejor["diff"]:
+            mejor = {"factor": factor, "diff": diff, "on_avg": on_avg, "off_avg": off_avg,
+                     "mas": on_avg > off_avg, "n": len(on_weeks)}
+    return mejor

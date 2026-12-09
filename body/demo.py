@@ -1858,6 +1858,24 @@ _PLAN_TEXTOS = {
         "experimento": "Go to sleep half an hour earlier",
     },
 }
+# BODY-REDISENO-2-METAS ruling 2/3: the horizon's own Tuesday strength session, with exercises
+# covering all four regions this demo gives a weekly target (anatomia.EJERCICIO_REGIONES' own
+# "pierna"/"core"/"espalda"/"hombro" categorias), so the Goals screen's own figure/dots have real
+# per-region series to count -- the same invented-exercise shape _PLAN_HOY_EJERCICIOS above uses.
+_PLAN_HORIZONTE_EJERCICIOS = {
+    "es": [
+        {"ejercicio": "sentadilla", "series": 4, "reps": 8, "categoria": "pierna"},
+        {"ejercicio": "plancha", "series": 3, "reps": 1, "categoria": "core"},
+        {"ejercicio": "remo con barra", "series": 4, "reps": 8, "categoria": "espalda"},
+        {"ejercicio": "press militar", "series": 3, "reps": 8, "categoria": "hombro"},
+    ],
+    "en": [
+        {"ejercicio": "squat", "series": 4, "reps": 8, "categoria": "pierna"},
+        {"ejercicio": "plank", "series": 3, "reps": 1, "categoria": "core"},
+        {"ejercicio": "barbell row", "series": 4, "reps": 8, "categoria": "espalda"},
+        {"ejercicio": "overhead press", "series": 3, "reps": 8, "categoria": "hombro"},
+    ],
+}
 # horizonte._minutos_despues_mediodia's own convention: 23:00 -> ((23-12) % 24) * 60 = 660.
 _PLAN_HORA_ACOSTARSE_VALOR = 660.0
 
@@ -1972,13 +1990,47 @@ def _seed_plan_horizonte(conn, db, goals, person_id: int, anchor: date, anchor_m
     for hid in hijo_ids:
         goals.activate(conn, hid)
 
+    # BODY-REDISENO-2-METAS ruling 2: a typed block ("lineal", db.BLOQUE_TIPOS) and four per-
+    # muscle weekly targets, so the Goals screen's own figure card has a real block to light up
+    # instead of rendering unlit -- never a city/sport/employer/figure, the same invented-data
+    # contract every other demo fixture here follows.
+    db.establecer_bloque_tipo(conn, person_id, horizonte_id, "lineal")
+    for region, series_semana in (("cuadriceps", 8.0), ("abdomen", 5.0), ("espalda_alta", 6.0),
+                                   ("hombros", 4.0)):
+        db.escribir_meta_musculo(conn, person_id, horizonte_id, region, series_semana)
+    conn.commit()
+
     martes, jueves = anchor_monday + timedelta(1), anchor_monday + timedelta(3)
     conn.execute(
-        "INSERT INTO plan (person_id, goal_id, day, time, title, status) VALUES (?, ?, ?, ?, ?, 'done')",
-        (person_id, horizonte_id, martes.isoformat(), "18:00", txt["sesion_fuerza"]))
+        "INSERT INTO plan (person_id, goal_id, day, time, title, status, ejercicios_json) "
+        "VALUES (?, ?, ?, ?, ?, 'done', ?)",
+        (person_id, horizonte_id, martes.isoformat(), "18:00", txt["sesion_fuerza"],
+         json.dumps(_PLAN_HORIZONTE_EJERCICIOS[idioma], ensure_ascii=False)))
     conn.execute(
         "INSERT INTO plan (person_id, goal_id, day, time, title, status) VALUES (?, ?, ?, ?, ?, 'accepted')",
         (person_id, horizonte_id, jueves.isoformat(), "07:00", txt["sesion_caminata"]))
+    conn.commit()
+
+    # BODY-REDISENO-2-METAS ruling 2/3: a REAL logged session on the same Tuesday (never the
+    # `plan` row above -- musculo.series_por_dia only ever reads `activity`/`workout_set`, the
+    # same reason body/musculo.py's own docstring gives), one set per target region above, so the
+    # figure/bars have real `hechas` counts to show instead of reading permanently "corto" for
+    # want of any data at all.
+    martes_source_id = f"demo-bloque-{martes.isoformat()}"
+    t_sesion = datetime.combine(martes, datetime.min.time()) + timedelta(hours=18)
+    conn.execute(
+        "INSERT INTO activity (person_id, source_id, day, start_local, type, name, duration_s, "
+        "distance_m, avg_hr, max_hr, calories, source) VALUES (?, ?, ?, ?, 'strength_training', "
+        "NULL, 2400.0, NULL, 120, 150, 320, 'garmin')",
+        (person_id, martes_source_id, martes.isoformat(), t_sesion.isoformat()))
+    filas = []
+    for categoria, reps, peso in (("SQUAT", 8.0, 60.0), ("PLANK", 1.0, 0.0),
+                                   ("ROW", 8.0, 40.0), ("SHOULDER_PRESS", 8.0, 25.0)):
+        filas.append(_SetData(set_type="active", category=categoria, exercise=categoria.title(),
+                              reps=reps, weight_value=peso, weight_unit="kg", duration_s=40.0,
+                              start_local=t_sesion.isoformat()))
+        t_sesion += timedelta(seconds=40)
+    db.save_exercise_sets(conn, person_id, "garmin", martes_source_id, filas)
     conn.commit()
 
     experimento_id = db.crear_experimento(

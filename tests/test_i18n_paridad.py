@@ -9,8 +9,8 @@ import string
 import unittest
 from unittest import mock
 
-from body import anatomia, db, experimentos, history, horizonte, musculo_detalle, noche_inusual, readiness, \
-    tutoriales
+from body import anatomia, db, experimentos, goals, history, horizonte, musculo_detalle, noche_inusual, \
+    readiness, tutoriales
 from body import turnos_costo
 from body.agente import herramientas, propuestas
 from body.rutas import comun, metas, tendencias, turnos
@@ -226,6 +226,10 @@ _FIXED_DYNAMIC = {
     # body/rutas/cuerpo_musculo.py: t("musculo.sugerencia." + datos["sugerencia"]) -- every
     # suggestion code musculo_detalle._SUGERENCIA_POR_ESTADO can hand back.
     "musculo.sugerencia.+": sorted(set(musculo_detalle._SUGERENCIA_POR_ESTADO.values())),
+    # BODY-REDISENO-2-METAS ruling 5: body/rutas/metas.py _goal_why_text() -- goals.RAZON_FACTORES
+    # crossed with goals.razon_meta's own two directions ("the best weeks' average is higher" or
+    # "lower"), never a hand-typed list of eight.
+    "goals.why.clause.+": sorted(f + "_" + d for f in goals.RAZON_FACTORES for d in ("mas", "menos")),
 }
 
 # body/web.py _finding_text(): key = f"history.find.{axis}_better_{better}", then t(key, ...) -- a
