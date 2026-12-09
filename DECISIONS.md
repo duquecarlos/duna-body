@@ -50217,3 +50217,39 @@ nivel 'ninguno'). Reversible. Lane 2: no merge; an -M slice in lane 1 lands it."
 merge, as a lane-2 slice, per that same approval text.
 
 **Open follow-ups:** none raised by this slice.
+
+### BODY-LEER-TURNOS-ALCANCE-1-M -- landed
+
+Merges `feat/body-leer-turnos-alcance-1` (`254eb68`, the tool; `4bc1bf8`, its own ledger entry) onto
+`main`. Carries `_reach_confirmados`, which reads the `shift` table for every source (imported,
+manual, pattern) and answers `propuestos`, `confirmados` (`primer_dia`, `ultimo_dia`, `dias`,
+`noches`, nested `desde_hoy`) and `ultimo_lote_confirmado`.
+
+**The gap this -M slice fixes: a day off is not a shift.** `dias` used to count every distinct day
+in `shift` regardless of `kind`, a day whose only row was `'off'` included. Now `dias` counts only
+days with at least one shift whose kind is not `'off'` (the excluded kinds are named once, as
+`_RETIRO_KINDS` beside `_reach_confirmados`, citing `body/db.py`'s own `SHIFT_KINDS`); a new
+`libres` counts the days whose only shifts are `'off'`. `primer_dia` and `ultimo_dia` keep every
+kind, days off included -- the schedule is known through that day regardless of what kind it is.
+The same rules apply to the nested `desde_hoy`. Two new tests in `tests/test_agente_leer_turnos.py`:
+a week of five work days and two trailing days off (`dias` 5, `libres` 2, `ultimo_dia` the last day
+off), and a day carrying both an `'off'` row and a work row (counts as a work day, `libres` 0).
+Checked against `4bc1bf8`'s own `_reach_confirmados` (read with `git show`): it computes
+`dias = len({r['day'] for r in rows})` with no kind filtering and returns no `libres` key at all, so
+both new tests fail on that commit -- the first on its `dias` assertion, the second with a `KeyError`
+on `libres`. The existing `test_manual_shift_counts` gained the `libres: 0` key its exact-dict
+assertion now expects.
+
+**The gate.** `scripts/gate_paralelo.py --relacionados`: 79 modules, 2241 tests, green. Full gate,
+nine `--grupo k/9` foreground calls on the clean committed tree: 561 + 763 + 800 + 913 + 766 + 1053 +
+1066 + 849 + 909 = 7680, matching the discover count; `--estado` reports
+`b3ce3eaf6caef7eb1d89ffaa223abf052c10817e discover=7680 G=9: 9/9 grupos verdes (COMPLETO)`.
+
+**Customer bytes.** False -- `leer_turnos` is an assistant tool the model reads, never a page a
+person reads directly; no schema or migration change (one counting-rule change inside an existing
+read-only helper, no new table or column); no cross-repo contract or DTO change; `body/shift_import.py`
+(Tier 1) untouched; reversible. Covered by this slice's own `approval-reason`
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`): "no schema, migration or route; `body/shift_import.py` (Tier 1)
+untouched; reversible. You may merge."
+
+**Open follow-ups:** none raised by this slice.
