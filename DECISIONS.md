@@ -50422,3 +50422,8 @@ orchestrator read the stopped run's report and branch. You may merge."
 `BODY-MCP-LISTA-CAMBIADA-1` entry above, the `mcp_http.py` fourth-door gap is now closed by commit
 `27a62de`; the REMOTE-mode background-poll idea (ruling 4) still stands, unbuilt, for whenever a
 client is shown to keep one stdio process open across a Body deploy.
+
+Merged `--no-ff` into `main` at `c914101620aaa6a5f207419aa8fae106edc41c59`. Tree identity proven,
+not re-gated: merge tree `04d3421c86fd43ea589a72eb76b236a1c7b7aa9c` equals the branch tip's own
+tree (same sha), `git diff` between them empty. Branches `feat/body-mcp-lista-cambiada-1` and
+`merge/body-mcp-lista-cambiada-1` deleted; `main` checked out clean.
