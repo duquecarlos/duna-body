@@ -281,7 +281,7 @@ def _sesiones_cardio(conn, person_id: int, desde: date | None = None, hasta: dat
     reasoning as entreno_racha.sesiones_fuerza (ruling 1): callers slice by date in Python."""
     filas = conn.execute(
         "SELECT source, source_id, day, type, name, duration_s, start_local, vinculo_manual FROM activity "
-        "WHERE person_id = ?", (person_id,),
+        "WHERE person_id = ? AND estado_sesion = 'completa'", (person_id,),
     ).fetchall()
     por_clave = {(r["source"], r["source_id"]): r for r in filas}
     vinculadas = {r["vinculo_manual"] for r in filas if r["vinculo_manual"]}

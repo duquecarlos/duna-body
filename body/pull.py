@@ -1051,7 +1051,14 @@ def _pull_hoy_persona(conn, person_id: int, ahora_local: datetime, ahora_utc: da
 
     `via` (BODY-SUENO-LLEGADA-1 ruling 2): passed straight through to `_pull_one_person`, 'hoy'
     from the sweep's own call (`pull_hoy_todos`), 'demanda' from the on-demand trigger's
-    (`pull_hoy_ahora`)."""
+    (`pull_hoy_ahora`).
+
+    BODY-ENTRENO-EN-VIVO-1 ruling 2: closes this person's own idle live session, if any, BEFORE the
+    Garmin fetch below -- independent of whether that fetch succeeds, since idleness is judged by
+    the local clock alone, never by anything Garmin returns. The shared per-person path both the
+    --hoy sweep and the on-demand trigger run through, so no reader of an in-progress session ever
+    waits on this."""
+    db.cerrar_sesiones_inactivas(conn, person_id, ahora_utc)
     dia = ahora_local.date().isoformat()
     try:
         resultado = _pull_one_person(conn, person_id, [dia], via)
