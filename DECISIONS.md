@@ -50510,3 +50510,5 @@ groups 1/9 and 2/9 had already been recorded green on this same tree; this conti
 
 **Next slice:** BODY-DESPENSA-TUMBA-AVISO-1 -- the visible flag on the Day page for a tombstone
 that gave up (`'perdida'`), so a lost DELETE is not silent to the person.
+
+Merged `--no-ff` into `main` at `f70c9a66e94a898e1d9ea1c2c683a198fbb70821`.
