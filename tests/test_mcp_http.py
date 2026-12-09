@@ -503,6 +503,30 @@ class PermisoTest(_HostedTestCase):
         self.assertEqual((row["estado"], row["aplicada_via"]), ("aplicada", "mcp"))
 
 
+class ListaCambiadaTest(_HostedTestCase):
+    """BODY-MCP-LISTA-CAMBIADA-1-M: the fourth door (the Cuenta-key /mcp door) now carries the
+    same "_meta": {"motivo": ...} structured field the other three doors already carry, in
+    addition to the sentence it already had in the message text."""
+
+    def test_unknown_tool_carries_meta_motivo(self):
+        self._grant("k", "escritura")
+        r = self._post({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                         "params": {"name": "esto_no_existe", "arguments": {}}}, key="k")
+        out = r.json()["result"]
+        self.assertTrue(out["isError"])
+        self.assertEqual(out["_meta"]["motivo"], "lista_cambiada")
+        self.assertIn("tools/list", out["content"][0]["text"])
+
+    def test_caller_error_without_a_code_carries_no_meta(self):
+        self._grant("k", "escritura")
+        r = self._post({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                         "params": {"name": "leer_dia", "arguments": {"day": "no-es-una-fecha"}}},
+                        key="k")
+        out = r.json()["result"]
+        self.assertTrue(out["isError"])
+        self.assertNotIn("_meta", out)
+
+
 class ParityWithStdioTest(_HostedTestCase):
     def test_escritura_tools_list_matches_the_stdio_server_with_aplicar_on(self):
         self._grant("k", "escritura")
