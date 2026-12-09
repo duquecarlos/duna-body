@@ -50027,3 +50027,100 @@ commit `ba544dd4452dac5b9f0289767d05186e2246ccd6`. Merged `--no-ff` into `main` 
 `611c1229c43296e8e940204733c25fad3b820cd1`. Tree identity proven, not re-gated: merge tree
 `5a170f1f6e907fbd6fe0f719887c9d2b54595df7` equals the branch tip's own tree (same sha), `git diff`
 between them empty. Branch `feat/body-musculo-foco-2` deleted; `main` checked out clean.
+
+### BODY-GATE-CAMBIADOS-1 -- related tests while working, the full gate once
+
+Body's application of Main's contract `gate-changed-only-v1`
+(`C:\Duna\dev-protocol\contracts\gate-changed-only-v1.md`, protocol sha 32900809, ledger
+`ORCH-GATE-CHANGED-ONLY-1`). Carlos approved it for every product: the desk asked him "should
+every product run only the related tests while working, and the full suite once before
+merging?", and he typed, relayed verbatim by the desk: **"Yes, do it."** Four rules: (1) while a
+slice iterates, run only the tests related to the files changed since its base, never the whole
+suite; (2) once, on the final tree, before merge, the full gate, which must be green; (3) a full
+gate already green on a tree is not re-run on that same tree (a re-dispatch whose tree matches a
+recorded green merges on that record); (4) a related run that selects nothing names each changed
+source file with no related test.
+
+**`scripts/gate_paralelo.py` gains `--relacionados [--base <ref>]`** (ruling 1). The changed set is
+`git diff --name-only <base>...HEAD` (default base `git merge-base main HEAD`) plus uncommitted
+and untracked files, deduplicated. The selection is the union of: every changed `tests/test_*.py`
+(selects itself); every test module that directly imports a changed `body/**.py` module, by a
+static `ast` scan of every `tests/test_*.py` file recognising `import body.x`, `from body.x import
+...` and `from body import x` (and the same nested under `body.agente.*`, `body.rutas.*`, etc) --
+direct imports only, never the transitive closure; for `body/<...>/<stem>.py` or
+`scripts/<stem>.py`, also every `tests/test_<stem>*.py` (a prefix match); for a changed non-Python
+file under `body/` (a template, a `static/` file, an i18n json, a `.json` data file) or
+`docs/DESIGN.md`, every test module whose own source text mentions that file's basename as a
+substring -- any change under `body/i18n/` also selects `tests/test_i18n_paridad.py` unconditionally.
+A changed file outside `body/`, `tests/` and `scripts/` (other than `docs/DESIGN.md`) is printed as
+`(ignorado)`; a changed `tests/` file that is not a test module prints `(no selecciona)` and is
+never counted as an orphan. Ruling 2, mechanically: every changed source file whose selection came
+up empty prints `SIN TEST RELACIONADO: <path>` and `--relacionados` exits 4 after running the rest
+of the selection, even when everything that did run is green; green with no orphans is exit 0, any
+red is exit 1, unchanged.
+
+**The green record (ruling 3).** A green `--grupo k/G` call appends one line --
+`{"tree", "grupo": "k/G", "modulos", "tests", "discover", "python", "en"}` -- to
+`<git-common-dir>/body-gate-verde.jsonl`, append-only and shared by every worktree, but only when
+`git status --porcelain` was empty both immediately before and immediately after that group's own
+test run (checked before any `--tiempos-salida` write, so that flag's own file write, if it lands
+inside the repository, never falsifies the "after" check). A `--grupo k/G` call on a clean HEAD
+tree that already carries a green line for that exact `k/G` and the same discover count prints
+`YA VERDE en <tree> (<en>)` and exits 0 without running anything; `--forzar` skips that check and
+runs (and records) anyway. `--estado` reads every green line recorded for the current clean tree,
+groups them by `(discover, G)`, and exits 0 only when some `G` has all of `1..G` present with one
+discover count -- a full green gate already sitting on this tree -- otherwise 1, printing which
+groups are missing.
+
+**Tests**, `tests/test_gate_paralelo.py` (every existing case kept unchanged, 13 new tests added):
+`RelacionadosSeleccionTest` builds one synthetic git repo (branch `main`) exercising, in a single
+`--relacionados --base <base-sha>` run, all three import forms (`import body.pkg.modulo_a`, `from
+body.pkg.modulo_a import ALGO`, `from body.pkg import modulo_a`), the stem rule (a changed
+`dispositivo_b.py` with no import anywhere selecting `test_dispositivo_b_extra` by name alone), the
+basename rule for a changed template (`mi_plantilla.html`, mentioned as a string literal in
+`test_usa_plantilla.py`) and for a changed i18n file (`es.json`, selecting `test_i18n_paridad` via
+the explicit i18n rule), a changed test module selecting itself (`test_independiente.py`, modified
+with nothing else related), and an untracked orphan (`body/huerfano.py`, never `git add`ed) printed
+as `SIN TEST RELACIONADO: body/huerfano.py` with the call exiting 4 while all seven selected modules
+still ran green (`esperado=7 corridas=7 modulos=7`). `RegistroVerdeTest` (its own two-module green
+tree, `--grupo 1/1`): a green group on a clean tree records exactly one line keyed to the right
+tree/discover count; writing an untracked file first and re-running records nothing and prints
+"arbol sucio"; a second clean-tree call prints `YA VERDE` and runs nothing (`[ok]` absent, one line
+total); `--forzar` runs it anyway and appends a second line; a `git worktree add --detach` lane
+reads the very same record from the shared common dir and also prints `YA VERDE`. `EstadoTest`
+(`--grupo 1/2` then `--grupo 2/2` on a deterministic two-module/two-group tree): `--estado` is 1
+before either group is green, 1 with only one of two recorded, and 0 with `COMPLETO` once both are.
+
+**`CLAUDE.md`'s "## The gate"** section gains a "Related tests while iterating, the full gate once
+before merge" paragraph stating rulings 1-4 in Body's own terms and citing the contract path and
+`ORCH-GATE-CHANGED-ONLY-1`.
+
+**Iterating with `--relacionados` itself** (its own first user, on this very slice's uncommitted
+changes, base `f4f1227` = `main`): selected exactly `test_gate_paralelo` for both
+`scripts/gate_paralelo.py` and `tests/test_gate_paralelo.py` (the stem rule, since the test module
+also imports nothing from the script directly); `CLAUDE.md` printed `(ignorado)`; ran 27/27 green,
+exit 0.
+
+**The gate**, on the branch's final clean tree (commit `7e87ab385f7758eac15ec28e6ba5dca7d5c49b96`,
+tree `ecedb5ade02ec7d821d685396daa50541c46feb8`), `.venv/Scripts/python.exe scripts/gate_paralelo.py
+--grupo k/9` for k = 1..9, each a separate foreground call, each recording its own green line: group
+1 521/521 (576.14s, carries `test_demo`, `test_gate_paralelo`), group 2 702/702 (693.11s), group 3
+880/880 (635.17s, carries `test_i18n_paridad`), group 4 961/961 (598.69s, carries `test_garmin_
+host`), group 5 740/740 (394.10s), group 6 977/977 (567.94s), group 7 1202/1202 (595.36s, carries
+`test_host_deploy`), group 8 847/847 (549.08s), group 9 841/841 (530.11s, carries `test_guardia_
+parches`, `test_rendimiento`). Sum 7671, reconciled against `unittest.defaultTestLoader.discover(
+'tests', top_level_dir='.').countTestCases()` on the same tree (7671) -- every module exactly once,
+one clean pass, all nine green. `--estado` afterwards: `ecedb5ade02ec7d821d685396daa50541c46feb8
+discover=7671 G=9: 9/9 grupos verdes (COMPLETO)`, exit 0 -- the full green gate this slice's own
+new record now carries.
+
+**Customer bytes.** False. Tooling only: the gate runner, its own tests, and the gate section of
+`CLAUDE.md`. No product code, no route, no schema, no data, no UI. Reversible.
+
+**No schema or migration change, no route change, no cross-repo contract or DTO change.** This
+slice merges on green per `ORCH-CARLOS-DELEGATES-TIER-1-1`'s approval for it: "Tooling only: the
+gate runner, its tests and the gate section of CLAUDE.md. No product code, no data. Reversible. You
+may merge."
+
+**Open follow-ups.** None named by this slice. `SOLO` in `scripts/gate_paralelo.py` stays empty;
+nothing in this slice's own audit found a module that must run alone.

@@ -79,6 +79,37 @@ single-module floor no grouping can shrink -- expect that one call alone to run 
 foreground cap. `--modulos a,b,c` re-runs a named subset (never the gate itself); `--plan` prints
 the grouping and estimated wall-clock for a given N and G without running anything.
 
+### Related tests while iterating, the full gate once before merge
+
+This is Body's application of Main's contract `gate-changed-only-v1`
+(C:\Duna\dev-protocol\contracts\gate-changed-only-v1.md, ORCH-GATE-CHANGED-ONLY-1), Carlos's own
+yes, relayed by the desk: *"Yes, do it."* -- for every product. While a slice iterates, run only
+the tests related to what changed, never the whole suite:
+
+    .venv/Scripts/python.exe scripts/gate_paralelo.py --relacionados [--base <ref>]
+
+The changed set is `git diff --name-only <base>...HEAD` (default base: `git merge-base main
+HEAD`) plus uncommitted and untracked files. The selection is: every changed `tests/test_*.py`
+selects itself; every test module that directly imports a changed `body/**.py` module (`import
+body.x`, `from body.x import ...`, `from body import x`, scanned statically, never the
+transitive closure); for `body/<...>/<stem>.py` or `scripts/<stem>.py`, also every
+`tests/test_<stem>*.py`; for a changed non-Python file under `body/` (a template, a `static/`
+file, an i18n json, a `.json` data file) or `docs/DESIGN.md`, every test module whose source
+mentions that file's basename as a string literal -- an i18n change also selects
+`tests/test_i18n_paridad.py`. A changed file outside `body/`, `tests/` and `scripts/` (other than
+`docs/DESIGN.md`) is ignored by name. A changed source file whose selection is empty prints `SIN
+TEST RELACIONADO: <path>` and the call exits 4 after running the rest, even if everything that
+did run is green -- add a test or name the orphan in the report. Green with no orphans is exit 0;
+any red is exit 1, as the gate always has been.
+
+Once, on the final clean tree, before merge: the full gate above (the nine `--grupo k/9` calls).
+Each green `--grupo k/G` call records one line in the git COMMON dir's `body-gate-verde.jsonl`
+(shared by every worktree) when the tree was clean before and after; a later `--grupo k/G` call
+on that same clean tree, with the same discover count, prints `YA VERDE` and exits 0 without
+running (`--forzar` runs it anyway). `--estado` reports, for the current clean tree, whether every
+one of some G groups is recorded green -- exit 0 means a full green gate already sits on this
+tree, so a re-dispatch whose tree matches merges on that record instead of re-running the gate.
+
 ## The trunk is `main`
 
 Slices branch from `main` and merge back to `main` with `--no-ff`.
