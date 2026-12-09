@@ -50372,3 +50372,53 @@ Commit `1270720b1ee33a2d17c656a20878d1008ae5f15c` on `feat/body-mcp-lista-cambia
 at `49c015d99ae52c165fa454e00214609170a9bcea`. Lane 2 worktree: not merged, left on its own branch
 for an `-M` slice to land.
 own tree (same sha), `git diff` between them empty. Branch deleted; `main` checked out clean.
+
+### BODY-MCP-LISTA-CAMBIADA-1-M -- landed
+
+Lands `merge/body-mcp-lista-cambiada-1` onto `main` (`298ac0c`). The first run (report
+`logs/worker-body-mcp-lista-cambiada-1-m-body-app-20261208T224606.json`) had already produced merge
+`5b4e709` of `feat/body-mcp-lista-cambiada-1` (one `DECISIONS.md` conflict, both blocks kept
+verbatim, main's entry first) and commit `27a62de` -- the fourth MCP door, `body/rutas/mcp_http.py`'s
+Cuenta-key `/mcp`, now adds the same structured `"_meta": {"motivo": <codigo>}` shape the other three
+doors already carried, covered by a new `ListaCambiadaTest` in `tests/test_mcp_http.py` -- before a
+structured-output directive ended that session mid-gate. The `body/mcp.py` duplicate unknown-tool
+raise in `_llamar_herramienta` (accepted as a deviation ahead of `herramientas.ejecutar`, since it is
+the check every door's own dispatch hits first for an unmapped name) is already documented in the
+merged-in `BODY-MCP-LISTA-CAMBIADA-1` entry above; this continuation changed nothing in that area.
+
+**This run's own work:** only finished the gate, this ledger entry and the merge -- no source file
+in `touches` needed a further change.
+
+**The gate.** Group 1/9 was already recorded green for tree `4f28cca8654aa223fff049710dc7975953b5a53a`
+(`27a62de^{tree}`). Groups 2/9-9/9 run fresh, each a foreground `scripts/gate_paralelo.py --grupo
+k/9` call (most ran past the 600s cap and were read back from their own background artifacts).
+Discover count: `unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()`
+== **7695**.
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 | 610 | (recorded by the first run) | green |
+| 2/9 | 712 | 602.96s (past the 600s cap, read back) | green |
+| 3/9 | 856 | 732.05s (past the 600s cap, read back) | green |
+| 4/9 | 908 | 675.98s (past the 600s cap, read back) | green |
+| 5/9 | 787 | 538.33s | green |
+| 6/9 | 991 | 702.69s (past the 600s cap, read back) | green |
+| 7/9 | 1096 | 798.10s (past the 600s cap, read back) | green |
+| 8/9 | 818 | 718.95s (past the 600s cap, read back) | green |
+| 9/9 | 917 | 689.02s (past the 600s cap, read back) | green |
+
+Sum: 610+712+856+908+787+991+1096+818+917 = **7695**, reconciled exactly against the discover count
+above -- every module ran exactly once, whole gate GREEN. `--estado` reports
+`4f28cca8654aa223fff049710dc7975953b5a53a discover=7695 G=9: 9/9 grupos verdes (COMPLETO)`.
+
+**Customer bytes.** False -- no template, screen or i18n key changed; `tests/test_mcp_http.py` and
+the three source files in `touches` are MCP-protocol surface only (ruling text/codes a model-facing
+tool-calling client reads), never anything a person reads on a Body screen. Covered by this slice's
+own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`): "Same approval as
+BODY-MCP-LISTA-CAMBIADA-1-M (the MCP tool list says when it changed; no schema, no screen); the
+orchestrator read the stopped run's report and branch. You may merge."
+
+**Open follow-ups:** none raised by this continuation. Of the two noted on the merged-in
+`BODY-MCP-LISTA-CAMBIADA-1` entry above, the `mcp_http.py` fourth-door gap is now closed by commit
+`27a62de`; the REMOTE-mode background-poll idea (ruling 4) still stands, unbuilt, for whenever a
+client is shown to keep one stdio process open across a Body deploy.
