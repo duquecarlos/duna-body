@@ -104,17 +104,18 @@ def _nivel_label(t: T, nivel: str | None) -> str | None:
     return None
 
 
-def _reading(t: T, r: readiness.Readiness) -> str:
+def _reading(t: T, r: readiness.Readiness, turno_kind: str | None = None) -> str:
     """BODY-REVISION-COPY-GAPS-1 finding 22: names the weakest part AND the strongest one
     (never a part with no data -- `r.parts` only ever holds a part that has a value, `r.missing`
-    the rest), with one plain, non-medical action tied to the weakest part
-    (`readiness.accion`)."""
+    the rest), with one plain, non-medical action tied to the weakest part (`readiness.accion`).
+    `turno_kind` is today's confirmed shift kind, or None (BODY-HOY-ACCION-TURNO-1 ruling 1/3) --
+    read once by the caller from `turnos_costo.turno_de_hoy`, never re-read here."""
     if not r.parts:
         return ""
     weakest = min(r.parts, key=lambda p: p.subscore)
     strongest = max(r.parts, key=lambda p: p.subscore)
     out = t("today.weakest", part=t("part." + weakest.key))
-    out += " " + t("today.accion." + readiness.accion(weakest.key))
+    out += " " + t("today.accion." + readiness.accion(weakest.key, turno_kind))
     if strongest is not weakest:
         out += " " + t("today.strongest", part=t("part." + strongest.key))
     return out
@@ -1129,7 +1130,8 @@ def today(background_tasks: BackgroundTasks, person_id: int = Depends(identity.c
                    synced=sync_hero, stale=_stale_ctx(t, day, today_local),
                    garmin_sync=garmin_rutas._garmin_sync_ctx(t, conn, person_id, day, today_local),
                    reloj_vivo=garmin_rutas._reloj_vivo_ctx(t, conn, person_id, person, today_local), cuerpo=cuerpo_ctx,
-                   r=r, reading=_reading(t, r), ready_avg=ready_avg,
+                   r=r, reading=_reading(t, r, turno_de_hoy["hoy"]["kind"] if turno_de_hoy["hoy"] else None),
+                   ready_avg=ready_avg,
                    ready_delta=ready_delta, ready_cls=ready_cls, cards=cards,
                    missing_txt=", ".join(t("part." + m) for m in r.missing), proposed_count=proposed_count,
                    turno=turno_ctx, turnos=turnos_on, mcp_aplicado=mcp_aplicado,
