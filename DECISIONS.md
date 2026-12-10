@@ -50918,3 +50918,91 @@ own History-window change above.
 Lane 2: committed on `feat/body-reloj-datos-hasta-1` at `5db7d4c36794805296fd9a597343b03f5b298f2c`
 (tree `3c6b0a51fbfda7bcf0fa8cd5cc7c957a86f4a02f`), not merged -- an `-M` slice lands it on `main`.
 `git status --porcelain` empty on this tree.
+
+### BODY-RELOJ-DATOS-HASTA-1-M -- landed
+
+Landed on `main`: the "Tu reloj" live sync sentence now names the watch's own last known upload
+time when one is known (`body/pull.py`'s `_hora_reloj_vivo` extracted from `texto_estado_vivo`, a
+new `reloj_vivo.sincronizando_desde` i18n key, both languages); `_leer_estado_reloj` gained the
+additive `reloj_sincronizo_en` field; a shared `_datos_hasta` helper surfaces the last real-value
+minute (never a sleep-array minute, never an empty marker) through `leer_serie`, `leer_intradia`
+and `leer_noche`; `actualizar_intradia_si_corresponde` no longer waits out its full 30-minute guard
+once the watch has uploaded at least 2 minutes after the last try; `MOTIVOS_INTRADIA_SIN_DATOS`
+widened to four with the new `reloj_sin_sincronizar` reason and its i18n text in both languages; the
+Trends night sentence no longer doubles "after a night block"/"Después de un bloque de noches"; the
+closed assistant rail's own width now feeds `--asis-mr` through one writer, `actualizarMargen`,
+instead of the stale `56` literal. Full rulings 1-10 are at the lane-2 entry above
+(`feat/body-reloj-datos-hasta-1`, commit `97a5a4bfd7135d19886a7ada77da148cf3b83544`).
+
+Merged `--no-ff` at `9988768aa62fbb8cad9a6d5fd1c6cb684d9e5843` (parents `8c4c5de6b4d303debb07df3
+4466aff55e72b7e42` and `97a5a4bfd7135d19886a7ada77da148cf3b83544`), reconciling `DECISIONS.md`,
+`body/agente/herramientas.py`, `body/i18n/en.json`, `body/i18n/es.json`, `body/pull.py`,
+`body/static/assistant.js`, `docs/DESIGN.md`, `tests/test_asistente_aspecto.py`,
+`tests/test_leer_serie_minuto.py`, `tests/test_rediseno_2_tendencias.py` and the new
+`tests/test_reloj_datos_hasta.py` (31 tests) -- a clean fast-forward of the lane's own tree onto
+`main`, no conflict.
+
+The first run of this slice (BODY-RELOJ-DATOS-HASTA-1-M) was stopped for Carlos's account switch
+on 9 Dec 2026 (exit 1, no report) after the merge above, the CSS commit below, and gate groups 1-7
+of 9; this continuation (BODY-RELOJ-DATOS-HASTA-1-M.W) ran groups 8/9 and 9/9 and landed the branch.
+
+Gate on the final tree (`575ad6f6dee029abbc95e4c546aee744245d2b35`), `scripts/gate_paralelo.py
+--grupo k/9` for k = 1..9 (groups 1-7 recorded green before this continuation; this continuation
+ran 8/9 and 9/9 itself, both past the 600s foreground cap and read back from their own background
+artifacts):
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 | 562 | (recorded before this continuation) | green |
+| 2/9 | 757 | (recorded before this continuation) | green |
+| 3/9 | 962 | (recorded before this continuation) | green |
+| 4/9 | 886 | (recorded before this continuation) | green |
+| 5/9 | 753 | (recorded before this continuation) | green |
+| 6/9 | 956 | (recorded before this continuation) | green |
+| 7/9 | 1150 | (recorded before this continuation) | green |
+| 8/9 | 940 | 571.77s (past the 600s cap, read back) | green |
+| 9/9 | 857 | 531.22s | green |
+
+Sum: 562+757+962+886+753+956+1150+940+857 = **7823**, reconciled exactly against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == 7823.
+`--estado` reports `575ad6f6dee029abbc95e4c546aee744245d2b35 discover=7823 G=9: 9/9 grupos verdes
+(COMPLETO)`.
+
+No health figure, password, token or secret is named anywhere in this entry or this continuation's
+own commits. No network reached; no push, no fetch.
+
+### BODY-TENDENCIAS-COLUMNAS-1 -- landed
+
+**The defect, as measured on `b46204a`'s own tree before the fix.** Trends' two- and three-column
+grids (`.tendencias-cols`) let the figure's own height size the row beside it, so a short
+mover/measures column left row 1 mostly empty next to a tall figure, and any block carrying no
+placement rule of its own fell in under the figure instead of at the top of its column; the
+two-column rule sat inside a `@media (min-width:768px)` viewport query, so a docked assistant's
+narrower CONTAINER (not a narrower viewport) left it wrongly in the wide shape.
+
+**The new shape.** The figure (`.cuerpo-card`) now spans every row in both the two- and
+three-column grids (`grid-row:1 / -1`), every other child takes automatic rows in DOM order (no
+`order:` anywhere), and the two-column rule moved from the 768px media query to a `@container
+(min-width:640px)` query, falling back a shape once the container (not just the viewport) narrows
+under a docked assistant. Nothing in the left column (no mover/#pulldown/#ayuno) drops the 880px
+grid below three columns; figure and measures keep their own fixed columns, no empty third.
+
+**BODY-HOY-COLUMNAS-ASISTENTE-1, same entry.** Today's own two-column `.hoy-top` grid had the same
+media/container mismatch (a 768px viewport query, so a docked assistant's narrower 616px-needing
+container overflowed or stacked wrong); it moved to the same `@container (min-width:640px)` query.
+The figure's own height caps stayed keyed to the viewport, unchanged.
+
+**Tests changed** (invented demo data throughout). `tests/test_rediseno_2_tendencias.py` gained
+`test_two_column_rule_is_a_container_query_at_640px`, `test_figure_spans_every_row_in_both_shapes`,
+`test_no_block_has_a_fixed_row_except_the_figure_and_the_measures` and
+`test_ayuno_sits_in_column_1_at_880px`, and rewrote
+`test_880px_threshold_places_each_block_in_its_drawn_column` for the new blanket
+`.tendencias-cols>*{grid-column:1}` rule. `tests/test_hoy_escritorio.py` renamed
+`test_grid_sits_inside_the_768_query` to `test_grid_sits_inside_the_640px_container_query`.
+`tests/test_hoy_avatar_centro.py` gained
+`test_640px_container_comes_before_the_880px_one_and_no_media_grid_remains`. `docs/DESIGN.md` rule
+6 gained one sentence naming the figure's own row span.
+
+Committed at `b46204aa41a4bc4478881590fe343138c1b71fb3` (tree
+`575ad6f6dee029abbc95e4c546aee744245d2b35`) on `merge/body-reloj-datos-hasta-1`, gated and landed
+on `main` in the same merge as the entry above.
