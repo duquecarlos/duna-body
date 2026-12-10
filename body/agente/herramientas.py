@@ -191,12 +191,15 @@ _PARAM_LEER_INTRADIA = {
     "required": ["fecha", "desde", "hasta"],
     "additionalProperties": False,
 }
-# BODY-DESPERTAR-REAL-2 ruling 1, widened to four by ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 5: the
+# BODY-DESPERTAR-REAL-2 ruling 1, widened to four by ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 5, and
+# to five by ruling 1 of the same slice (the day-naming sibling of `reloj_sin_sincronizar`) -- the
 # honest reasons an empty window can have -- never a hand-typed list anywhere else (test_i18n_
-# paridad.py's own dynamic-prefix census reads this one). `reloj_sin_sincronizar` wins over
-# `no_traido` (the watch IS connected but has not synced since before this window), never over
-# `fuera_de_alcance` or `reloj_apagado` -- `_motivo_intradia_sin_datos` checks them in this order.
-MOTIVOS_INTRADIA_SIN_DATOS = ("fuera_de_alcance", "reloj_apagado", "reloj_sin_sincronizar", "no_traido")
+# paridad.py's own dynamic-prefix census reads this one). `reloj_sin_sincronizar`/`
+# reloj_sin_sincronizar_dia` wins over `no_traido` (the watch IS connected but has not synced
+# since before this window), never over `fuera_de_alcance` or `reloj_apagado` --
+# `_motivo_intradia_sin_datos` checks them in this order.
+MOTIVOS_INTRADIA_SIN_DATOS = ("fuera_de_alcance", "reloj_apagado", "reloj_sin_sincronizar",
+                              "reloj_sin_sincronizar_dia", "no_traido")
 
 # BODY-NOCHE-LECTURA-1 ruling 2: leer_noche's own window around Garmin's own sleep session --
 # enough margin before sleep start and after sleep end to show the fall-asleep and the wake-up,
@@ -1728,14 +1731,18 @@ def _hora_local(valor: str):
 
 
 def _motivo_intradia_sin_datos(conn: sqlite3.Connection, person_id: int, fecha: str, hoy: date,
-                                zona: str, desde_local: datetime) -> tuple[str, dict]:
-    """BODY-DESPERTAR-REAL-2 ruling 1, widened to four by ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 5:
-    the honest reasons an empty window can have, read-only (never the refresh attempt itself,
-    which `ejecutar()` already ran before this function sees the database -- see `pull.
-    actualizar_intradia_si_corresponde`). `desde_local` is the window's own start, naive local time
-    in `zona` -- leer_noche's own sin_datos branch has no real window (no sleep session at all), so
-    it passes that day's own midnight. Returns (motivo, extra) -- `extra` is the i18n placeholder(s)
-    that motivo's own message needs ({} for the first three, {"hora": ...} for the new one)."""
+                                zona: str, desde_local: datetime, t) -> tuple[str, dict]:
+    """BODY-DESPERTAR-REAL-2 ruling 1, widened to four by ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 5
+    and to five by ruling 1 of the same slice: the honest reasons an empty window can have,
+    read-only (never the refresh attempt itself, which `ejecutar()` already ran before this
+    function sees the database -- see `pull.actualizar_intradia_si_corresponde`). `desde_local` is
+    the window's own start, naive local time in `zona` -- leer_noche's own sin_datos branch has no
+    real window (no sleep session at all), so it passes that day's own midnight. Returns (motivo,
+    extra) -- `extra` is the i18n placeholder(s) that motivo's own message needs ({} for the first
+    three; {"hora": ...} for `reloj_sin_sincronizar`, today's own last sync, or {"dia", "hora"} for
+    `reloj_sin_sincronizar_dia`, an earlier day's -- chosen by the SAME builder (`pull.
+    _hora_reloj_vivo`) the «Tu reloj» card shares, so the two can never spell the same instant two
+    different ways)."""
     dia_d = date.fromisoformat(fecha)
     if dia_d < hoy - timedelta(days=pull.INTRADIA_ALCANCE_DIAS):
         return "fuera_de_alcance", {}
@@ -1744,9 +1751,12 @@ def _motivo_intradia_sin_datos(conn: sqlite3.Connection, person_id: int, fecha: 
         return "reloj_apagado", {}
     reloj_sincronizo_en = garmin_cuenta.estado_sync(conn, person_id)["reloj_sincronizo_en"]
     if reloj_sincronizo_en is not None:
-        momento_local = datetime.fromisoformat(reloj_sincronizo_en).astimezone(ZoneInfo(zona)).replace(tzinfo=None)
-        if momento_local < desde_local:
-            return "reloj_sin_sincronizar", {"hora": momento_local.strftime("%H:%M")}
+        momento_zona = datetime.fromisoformat(reloj_sincronizo_en).astimezone(ZoneInfo(zona))
+        if momento_zona.replace(tzinfo=None) < desde_local:
+            dia, hora = pull._hora_reloj_vivo(t, momento_zona, hoy)
+            if dia is None:
+                return "reloj_sin_sincronizar", {"hora": hora}
+            return "reloj_sin_sincronizar_dia", {"dia": dia, "hora": hora}
     return "no_traido", {}
 
 
@@ -1817,7 +1827,7 @@ def _leer_intradia(conn: sqlite3.Connection, person_id: int, fecha: str, desde: 
            "frecuencia_cardiaca": fc, "estres": estres, "sueno": sueno}
     if not fc and not estres and sueno is None:
         motivo, extra = _motivo_intradia_sin_datos(conn, person_id, fecha, hoy, zona,
-                                                     datetime.combine(dia_d, desde_t))
+                                                     datetime.combine(dia_d, desde_t), t)
         out["sin_datos"] = {"motivo": motivo, "mensaje": t("asistente.intradia.sin_datos." + motivo, **extra)}
     # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 3: `fc_dia`/`estres_dia` already hold this day's own
     # WHOLE series (db.intradia, unfiltered by the window above) -- reused here with no new
@@ -2021,7 +2031,7 @@ def _leer_noche(conn: sqlite3.Connection, person_id: int, fecha: str, actualizac
     ).fetchone()
     if fila_sueno is None or not fila_sueno["start_local"] or not fila_sueno["end_local"]:
         motivo, extra = _motivo_intradia_sin_datos(conn, person_id, fecha, hoy, zona,
-                                                     datetime.fromisoformat(fecha))
+                                                     datetime.fromisoformat(fecha), t)
         out = {"dia": fecha, "zona": zona,
                "sin_datos": {"motivo": motivo, "mensaje": t("asistente.intradia.sin_datos." + motivo, **extra)}}
         # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 3: no fc/estres read at all on this branch (no

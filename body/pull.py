@@ -1215,14 +1215,19 @@ def pull_hoy_ahora(person_id: int) -> str:
         conn.close()
 
 
-def _hora_reloj_vivo(t, momento: datetime, hoy_local: date) -> str:
-    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: the one day-aware "{hora}" builder `reloj_vivo.
-    ultimo_sync` already used (today -> plain HH:MM, an earlier day -> "D mon, HH:MM") -- now also
-    shared by `reloj_vivo.sincronizando_desde`, so the two can never spell the same instant two
-    different ways."""
+def _hora_reloj_vivo(t, momento: datetime, hoy_local: date) -> tuple[str | None, str]:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: the one builder every sentence that names the
+    watch's last-contact instant shares (`reloj_vivo.ultimo_sync*`, `reloj_vivo.
+    sincronizando_desde*`, and the assistant's `reloj_sin_sincronizar*` in body/agente/
+    herramientas.py), so the three can never spell the same instant two different ways. Returns
+    (dia, hora): `dia` is None for the person's own local today (the caller then uses the
+    hora-only sentence key), else the day-and-short-month string ("8 nov"/"8 Nov") the caller
+    splices into the day-naming key -- never inside a bare "a las"/"at" (ruling 1). `hora` is
+    always "HH:MM"."""
+    hora = momento.strftime("%H:%M")
     if momento.date() == hoy_local:
-        return momento.strftime("%H:%M")
-    return f"{momento.day} {t('date.months')[momento.month - 1][:3]}, {momento.strftime('%H:%M')}"
+        return None, hora
+    return f"{momento.day} {t('date.months')[momento.month - 1][:3]}", hora
 
 
 def texto_estado_vivo(t, conn, person_id: int, tz: ZoneInfo, hoy_local: date) -> str | None:
@@ -1249,7 +1254,10 @@ def texto_estado_vivo(t, conn, person_id: int, tz: ZoneInfo, hoy_local: date) ->
     if person_id in _PULL_EN_CURSO:
         if estado["reloj_sincronizo_en"] is not None:
             momento = datetime.fromisoformat(estado["reloj_sincronizo_en"]).astimezone(tz)
-            return t("reloj_vivo.sincronizando_desde", hora=_hora_reloj_vivo(t, momento, hoy_local))
+            dia, hora = _hora_reloj_vivo(t, momento, hoy_local)
+            if dia is None:
+                return t("reloj_vivo.sincronizando_desde", hora=hora)
+            return t("reloj_vivo.sincronizando_desde_dia", dia=dia, hora=hora)
         return t("reloj_vivo.sincronizando")
     if estado["reintentar_despues_de"] is not None:
         hora = datetime.fromisoformat(estado["ultimo_intento_en"]).astimezone(tz).strftime("%H:%M")
@@ -1257,7 +1265,10 @@ def texto_estado_vivo(t, conn, person_id: int, tz: ZoneInfo, hoy_local: date) ->
         return t("reloj_vivo.fallo_reintento", hora=hora, reintento=reintento)
     if estado["reloj_sincronizo_en"] is not None:
         momento = datetime.fromisoformat(estado["reloj_sincronizo_en"]).astimezone(tz)
-        return t("reloj_vivo.ultimo_sync", hora=_hora_reloj_vivo(t, momento, hoy_local))
+        dia, hora = _hora_reloj_vivo(t, momento, hoy_local)
+        if dia is None:
+            return t("reloj_vivo.ultimo_sync", hora=hora)
+        return t("reloj_vivo.ultimo_sync_dia", dia=dia, hora=hora)
     return None
 
 
