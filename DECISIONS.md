@@ -51297,3 +51297,94 @@ DTO change. `ORCH-CARLOS-DELEGATES-TIER-1-1` authorises the merge. Reversible.
 the lane-2 entry above.
 
 Merged `--no-ff` into `main` at `dc0173632f22a54d6c60c9617d29d7ec09846c1f`.
+
+### BODY-METAS-SEMANA-1
+
+Three display defects the orchestrator measured on Goals at 375px on main `c29bfe9`, right after
+BODY-REDISENO-2-METAS-M landed (`ORCH-CARLOS-DELEGATES-TIER-1-1`). Branch
+`feat/body-metas-semana-1` from `main` at `c29bfe9077ec2a8936a2bb9fa9786aeca0acf630`.
+
+**Defect 1 -- a raw Garmin type key shown as a session's name.** Cause:
+`body/entreno_calendario.py:147`/`:213` built a done session's `titulo` as
+`a["name"] or a["type"] or "—"`, so a nameless `strength_training` activity showed its raw type
+code on Goals' "Esta semana" strip and on the training calendar's day panel -- the same key Día's
+own activity list and session page already translate, never shown raw there. Fix: the pure module
+stays pure (it has no `t`) -- `titulo`/`tipo` now sit as two separate fields on every "sesiones"
+entry `mes()`/`dia()` build (the done-plan-row branches get `"tipo": None`, since their title is
+always the person's own plan title, never a raw type). Each of its two route callers labels it the
+same way `body/rutas/hoy.py`'s `_activity_name`/`body/rutas/entreno_sesion.py`'s `_nombre` already
+do: a known type (`history.KNOWN_ACTIVITY_TYPES`) gets its translated `activity.type.<type>` label,
+an unknown one the plain `activity.generic` label, never the raw code -- `_etiqueta_sesion` in
+`body/rutas/metas.py` (the week strip's `que` text) and in `body/rutas/entreno_calendario.py` (the
+day panel's session title), each a duplicate of the other by this codebase's own convention for a
+small cross-route helper neither module may import from the other.
+
+**Defect 2 -- the strip's day names overlap in a 41px cell.** Cause: `body/rutas/metas.py`'s week
+strip read the full weekday (`t("date.days")[d.weekday()]`) for the cell's own visible text, where
+"miércoles"/"sábado" ran into the neighbouring cell at 375px. Fix: a new catalogue entry,
+`date.days_short` (es: lun/mar/mié/jue/vie/sáb/dom; en: Mon/Tue/Wed/Thu/Fri/Sat/Sun), its own entry
+per language rather than a slice of `date.days` (the same `BODY-DIA-LETRA-1` reasoning
+`comun._week_letters` already follows for `date.days_letter`), added to both `body/i18n/es.json`
+and `body/i18n/en.json`. The strip's `dow` field now reads `date.days_short`; the cell's own
+aria-label (`goals.week.day_aria`) is unchanged and still reads the full `date.days` name. The
+visible span also gets a new class, `.metas-dia-dow` (`body/static/body.css`), the same
+overflow:hidden/text-overflow:ellipsis/white-space:nowrap/max-width:100% clipping guard
+`.metas-dia-que` already has, plus `min-width:0`, so the label clips instead of spilling even if a
+future language's short form runs longer.
+
+**Defect 3 -- the chev arrow over a right-aligned date.** Cause: on a goal card with no progress
+bar (a sub-goal under a plan, e.g. "Meta 25 de 100 · al 17 ene 2027"), the last thing in the card's
+own flow is the `.row.items-end` holding the right-aligned `.k.text-right` date, flush against the
+card's own content edge -- `.chev.chev-low` (`body.css:457`, `bottom:12px`) sits almost exactly
+over that same corner, covering the date's last digit. Pre-existing since before the redesign (a
+card WITH a bar has the bar's own height between the row and the chev, so it never overlapped
+there). Fix, CSS only: `.card:has(>.chev-low)>.row.items-end{padding-right:20px}` -- reserves room
+for the arrow on that row, on every card that has one, whether or not a bar follows.
+
+**Tests.** `tests/test_entreno_calendario.py`: `DiaPanelTest` gets a unit test pinning that a
+nameless activity's `titulo` is `None` and its `tipo` carries the raw type (the pure module stays
+pure); a new `SesionTituloFallbackTest` class exercises the day panel route end to end (known type
+-> translated label, unknown type -> generic label, neither ever the raw code) -- its own
+`config.DB_PATH`-pointed connection, since the module's existing `_conn` helper opens a private
+file the route's own `db.connect()` never reads. New `tests/test_metas_semana.py`:
+`SemanaTituloFallbackTest` (defect 1, through `/goals`), `SemanaDiaCortoTest` (defect 2: the short
+day shows, the full name survives in the aria-label, the i18n key has 7 entries in both languages,
+the CSS clip guard exists) and `ChevArrowOverlapTest` (defect 3, pinned as CSS source the same way
+`tests/test_css_cascada.py`/`tests/test_riel_calido.py` already pin a layout fix this suite has no
+browser to measure in pixels). No change needed in `tests/test_rediseno_2_metas.py`,
+`tests/test_entreno_en_vivo.py` or `tests/test_rendimiento.py` -- none assert the exact raw-key/
+full-day-name text this slice replaces, and no new SQL statement was added.
+
+**Gate.** Related tests while iterating (`scripts/gate_paralelo.py --relacionados`, base
+`c29bfe9`): 54 selected modules, every one green (two re-run as `--modulos` after the whole call
+was killed at the 10-minute background limit mid-run -- the modules it had already printed `[ok]`
+for were not re-run, only the ones still pending). Full gate once on the clean committed tree
+(`da3fc7889a3a3eb5c6035ad657efea2c07a14e15`, tree `77c464b33caf3cfe0c4c2a68c8753a7e55f735cf`):
+`.venv/Scripts/python.exe -m unittest -c "import unittest;print(...)"` discover count 7842, then
+the nine `scripts/gate_paralelo.py --grupo k/9` calls, each green:
+
+| grupo | corridas | resultado |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 620 | green |
+| 2/9 (holds `test_metas_semana`) | 740 | green |
+| 3/9 | 887 | green |
+| 4/9 | 975 | green |
+| 5/9 (holds `test_i18n_paridad`) | 790 | green |
+| 6/9 | 959 | green |
+| 7/9 | 1072 | green |
+| 8/9 (holds `test_rediseno_2_metas`, `test_entreno_calendario`) | 870 | green |
+| 9/9 (holds `test_rendimiento`) | 929 | green |
+
+Sum: 620+740+887+975+790+959+1072+870+929 = **7842**, reconciled exactly against the discover
+count above -- every module green, every module run exactly once. `scripts/gate_paralelo.py
+--estado` confirms: `77c464b33caf3cfe0c4c2a68c8753a7e55f735cf discover=7842 G=9: 9/9 grupos
+verdes (COMPLETO)`.
+
+**Land it.** `git switch main` (unmoved at `c29bfe9077ec2a8936a2bb9fa9786aeca0acf630`), `git merge
+--no-ff feat/body-metas-semana-1`. Branch `feat/body-metas-semana-1` deleted after landing.
+
+**Customer bytes.** True -- the Goals screen's strip text, day labels and CSS. No schema or
+migration change, no new route, no cross-repo contract or DTO change.
+`ORCH-CARLOS-DELEGATES-TIER-1-1` authorises the merge. Reversible.
+
+**Open follow-ups:** none newly named by this slice.
