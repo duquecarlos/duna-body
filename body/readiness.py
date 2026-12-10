@@ -30,14 +30,21 @@ MIN_PARTS = 3
 # never here, so bumping this table never touches a translation. A caller only ever asks this of a
 # part that is actually in a Readiness' own `parts` (never one of its `missing`), so there is no
 # "no data" case to handle here.
-ACCION_VERSION = "v1"
+# BODY-HOY-ACCION-TURNO-1 ruling 2: a shift-kind override table, consulted first -- a `night`
+# turns the sleep/battery advice into a nap-before-tonight's-shift word, since "an earlier night"
+# is impossible advice on a night-shift day. A new shift kind or a new override is one row here,
+# never an `if` in the route.
+ACCION_VERSION = "v2"
 _ACCION_PARTE = {"hrv": "liviano", "stress": "liviano", "resting_hr": "liviano",
                  "sleep": "sueno", "battery": "bateria"}
+_ACCION_TURNO = {"night": {"sleep": "siesta_turno", "battery": "siesta_turno"}}
 
 
-def accion(parte_key: str) -> str:
-    """Which `today.accion.<word>` this readiness part's own action line should use (ruling 5)."""
-    return _ACCION_PARTE[parte_key]
+def accion(parte_key: str, turno_kind: str | None = None) -> str:
+    """Which `today.accion.<word>` this readiness part's own action line should use (ruling 5),
+    overridden by today's confirmed shift kind when `_ACCION_TURNO` has a row for it
+    (BODY-HOY-ACCION-TURNO-1 ruling 2)."""
+    return _ACCION_TURNO.get(turno_kind, {}).get(parte_key) or _ACCION_PARTE[parte_key]
 
 
 def weakest_part(r: "Readiness") -> "Part | None":
