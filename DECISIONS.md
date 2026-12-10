@@ -51496,3 +51496,5 @@ authorises the merge: "You may merge." No schema or migration change; no cross-r
 change; `body/shift_import.py` (Tier 1) untouched by this merge slice.
 
 **Open follow-ups:** none newly raised by this merge slice.
+
+Merged `--no-ff` into `main` at `20a3438817ec07be3b1dbaed8bdf99ee77c4e3cd`.
