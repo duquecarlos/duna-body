@@ -51452,3 +51452,47 @@ or DTO change; `body/shift_import.py` (Tier 1) untouched.
 
 **Lane 2: not merged.** Committed on `feat/body-turnos-hasta-1` (`fb22605`), branch left in place
 for an `-M` slice to merge `--no-ff` into `main`.
+
+### BODY-TURNOS-HASTA-1-M -- landed
+
+Merged `feat/body-turnos-hasta-1` (`d6f358a6d29d5050f4e6a1a610f9f1ece79e3498`) into `main` on branch
+`merge/body-turnos-hasta-1`, cut from `main` at `0cb16c5edc3a6685e827e976a7163b8343f04dc0`
+(merge-base with the feature branch: `e6274353bace97c5219174f2d04fcd835d02d432`). Main had moved
+since that merge-base through BODY-REDISENO-2-METAS-M and BODY-METAS-SEMANA-1 (i18n catalogs,
+`body/css`, Goals screen and calendar files); neither touched `turnos.py`, `shifts.html` or
+`herramientas.py`, so the two slices' changes were independent.
+
+**Conflicts.** One file conflicted: `DECISIONS.md`, where both sides had appended entries after the
+same merge-base line -- resolved by deleting the three `<<<<<<<`/`=======`/`>>>>>>>` marker lines,
+keeping both appended blocks in full, main's block first (`git diff
+e6274353bace97c5219174f2d04fcd835d02d432 -- DECISIONS.md` shows only added lines, confirmed by
+`grep -c "^-"` on that diff matching only the `---` file header). `body/i18n/en.json` and
+`body/i18n/es.json` auto-merged cleanly (git reported no conflict): both catalogs parse, carry the
+new `shifts.loaded_through` and `shifts.no_shifts_after` keys and no longer carry
+`shifts.last_confirmed`. `tests/test_rendimiento.py` and `tests/test_i18n_paridad.py` also
+auto-merged with no conflict.
+
+**No leftover reader.** `git grep -n "last_confirmed" -- body/ tests/` on the merged tree returned
+nothing: no template or route still asks for the removed key.
+
+**The gate**, on the merge branch's final tree (`8e622e7707461cb5edf8aa4518852d31ba69f13e`), run
+fresh because main had moved since the lane-2 worker's own gate (no floor applied to this exact
+tree): `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` for k=1..9, each its own
+foreground call. 613 + 686 + 842 + 993 + 785 + 988 + 1128 + 778 + 1038 = 7851, matching
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == 7851;
+`--estado` reports `8e622e7707461cb5edf8aa4518852d31ba69f13e discover=7851 G=9: 9/9 grupos verdes
+(COMPLETO)`. No red anywhere. `tests/test_turnos_hasta.py` (9), `tests/test_agente_leer_turnos.py`
+(9), `tests/test_rediseno_2_turnos.py` (23, group 2), `tests/test_turnos_opcional_5.py` (39),
+`tests/test_i18n_paridad.py` (9) and `tests/test_rendimiento_turnos.py` (5) all green inside their
+groups.
+
+**Land it.** `git switch main` (unmoved at `0cb16c5edc3a6685e827e976a7163b8343f04dc0`), `git merge
+--no-ff merge/body-turnos-hasta-1`. Branches `feat/body-turnos-hasta-1` and
+`merge/body-turnos-hasta-1` deleted after landing.
+
+**Customer bytes.** True -- the /shifts page's own sentence, unchanged from the lane-2 slice's own
+diff. Covered by the same `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`), whose text
+authorises the merge: "You may merge." No schema or migration change; no cross-repo contract or DTO
+change; `body/shift_import.py` (Tier 1) untouched by this merge slice.
+
+**Open follow-ups:** none newly raised by this merge slice.
