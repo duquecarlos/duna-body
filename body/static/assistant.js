@@ -148,30 +148,43 @@
     sizeIconoLeft.hidden = !completo;
   }
 
-  // ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 10: the ONLY writer of --asis-mr (main's own right
-  // margin, body.css), for every state -- phone 0; open and docked the panel's own width; open
-  // full or overlaid 0; closed on desktop the rail's own MEASURED width (never a second 56
-  // literal here), since the rail still shows then and would otherwise sit under the page's own
-  // right edge. Runs on open, on close, on resize and at first load when the saved state is
-  // closed (aplicarTamano/cerrar/the resize listener/the init block below all call this instead
-  // of writing the property themselves).
+  // BODY-ANCHO-MEDIO-1 ruling 1: a closed assistant never moves the page AT THE WIDTHS WHERE IT
+  // CANNOT DOCK (below 1024px, esMovil()) -- there this removes --asis-mr and
+  // html[data-asis-acoplado] (never a bare "0px") so body.css's plain `main{margin:0 auto}`
+  // governs and the page stays centred (the measured 769-1023px bug). From 1024px the two
+  // pre-existing desktop states are unchanged (ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 10 /
+  // BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 3/12): closed still reserves the rail's own MEASURED
+  // width (the rail still shows then and would otherwise sit under the page's own right edge),
+  // and an open panel reserves its own width only while docked (full/overlay keep the page's own
+  // width behind them, so those two remove it same as the mobile branch). The ONLY writer of
+  // --asis-mr and of html[data-asis-acoplado] (both read by body.css's own `main` rule). Runs on
+  // open, on close, on resize and at first load (aplicarTamano/cerrar/the resize listener/the
+  // init block below all call this instead of writing either themselves).
   function actualizarMargen(px) {
-    var raiz = document.documentElement.style;
-    if (esMovil()) { raiz.setProperty("--asis-mr", "0px"); return; }
+    var raiz = document.documentElement;
+    if (esMovil()) {
+      raiz.removeAttribute("data-asis-acoplado");
+      raiz.style.removeProperty("--asis-mr");
+      return;
+    }
     if (!panelAbierto) {
       var anchoRiel = 0;
       if (rielEl && !rielEl.hidden) {
         try { anchoRiel = rielEl.getBoundingClientRect().width || 0; } catch (e) {}
       }
-      raiz.setProperty("--asis-mr", anchoRiel + "px");
+      raiz.style.setProperty("--asis-mr", anchoRiel + "px");
+      raiz.setAttribute("data-asis-acoplado", "");
       return;
     }
     var esCompleto = tamano === "completo";
     var acoplado = !esCompleto && cabeAcoplado();
-    // BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 3/12's own condition, unchanged in shape (tests/
-    // test_asistente_panel.py's own static guard) -- `panelAbierto` is always true past the
-    // early return above; kept here rather than dropped so that guard still finds it.
-    raiz.setProperty("--asis-mr", panelAbierto && acoplado && !esCompleto ? px + "px" : "0px");
+    if (!acoplado) {
+      raiz.removeAttribute("data-asis-acoplado");
+      raiz.style.removeProperty("--asis-mr");
+      return;
+    }
+    raiz.style.setProperty("--asis-mr", px + "px");
+    raiz.setAttribute("data-asis-acoplado", "");
   }
 
   function aplicarTamano() {
