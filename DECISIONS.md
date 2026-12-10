@@ -51608,3 +51608,65 @@ slice, ruling 10's own tradeoff) was re-litigated here.
 
 Branch `feat/body-ancho-medio-1` (base `main` at `c29bfe9077ec2a8936a2bb9fa9786aeca0acf630`), commit
 `6d89b57f4afcc5cbff21d92ab5ac080074bf44bd`.
+
+### BODY-ANCHO-MEDIO-1-M -- landed
+
+Merged `feat/body-ancho-medio-1` (`792af1be4e8524852163575b716d4f9cc93ccff5`) into `main` on branch
+`merge/body-ancho-medio-1`, cut from `main` at `b20aa7cd44c68bcaec0ac82d6a7b071daabe2fb3` (merge-base
+with the feature branch: `c29bfe9077ec2a8936a2bb9fa9786aeca0acf630`). Main had moved since that
+merge-base through BODY-METAS-SEMANA-1 (`body/static/body.css`'s `.metas-dia*` rules, the
+`.chev-low` padding rule) and BODY-TURNOS-HASTA-1-M (i18n catalogs, `body/rutas/turnos.py`,
+`shifts.html`); neither touched `body/static/assistant.js`, `body/templates/base.html` or the
+`main`/`.fila-superior*` rules this slice's branch added, so the two sets of changes were
+independent.
+
+**Conflicts.** One file conflicted: `DECISIONS.md`, where both sides had appended entries after the
+same merge-base line -- resolved by deleting the three `<<<<<<<`/`=======`/`>>>>>>>` marker lines,
+keeping both appended blocks in full, main's block first (`git diff
+c29bfe9077ec2a8936a2bb9fa9786aeca0acf630 -- DECISIONS.md` shows only added lines, confirmed by `grep
+-c "^-"` on that diff matching only the `---` file header). `body/static/body.css` auto-merged
+cleanly (git reported no conflict, `M` not `UU`). `docs/DESIGN.md` also auto-merged cleanly: the
+diff against the merge-base shows only the new BODY-ANCHO-MEDIO-1 sentence added to rule 11, nothing
+else touched.
+
+**Both sides' CSS kept (step 3).** Read every hunk: main's Goals rules
+(`.metas-dia`,`.metas-dia-que`,`.metas-dia-dow`,`.metas-dia-dots`, the `.chev-low` rule and the
+`.card:has(>.chev-low)>.row.items-end` padding rule from BODY-METAS-SEMANA-1) and this branch's
+`main{...}`, `html[data-asis-acoplado] main{...}` and `.fila-superior`/`.fila-superior-izq`/
+`.fila-superior .ayuda-ctx,.fila-superior .idioma-switch` rules all survive in
+`body/static/body.css` after the merge; `git grep -n "fila-superior" body/` still finds
+`body/templates/base.html` and `body/static/body.css` (and the pre-existing, untouched
+`.duna-fila-superior` in `body/static/duna-menu.css`).
+
+**The gate**, on the merge branch's final clean tree (commit
+`0581391072c450ae12821dc0bf1a087463b0ea82`, tree `bd4cb52433bc3829914201a908aafde424cfaa61`), run
+fresh because main had moved since the lane-2 worker's own gate: discover count
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7870** (the lane-2 branch's own 7851 plus the 19 new
+`tests/test_ancho_medio.py` cases). `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call: group 1 499/499 (558.08s,
+carries `test_demo`, `test_ancho_medio`), group 2 817/817 (560.50s), group 3 871/871 (839.69s),
+group 4 999/999 (867.33s, carries `test_garmin_host`, `test_asistente_aspecto`), group 5 772/772
+(490.20s), group 6 960/960 (757.73s, carries `test_ancho_completo`, `test_idioma_hogar`), group 7
+1081/1081 (818.76s, carries `test_seguridad`, `test_tutoriales`), group 8 884/884 (755.41s, carries
+`test_asistente_panel`, `test_pulido_3`, `test_turnos_hasta`), group 9 987/987 (872.18s, carries
+`test_rendimiento`, `test_i18n_paridad`, `test_guardia_parches`). Sum
+499+817+871+999+772+960+1081+884+987 = **7870**, reconciled exactly against the discover count
+above -- every module exactly once, one clean pass, all nine green. `scripts/gate_paralelo.py
+--estado` confirms: `bd4cb52433bc3829914201a908aafde424cfaa61 discover=7870 G=9: 9/9 grupos verdes
+(COMPLETO)`. No red anywhere.
+
+**Land it.** `git switch main` (unmoved at `b20aa7cd44c68bcaec0ac82d6a7b071daabe2fb3`), `git merge
+--no-ff merge/body-ancho-medio-1`. Branches `feat/body-ancho-medio-1` and `merge/body-ancho-medio-1`
+deleted after landing.
+
+**Customer bytes.** True -- the page's layout from 769 to 1023px and the top row on every page,
+unchanged from the lane-2 slice's own diff. Covered by the same `approval-reason`
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`), whose text authorises the merge: "You may merge." No schema or
+migration change; no cross-repo contract or DTO change; `body/garmin_adapter.py`, `body/login.py`,
+`body/config.py`, `body/db.py`, `body/vida_export.py`, `tests/_isolate.py`, `body/listen.py`,
+`body/shift_import.py`, `body/agente/cliente.py`, `body/cuenta.py` and `body/identity.py` (all Tier
+1) are untouched by this merge slice.
+
+**Open follow-ups.** BODY-UI-MODO-OSCURO-1, named by the lane-2 slice's own spec (not this slice),
+remains queued; nothing new raised by this merge slice.
