@@ -89,17 +89,18 @@
   {% if hosted() %}<form method="post" action="/logout" class="rail-foot mt-auto"><button type="submit" class="rail-logout-btn"><svg viewBox="0 0 24 24" width="22" height="22" stroke="currentColor" fill="none" stroke-width="1.8" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/></svg>{{ t('nav.logout') }}</button></form>{% endif %}
 </nav>
 <main><div class="wrap">
-{% if filas_duna %}
-<div class="duna-fila-superior">
-  {{ duna_menu.menu(t, filas_duna, 'duna-menu-movil', duna_cuenta_url()) }}
+{% set tarea_ctx = tarea_en_contexto() %}
+{% set demo_activo = es_demo() %}
+{% if filas_duna or tarea_ctx or demo_activo or tab %}
+<div class="fila-superior">
+  <div class="fila-superior-izq">
+    {% if filas_duna %}{{ duna_menu.menu(t, filas_duna, 'duna-menu-movil', duna_cuenta_url()) }}{% endif %}
+    {% if tarea_ctx %}<a class="ayuda-ctx" href="/ayuda#{{ tarea_ctx.id }}">{{ t('ayuda.como_se_hace') }}</a>{% endif %}
+    {% if demo_activo %}<span class="chip" role="status">{{ t('base.modo_demo') }}</span>{% endif %}
+  </div>
   {% if tab %}{{ idioma_switch_form(t) }}{% endif %}
 </div>
-{% elif tab %}
-{{ idioma_switch_form(t) }}
 {% endif %}
-{% if es_demo() %}<span class="chip mb-6" role="status">{{ t('base.modo_demo') }}</span>{% endif %}
-{% set tarea_ctx = tarea_en_contexto() %}
-{% if tarea_ctx %}<a class="ayuda-ctx" href="/ayuda#{{ tarea_ctx.id }}">{{ t('ayuda.como_se_hace') }}</a>{% endif %}
 {% block main %}{% endblock %}
 <p class="foot">{{ t('foot.not_medical') }} · <a href="/ayuda">{{ t('nav.ayuda') }}</a>{% if tab != 'settings' %} · <a href="/settings">{{ t('nav.settings') }}</a>{% endif %}{% if hosted() %} · <button type="submit" form="logout-form" class="foot-logout-btn">{{ t('nav.logout') }}</button>{% endif %}</p>
 {% if hosted() %}<form id="logout-form" method="post" action="/logout" class="hidden"></form>{% endif %}
