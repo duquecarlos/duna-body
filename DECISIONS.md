@@ -51959,3 +51959,5 @@ off the PC); `body/garmin_adapter.py`, `body/login.py`, `body/config.py`, `body/
 merge slice.
 
 **Open follow-ups.** None newly raised by this merge slice.
+
+Merged `--no-ff` into `main` at `b041912a0552405b9ee4f0e962ab8428ba1ebae5`.
