@@ -51739,4 +51739,66 @@ migration change; no cross-repo contract or DTO change; none of `body/garmin_ada
 
 **Open follow-ups.** None raised by this merge slice.
 
+### BODY-SUENO-SONDEO-1-HERRAMIENTA -- the usual time a night takes to reach Body, for the assistant
+
+Carlos, dictated 10 Dec, relayed by the desk: the assistant's `leer_llegada_sueno` should say how
+long a night usually takes to reach Body -- the 7-night and 30-night median and p90, split by work
+day and day off. The table has existed since 27 Nov (BODY-SUENO-LLEGADA-1), so there are at most
+~13 nights today; a 30-night window stays sparse until late December, which is exactly why
+`pocas_noches` exists.
+
+**Ruling 1: p90 joins every block.** `llegada_sueno._resumen_bloque` now carries `p90_min`:
+nearest-rank on the sorted gap values, the value at rank `ceil(0.9 * n)`, 1-indexed, rounded like
+the other figures. Below `MODELO["min_noches_p90"]` nights (5) the block carries `p90_min: None`
+and `pocas_noches: True` instead of presenting a p90 of a handful of nights as settled.
+`MODELO = {"version": "llegada-resumen-v2", "min_noches_p90": 5, "ventanas": (7, 30)}` sits at the
+top of `body/llegada_sueno.py`, versioned so a later change to the method or the window sizes is a
+traceable step. The CLI report (`_texto_bloque`) prints the p90 too, or "p90 aun no" when
+`pocas_noches`.
+
+**Ruling 2: two fixed windows, from one extra query.** `herramientas._leer_llegada_sueno` keeps
+`noches` and `resumen` exactly as they were (`desde`/`hasta` still work the same way) and adds
+`ventanas`: `{"7": ..., "30": ...}`, each a `llegada_sueno.resumen_de_filas` over the nights in the
+7 and 30 days ending `hasta`. One query of the 30-day range (`MODELO["ventanas"]`'s own larger
+size), filtered in Python for the 7 -- never a second query or a second arithmetic for the smaller
+window.
+
+**Ruling 3: how much history there is.** Each window also carries `noches_con_dato` (the sum,
+across `trabajo`/`libre`/`desconocido`, of the total block's own `noches` -- nights that actually
+landed a value, excluding both rows with no `noche_fin` and `descartadas`). The tool also returns
+`historial_desde`: this person's earliest `llegada_sueno` day (its own query, `desde="0001-01-01"`,
+first row of the ascending result), or `None` with no rows at all. The assistant can now say "only
+N nights so far" instead of presenting a sparse 30-night figure as settled.
+
+**Ruling 4: same privacy as today.** Still minutes and counts only, never a time of day; the
+tool's `nivel` stays `'ninguno'`. Its `HERRAMIENTAS` description (`body/agente/herramientas.py`)
+now names `ventanas`, the p90 and `pocas_noches` so the model knows they exist. No conformance test
+pins that description's exact text (checked `tests/test_agente_registro.py` and
+`tests/test_agente_conformidad.py` -- both only pin the tool's `nivel`/`tipo`/count, unchanged by
+this slice), so neither file needed an edit.
+
+**Tests**, all in `tests/test_llegada_sueno.py` (invented demo data only, `tests/_isolate.py`
+imported first as always): `P90Test` -- nearest-rank on a known 1..10 list, fewer than 5 values ->
+`None`/`pocas_noches`, exactly 5 values gets a real p90. `VentanasTest` -- 40 invented nights ending
+today, one per day, with one corrected (negative-gap) night at offset 3 inside both windows: the
+7-night window's counts (7 nights, 1 descartada, 6 `noches_con_dato`) are a strict subset of the
+30-night window's (30, 1, 29), both split correctly by jornada when a shift row is added.
+`HistorialDesdeTest` -- `None` with no rows, the earliest day with rows. A new assertion on the
+existing `LeerLlegadaSuenoToolTest` confirms `noches`/`resumen` are byte-for-byte the same as before
+this slice, alongside the two new top-level keys.
+
+**Gate.** Discover count (`unittest.defaultTestLoader.discover('tests', top_level_dir='.')
+.countTestCases()`): 7885. `gate_paralelo: 9 groups` (`scripts/gate_paralelo.py --grupo k/9` for
+k=1..9), each foreground, on commit `3f7831cf798f470ed22ed6fc03583a9da07e71b0`: 1/9 472 tests
+630.72s, 2/9 763 tests 784.68s, 3/9 955 tests 698.13s, 4/9 967 tests 911.95s, 5/9 732 tests 685.79s,
+6/9 1006 tests 797.19s, 7/9 1142 tests 850.78s, 8/9 896 tests 687.93s, 9/9 952 tests 820.38s --
+all nine green, reconciled exactly (472+763+955+967+732+1006+1142+896+952 = 7885), `--estado`
+COMPLETO against tree `430268d5f6e4e22addf958917443ba2b984385fc`.
+
+Branch `feat/body-sueno-sondeo-1-herramienta` (lane 2, base `main` at
+`5089c3d4e2c173ebd55c55ea37531dc017c13b94`), commit `3f7831cf798f470ed22ed6fc03583a9da07e71b0`.
+Lane 2 does not merge -- a lane-1 `-M` slice merges this branch.
+
+**Open follow-ups.** None raised by this slice.
+
 Merged `--no-ff` into `main` at `63e1370bcc99db5f2c529610d1aae991486726ed`.
