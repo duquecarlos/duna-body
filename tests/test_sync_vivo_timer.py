@@ -9,7 +9,7 @@ import io
 import os
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 from zoneinfo import ZoneInfo
@@ -58,12 +58,13 @@ class PullHoyTodosTest(_PullHoyTodosTestCase):
         m.assert_not_called()
 
     def test_too_soon_since_the_last_attempt_is_en_espera(self):
-        """BODY-PULL-TURNO-1 ruling 2: CADENCIA_HOY_MIN (30) is the sweep's own floor, independent
-        of the on-demand trigger's ESPACIO_MIN_HOY (15) -- `_sweep_urgente` held False so this
-        reads the plain cadence alone, never the real wall clock's own night-missing window."""
+        """BODY-SUENO-SONDEO-1-TIMER ruling 2: CADENCIA_HOY's own `estable_min` (30) is the
+        sweep's own floor once the night has landed, independent of the on-demand trigger's
+        ESPACIO_MIN_HOY (15) -- `_noche_llego` held True so this reads the plain cadence alone,
+        never the real wall clock's own night-missing window."""
         garmin_cuenta.registrar_intento(self.conn, 1, datetime.now(timezone.utc), ok=True)
         with mock.patch("body.pull._en_horas_quietas", return_value=False), \
-             mock.patch("body.pull._sweep_urgente", return_value=False), \
+             mock.patch("body.pull._noche_llego", return_value=True), \
              mock.patch("body.pull.garmin_adapter.fetch_day") as m:
             ok, espera, fuera, fallidas, vacios, noche, ultima = pull.pull_hoy_todos(self.conn)
         self.assertEqual((ok, espera, fuera, fallidas, vacios, noche, ultima), (0, 1, 0, 0, 0, 0, None))
@@ -78,14 +79,33 @@ class PullHoyTodosTest(_PullHoyTodosTestCase):
         m.assert_not_called()
 
     def test_too_soon_but_night_missing_pulls_anyway_and_counts_esperando_noche(self):
-        """BODY-PULL-TURNO-1 ruling 2's own exception: elapsed < CADENCIA_HOY_MIN but
-        `_sweep_urgente` true still pulls, counted in `esperando_noche` ON TOP OF `ok`."""
-        garmin_cuenta.registrar_intento(self.conn, 1, datetime.now(timezone.utc), ok=True)
+        """BODY-SUENO-SONDEO-1-TIMER ruling 2's own exception: elapsed < estable_min but the
+        phase's own shorter floor (`_piso_cadencia_hoy`, here the urgente phase's 10 min) is met
+        -- still pulls, counted in `esperando_noche` ON TOP OF `ok`, with `densos` left at 0 since
+        this phase is not the dense one."""
+        hace_10_min = datetime.now(timezone.utc) - timedelta(minutes=10)
+        garmin_cuenta.registrar_intento(self.conn, 1, hace_10_min, ok=True)
         with mock.patch("body.pull._en_horas_quietas", return_value=False), \
-             mock.patch("body.pull._sweep_urgente", return_value=True), \
+             mock.patch("body.pull._piso_cadencia_hoy", return_value=(10, False)), \
              mock.patch("body.pull.garmin_adapter.fetch_day", side_effect=_fetch_day_ok) as m:
-            ok, espera, fuera, fallidas, vacios, noche, ultima = pull.pull_hoy_todos(self.conn)
+            detalle: dict = {}
+            ok, espera, fuera, fallidas, vacios, noche, ultima = pull.pull_hoy_todos(self.conn, detalle=detalle)
         self.assertEqual((ok, espera, fuera, fallidas, vacios, noche, ultima), (1, 0, 0, 0, 0, 1, 1))
+        self.assertEqual(detalle["densos"], 0)
+        m.assert_called_once()
+
+    def test_dense_phase_pull_counts_in_densos_too(self):
+        """BODY-SUENO-SONDEO-1-TIMER ruling 2: the dense phase (`_piso_cadencia_hoy`'s own
+        `es_densa` True) counts in BOTH `esperando_noche` and `detalle['densos']`."""
+        hace_3_min = datetime.now(timezone.utc) - timedelta(minutes=3)
+        garmin_cuenta.registrar_intento(self.conn, 1, hace_3_min, ok=True)
+        with mock.patch("body.pull._en_horas_quietas", return_value=False), \
+             mock.patch("body.pull._piso_cadencia_hoy", return_value=(3, True)), \
+             mock.patch("body.pull.garmin_adapter.fetch_day", side_effect=_fetch_day_ok) as m:
+            detalle: dict = {}
+            ok, espera, fuera, fallidas, vacios, noche, ultima = pull.pull_hoy_todos(self.conn, detalle=detalle)
+        self.assertEqual((ok, espera, fuera, fallidas, vacios, noche, ultima), (1, 0, 0, 0, 0, 1, 1))
+        self.assertEqual(detalle["densos"], 1)
         m.assert_called_once()
 
     def test_free_and_in_window_pulls_today_and_counts_ok(self):
@@ -114,14 +134,41 @@ class PullHoyTodosTest(_PullHoyTodosTestCase):
         self.assertIn(ZoneInfo("America/Bogota"), zonas)
         self.assertIn(ZoneInfo("Pacific/Auckland"), zonas)
 
-    def test_sequential_with_a_pause_between_people(self):
+    def test_sequential_with_a_pause_between_people_actually_pulled(self):
+        """BODY-SUENO-SONDEO-1-TIMER ruling 3: PAUSE_S sleeps only between people this tick
+        actually pulled -- with both free and in window, exactly one sleep, between them."""
+        self.conn.execute(
+            "INSERT INTO person (id, display_name, timezone) VALUES (2, 'Otra', 'Pacific/Auckland')")
+        garmin_cuenta.guardar(self.conn, 2, "tok-demo-2")
+        self.conn.commit()
+        with mock.patch("body.pull._en_horas_quietas", return_value=False), \
+             mock.patch("body.pull.garmin_adapter.fetch_day", side_effect=_fetch_day_ok):
+            pull.pull_hoy_todos(self.conn)
+        self.m_sleep.assert_called_once_with(pull.PAUSE_S)
+
+    def test_no_sleep_when_every_person_is_skipped(self):
+        """Ruling 3: a tick that skips everyone (quiet hours here) never sleeps -- the whole
+        point of the 3-minute timer staying well under 3 minutes."""
         self.conn.execute(
             "INSERT INTO person (id, display_name, timezone) VALUES (2, 'Otra', 'Pacific/Auckland')")
         garmin_cuenta.guardar(self.conn, 2, "tok-demo-2")
         self.conn.commit()
         with mock.patch("body.pull._en_horas_quietas", return_value=True):
             pull.pull_hoy_todos(self.conn)
-        self.m_sleep.assert_called_once_with(pull.PAUSE_S)
+        self.m_sleep.assert_not_called()
+
+    def test_no_sleep_before_the_first_actual_pull_even_after_a_skip(self):
+        """Ruling 3: a skipped person first (fuera de horario), then one actual pull -- still no
+        sleep, since a sleep only ever sits BETWEEN two actual pulls, never before the first one."""
+        self.conn.execute(
+            "INSERT INTO person (id, display_name, timezone) VALUES (2, 'Otra', 'Pacific/Auckland')")
+        garmin_cuenta.guardar(self.conn, 2, "tok-demo-2")
+        self.conn.commit()
+        respuestas = iter([True, False])  # person 1: fuera de horario; person 2: pulled
+        with mock.patch("body.pull._en_horas_quietas", side_effect=lambda *a, **k: next(respuestas)), \
+             mock.patch("body.pull.garmin_adapter.fetch_day", side_effect=_fetch_day_ok):
+            pull.pull_hoy_todos(self.conn)
+        self.m_sleep.assert_not_called()
 
     def test_no_connected_person_is_a_no_op(self):
         self.conn.execute("DELETE FROM garmin_cuenta")
@@ -148,7 +195,7 @@ class HoyCliTest(_PullHoyTodosTestCase):
         # names the watch's own last-known contact (ruling 2) -- unknown here, this test never
         # mocks fetch_device_last_sync.
         self.assertIn("hoy: 1 ok, 0 en espera, 0 fuera de horario, 0 fallidas, 0 esperando noche, "
-                      "0 vacios, reloj desconocido", buf.getvalue())
+                      "0 vacios, reloj desconocido, 0 densa", buf.getvalue())
 
     def test_hoy_skips_quietly_when_another_pull_holds_the_lock(self):
         """Ruling 1: --hoy takes pull.lock non-blocking, exactly as --backfill does -- a daily
