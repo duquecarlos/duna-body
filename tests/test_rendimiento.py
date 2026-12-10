@@ -278,7 +278,12 @@ _CEILINGS = {
     # BODY-REDISENO-2-METAS: the active-block card (figure, muscle bars, weeks strip, this week's
     # sessions, each read once per request) and each active metric goal's own "why" comparison --
     # measured 103, ceil(103 * 1.3) = 134.
-    "/goals": 134,
+    # BODY-METAS-HOGAR-RECETAS-1: raised again -- the demo fixture's own new active protein goal
+    # (one more "why" comparison and current-week check) plus the Hogar-recipes card's own reads
+    # (the relationship check, the week's own Hogar days, the active-intake-goals query and, once
+    # there is at least one such goal, one batched daily_metric_efectiva totals read). Measured
+    # 111, ceil(111 * 1.3) = 145.
+    "/goals": 145,
     "/goals/new": 20,
     "/goals/{goal_id}": 33,
     "/healthz": 3,

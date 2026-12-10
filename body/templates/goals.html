@@ -119,14 +119,26 @@
 {% endfor %}
 </div>
 
-{# Ruling 6: the household card, right after the goals list -- the Hogar-recipes card the mock
-   also draws here is NOT built in this slice (BODY-METAS-HOGAR-RECETAS-1 builds it next); its
-   place stays empty. #}
+{# Ruling 6: the household card, right after the goals list. #}
 {% if hogar %}
 <div class="card">
   <div class="q">{{ t('goals.household_title') }}</div>
   <p class="k mt-2 mb-0">{{ hogar.shared_goal }}</p>
   {% for m in hogar.members %}<div class="row k py-4">{{ m.name }}<span class="chip {{ m.cls }}">{{ m.verdict }}</span></div>{% endfor %}
+</div>
+{% endif %}
+
+{# BODY-METAS-HOGAR-RECETAS-1: right after the household card (or where it would be, with no
+   household) -- never shown when `hogar_recetas` is None (no Hogar meal in the last 28 days). #}
+{% if hogar_recetas %}
+<div class="card">
+  <div class="q">{{ t('goals.hogar_recetas.title') }}</div>
+  {% for linea in hogar_recetas.lineas %}<p class="k mt-2 mb-0">{{ linea }}</p>{% endfor %}
+  {% if hogar_recetas.dias %}
+  <p class="k mt-8 mb-0">
+    {% for d in hogar_recetas.dias %}<a class="taplink" href="{{ d.href }}">{{ d.texto }}</a>{% if not loop.last %}&nbsp;·{% endif %} {% endfor %}
+  </p>
+  {% endif %}
 </div>
 {% endif %}
 

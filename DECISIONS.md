@@ -51740,3 +51740,222 @@ migration change; no cross-repo contract or DTO change; none of `body/garmin_ada
 **Open follow-ups.** None raised by this merge slice.
 
 Merged `--no-ff` into `main` at `63e1370bcc99db5f2c529610d1aae991486726ed`.
+
+## BODY-METAS-HOGAR-RECETAS-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-metas-hogar-recetas-1`, not merged
+
+Carlos, 4 Dec, go relayed by the desk, his words: **"Body: yes, build the Hogar recipes card on
+Goals."** It answers the question Body put to him that morning about the card the REDISENO-2 mock
+draws right after the household card (BODY-REDISENO-2-METAS ruling 6, `body/templates/goals.html`)
+-- «De Hogar: comidas que alimentaron el bloque» / "From Hogar: meals that fed the block" -- where
+Hogar never sees his numbers. Branch cut from `main` at `0cb16c5edc3a6685e827e976a7163b8343f04dc0`.
+
+**Confirmed vs. pending (ruling 1): a Hogar meal IS the applied act, by construction.** A meal
+Hogar logs reaches `POST /api/hogar/registrar` (`body/rutas/dispositivos.py:349-351`), which always
+calls `mcp_remoto.llamar_herramienta(..., auto_aplicar=True, origin="hogar")` -- never leaves a
+half-done proposal. `comida.origen`/`origen_ref` (`body/db.py:997-998`, CHECK `origen IN
+('hogar')`) are set ONLY inside `agente_propuestas._aplicar_registrar_comida`
+(`body/agente/propuestas.py:2372-2373`), in the SAME transaction that marks the proposal
+`'aplicada'` -- so a `comida` row carrying `origen = 'hogar'` already IS the confirmed act; there
+is no separate pending state on that table to filter. `body/hogar_recetas_metas.py`'s own
+docstring records this, and its tests prove the one thing that COULD look like a counter-example
+(an eater's own `comida_compartida_porcion` row, `estado = 'pendiente'`, no `comida_id` yet) really
+isn't one: `resumen()` never reads that table, so such a row changes nothing -- "use only applied
+ones" is satisfied by never looking anywhere else.
+
+**`body/hogar_recetas_metas.py` (new, pure, no web imports, no `t()`): `resumen(conn, person_id,
+hasta, dias=7)` (line 29), `MODELO = {"version": "hogar-recetas-v1", "dias": 7, "relacion_dias":
+28}` (line 26).** None when no `comida` row with `origen = 'hogar'` falls inside the
+`relacion_dias`-day window ending `hasta` (the card then does not exist at all). Otherwise
+`{"comidas": <count>, "dias_con_hogar": <distinct days>, "dias": [day, ...] ascending, "metas":
+[{"metric_key", "cumplida_en"}, ...]}` -- one `metas` entry per this person's own ACTIVE `goal` row
+on an intake metric (`metric_key` in `db.INGESTA_METRIC_KEYS`, `metric_def.agregado =
+'suma_ingesta'`) whose own `direction` is `'raise'` or `'lower'` (ruling 2's "at least"/"at most");
+a `'keep'`-direction goal has no honest at-least/at-most sentence, so ruling 2 leaves it out of
+`metas` rather than guess one. `cumplida_en` counts, among `dias_con_hogar`'s own days, how many
+met that goal's `target_value` in its own direction, read off `daily_metric_efectiva` in one
+batched query (never one query per day x goal).
+
+**Ruling 2, honest attribution (`body/rutas/metas.py:902-917 _goals_hogar_recetas_ctx`):** the
+first sentence (`goals.hogar_recetas.resumen`, "{n} comidas de Hogar esta semana, en {d} días." /
+"{n} meals from Hogar this week, on {d} days.") always shows when `comidas > 0`; one
+`goals.hogar_recetas.meta_linea` sentence per intake goal names the goal's own metric via the
+existing `t("metric." + metric_key)` label (never a hardcoded "proteína"), e.g. "En esos días
+cumpliste tu meta de Proteína 1 de 2." -- the two facts side by side, never a causal claim. Zero
+Hogar meals this week but a relationship inside the 28-day window: `goals.hogar_recetas
+.sin_comidas_semana` ("Esta semana no hay comidas de Hogar." / "No meals from Hogar this week."),
+first sentence only.
+
+**Ruling 3, the card (`body/templates/goals.html`, right after the household block, ruling 6's
+reserved place -- shown whether or not the household card itself renders):** titled
+`goals.hogar_recetas.title`, the mock's own "Needs your yes" line never drawn (he already said
+yes). One tap target per day: each day in `dias` links to the existing `/day/{day}` view (no new
+route), the `.taplink` class `body/templates/practica.html` already uses for the same shape.
+
+**Ruling 4, privacy:** per-person throughout (`person_id` on every query); nothing here ever POSTs,
+imports a network client, or writes -- proven by `SinRedODeEscrituraTest`
+(`tests/test_hogar_recetas_metas.py`: a patched `socket.socket` that raises if called, and a
+before/after table dump of `comida`/`goal`/`daily_metric`).
+
+**Ruling 5, demo (`body/demo.py`, invented data only, es and en alike):** a new active intake goal,
+`titles["protein"]` ("Subir la proteína" / "Increase my protein"), `metric_key="protein_g"`,
+`direction="raise"`, target = this fixture's own avg + 10 (same `_avg_metric` pattern as the three
+existing metric goals) -- added to `_seed_goals_and_habits`'s own activation loop, no habit, no
+weekly checks (this card reads the `goal` row directly, never `goal_check`). `_seed_hogar_recetas_
+metas` (new, fixed amounts, no `rng` draw so no other seeded figure's own random sequence shifts):
+three `origen='hogar'` meals at day offsets 1/2/4 back from the anchor -- NEVER offset 0, since
+BODY-HOY-PENDIENTES-REGISTRO-1 ruling 8 needs the anchor day's own `protein_g` to stay absent, and
+a Hogar meal's protein would refill it right back in (confirmed: `DemoHoyPendientesTest` stayed
+green). `metas_activas` moved 4+1 -> 5+1 (the new protein goal); `tests/test_demo.py`'s
+`test_has_seven_active_goals_with_checks` renamed `test_has_eight_active_goals_with_checks`,
+asserting 8.
+
+**Ruling 6, `tests/test_hogar_recetas_metas.py` (new, 17 tests):** None with no Hogar meal ever, or
+only older than 28 days, or only non-Hogar meals; a `comida_compartida_porcion` pendiente row
+changes nothing; counts (`comidas`/`dias_con_hogar`) over several meals across two days; a
+non-Hogar meal on the same day never counted; a Hogar meal inside the 28-day relationship but
+outside the 7-day window reads `comidas=0`/`dias_con_hogar=0`/`dias=[]` (not None); another
+person's Hogar meals never counted (and vice versa); `cumplida_en` for `raise` and for `lower`;
+`metas` empty with no intake goal, with a `'proposed'` (not yet active) goal, with a non-intake
+metric goal, and with a `'keep'`-direction goal; `MODELO`'s exact value; no network call; no write.
+`tests/test_rediseno_2_metas.py` gained `HogarRecetasCardTest` (4 tests, route-level): absent with
+no Hogar meal; shows the counts sentence and the goal line with the right metric label and a
+`/day/{day}` link; shows the "no meals this week" line when the relationship is older; another
+household member's own Hogar meals never show on this person's page. `tests/test_i18n_paridad.py`,
+`tests/test_guardia_parches.py`, `tests/test_estados_vacios.py`/`_2.py`/`_hosted.py`,
+`tests/test_registro_tu.py` and `tests/test_host_import.py` all ran green with no change needed.
+
+**`tests/test_rendimiento.py` (ruling 6, measured): `/goals` 134 -> 145.** Measured 111 statements
+(the fixture's own new active protein goal costs one more "why" comparison and current-week check;
+the Hogar-recipes card itself costs the relationship check, the week's own Hogar days, the
+active-intake-goals query and, once at least one such goal exists, one batched
+`daily_metric_efectiva` totals read), `ceil(111 * 1.3) = 145`. Every other route's ceiling is
+unchanged; the full module (32 tests) ran green at the new ceiling.
+
+**docs/DESIGN.md rule 48 (ruling 7):** a cross-app card reads only what Body already stores,
+attributes honestly (never claims one app's act caused the other's outcome, only that they fell on
+the same days), and never sends a figure back; no card at all with nothing to show.
+
+**The gate**, `gate_paralelo: 9 groups`. Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7863**
+(7842 before this slice, +17 the new `tests/test_hogar_recetas_metas.py` module adds, +4 the new
+`HogarRecetasCardTest` in `tests/test_rediseno_2_metas.py` adds).
+
+| grupo | corridas | resultado |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 559 | green |
+| 2/9 | 744 | green |
+| 3/9 (holds `test_hogar_recetas_metas`, `test_goals_web`, `test_i18n_paridad`) | 849 | green |
+| 4/9 | 1014 | green |
+| 5/9 (holds `test_estados_vacios`, `test_estados_vacios_hosted`) | 756 | green |
+| 6/9 | 1021 | green |
+| 7/9 | 1127 | green |
+| 8/9 | 803 | green |
+| 9/9 (holds `test_rendimiento`, `test_rediseno_2_metas`, `test_guardia_parches`) | 990 | green |
+
+Sum: 559+744+849+1014+756+1021+1127+803+990 = **7863**, reconciled exactly against the discover
+count above -- every module ran exactly once, whole gate GREEN. Group 7's own foreground call was
+moved to the background by the harness and then killed at its own background time limit mid-run,
+after 24 of its 37 modules had already printed `[ok]` and 6 more were caught mid-run (counted as
+their process being torn down, not a real assertion failure); the remaining 13 modules (the 6
+caught mid-run plus the 7 never started) were re-run as one `--modulos` call per
+`body/CLAUDE.md`'s own "`--modulos a,b,c` re-runs a named subset" rule -- all 13 green, 198
+statements, for group 7's own total of 929 + 198 = 1127 above.
+
+**Customer bytes.** True -- one new card's strings and markup on `/goals`. No schema or migration
+change (no new column, no new table -- `comida.origen`/`origen_ref` already existed from
+BODY-DESPENSA-EN-CASA-1), no cross-repo contract or DTO change (nothing is sent to Hogar or
+anywhere off the PC); reversible. `ORCH-CARLOS-DELEGATES-TIER-1-1` authorises the strings, layout
+and derivation; the merge itself is left to an `-M` slice in lane 1, per this lane's own dispatch
+contract -- lane 2 never merges regardless of policy A.
+
+**Open follow-ups:** none newly named by this slice.
+
+### BODY-METAS-HOGAR-RECETAS-1-M -- landed
+
+Merged `feat/body-metas-hogar-recetas-1` (`b5ccd7ff0036fc63f58f948a67a59821268f4079`) into `main` on
+branch `merge/body-metas-hogar-recetas-1`, cut from `main` at
+`5089c3d4e2c173ebd55c55ea37531dc017c13b94` (merge-base with the feature branch:
+`0cb16c5edc3a6685e827e976a7163b8343f04dc0`). Main had moved since that merge-base through
+BODY-TURNOS-HASTA-1-M, BODY-ANCHO-MEDIO-1-M and BODY-RELOJ-HORA-DIA-1-M (i18n catalogs,
+`docs/DESIGN.md`, `DECISIONS.md`, `body/static/body.css`, `body/templates/base.html`,
+`body/static/assistant.js`, `body/rutas/turnos.py`, `body/templates/shifts.html`, `body/pull.py`,
+`body/agente/herramientas.py`); none of those three slices touched `body/demo.py`,
+`body/hogar_recetas_metas.py`, `body/rutas/metas.py`, `body/templates/goals.html`,
+`tests/test_demo.py`, `tests/test_hogar_recetas_metas.py` or `tests/test_rediseno_2_metas.py`, so
+the two sets of changes were independent.
+
+**Conflicts.** One file conflicted: `DECISIONS.md`, where both sides had appended entries after the
+same merge-base line -- resolved by deleting the `<<<<<<<`/`=======`/`>>>>>>>` marker lines, keeping
+both appended blocks in full, main's block first (`git diff 0cb16c5edc3a6685e827e976a7163b8343f04dc0
+-- DECISIONS.md` shows only added lines, confirmed by `grep -c "^-"` on that diff matching only the
+`---` file header). `body/i18n/en.json` and `body/i18n/es.json` auto-merged cleanly (git reported no
+conflict, `M` not `UU`): both catalogs still parse, and a per-key duplicate-key scan (a custom
+`object_pairs_hook`, since plain `json.loads` silently keeps the last of a repeated key) found no
+duplicate key in either file. `docs/DESIGN.md` also auto-merged cleanly: its diff against the
+merge-base shows BODY-ANCHO-MEDIO-1's rule-11 sentence and BODY-METAS-HOGAR-RECETAS-1's new rule 48
+both present, nothing else touched. `tests/test_rendimiento.py` auto-merged cleanly, carrying only
+this slice's own `/goals` ceiling change (134 -> 145); `tests/test_i18n_paridad.py` was not touched
+by the feature branch at all (it is a dynamic census, needed no change, as the lane-2 worker's own
+ledger entry above already said) and showed no diff from the merge-base either.
+
+**The card still sits where it should (step 3).** On the merged tree: `body/templates/goals.html`
+draws the Hogar recipes card (`{% if hogar_recetas %}`) immediately after the household card
+(`goals.household_title`), shown whether or not the household card itself renders. `git grep -n
+"hogar_recetas_metas" body/` finds exactly one module (`body/hogar_recetas_metas.py`) and its one
+caller (`body/rutas/metas.py`'s `_goals_hogar_recetas_ctx`). `tests.test_hogar_recetas_metas` and
+`tests.test_rediseno_2_metas` (30 tests total before step 3b) ran green on the merged tree, including
+`HogarRecetasCardTest`'s own placement, empty-form and hidden-for-another-member checks.
+
+**Three wording fixes from the 375px review (step 3b), own commit
+(`effe0a429463ecd425eda6d5daaf2012abf9d940`):** (1) the window is a rolling 7 days
+(`hogar_recetas_metas.MODELO["dias"]`), so `goals.hogar_recetas.resumen` and `goals.hogar_recetas
+.sin_comidas_semana` now say «en los últimos {ventana} días» / "in the last {ventana} days" in both
+catalogs, with `ventana` passed from `_goals_hogar_recetas_ctx` as `hogar_recetas_metas.MODELO
+["dias"]`, never typed into the string. (2) `meta_linea`'s metric label is lower-cased for its
+mid-sentence spot in the route (`etiqueta[:1].lower() + etiqueta[1:]`, the same pattern
+`hoy._enfoque_derivado_ctx` already uses), in both languages, `metric.*` itself untouched (still
+"Proteína"/"Protein" in the catalogs). (3) the day links now read day-and-month only (`_dia_mes_corto`,
+a new `body/rutas/metas.py` helper matching the pattern `hoy._dia_mes`/`experimentos._dia_mes`
+already use), never `comun._short_date`'s year-bearing form, which was noise inside a 7-day window.
+Pinned in `tests/test_hogar_recetas_metas.py`'s new `WordingTest` (4 tests, both languages, calling
+`metas._goals_hogar_recetas_ctx` directly with `T("es")`/`T("en")`) and in
+`tests/test_rediseno_2_metas.py`'s existing `HogarRecetasCardTest` (updated to the new ES wording).
+`tests.test_i18n_paridad` ran green unchanged (placeholders still match between catalogs).
+`tests.test_rendimiento`'s `RouteCostCeilingTest` ran green at the already-set 145 ceiling for
+`/goals` (unaffected by a wording-only change).
+
+**The gate**, on the merge branch's final clean tree (commit
+`effe0a429463ecd425eda6d5daaf2012abf9d940`, tree `d427bb7d7fe252cd552eefc6aa274ac665e8cd3a`), run
+fresh because main had moved since the lane-2 worker's own gate and this slice's own wording-fix
+commit followed: discover count `.venv/Scripts/python.exe -c "import unittest;print(unittest
+.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"` == **7901**.
+`gate_paralelo: 9 groups`, each its own foreground `.venv/Scripts/python.exe scripts/gate_paralelo.py
+--grupo k/9` call: group 1 466/466 (563.93s, carries `test_demo`), group 2 763/763 (988.27s, carries
+`test_rediseno_2_metas`, `test_turnos_hasta`), group 3 947/947 (709.24s, carries `test_idioma_hogar`),
+group 4 932/932 (735.02s, carries `test_garmin_host`, `test_asistente_aspecto`), group 5 817/817
+(892.58s, carries `test_reloj_hora_dia`, `test_estados_vacios`, `test_estados_vacios_hosted`), group 6
+998/998 (773.81s), group 7 1136/1136 (855.56s, carries `test_seguridad`, `test_tutoriales`), group 8
+863/863 (882.45s, carries `test_hogar_recetas_metas` (21), `test_static_version`), group 9 979/979
+(886.07s, carries `test_rendimiento`, `test_guardia_parches`). Sum
+466+763+947+932+817+998+1136+863+979 = **7901**, reconciled exactly against the discover count
+above -- every module exactly once, one clean pass, all nine green. `scripts/gate_paralelo.py
+--estado` confirms: `d427bb7d7fe252cd552eefc6aa274ac665e8cd3a discover=7901 G=9: 9/9 grupos verdes
+(COMPLETO)`. No red anywhere; three group calls (1, 2, 3 and 4 through 9 individually) were moved to
+the background by the harness past the 600s foreground cap and blocked on to completion rather than
+re-run or guessed.
+
+**Land it.** `git switch main` (unmoved at `5089c3d4e2c173ebd55c55ea37531dc017c13b94`), `git merge
+--no-ff merge/body-metas-hogar-recetas-1`. Branches `feat/body-metas-hogar-recetas-1` and
+`merge/body-metas-hogar-recetas-1` deleted after landing.
+
+**Customer bytes.** True -- one new card's strings and markup on `/goals`, unchanged in substance
+from the lane-2 slice's own diff plus this slice's own three wording fixes. Covered by the same
+`approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`), whose text authorises the merge: "You may
+merge." No schema or migration change (`comida.origen`/`origen_ref` already existed from
+BODY-DESPENSA-EN-CASA-1); no cross-repo contract or DTO change (nothing is sent to Hogar or anywhere
+off the PC); `body/garmin_adapter.py`, `body/login.py`, `body/config.py`, `body/db.py`,
+`body/vida_export.py`, `tests/_isolate.py`, `body/listen.py`, `body/shift_import.py`,
+`body/agente/cliente.py`, `body/cuenta.py` and `body/identity.py` (all Tier 1) untouched by this
+merge slice.
+
+**Open follow-ups.** None newly raised by this merge slice.
