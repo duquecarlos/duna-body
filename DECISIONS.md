@@ -51388,3 +51388,5 @@ migration change, no new route, no cross-repo contract or DTO change.
 `ORCH-CARLOS-DELEGATES-TIER-1-1` authorises the merge. Reversible.
 
 **Open follow-ups:** none newly named by this slice.
+
+Merged `--no-ff` into `main` at `1096107640b037299d62997f1ee22f53a63dbf99`.
