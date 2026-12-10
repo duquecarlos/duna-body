@@ -1305,9 +1305,44 @@
     if (track && track.__giroLimpiar) track.__giroLimpiar();
   }
 
+  // BODY-REDISENO-2-METAS ruling 4: the Goals screen's own "this week" strip -- each day's muscle
+  // dots coloured from the SAME cuerpo3d-colores blob the figure's own legend reads (never a
+  // literal rgb() in server markup, the established convention entreno_calendario.js's own
+  // calendar dots already follow), and a day's own regions previewed on the figure on hover/focus
+  // through resaltar/limpiar above -- the day still LINKS to its Día either way (ruling 4: "else a
+  // plain link"), this only ever adds a preview before the click, never changes the navigation.
+  // A no-op on every other screen: both selectors are empty there, this file's own CSP forbids an
+  // inline <script> in goals.html itself (test_ancho_completo.py's NoInlineStyleOrScriptTest), so
+  // this lives here instead, the one static script every screen with a figure already loads.
+  function inicializarMetasSemana() {
+    var dias = document.querySelectorAll(".metas-dia[data-regiones]");
+    var dots = document.querySelectorAll(".metas-dot[data-estado]");
+    if (!dias.length && !dots.length) return;
+    var card = document.querySelector(".metas-figura-col .cuerpo-card");
+    var coloresEl = card && card.querySelector(".cuerpo3d-colores");
+    var colores = null;
+    if (coloresEl) {
+      try { colores = JSON.parse(coloresEl.textContent); } catch (e) { colores = null; }
+    }
+    dots.forEach(function (dot) {
+      var c = colores && colores[dot.dataset.estado];
+      if (c) { dot.style.background = "rgb(" + c.join(",") + ")"; }
+      else { dot.classList.add("sin-color"); }
+    });
+    dias.forEach(function (el) {
+      var regiones = (el.dataset.regiones || "").split(",").filter(Boolean);
+      if (!regiones.length) return;
+      el.addEventListener("mouseenter", function () { resaltar(card, regiones); });
+      el.addEventListener("mouseleave", function () { limpiar(card); });
+      el.addEventListener("focus", function () { resaltar(card, regiones); });
+      el.addEventListener("blur", function () { limpiar(card); });
+    });
+  }
+
   window.Giro = { iniciar: iniciar, resaltar: resaltar, limpiar: limpiar };
   // BODY-GIRO-SOLO-3D-2: self-init, replacing giro-interruptor.js's own click-triggered call --
   // every `.cuerpo-card` the page holds gets its spin wired as soon as this script runs; `iniciar`
   // itself already no-ops a card with no `.cuerpo3d-track` (Turnos' own separate brain card).
   document.querySelectorAll(".cuerpo-card").forEach(iniciar);
+  inicializarMetasSemana();
 })();

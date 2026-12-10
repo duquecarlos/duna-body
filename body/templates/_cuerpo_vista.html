@@ -122,14 +122,20 @@
   {# BODY-GIRO-SISTEMAS-1 ruling 1/2/4: a system's own 16-mask set (empty for a capa not in
      giro.CAPAS_SISTEMA -- muscle, piel). `nivel`/`lectura` are each capa -> scalar, never capa ->
      {nested dict} (test_avatar3d.py's flat-blob rule), so each field is its own tag; `fuente` has
-     no window split and `sistemas-sin-datos-texto` is one fixed line for every system. #}
-  <script type="application/json" class="cuerpo3d-rutas-mascaras-sistema">{{ cuerpo.giro.rutas_mascaras_sistema | tojson }}</script>
+     no window split and `sistemas-sin-datos-texto` is one fixed line for every system.
+     BODY-REDISENO-2-METAS: Metas' own figure is the first screen with NO system layer at all
+     (`capas_ids = ["giro"]`), so every one of these six is empty there for the first time --
+     `(x or none) | tojson` (the SAME pattern `objetivo`/`lesion`/`piel_linea` already use two
+     lines below) turns an empty dict into `null` instead of a bare "{}" literal
+     (test_estados_vacios.py's own leak sweep); giro.js's own `leerJson(...) || {}` already falls
+     back to `{}` for a `null` tag exactly as it would for a missing one, so no JS change at all. #}
+  <script type="application/json" class="cuerpo3d-rutas-mascaras-sistema">{{ (cuerpo.giro.rutas_mascaras_sistema or none) | tojson }}</script>
   {# BODY-GIRO-IMAGENES-1 ruling 0/2: the render seam's own manifest -- "capa|estado|NN" -> url,
      restricted to this screen's own layers the same way rutas-mascaras-sistema is above. #}
   <script type="application/json" class="cuerpo3d-rutas-imagenes-estado">{{ cuerpo.giro.rutas_imagenes_estado | tojson }}</script>
-  <script type="application/json" class="cuerpo3d-sistemas-nivel">{{ cuerpo.giro.sistemas_nivel | tojson }}</script>
-  <script type="application/json" class="cuerpo3d-sistemas-lectura">{{ cuerpo.giro.sistemas_lectura | tojson }}</script>
-  <script type="application/json" class="cuerpo3d-sistemas-fuente">{{ cuerpo.giro.sistemas_fuente | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-nivel">{{ (cuerpo.giro.sistemas_nivel or none) | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-lectura">{{ (cuerpo.giro.sistemas_lectura or none) | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-fuente">{{ (cuerpo.giro.sistemas_fuente or none) | tojson }}</script>
   <script type="application/json" class="cuerpo3d-sistemas-sin-datos-texto">{{ (cuerpo.giro.sistemas_sin_datos_texto or none) | tojson }}</script>
   <script type="application/json" class="cuerpo3d-piel-linea">{{ (cuerpo.giro.piel_linea or none) | tojson }}</script>
   {# BODY-GIRO-FLUIDO-1 ruling 2: the Worker URL, carrying static_url's own cache-busting query --
@@ -139,10 +145,10 @@
      inside one object -- the 7-day default stays `cuerpo3d-regiones` above, unchanged). #}
   <script type="application/json" class="cuerpo3d-ventana-30">{{ cuerpo.giro.ventana_30 | tojson }}</script>
   <script type="application/json" class="cuerpo3d-ventana-90">{{ cuerpo.giro.ventana_90 | tojson }}</script>
-  <script type="application/json" class="cuerpo3d-sistemas-nivel-30">{{ cuerpo.giro.sistemas_nivel_30 | tojson }}</script>
-  <script type="application/json" class="cuerpo3d-sistemas-nivel-90">{{ cuerpo.giro.sistemas_nivel_90 | tojson }}</script>
-  <script type="application/json" class="cuerpo3d-sistemas-lectura-30">{{ cuerpo.giro.sistemas_lectura_30 | tojson }}</script>
-  <script type="application/json" class="cuerpo3d-sistemas-lectura-90">{{ cuerpo.giro.sistemas_lectura_90 | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-nivel-30">{{ (cuerpo.giro.sistemas_nivel_30 or none) | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-nivel-90">{{ (cuerpo.giro.sistemas_nivel_90 or none) | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-lectura-30">{{ (cuerpo.giro.sistemas_lectura_30 or none) | tojson }}</script>
+  <script type="application/json" class="cuerpo3d-sistemas-lectura-90">{{ (cuerpo.giro.sistemas_lectura_90 or none) | tojson }}</script>
   <script type="application/json" class="cuerpo3d-periodo-caption">{{ cuerpo.giro.periodo_caption | tojson }}</script>
   {# Ruling 3: the raw, unformatted template -- `{vista}`/`{grados}` placeholders intact, since
      `t(...)` with no kwargs returns the literal string (body/i18n/__init__.py's own T.__call__) --
