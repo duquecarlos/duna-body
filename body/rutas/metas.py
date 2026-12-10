@@ -5,18 +5,26 @@ body/web.py): `/goals`, `/goals/new` GET+POST, `/goals/{goal_id}` and its action
 from __future__ import annotations
 
 import html
+import statistics
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from .. import cuenta, db, enlaces, fechas, goals, horizonte, household, identity, practicas, profile, \
-    registro_cobertura
+from .. import anatomia, cuenta, db, enlaces, entreno_calendario, entreno_racha, fechas, giro, goals, \
+    horizonte, household, identity, practicas, profile, registro_cobertura
 from ..baselines import baselines
 from ..i18n import T, capitalizar
 from . import comun, experimentos
 
 router = APIRouter()
+
+# BODY-REDISENO-2-METAS shared ruling B: the painted hero -- rendered only when the art file
+# exists (the six scene paintings land in a later slice), checked once at import, the same timing
+# body/rutas/tendencias.py's own `HERO_DISPONIBLE` already uses. A test patches this module
+# attribute directly to exercise both the hero and the plain-title fallback.
+_ESCENA_METAS = comun.HERE / "static" / "escenas" / "metas.webp"
+HERO_DISPONIBLE = _ESCENA_METAS.exists()
 
 AREAS = ["body", "money", "adventure", "growth", "work", "home"]
 DIRECTIONS = ["raise", "lower", "keep"]
@@ -147,6 +155,28 @@ def _shared_line(conn, t: T, g, person_id: int) -> str | None:
         return t("goals.shared_by_you")
     creator = conn.execute("SELECT display_name FROM person WHERE id = ?", (g["person_id"],)).fetchone()
     return t("goals.shared_by", name=creator["display_name"] if creator else "?")
+
+
+def _household_members_ctx(conn, t: T, goal_id: int, person_id: int) -> list[dict] | None:
+    """The OTHER household members' own latest verdict for goal G -- goal.html's own card
+    (BODY-HOGAR-MIEMBRO-1-M), extracted here (BODY-REDISENO-2-METAS ruling 6) so the Goals list's
+    own household card can reuse it ("as today's members card but in the mock's place") instead of
+    a second copy of the same query. None when this viewer's own household has no other member
+    (the caller already knows G is visibility='household')."""
+    hh = household.household_of(conn, person_id)
+    other_ids = [m for m in (hh.member_ids if hh else ()) if m != person_id]
+    if not other_ids:
+        return None
+    members = []
+    for mid in other_ids:
+        mrow = conn.execute("SELECT display_name FROM person WHERE id = ?", (mid,)).fetchone()
+        crow = conn.execute(
+            "SELECT * FROM goal_check WHERE goal_id = ? AND person_id = ? ORDER BY week_start DESC LIMIT 1",
+            (goal_id, mid)).fetchone()
+        member_cls, verdict = _verdict(t, crow["on_track"] if crow else None)
+        members.append({"name": mrow["display_name"] if mrow else f"#{mid}", "verdict": verdict,
+                        "cls": member_cls})
+    return members
 
 
 def _verdict(t: T, on_track) -> tuple[str, str]:
@@ -508,14 +538,13 @@ def _num_series(t: T, v: float) -> str:
     return t.num(redondeado, decimals=decimales)
 
 
-def _plan_musculo_ctx(conn, t: T, goal_id: int, person_id: int, this_monday: date, today: date) -> list[dict]:
-    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 5: the plan screen's own «Esta semana, series por
-    músculo» card -- ALWAYS the current week (this_monday/today), independent of the weekly-
-    targets card's own `?semana=` navigation above: the title says "this week". Each row's bar
-    fills to min(100%, hechas/meta); the fill colour and the accompanying word follow the estado
-    horizonte.series_por_musculo_semana already decided (ruling 3), never recomputed here."""
-    filas = horizonte.series_por_musculo_semana(conn, goal_id, person_id, this_monday.isoformat(),
-                                                 today.isoformat())
+def _musculo_bar_rows(t: T, filas: list[dict]) -> list[dict]:
+    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 5: `horizonte.series_por_musculo_semana`'s own rows,
+    rendered as bars -- each row's bar fills to min(100%, hechas/meta); the fill colour and the
+    accompanying word follow the estado that function already decided, never recomputed here.
+    Extracted from `_plan_musculo_ctx` (BODY-REDISENO-2-METAS) so the Goals list's own active-
+    block card (`_bloque_activo_ctx`) can render the SAME bars from the SAME `filas` its figure
+    card already fetched, never a second `series_por_musculo_semana` call for one request."""
     out = []
     for f in filas:
         pct = min(100, round(f["hechas"] / f["meta"] * 100)) if f["meta"] else 0
@@ -535,6 +564,15 @@ def _plan_musculo_ctx(conn, t: T, goal_id: int, person_id: int, this_monday: dat
             "pct": pct, "bar_cls": bar_cls, "chip": chip, "chip_cls": chip_cls,
         })
     return out
+
+
+def _plan_musculo_ctx(conn, t: T, goal_id: int, person_id: int, this_monday: date, today: date) -> list[dict]:
+    """BODY-ENTRENO-BLOQUE-MUSCULO-1 ruling 5: the plan screen's own «Esta semana, series por
+    músculo» card -- ALWAYS the current week (this_monday/today), independent of the weekly-
+    targets card's own `?semana=` navigation above: the title says "this week"."""
+    filas = horizonte.series_por_musculo_semana(conn, goal_id, person_id, this_monday.isoformat(),
+                                                 today.isoformat())
+    return _musculo_bar_rows(t, filas)
 
 
 def _plan_bloque_ctx(t: T, info: dict) -> dict:
@@ -661,6 +699,190 @@ def _registro_ctx(conn, t: T, person_id: int, goal_id: int, today: date) -> dict
             "sin_uso": t("goals.registro.sin_uso", items=", ".join(sin_uso_nombres)) if sin_uso_nombres else None}
 
 
+def _razon_valores(conn, person_id: int, rows: list[dict]) -> dict[str, dict[str, float | None]]:
+    """BODY-REDISENO-2-METAS ruling 5: each of goals.RAZON_FACTORES' own weekly figure, over
+    `rows`' own evaluated weeks (goal_check rows, already filtered to on_track IS NOT NULL by the
+    caller) -- one bounded query per factor across [min week, max week + 6 days], grouped into
+    weeks in Python (ruling F: a new derivation runs once per request, never once per week).
+    `horizonte._sesiones_cardio` (cardio/zone-2 sessions): goals.py sits below horizonte.py in
+    this app's own import graph (horizonte.py already imports goals.py), so this read -- and
+    goals.razon_meta's own pure comparison over its result -- live here, in the route layer,
+    rather than in goals.py itself."""
+    semanas = [date.fromisoformat(r["week_start"]) for r in rows]
+    desde, hasta = min(semanas), max(semanas) + timedelta(6)
+    cardio_dias = {s["day"] for s in horizonte._sesiones_cardio(conn, person_id, desde, hasta)}
+    fuerza_dias = {s["day"] for s in entreno_racha.sesiones_fuerza(conn, person_id, desde, hasta)}
+    noche_dias = {date.fromisoformat(r["day"]) for r in conn.execute(
+        "SELECT day FROM shift WHERE person_id = ? AND day BETWEEN ? AND ? AND kind = 'night'",
+        (person_id, desde.isoformat(), hasta.isoformat()))}
+    sueno_por_dia = db.series(conn, "sleep_minutes", desde.isoformat(), hasta.isoformat(), person_id)
+
+    valores: dict[str, dict[str, float | None]] = {f: {} for f in goals.RAZON_FACTORES}
+    for r in rows:
+        ws = r["week_start"]
+        monday = date.fromisoformat(ws)
+        sunday = monday + timedelta(6)
+        dias_iso = [(monday + timedelta(i)).isoformat() for i in range(7)]
+        valores["zona2"][ws] = float(sum(1 for d in cardio_dias if monday <= d <= sunday))
+        valores["fuerza"][ws] = float(sum(1 for d in fuerza_dias if monday <= d <= sunday))
+        valores["turno_noche"][ws] = float(sum(1 for d in noche_dias if monday <= d <= sunday))
+        sueno_semana = [sueno_por_dia[d] for d in dias_iso if d in sueno_por_dia]
+        valores["sueno_prom"][ws] = statistics.fmean(sueno_semana) if sueno_semana else None
+    return valores
+
+
+def _goal_why_text(t: T, comparacion: dict | None) -> str | None:
+    """Ruling 5: goals.razon_meta's own comparison, in words -- the mock's own sentence shape
+    ("your N best weeks all had ..."). None when there is no comparison (the caller keeps the
+    plain verdict chip)."""
+    if comparacion is None:
+        return None
+    factor = comparacion["factor"]
+    valor_txt = (t.minutes(round(comparacion["on_avg"])) if factor == "sueno_prom"
+                 else _num_series(t, comparacion["on_avg"]))
+    sufijo = factor + "_" + ("mas" if comparacion["mas"] else "menos")
+    clause = t("goals.why.clause." + sufijo, valor=valor_txt)
+    return t("goals.why.sentence", n=t.num(comparacion["n"]), clause=clause)
+
+
+def _goal_why(conn, t: T, g, person_id: int) -> str | None:
+    """Ruling 5: a metric goal's own "why" sentence -- its evaluated weeks (goal_check rows with
+    on_track already decided, never the live current week: BODY-SEGURIDAD-3 never stores that
+    one), goals.razon_meta's own comparison over goals.RAZON_MODELO's fixed factors. A habit goal,
+    or a metric goal with too few evaluated weeks, costs this screen nothing beyond the one
+    goal_check query it already runs below for every other active metric goal's own history."""
+    if g["kind"] != "metric":
+        return None
+    rows = [dict(r) for r in conn.execute(
+        "SELECT week_start, on_track FROM goal_check WHERE goal_id = ? AND person_id = ? "
+        "AND on_track IS NOT NULL ORDER BY week_start", (g["id"], person_id))]
+    if len(rows) < goals.RAZON_MODELO["min_semanas"]:
+        return None
+    comparacion = goals.razon_meta(rows, _razon_valores(conn, person_id, rows))
+    return _goal_why_text(t, comparacion)
+
+
+_ORDEN_REGION_METAS: dict[str, int] = {r["clave"]: i for i, r in enumerate(anatomia.REGIONES)}
+# Ruling 4: at most this many muscle dots per day cell -- the mock's own two-slot row, kept as a
+# plain rendering cap (not a MODELO value: a day touching more regions than this just shows its
+# two highest-priority ones, anatomia order, never an overflowing row).
+_DOTS_POR_DIA = 2
+
+
+def _semana_regiones(mes_datos: dict, dias_semana: list[str]) -> tuple[dict[str, set], dict[str, set]]:
+    """Every region this week's own done+planned sessions touch (`todas`, ruling 4's dots) and,
+    separately, only the still-open ones (`planeadas`, ruling 3's "next planned session") -- both
+    from the SAME entreno_calendario.mes() read the caller already made, never a second pass over
+    activity/plan."""
+    por_dia = {d["day"]: d for d in mes_datos["dias"]}
+    todas: dict[str, set] = {}
+    planeadas: dict[str, set] = {}
+    for iso in dias_semana:
+        cell = por_dia.get(iso)
+        if cell is None:
+            todas[iso], planeadas[iso] = set(), set()
+            continue
+        t_regs = {r["region"] for s in cell["sesiones"] for r in s["regiones"]}
+        p_regs = {r["region"] for p in cell["planeadas"] for r in p["regiones"]}
+        todas[iso] = t_regs | p_regs
+        planeadas[iso] = p_regs
+    return todas, planeadas
+
+
+def _bloque_sentence(t: T, filas: list[dict], planeadas_regiones: dict[str, set],
+                      monday: date, today: date) -> str | None:
+    """Ruling 3: the region furthest short of this week's target, and the next (today or later)
+    day this week whose still-open plan touches it -- one sentence, or None when no region is
+    short, or no such day exists this week."""
+    cortos = [f for f in filas if f["estado"] == "corto" and f["meta"] > f["hechas"]]
+    if not cortos:
+        return None
+    peor = max(cortos, key=lambda f: f["meta"] - f["hechas"])
+    gap = peor["meta"] - peor["hechas"]
+    for i in range(max(0, (today - monday).days), 7):
+        d = monday + timedelta(i)
+        if peor["region"] in planeadas_regiones.get(d.isoformat(), ()):
+            return t("goals.bloque.corto_sentence", musculo=capitalizar(t("cuerpo.grupo." + peor["region"])),
+                      n=_num_series(t, gap), dia=t("date.days")[d.weekday()])
+    return None
+
+
+def _bloque_activo_ctx(conn, t: T, person_id: int, today: date) -> dict | None:
+    """BODY-REDISENO-2-METAS rulings 1-4: the Goals list's own active-block card (the figure lit
+    by the block's per-muscle targets, this week's sets as bars, the block's own weeks strip, one
+    'furthest short' sentence) and this week's sessions strip (muscle dots in the figure's own
+    colours, night shifts named) -- ONE dict, since both are absent together (ruling 2's own
+    words, 'No active horizon goal -> the figure card is absent'; the sessions strip sits in the
+    same cluster, ruling 1). None without an active horizon goal."""
+    ids = horizonte.horizontes(conn, person_id, today, solo_activos=True)
+    if not ids:
+        return None
+    goal_id = ids[0]
+    g = conn.execute("SELECT title FROM goal WHERE id = ?", (goal_id,)).fetchone()
+    this_monday = fechas.lunes_de(today)
+    sunday = this_monday + timedelta(6)
+
+    filas = horizonte.series_por_musculo_semana(conn, goal_id, person_id, this_monday.isoformat(),
+                                                 today.isoformat())
+    info = horizonte.info_bloque(conn, goal_id, today.isoformat())
+    bloque = _plan_bloque_ctx(t, info) if info else None
+    titulo = t("goals.bloque.titulo", title=g["title"], sub=bloque["subtitulo"]) if bloque else g["title"]
+
+    mes_datos = entreno_calendario.mes(conn, person_id, today.year, today.month, 7, hoy=today)
+    dias_semana = [(this_monday + timedelta(i)).isoformat() for i in range(7)]
+    todas_regiones, planeadas_regiones = _semana_regiones(mes_datos, dias_semana)
+    estados_modelo = giro.estados_desde_series_musculo(filas)
+
+    caption = (_bloque_sentence(t, filas, planeadas_regiones, this_monday, today)
+               or t("goals.bloque.caption_default"))
+    giro_ctx = comun.giro_ctx_base(t, ["giro"], periodo_control=False)
+    giro_ctx["estados"] = giro.construir_estados(estados_modelo)
+    cuerpo = {"giro": giro_ctx, "caption": caption, "caption_limitada": None}
+
+    noches = {r["day"] for r in conn.execute(
+        "SELECT day FROM shift WHERE person_id = ? AND day BETWEEN ? AND ? AND kind = 'night'",
+        (person_id, this_monday.isoformat(), sunday.isoformat()))}
+    por_dia = {d["day"]: d for d in mes_datos["dias"]}
+    sesiones = []
+    for iso in dias_semana:
+        d = date.fromisoformat(iso)
+        cell = por_dia.get(iso)
+        titulos = []
+        if cell:
+            titulos = [s["titulo"] for s in cell["sesiones"]] + [p["titulo"] for p in cell["planeadas"]]
+        noche = iso in noches
+        if noche and not titulos:
+            que = t("goals.week.night")
+        elif titulos:
+            que = titulos[0]
+        else:
+            que = t("goals.week.rest")
+        regiones = sorted(todas_regiones.get(iso, ()),
+                          key=lambda r: _ORDEN_REGION_METAS.get(r, len(_ORDEN_REGION_METAS)))[:_DOTS_POR_DIA]
+        sesiones.append({
+            "dow": t("date.days")[d.weekday()], "que": que, "noche": noche, "href": f"/day/{iso}",
+            "aria": t("goals.week.day_aria", dow=t("date.days")[d.weekday()], que=que),
+            "regiones": [{"region": r, "estado": estados_modelo.get(r, "sin_datos")} for r in regiones],
+        })
+
+    return {"titulo": titulo, "bloque": bloque, "musculo": _musculo_bar_rows(t, filas), "cuerpo": cuerpo,
+            "calendario_href": "/entreno/calendario", "sesiones": sesiones, "colores": giro.COLORES}
+
+
+def _goals_household_ctx(conn, t: T, person_id: int, active_rows) -> dict | None:
+    """Ruling 6: the Goals list's own household card -- the SAME member-verdict shape goal.html's
+    own card already builds (_household_members_ctx, 'as today's members card'), for the first
+    active shared goal. None when no active goal is shared, or the viewer's own household has no
+    other member."""
+    shared = next((g for g in active_rows if g["visibility"] == "household"), None)
+    if shared is None:
+        return None
+    members = _household_members_ctx(conn, t, shared["id"], person_id)
+    if not members:
+        return None
+    return {"shared_goal": t("goals.household.shared_goal", title=shared["title"]), "members": members}
+
+
 def _nest_horizontes(rows, built_cards: list[dict]) -> list[dict]:
     """Ruling 4: within this SAME /goals section, a horizon's own child goals nest under its card
     (`c['children']`) instead of standing as separate top-level rows -- no extra query, `rows` is
@@ -708,7 +930,8 @@ def goals_list(person_id: int = Depends(identity.current_person_id)):
         cards.append({"id": g["id"], "title": g["title"], "cls": cls, "verdict": verdict, "fig": fig,
                       "period": t("goals.card.this_week"), "target_text": _goal_target_text(t, defs, g),
                       "started": started, "pct": round(pct) if pct is not None else None,
-                      "shared_line": _shared_line(conn, t, g, person_id)})
+                      "shared_line": _shared_line(conn, t, g, person_id),
+                      "why": _goal_why(conn, t, g, person_id)})
 
     proposed_cards = [{"id": g["id"], "title": g["title"], "sub": _goal_target_text(t, defs, g),
                        "shared_line": _shared_line(conn, t, g, person_id)} for g in proposed]
@@ -720,7 +943,16 @@ def goals_list(person_id: int = Depends(identity.current_person_id)):
     proposed_cards = _nest_horizontes(proposed, proposed_cards)
     archived_cards = _nest_horizontes(archived, archived_cards)
 
-    return comun._render("goals.html", t=t, tab="goals", cards=cards, proposed=proposed_cards, archived=archived_cards,
+    # BODY-REDISENO-2-METAS ruling 1-2: the active-block card and this week's sessions, absent
+    # together without an active horizon goal.
+    bloque = _bloque_activo_ctx(conn, t, person_id, today)
+    # Ruling 6: the household card, right after the goals list and before experiments/proposed/
+    # archived (ruling 1's own order) -- BODY-METAS-HOGAR-RECETAS-1 fills the Hogar-recipes place
+    # right after this one, left empty here on purpose (shared ruling's own instruction).
+    hogar = _goals_household_ctx(conn, t, person_id, active)
+
+    return comun._render("goals.html", t=t, tab="goals", hero=HERO_DISPONIBLE, cards=cards,
+                   proposed=proposed_cards, archived=archived_cards, bloque=bloque, hogar=hogar,
                    empty=not (active or proposed or archived), turnos=db.trabaja_turnos_si(conn, person_id),
                    experiments_active=experiments_active, experiments_closed=experiments_closed,
                    experiments_empty=not (experiments_active or experiments_closed))
@@ -959,18 +1191,7 @@ def goal_detail(goal_id: int, request: Request, person_id: int = Depends(identit
     members = None
     shared_line = None
     if g["visibility"] == "household":
-        hh = household.household_of(conn, person_id)
-        other_ids = [m for m in (hh.member_ids if hh else ()) if m != person_id]
-        if other_ids:
-            members = []
-            for mid in other_ids:
-                mrow = conn.execute("SELECT display_name FROM person WHERE id = ?", (mid,)).fetchone()
-                crow = conn.execute(
-                    "SELECT * FROM goal_check WHERE goal_id = ? AND person_id = ? ORDER BY week_start DESC LIMIT 1",
-                    (goal_id, mid)).fetchone()
-                member_cls, verdict = _verdict(t, crow["on_track"] if crow else None)
-                members.append({"name": mrow["display_name"] if mrow else f"#{mid}", "verdict": verdict,
-                                "cls": member_cls})
+        members = _household_members_ctx(conn, t, goal_id, person_id)
         shared_line = _shared_line(conn, t, g, person_id)
 
     latest_on_track = history_rows[0]["on_track"] if history_rows else None

@@ -1061,3 +1061,46 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .rango-svg{display:block;margin:4px 0}
 
 .turnos-hogar{display:flex;flex-direction:column;gap:2px}
+
+/* ---------- BODY-REDISENO-2-METAS (ORCH-CARLOS-DELEGATES-TIER-1-1): the /goals screen -- a
+   painted hero band (shown only once body/static/escenas/metas.webp actually exists, shared
+   ruling B), the active block's figure centred from an 880px CONTAINER, the SAME wrapper/child
+   split BODY-HOY-AVATAR-CENTRO-1/BODY-REDISENO-2-TENDENCIAS-PULIDO-1 already give `.hoy-top-caja`/
+   `.tendencias-cols-caja` (ruling C: never a second mechanism), this week's sessions strip with
+   their own muscle dots, and the household card. ---------- */
+.hero-metas{position:relative;height:190px;margin:0 -16px 14px;overflow:hidden}
+.hero-metas-img{width:100%;height:100%;object-fit:cover;object-position:50% 50%;display:block}
+.hero-metas-texto{position:absolute;left:16px;bottom:14px;right:80px}
+.hero-metas-texto h1,.hero-metas-texto .sub{margin:0}
+.hero-metas-btn{position:absolute;right:12px;bottom:14px}
+@media (min-width:1024px){
+  .hero-metas{margin:0 -40px 20px;height:clamp(270px,20vw,290px)}
+  .hero-metas-texto{left:40px;bottom:24px;right:160px}
+  .hero-metas-btn{right:40px;bottom:24px}
+}
+
+.metas-cols-caja{container-type:inline-size}
+@media (min-width:768px){
+  .metas-cols{display:grid;grid-template-columns:minmax(320px,1fr) clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max));gap:16px;align-items:start}
+  .metas-plan-col{grid-column:1}
+  .metas-figura-col{grid-column:2}
+}
+/* Ruling C: the SAME 880px threshold BODY-HOY-AVATAR-CENTRO-2 measured, the figure in a bounded
+   middle track (never the flexible one) so it stays centred regardless of container width --
+   BODY-REDISENO-2-TENDENCIAS-PULIDO-1's own reasoning, reused verbatim. */
+@container (min-width:880px){
+  .metas-cols{grid-template-columns:minmax(0,1fr) minmax(320px,360px) minmax(0,1fr)}
+  .metas-plan-col{grid-column:1;grid-row:1}
+  .metas-figura-col{grid-column:2;grid-row:1}
+}
+
+.metas-semana-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.metas-dia{all:unset;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;
+  justify-content:flex-start;gap:4px;min-height:64px;padding:6px 2px;border-radius:10px;
+  background:var(--inset);text-align:center;cursor:pointer;font-family:inherit}
+.metas-dia:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.metas-dia.noche{background:var(--night-tint);box-shadow:inset 0 -3px 0 0 var(--night)}
+.metas-dia-que{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.metas-dia-dots{display:flex;gap:2px}
+.metas-dot{width:6px;height:6px;border-radius:3px;background:var(--muted)}
+.metas-dot.sin-color{background:transparent;border:1px dashed var(--muted)}

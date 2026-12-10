@@ -106,6 +106,30 @@ def construir_estados(estados_modelo: dict[str, str]) -> dict[str, str]:
             for clave in GIRO_REGIONES if clave is not None}
 
 
+# BODY-REDISENO-2-METAS ruling 2: the Goals screen's own figure is lit by the active training
+# block's weekly per-muscle targets (horizonte.series_por_musculo_semana's own `estado`:
+# corto/en_meta/pasado), never a second painted-state vocabulary -- mapped onto three of giro's
+# own four painted states (ruling 2's own words: "on target, short, recovering"; `sobrecargado`
+# stays unused here, the same way the mock's own legend names only these three). `corto` is
+# literally "short" and lands on `subentrenado` (COLORES' amber, the mock's own amber "short"
+# swatch); `pasado` (this week's sets already past the target) lands on `recuperando` (COLORES'
+# blue, the mock's own blue "recovering" swatch) -- there being no fourth word left for it once
+# "short" and "on target" are taken, and a region already past its target this early needs rest,
+# not more work, the same idea `recuperando` already carries for musculo.compute. ONE table, no
+# new colour (shared ruling A).
+_ESTADO_MUSCULO_SEMANA: dict[str, str] = {
+    "corto": "subentrenado", "en_meta": "en_rango", "pasado": "recuperando",
+}
+
+
+def estados_desde_series_musculo(filas: list[dict]) -> dict[str, str]:
+    """`horizonte.series_por_musculo_semana`'s own rows -> a `construir_estados`-ready
+    `estados_modelo` dict. A region the block sets no target for is simply absent here, so
+    `construir_estados` reads it as `sin_datos` -- unlit (ruling 2's "regions the block sets no
+    target for stay unlit")."""
+    return {f["region"]: _ESTADO_MUSCULO_SEMANA[f["estado"]] for f in filas}
+
+
 def nombre_cuadro(capa: str, indice: int) -> str:
     return f"{capa}-{indice:02d}.webp"
 

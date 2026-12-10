@@ -51008,3 +51008,290 @@ Committed at `b46204aa41a4bc4478881590fe343138c1b71fb3` (tree
 on `main` in the same merge as the entry above.
 
 Merged `--no-ff` into `main` at `90727138e7aaa654af13ea585db2b5f031699d43`.
+
+## BODY-REDISENO-2-METAS (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-rediseno-2-metas`, not merged
+
+Shared ruling A: Carlos approved the REDISENO-2 direction 3 Dec, via the desk -- "This is my boy, a
+lot better this design" -- against the mock at `research/rediseno-2-mock/project/` (`Metas.dc.html`,
+`Metas-escritorio.dc.html`) and the census `research/rediseno-2-censo-2026-12-03.md`. This slice
+builds the Goals screen (`/goals`) from it: a painted hero, the 3D figure on Goals for the first
+time (muscle layer lit by the active training block's own weekly per-muscle targets), this week's
+sets and the block's weeks, this week's sessions with muscle dots, each goal's own "why" sentence,
+and the household card. Goal detail, new-goal and experiments are untouched.
+
+**Ruling 2, the figure's own mapping (`giro.py:120-130`, `estados_desde_series_musculo`):** ONE
+table, `_ESTADO_MUSCULO_SEMANA = {"corto": "subentrenado", "en_meta": "en_rango", "pasado":
+"recuperando"}` -- `horizonte.series_por_musculo_semana`'s own three estados onto three of giro's
+four painted states (the mock's own legend: on target/short/recovering; `sobrecargado` stays
+unused, same as the mock). `corto` is literally "short" -> `subentrenado`; `pasado` (already past
+this week's target) -> `recuperando`, the one word left once "short" and "on target" are taken. A
+region the block sets no target for is simply absent from the input dict, so
+`giro.construir_estados` reads it as `sin_datos` -- unlit.
+
+**Ruling 1-4, the active-block card and this week's sessions (`body/rutas/metas.py:810-870
+_bloque_activo_ctx`):** gated on `horizonte.horizontes(conn, person_id, today,
+solo_activos=True)`'s first id -- absent together without one. One `series_por_musculo_semana`
+call feeds BOTH the figure's own `estados_modelo` and the sets-by-muscle bars (`_musculo_bar_rows`,
+`metas.py:541-544`, extracted from the existing `_plan_musculo_ctx` -- goal detail's own card is
+now a thin wrapper around the same function, byte-identical behaviour, confirmed by the full
+`test_meta_musculo.py`/`test_bloque_tipo.py` runs below). The block's own weeks strip reuses
+`_plan_bloque_ctx` verbatim (`horizonte.info_bloque`). This week's sessions (`metas.py:810-870`)
+read `entreno_calendario.mes()` ONCE for the current month (its own grid already pads to cover the
+whole current week regardless of month boundary) and recolour each day's regions through the
+figure's OWN `estados_modelo` (never `mes()`'s own `musculo.compute_ventana` estado) so a dot and
+the figure never disagree -- `_DOTS_POR_DIA = 2` (metas.py:769) is a plain rendering cap matching
+the mock's own two-slot row, not a MODELO value. A night shift (`shift.kind = 'night'`) with no
+session that day shows as "Night"/"Noche"; a day links to its Día either way.
+
+**Ruling 3, the "furthest short" sentence (`_bloque_sentence`, `metas.py:792-809`):** the region
+with the largest `meta - hechas` gap among `estado == 'corto'` rows, and the first day from today
+through Sunday whose still-OPEN (not yet done) plan touches that region (via the same
+`entreno_calendario.mes()` read, its `planeadas` list only) -- one sentence, or the fixed
+`goals.bloque.caption_default` line when no region is short or no matching day exists this week
+(the figure's own caption is never empty, `test_estados_vacios.py`'s own rule).
+
+**Ruling 5, the "why" sentence -- `goals.razon_meta` (`body/goals.py:395-427`), MODELO v1
+(`RAZON_MODELO`, `goals.py:30-35`): `{"min_semanas": 4, "piso": {"zona2": 1.0, "fuerza": 1.0,
+"turno_noche": 1.0, "sueno_prom": 30.0}}`, factors in the mock's own order
+(`RAZON_FACTORES`).** Pure: `razon_meta(rows, valores)` takes this goal's own evaluated weeks
+(`goal_check` rows with `on_track IS NOT NULL`, never the live current week -- BODY-SEGURIDAD-3)
+and each factor's own per-week figure, already gathered by the caller, and picks the one factor
+whose on-track/off-track average differs the most and clears its own floor. The per-week gathering
+(`_razon_valores`, `metas.py:702-732`) lives in the ROUTE layer, not in `goals.py` as the spec's
+own words asked: **measured**, `horizonte.py` already imports `goals.py` (for `estado_cuota`,
+`goal_access`, `evaluar_semana`, `goal_scope_sql`), so `goals.py` importing `horizonte.py` back (for
+`horizonte._sesiones_cardio`, the zone-2/easy-session classifier) would be circular. `goals.py`
+stays the pure decision/MODELO half; `metas.py` does the one bounded read per factor across
+[min evaluated week, max evaluated week + 6 days], grouped into weeks in Python (ruling F). Each
+clause is one of 8 new i18n keys (4 factors x 2 directions, `goals.why.clause.<factor>_<mas|
+menos>`), the on-track weeks' own average formatted by the existing `_num_series` (counts) or
+`t.minutes` (sueño), plugged into `goals.why.sentence`.
+
+**Ruling 6, the household card (`_goals_household_ctx`, `metas.py:872-883`):** the first active
+`visibility='household'` goal, reusing `_household_members_ctx` (`metas.py:160-179`) -- extracted
+from goal.html's own existing members block (BODY-HOGAR-MIEMBRO-1-M), now shared between that page
+and this one, same query, same ordering, no behaviour change there (confirmed by the full
+`test_hogar_miembro_1.py`/`test_hogar_enlace_1.py` runs below). The Hogar-recipes card the mock
+also draws in this same place is NOT built here -- Carlos said yes 4 Dec and
+BODY-METAS-HOGAR-RECETAS-1 builds it right after this slice, per the shared spec; its place in the
+DOM (right after "Juntos"/"Together") is left empty, nothing rendered there.
+
+**Ruling B, the hero (`metas.py:21-27`, `HERO_DISPONIBLE`):** `body/static/escenas/metas.webp`
+checked once at import, same timing as `tendencias.HERO_DISPONIBLE`; absent today (the six
+paintings land in a later slice), so the demo and every test render the plain-title fallback,
+proven both ways by `HeroFallbackTest` (`tests/test_rediseno_2_metas.py`).
+
+**Ruling C, the figure's desktop centring (`body/static/body.css`, `.metas-cols-caja`/
+`.metas-cols`):** the SAME `container-type:inline-size` wrapper/child split and the SAME 880px
+threshold BODY-HOY-AVATAR-CENTRO-2 measured, grepped from `.tendencias-cols-caja` and copied
+verbatim (never a second mechanism) -- phone/tablet (<880px container) two columns (plan column,
+then the figure), `>=880px` three columns with the figure in the bounded `minmax(320px,360px)`
+middle track so it stays centred regardless of container width, same reasoning
+BODY-REDISENO-2-TENDENCIAS-PULIDO-1's own comment already gives.
+
+**New strings, both languages (18 keys, `body/i18n/en.json`/`es.json`):**
+`goals.bloque.titulo` ("{title} · {sub}"), `goals.bloque.caption_default` ("This week's plan, by
+muscle." / "El plan de esta semana, por músculo."), `goals.bloque.corto_sentence` ("{musculo} is
+short by {n} sets — {dia}'s session fixes it." / "{musculo} está corto por {n} series — la sesión
+del {dia} lo arregla."), `goals.week.sessions_title` ("This week" / "Esta semana"), `goals.week
+.night` ("Night" / "Noche"), `goals.week.rest` ("Rest" / "Descanso"), `goals.week.day_aria`
+("{dow}: {que}"), `goals.week.hint` ("The dots are the muscles each session trains, in the
+figure's colours. Tap a day to light them on the figure." / "Los puntos son los músculos que
+trabaja cada sesión, en los colores de la figura. Toca un día para encenderlos en la figura."),
+`goals.why.sentence` ("Why: your {n} best weeks all had {clause}." / "Por qué: tus {n} mejores
+semanas tuvieron {clause}."), and the 8 `goals.why.clause.*` factor clauses (`zona2_mas`/`_menos`,
+`fuerza_mas`/`_menos`, `turno_noche_mas`/`_menos`, `sueno_prom_mas`/`_menos`, each "about {valor}
+<noun>, more/fewer than your other weeks" in English, "en promedio {valor} <sustantivo>, más/menos
+que en tus otras semanas" in Spanish), and `goals.household.shared_goal` ("Shared with your
+household: {title}" / "Compartida con tu hogar: {title}"). `tests/test_i18n_paridad.py` gained the
+`"goals.why.clause.+"` fixed-dynamic-prefix entry (its 8 suffixes derived from
+`goals.RAZON_FACTORES`, never hand-typed) since `_goal_why_text` builds that key by concatenation
+(`"goals.why.clause." + sufijo`), never an f-string (that guard's own `fstring_count == 0` rule).
+
+**A latent defect this slice's own new case exposed, fixed in `body/templates/_cuerpo_vista.html`
+(touched: the whole `body/templates/` directory is in this slice's own `touches`):** Metas' figure
+is the FIRST screen ever to pass `capas_ids = ["giro"]` with NO system layer at all (every earlier
+caller -- Hoy, Turnos, Tendencias, the training calendar -- always offers at least one of
+corazon/pulmones/esqueleto/nervios). `comun.giro_ctx_base`'s own system-related fields
+(`rutas_mascaras_sistema`, `sistemas_nivel[_30/_90]`, `sistemas_lectura[_30/_90]`,
+`sistemas_fuente`) are then genuinely empty dicts, and `_cuerpo_vista.html` rendered them as a bare
+`{}` literal -- `test_estados_vacios.py`'s own leak sweep flags exactly that. Fixed the same way
+that file's own `objetivo`/`lesion`/`piel_linea` tags already handle an absent value:
+`(cuerpo.giro.X or none) | tojson` for all seven, so an empty dict prints `null` instead of `{}`;
+`giro.js`'s own `leerJson(...) || {}` read (already written for every one of these seven tags)
+treats a `null` tag exactly like a missing one, so this needed NO JavaScript change and changes
+nothing for every existing screen (their own dicts there are never empty, so `or none` never fires
+for them). Could not touch `comun.py` itself (not in this slice's `touches`), so the fix sits in
+the template layer instead, where the leak actually renders.
+
+**A second defect, caught by `tests/test_ancho_completo.py`'s `NoInlineStyleOrScriptTest` (not in
+this slice's own `touches`, so the fix had to land inside it, never there):** the dot-colouring and
+day-hover-highlight behaviour was first written as an inline `<script>` in `goals.html` --
+forbidden outright by Body's CSP (`script-src 'self'`, no `'unsafe-inline'`). Moved verbatim into
+`body/static/giro.js` (already in `touches`) as a new `inicializarMetasSemana()`, called once
+alongside the file's own existing self-init line -- a no-op on every other screen (`.metas-dia`/
+`.metas-dot` select nothing there).
+
+**demo.py (BODY-REDISENO-2-METAS ruling 2/3, invented data only):** the existing horizon
+(`_seed_plan_horizonte`) now also carries a typed block (`db.establecer_bloque_tipo(...,
+"lineal")`) and four weekly muscle targets (`db.escribir_meta_musculo`: cuadriceps 8, abdomen 5,
+espalda_alta 6, hombros 4 sets/week) -- the invented, generic shapes every other demo fixture here
+already follows, never a real figure. `musculo.series_por_dia` only ever reads `activity`/
+`workout_set` (measured, reading its own docstring), never `plan`, so the existing Tuesday "done"
+plan row by itself gave every target region a permanent, un-illustrative `hechas = 0`; a REAL
+logged session (one `activity` row plus four `workout_set` rows, SQUAT/PLANK/ROW/SHOULDER_PRESS,
+the same Tuesday) was added so the figure/bars have real progress to show. `_PLAN_HORIZONTE_
+EJERCICIOS` gives the existing Tuesday plan row's own `ejercicios_json` too (pierna/core/espalda/
+hombro), harmless and additionally feeds `entreno_racha._planes_hechos_fuerza`'s own "done with
+exercises" count.
+
+**Statement ceilings moved, `tests/test_rendimiento.py` (ruling F, measured numbers only):**
+`/goals` 75 -> **134** (measured 103: the active-block card, its bars/weeks/sessions, each read
+once per request, plus each active metric goal's own "why" comparison). `/day/{day}/entreno/
+{source_id}` 156 -> **240** (measured 184: this file's own shared fixture now carries one more
+real logged strength session -- demo.py's new Tuesday `activity`+`workout_set` rows above --
+which widens this route's own comparable-sessions pool; no code in this route changed, only the
+fixture's own data grew). Every other ceiling in this file is unchanged; the full module ran green
+at both the old-code baseline (to measure the two numbers above) and the final tree.
+
+**tests/test_rediseno_2_metas.py (new, 9 tests, ruling 7):** `HeroFallbackTest` (both ways, the
+Tendencias pattern verbatim); `FiguraBloqueTest` -- absent without an active horizon, a region at
+12/8 sets (clears `ratio_meta_pasado=1.3`) reads `recuperando`, a region with no target at all
+reads `sin_datos`, a region at 2/8 sets reads `subentrenado`; `SesionesSemanaTest` -- a real
+session's region shows as a coloured dot (`data-estado="en_rango"`) linking to its own Día, a bare
+night shift with no session reads as "Noche"; `GoalWhyTest` -- fires over 4 evaluated weeks when
+night-shift count is the one factor clearing its floor (2 on-track weeks, 0 night shifts; 2
+off-track weeks, 2 each -> `turno_noche_menos`), absent with only 3 evaluated weeks. Every census
+Metas guard named in this spec's ruling 7 (`test_plan_pantalla`, `test_plan_hoy`,
+`test_bloque_tipo`, `test_meta_musculo`, `test_metas_semana_tira`,
+`test_registro_cobertura_metas`, `test_goals_web`, `test_hogar_miembro_1`, `test_hogar_enlace_1`,
+plus the shared guards `test_cuerpo_vista`, `test_avatar3d`, `test_i18n_paridad`,
+`test_rendimiento`, `test_host_import`, `test_guardia_parches`, `test_estados_vacios`,
+`test_ancho_completo`, `test_person_scope`) ran green with no change needed beyond the two files
+and two ceilings named above.
+
+**The gate**, `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call (groups 4-9 each individually
+exceeded the harness's own 600s foreground cap and were read back from their background artifact
+after completing; groups 1-3 finished within the foreground call). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7667**
+(7658 before this slice, +9 the new `test_rediseno_2_metas.py` module adds).
+
+| grupo | corridas | wall-clock | resultado |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 507 | 517.52s | green |
+| 2/9 | 760 | 520.03s | green |
+| 3/9 (holds `test_goals_web`) | 838 | 542.70s | green |
+| 4/9 (holds `test_rediseno_2_metas`, `test_meta_musculo`, `test_goals`, `test_garmin_host`) | 885 | 601.37s | green |
+| 5/9 (holds `test_bloque_tipo`, `test_metas_semana_tira`, `test_estados_vacios`) | 737 | 589.74s | green |
+| 6/9 (holds `test_ancho_completo`, `test_registro_tu`, `test_horizonte`) | 1086 | 588.87s | green |
+| 7/9 (holds `test_registro_cobertura_metas`, `test_cuerpo_vista`) | 1089 | 662.09s | green |
+| 8/9 (holds `test_plan_pantalla`, `test_plan_hoy`, `test_avatar3d`, `test_hogar_enlace_1`) | 865 | 697.70s | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_hogar_miembro_1`, `test_i18n_paridad`, `test_goal_new_errores`) | 900 | 774.36s | green |
+
+Sum: 507+760+838+885+737+1086+1089+865+900 = **7667**, reconciled exactly against the discover
+count above -- every module ran exactly once, whole gate GREEN.
+
+**Customer bytes.** True -- the whole Goals screen's own markup, strings and layout change.
+`ORCH-CARLOS-DELEGATES-TIER-1-1`'s own approval for this slice names exactly this: "Carlos chose
+the direction himself on the mock ... Read-only derivations over data Body already stores, one
+screen's templates, CSS and strings, tests. No schema, no new route, no Tier 1 path; reversible.
+The orchestrator approves these bytes: you may merge." -- authorising the merge too, but this is
+lane 2: the merge itself is left to an `-M` slice in lane 1, per this lane's own dispatch
+(ORCH-WORKTREE-LANES-1).
+
+No schema or migration change (no table, no column, no migration touched -- `escribir_meta_musculo`
+and `establecer_bloque_tipo`, called from `demo.py`, are existing writers, not new ones); no new
+route (same `/goals` GET, same handler signature); no cross-repo contract or DTO change.
+Reversible.
+
+**Open follow-ups:** none newly named by this slice. BODY-METAS-HOGAR-RECETAS-1 (the Hogar-recipes
+card, right after "Together") is already named by the shared spec itself, not coined here.
+
+Branch `feat/body-rediseno-2-metas` (base `main` at `f4f122726661c620b300c138505c2f5f931daf45`),
+commit `5e2569445a5095e19c1d42095e0f3f651151f33b`. Not merged -- lane 2 never merges
+(ORCH-WORKTREE-LANES-1); an `-M` slice in lane 1 merges this branch.
+
+### BODY-REDISENO-2-METAS-M -- landed
+
+Lands BODY-REDISENO-2-METAS (Goals as drawn in the REDISENO-2 mock Carlos chose 3 Dec) onto `main`.
+Lane-2 work: branch `feat/body-rediseno-2-metas` off `f4f122726661c620b300c138505c2f5f931daf45`,
+commits `5e2569445a5095e19c1d42095e0f3f651151f33b` (the screen) and
+`84f6436b4c2595ab669311118101d029d4db81b1` (its own ledger entry above), gate 7667/7667 on that
+branch, approval `ORCH-CARLOS-DELEGATES-TIER-1-1`.
+
+`main` had moved far past that base by the time this slice ran -- `git log --oneline
+f4f1227..e627435` lists 39 commits since the merge-base, carrying (among others)
+BODY-GATE-CAMBIADOS-1, BODY-ENTRENO-EN-VIVO-1 (-M/-M2), BODY-MCP-LISTA-CAMBIADA-1 (-M),
+BODY-LEER-TURNOS-ALCANCE-1 (-M), BODY-DESPENSA-TUMBA-1 (-M.W), BODY-TENDENCIAS-COLUMNAS-1 /
+BODY-HOY-COLUMNAS-ASISTENTE-1, and BODY-RELOJ-DATOS-HASTA-1 (-M.W).
+
+**Two-stage merge.** `git switch -c merge/body-rediseno-2-metas main` (main at
+`e6274353bace97c5219174f2d04fcd835d02d432`), then `git merge --no-ff feat/body-rediseno-2-metas`
+at `ac015e8c08767e1f6e254beb0ee815ac02d88cf5`. One real conflict, resolved exactly as the spec
+allows:
+
+- `DECISIONS.md`: both sides had appended a block at the same place (main's own
+  BODY-RELOJ-DATOS-HASTA-1-M.W entry, feat's own BODY-REDISENO-2-METAS entry). Kept BOTH blocks,
+  main's first, every line exactly as written, only the conflict markers removed -- `git diff
+  f4f1227 -- DECISIONS.md` shows zero removed lines, additions only.
+
+Everything else auto-merged with no conflict, each measured against what `main` itself had touched
+since the merge-base before trusting the automatic result:
+- `body/i18n/en.json` / `body/i18n/es.json`: main added three unrelated keys (`reloj_vivo
+  .sincronizando_desde`, two `trends.mover.noches.*` rewords, one `asistente.intradia.sin_datos
+  .reloj_sin_sincronizar`); feat added the 18 `goals.*` keys this slice names above. Disjoint
+  sections, both JSON files still parse, both sides' keys present in the merged file.
+- `body/static/body.css`: main's own BODY-HOY-COLUMNAS-ASISTENTE-1/BODY-TENDENCIAS-COLUMNAS-1
+  changes touch `.hoy-top-caja`/`.hoy-top` and `.tendencias-cols-caja`/`.tendencias-cols`; feat's
+  own ruling C touches `.metas-cols-caja`/`.metas-cols` only. Disjoint selectors, no rule or
+  function lost either side.
+- `body/static/giro.js`, `body/demo.py`, `tests/test_rendimiento.py`, `tests/test_i18n_paridad.py`:
+  main made no change to any of these four files since the merge-base (measured, `git diff
+  f4f1227..e627435` empty for each) -- feat's own changes applied cleanly with nothing to
+  reconcile. The `test_rendimiento.py` ceiling moves this slice carries (`/goals` 75->134,
+  `/day/{day}/entreno/{source_id}` 156->240) and the `test_i18n_paridad.py`
+  `"goals.why.clause.+"` census entry are feat's own unchanged.
+
+**The gate, on the merge branch's final tree** (commit `ac015e8c08767e1f6e254beb0ee815ac02d88cf5`,
+tree `ed03c5243df207b493617e63367e5f3940d87f38`). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7832**
+(grown from feat branch's own 7667 by everything `main` carried in between). `gate_paralelo: 9
+groups`, each its own foreground `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`
+call:
+
+| grupo | corridas | resultado |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 461 | green |
+| 2/9 | 791 | green |
+| 3/9 (holds `test_rediseno_2_metas`) | 828 | green |
+| 4/9 (holds `test_goals`, `test_meta_musculo`, `test_garmin_host`) | 1013 | green* |
+| 5/9 | 697 | green |
+| 6/9 (holds `test_i18n_paridad`) | 946 | green |
+| 7/9 (holds `test_ancho_completo`, `test_registro_cobertura_metas`) | 1191 | green |
+| 8/9 (holds `test_plan_pantalla`, `test_plan_hoy`, `test_avatar3d`, `test_metas_semana_tira`) | 929 | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_hogar_miembro_1`) | 976 | green |
+
+*Group 4's own `gate_paralelo.py` process was killed by the harness after exceeding its 10-minute
+background allowance, having already run 34 of its 36 modules green; the last two it logged,
+`test_listen` and `test_household`, printed `[ROJO] ... 0 tests` -- an artifact of the kill
+truncating the run, not a real failure (both pass standalone, `.venv/Scripts/python.exe -m
+unittest tests.test_listen`/`tests.test_household`, immediately after). Re-ran exactly those two
+modules as a smaller foreground call, `--modulos test_household,test_listen`: both green, 5/5. 34
+(`[ok]`, summing their own printed counts) + 2 (the re-run) = all 36 of group 4's own modules
+green, 1013 corridas.
+
+Sum: 461+791+828+1013+697+946+1191+929+976 = **7832**, reconciled exactly against the discover
+count above -- every module green, every module run exactly once except the two re-run after the
+kill.
+
+**Land it.** `git switch main` (unmoved at `e6274353bace97c5219174f2d04fcd835d02d432`), `git merge
+--no-ff merge/body-rediseno-2-metas`. Branches `feat/body-rediseno-2-metas` and
+`merge/body-rediseno-2-metas` deleted after landing.
+
+**Customer bytes.** True -- carried over from the lane-2 entry above: the whole Goals screen's
+markup, strings and layout. No schema or migration change, no new route, no cross-repo contract or
+DTO change. `ORCH-CARLOS-DELEGATES-TIER-1-1` authorises the merge. Reversible.
+
+**Open follow-ups:** none newly named by this slice; BODY-METAS-HOGAR-RECETAS-1 remains queued per
+the lane-2 entry above.
