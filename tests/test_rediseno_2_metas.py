@@ -261,8 +261,8 @@ class HogarRecetasCardTest(unittest.TestCase):
 
         page = self.client.get("/goals").text
         self.assertIn("De Hogar:", page)
-        self.assertIn("2 comidas de Hogar esta semana, en 2 días.", page)
-        self.assertIn("meta de Proteína 1 de 2", page)
+        self.assertIn("2 comidas de Hogar en los últimos 7 días, en 2 días.", page)
+        self.assertIn("meta de proteína 1 de 2", page)
         self.assertIn(f'href="/day/{HOY.isoformat()}"', page)
 
     def test_shows_the_no_meals_this_week_line_when_the_relationship_is_older(self):
@@ -271,7 +271,7 @@ class HogarRecetasCardTest(unittest.TestCase):
 
         page = self.client.get("/goals").text
         self.assertIn("De Hogar:", page)
-        self.assertIn("Esta semana no hay comidas de Hogar.", page)
+        self.assertIn("En los últimos 7 días no hay comidas de Hogar.", page)
 
     def test_hidden_for_another_household_members_own_view(self):
         """Ruling 4: per-person -- another member's own Hogar meals never show on this person's

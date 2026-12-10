@@ -899,6 +899,13 @@ def _goals_household_ctx(conn, t: T, person_id: int, active_rows) -> dict | None
     return {"shared_goal": t("goals.household.shared_goal", title=shared["title"]), "members": members}
 
 
+def _dia_mes_corto(t: T, d: date) -> str:
+    """"6 dic" -- day and abbreviated month, no year: the short form a date inside a near-today
+    window already uses elsewhere (hoy._dia_mes, experimentos._dia_mes), never comun._short_date's
+    year-bearing form, which would be noise inside Hogar's own 7-day window."""
+    return f"{d.day} {t('date.months')[d.month - 1][:3]}"
+
+
 def _goals_hogar_recetas_ctx(conn, t: T, person_id: int, today) -> dict | None:
     """BODY-METAS-HOGAR-RECETAS-1: the mock's «De Hogar: comidas que alimentaron el bloque» card,
     right after the household card above -- None (so the template draws nothing) when this person
@@ -906,14 +913,17 @@ def _goals_hogar_recetas_ctx(conn, t: T, person_id: int, today) -> dict | None:
     r = hogar_recetas_metas.resumen(conn, person_id, today)
     if r is None:
         return None
+    ventana = hogar_recetas_metas.MODELO["dias"]
     if r["comidas"] == 0:
-        lineas = [t("goals.hogar_recetas.sin_comidas_semana")]
+        lineas = [t("goals.hogar_recetas.sin_comidas_semana", ventana=ventana)]
     else:
-        lineas = [t("goals.hogar_recetas.resumen", n=r["comidas"], d=r["dias_con_hogar"])]
+        lineas = [t("goals.hogar_recetas.resumen", n=r["comidas"], d=r["dias_con_hogar"], ventana=ventana)]
         for m in r["metas"]:
-            lineas.append(t("goals.hogar_recetas.meta_linea", metrica=t("metric." + m["metric_key"]),
+            etiqueta = t("metric." + m["metric_key"])
+            etiqueta_frase = etiqueta[:1].lower() + etiqueta[1:]
+            lineas.append(t("goals.hogar_recetas.meta_linea", metrica=etiqueta_frase,
                              m=m["cumplida_en"], d=r["dias_con_hogar"]))
-    dias = [{"href": f"/day/{d}", "texto": comun._short_date(t, date.fromisoformat(d))} for d in r["dias"]]
+    dias = [{"href": f"/day/{d}", "texto": _dia_mes_corto(t, date.fromisoformat(d))} for d in r["dias"]]
     return {"lineas": lineas, "dias": dias}
 
 

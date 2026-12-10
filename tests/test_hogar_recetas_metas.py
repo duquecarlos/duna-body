@@ -15,6 +15,8 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 from tests._db import open_conn
 
 from body import db, goals, hogar_recetas_metas
+from body.i18n import T
+from body.rutas import metas
 
 HASTA = date(2026, 11, 12)
 
@@ -186,6 +188,48 @@ class SinRedODeEscrituraTest(unittest.TestCase):
         after = {name: [dict(r) for r in self.conn.execute(f"SELECT * FROM {name}")]
                  for name in ("comida", "goal", "daily_metric")}
         self.assertEqual(before, after)
+
+
+class WordingTest(unittest.TestCase):
+    """The three 375px-review wording fixes on `_goals_hogar_recetas_ctx`'s own sentences, both
+    languages: the window is a ROLLING 7 days, never "this week"; a metric label sits mid-sentence
+    lower-cased, never editing `metric.*`; a day link names day-and-month, never a noisy year."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+
+    def test_resumen_names_a_rolling_window_not_this_week(self):
+        _comida_hogar(self.conn, 1, _dia(1), protein_g=20.0, ref="a")
+        _comida_hogar(self.conn, 1, _dia(3), protein_g=20.0, ref="b")
+        for lang, esperado in (("es", "2 comidas de Hogar en los últimos 7 días, en 2 días."),
+                               ("en", "2 meals from Hogar in the last 7 days, on 2 days.")):
+            ctx = metas._goals_hogar_recetas_ctx(self.conn, T(lang), 1, HASTA)
+            self.assertEqual(ctx["lineas"][0], esperado)
+
+    def test_sin_comidas_semana_names_a_rolling_window_not_this_week(self):
+        _comida_hogar(self.conn, 1, _dia(10), ref="a")
+        for lang, esperado in (("es", "En los últimos 7 días no hay comidas de Hogar."),
+                               ("en", "No meals from Hogar in the last 7 days.")):
+            ctx = metas._goals_hogar_recetas_ctx(self.conn, T(lang), 1, HASTA)
+            self.assertEqual(ctx["lineas"], [esperado])
+
+    def test_meta_linea_lowercases_the_metric_label_mid_sentence(self):
+        _comida_hogar(self.conn, 1, _dia(1), ref="a")
+        db.registrar_ingesta(self.conn, 1, _dia(1), "protein_g", 150.0, False)
+        _meta_proteina(self.conn, 1, "raise", 120.0)
+        for lang, esperado in (("es", "En esos días cumpliste tu meta de proteína 1 de 1."),
+                               ("en", "On those days you met your protein goal 1 of 1.")):
+            ctx = metas._goals_hogar_recetas_ctx(self.conn, T(lang), 1, HASTA)
+            self.assertEqual(ctx["lineas"][1], esperado)
+        # metric.protein_g itself stays capitalised in both catalogs -- never edited.
+        self.assertEqual(T("es")("metric.protein_g"), "Proteína")
+        self.assertEqual(T("en")("metric.protein_g"), "Protein")
+
+    def test_day_links_name_day_and_month_never_a_year(self):
+        _comida_hogar(self.conn, 1, _dia(1), protein_g=20.0, ref="a")
+        for lang, esperado in (("es", "11 nov"), ("en", "11 Nov")):
+            ctx = metas._goals_hogar_recetas_ctx(self.conn, T(lang), 1, HASTA)
+            self.assertEqual(ctx["dias"], [{"href": f"/day/{_dia(1)}", "texto": esperado}])
 
 
 if __name__ == "__main__":
