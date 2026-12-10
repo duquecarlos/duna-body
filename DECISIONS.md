@@ -51740,3 +51740,132 @@ migration change; no cross-repo contract or DTO change; none of `body/garmin_ada
 **Open follow-ups.** None raised by this merge slice.
 
 Merged `--no-ff` into `main` at `63e1370bcc99db5f2c529610d1aae991486726ed`.
+
+## BODY-METAS-HOGAR-RECETAS-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-metas-hogar-recetas-1`, not merged
+
+Carlos, 4 Dec, go relayed by the desk, his words: **"Body: yes, build the Hogar recipes card on
+Goals."** It answers the question Body put to him that morning about the card the REDISENO-2 mock
+draws right after the household card (BODY-REDISENO-2-METAS ruling 6, `body/templates/goals.html`)
+-- «De Hogar: comidas que alimentaron el bloque» / "From Hogar: meals that fed the block" -- where
+Hogar never sees his numbers. Branch cut from `main` at `0cb16c5edc3a6685e827e976a7163b8343f04dc0`.
+
+**Confirmed vs. pending (ruling 1): a Hogar meal IS the applied act, by construction.** A meal
+Hogar logs reaches `POST /api/hogar/registrar` (`body/rutas/dispositivos.py:349-351`), which always
+calls `mcp_remoto.llamar_herramienta(..., auto_aplicar=True, origin="hogar")` -- never leaves a
+half-done proposal. `comida.origen`/`origen_ref` (`body/db.py:997-998`, CHECK `origen IN
+('hogar')`) are set ONLY inside `agente_propuestas._aplicar_registrar_comida`
+(`body/agente/propuestas.py:2372-2373`), in the SAME transaction that marks the proposal
+`'aplicada'` -- so a `comida` row carrying `origen = 'hogar'` already IS the confirmed act; there
+is no separate pending state on that table to filter. `body/hogar_recetas_metas.py`'s own
+docstring records this, and its tests prove the one thing that COULD look like a counter-example
+(an eater's own `comida_compartida_porcion` row, `estado = 'pendiente'`, no `comida_id` yet) really
+isn't one: `resumen()` never reads that table, so such a row changes nothing -- "use only applied
+ones" is satisfied by never looking anywhere else.
+
+**`body/hogar_recetas_metas.py` (new, pure, no web imports, no `t()`): `resumen(conn, person_id,
+hasta, dias=7)` (line 29), `MODELO = {"version": "hogar-recetas-v1", "dias": 7, "relacion_dias":
+28}` (line 26).** None when no `comida` row with `origen = 'hogar'` falls inside the
+`relacion_dias`-day window ending `hasta` (the card then does not exist at all). Otherwise
+`{"comidas": <count>, "dias_con_hogar": <distinct days>, "dias": [day, ...] ascending, "metas":
+[{"metric_key", "cumplida_en"}, ...]}` -- one `metas` entry per this person's own ACTIVE `goal` row
+on an intake metric (`metric_key` in `db.INGESTA_METRIC_KEYS`, `metric_def.agregado =
+'suma_ingesta'`) whose own `direction` is `'raise'` or `'lower'` (ruling 2's "at least"/"at most");
+a `'keep'`-direction goal has no honest at-least/at-most sentence, so ruling 2 leaves it out of
+`metas` rather than guess one. `cumplida_en` counts, among `dias_con_hogar`'s own days, how many
+met that goal's `target_value` in its own direction, read off `daily_metric_efectiva` in one
+batched query (never one query per day x goal).
+
+**Ruling 2, honest attribution (`body/rutas/metas.py:902-917 _goals_hogar_recetas_ctx`):** the
+first sentence (`goals.hogar_recetas.resumen`, "{n} comidas de Hogar esta semana, en {d} días." /
+"{n} meals from Hogar this week, on {d} days.") always shows when `comidas > 0`; one
+`goals.hogar_recetas.meta_linea` sentence per intake goal names the goal's own metric via the
+existing `t("metric." + metric_key)` label (never a hardcoded "proteína"), e.g. "En esos días
+cumpliste tu meta de Proteína 1 de 2." -- the two facts side by side, never a causal claim. Zero
+Hogar meals this week but a relationship inside the 28-day window: `goals.hogar_recetas
+.sin_comidas_semana` ("Esta semana no hay comidas de Hogar." / "No meals from Hogar this week."),
+first sentence only.
+
+**Ruling 3, the card (`body/templates/goals.html`, right after the household block, ruling 6's
+reserved place -- shown whether or not the household card itself renders):** titled
+`goals.hogar_recetas.title`, the mock's own "Needs your yes" line never drawn (he already said
+yes). One tap target per day: each day in `dias` links to the existing `/day/{day}` view (no new
+route), the `.taplink` class `body/templates/practica.html` already uses for the same shape.
+
+**Ruling 4, privacy:** per-person throughout (`person_id` on every query); nothing here ever POSTs,
+imports a network client, or writes -- proven by `SinRedODeEscrituraTest`
+(`tests/test_hogar_recetas_metas.py`: a patched `socket.socket` that raises if called, and a
+before/after table dump of `comida`/`goal`/`daily_metric`).
+
+**Ruling 5, demo (`body/demo.py`, invented data only, es and en alike):** a new active intake goal,
+`titles["protein"]` ("Subir la proteína" / "Increase my protein"), `metric_key="protein_g"`,
+`direction="raise"`, target = this fixture's own avg + 10 (same `_avg_metric` pattern as the three
+existing metric goals) -- added to `_seed_goals_and_habits`'s own activation loop, no habit, no
+weekly checks (this card reads the `goal` row directly, never `goal_check`). `_seed_hogar_recetas_
+metas` (new, fixed amounts, no `rng` draw so no other seeded figure's own random sequence shifts):
+three `origen='hogar'` meals at day offsets 1/2/4 back from the anchor -- NEVER offset 0, since
+BODY-HOY-PENDIENTES-REGISTRO-1 ruling 8 needs the anchor day's own `protein_g` to stay absent, and
+a Hogar meal's protein would refill it right back in (confirmed: `DemoHoyPendientesTest` stayed
+green). `metas_activas` moved 4+1 -> 5+1 (the new protein goal); `tests/test_demo.py`'s
+`test_has_seven_active_goals_with_checks` renamed `test_has_eight_active_goals_with_checks`,
+asserting 8.
+
+**Ruling 6, `tests/test_hogar_recetas_metas.py` (new, 17 tests):** None with no Hogar meal ever, or
+only older than 28 days, or only non-Hogar meals; a `comida_compartida_porcion` pendiente row
+changes nothing; counts (`comidas`/`dias_con_hogar`) over several meals across two days; a
+non-Hogar meal on the same day never counted; a Hogar meal inside the 28-day relationship but
+outside the 7-day window reads `comidas=0`/`dias_con_hogar=0`/`dias=[]` (not None); another
+person's Hogar meals never counted (and vice versa); `cumplida_en` for `raise` and for `lower`;
+`metas` empty with no intake goal, with a `'proposed'` (not yet active) goal, with a non-intake
+metric goal, and with a `'keep'`-direction goal; `MODELO`'s exact value; no network call; no write.
+`tests/test_rediseno_2_metas.py` gained `HogarRecetasCardTest` (4 tests, route-level): absent with
+no Hogar meal; shows the counts sentence and the goal line with the right metric label and a
+`/day/{day}` link; shows the "no meals this week" line when the relationship is older; another
+household member's own Hogar meals never show on this person's page. `tests/test_i18n_paridad.py`,
+`tests/test_guardia_parches.py`, `tests/test_estados_vacios.py`/`_2.py`/`_hosted.py`,
+`tests/test_registro_tu.py` and `tests/test_host_import.py` all ran green with no change needed.
+
+**`tests/test_rendimiento.py` (ruling 6, measured): `/goals` 134 -> 145.** Measured 111 statements
+(the fixture's own new active protein goal costs one more "why" comparison and current-week check;
+the Hogar-recipes card itself costs the relationship check, the week's own Hogar days, the
+active-intake-goals query and, once at least one such goal exists, one batched
+`daily_metric_efectiva` totals read), `ceil(111 * 1.3) = 145`. Every other route's ceiling is
+unchanged; the full module (32 tests) ran green at the new ceiling.
+
+**docs/DESIGN.md rule 48 (ruling 7):** a cross-app card reads only what Body already stores,
+attributes honestly (never claims one app's act caused the other's outcome, only that they fell on
+the same days), and never sends a figure back; no card at all with nothing to show.
+
+**The gate**, `gate_paralelo: 9 groups`. Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7863**
+(7842 before this slice, +17 the new `tests/test_hogar_recetas_metas.py` module adds, +4 the new
+`HogarRecetasCardTest` in `tests/test_rediseno_2_metas.py` adds).
+
+| grupo | corridas | resultado |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 559 | green |
+| 2/9 | 744 | green |
+| 3/9 (holds `test_hogar_recetas_metas`, `test_goals_web`, `test_i18n_paridad`) | 849 | green |
+| 4/9 | 1014 | green |
+| 5/9 (holds `test_estados_vacios`, `test_estados_vacios_hosted`) | 756 | green |
+| 6/9 | 1021 | green |
+| 7/9 | 1127 | green |
+| 8/9 | 803 | green |
+| 9/9 (holds `test_rendimiento`, `test_rediseno_2_metas`, `test_guardia_parches`) | 990 | green |
+
+Sum: 559+744+849+1014+756+1021+1127+803+990 = **7863**, reconciled exactly against the discover
+count above -- every module ran exactly once, whole gate GREEN. Group 7's own foreground call was
+moved to the background by the harness and then killed at its own background time limit mid-run,
+after 24 of its 37 modules had already printed `[ok]` and 6 more were caught mid-run (counted as
+their process being torn down, not a real assertion failure); the remaining 13 modules (the 6
+caught mid-run plus the 7 never started) were re-run as one `--modulos` call per
+`body/CLAUDE.md`'s own "`--modulos a,b,c` re-runs a named subset" rule -- all 13 green, 198
+statements, for group 7's own total of 929 + 198 = 1127 above.
+
+**Customer bytes.** True -- one new card's strings and markup on `/goals`. No schema or migration
+change (no new column, no new table -- `comida.origen`/`origen_ref` already existed from
+BODY-DESPENSA-EN-CASA-1), no cross-repo contract or DTO change (nothing is sent to Hogar or
+anywhere off the PC); reversible. `ORCH-CARLOS-DELEGATES-TIER-1-1` authorises the strings, layout
+and derivation; the merge itself is left to an `-M` slice in lane 1, per this lane's own dispatch
+contract -- lane 2 never merges regardless of policy A.
+
+**Open follow-ups:** none newly named by this slice.
