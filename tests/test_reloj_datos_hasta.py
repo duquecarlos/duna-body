@@ -125,7 +125,7 @@ class TextoEstadoVivoSincronizandoDesdeTest(unittest.TestCase):
         hoy = cuando.astimezone(tz).date() + timedelta(days=2)
         self.assertEqual(
             pull.texto_estado_vivo(T("es"), self.conn, 1, tz, hoy),
-            "Sincronizando con Garmin… Tu reloj sincronizó por última vez a las 8 nov, 08:30.")
+            "Sincronizando con Garmin… Tu reloj sincronizó por última vez el 8 nov a las 08:30.")
 
     def test_known_time_an_earlier_day_names_the_day_en(self):
         tz = ZoneInfo("America/Bogota")
@@ -134,7 +134,7 @@ class TextoEstadoVivoSincronizandoDesdeTest(unittest.TestCase):
         hoy = cuando.astimezone(tz).date() + timedelta(days=2)
         self.assertEqual(
             pull.texto_estado_vivo(T("en"), self.conn, 1, tz, hoy),
-            "Syncing with Garmin… Your watch last synced at 8 Nov, 08:30.")
+            "Syncing with Garmin… Your watch last synced on 8 Nov at 08:30.")
 
     def test_unknown_time_keeps_the_plain_sentence_es(self):
         tz = ZoneInfo("America/Bogota")
@@ -316,7 +316,7 @@ class RelojSinSincronizarMotivoTest(unittest.TestCase):
         self.conn.commit()
         out = herramientas.ejecutar(
             self.conn, 1, "leer_intradia", {"fecha": DIA, "desde": "06:00", "hasta": "07:00"}, "completo")
-        self.assertEqual(out["sin_datos"]["motivo"], "reloj_sin_sincronizar")
+        self.assertEqual(out["sin_datos"]["motivo"], "reloj_sin_sincronizar_dia")
         self.assertIn("00:00", out["sin_datos"]["mensaje"])
 
     def test_not_chosen_when_the_watch_synced_at_or_after_the_windows_start(self):

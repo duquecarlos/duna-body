@@ -382,7 +382,9 @@ class TextoEstadoVivoTest(_PullHoyAhoraTestCase):
         garmin_cuenta.registrar_reloj_sincronizo(self.conn, 1, cuando)
         hoy = cuando.astimezone(tz).date() + timedelta(days=2)
         self.assertEqual(pull.texto_estado_vivo(T("es"), self.conn, 1, tz, hoy),
-                          "Tu reloj se sincronizó con Garmin a las 8 nov, 08:30.")
+                          "Tu reloj se sincronizó con Garmin el 8 nov a las 08:30.")
+        self.assertEqual(pull.texto_estado_vivo(T("en"), self.conn, 1, tz, hoy),
+                          "Your watch last synced with Garmin on 8 Nov at 08:30.")
 
     def test_syncing_wins_over_a_scheduled_retry(self):
         garmin_cuenta.guardar(self.conn, 1, "tok-demo")
