@@ -65,7 +65,10 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     target and a borderless, see-through `::before`, inset to reach 44x44, in whatever space already surrounds
     it. A radio or checkbox counts as its full `label`, not the input alone. Exception: Tendencias' per-day chart
     anchors stay under 44 px -- the documented no-JS path (rule 9); with JS the chart's tap/drag readout is the
-    target.*
+    target.* (BODY-ANCHO-MEDIO-1): between 769 and 1023 px the page stays centred on its own 760 px column --
+    a closed or undocked assistant never reserves margin there, only a docked-open panel does. The Duna menu,
+    the help link, the demo chip and the language switch share one top row on every screen, with only the chip
+    allowed to wrap to a second line.
 12. **Never medical advice.** *The app shows patterns in your own numbers and the plan you chose. It does not
     diagnose. Abnormal readings point to "habla con tu médico", nothing more.*
 13. **Health data stays home** (Body CLAUDE.md). *Local DB; no values in URLs or logs; no third-party analytics;

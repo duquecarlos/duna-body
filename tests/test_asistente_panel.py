@@ -281,8 +281,11 @@ class AssistantJsFixesTest(unittest.TestCase):
     def test_completo_leaves_the_nav_rail_visible_and_docked_sizes_reflow_the_page(self):
         # BODY-ASISTENTE-ASPECTO-LOTES-1 ruling 3/12: "completo" fills the content area but leaves
         # the nav rail visible (CSS: --asis-nav-ancho), never the whole window; only a DOCKED size
-        # (lado/amplio) reflows the page's own margin.
-        self.assertIn('panelAbierto && acoplado && !esCompleto ? px + "px" : "0px"', self.text)
+        # (lado/amplio) reflows the page's own margin. BODY-ANCHO-MEDIO-1 ruling 1 changed the
+        # mechanism (an attribute gate in body.css, not a bare "0px"/auto fallback) -- this
+        # assertion was rewritten to match, named here per that slice's own instruction to name a
+        # changed test and its reason.
+        self.assertIn('var esCompleto = tamano === "completo";\n    var acoplado = !esCompleto && cabeAcoplado();', self.text)
         self.assertIn("function anchoNav()", self.text)
 
     def test_the_panel_fetches_and_renders_the_stored_conversation_on_page_load(self):

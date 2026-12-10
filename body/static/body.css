@@ -95,7 +95,14 @@ a{color:inherit;text-decoration:none}
    asistente.css's own concern since BODY-ASISTENTE-ASPECTO-LOTES-1) sits above the 64px tab bar,
    so this reserve clears both; adding env(safe-area-inset-bottom) (.tabs's own bottom padding)
    lets the last card scroll fully clear of the launcher rather than stopping short under it. */
-main{max-width:760px;margin:0 auto;padding:16px 16px calc(52px + 16px + 64px + env(safe-area-inset-bottom) + var(--asis-pad,0px));margin-right:var(--asis-mr,0px)}
+main{max-width:760px;margin:0 auto;padding:16px 16px calc(52px + 16px + 64px + env(safe-area-inset-bottom) + var(--asis-pad,0px))}
+/* BODY-ANCHO-MEDIO-1 ruling 1: a closed/undocked assistant never moves the page -- margin-right
+   is only ever set while html carries data-asis-acoplado (assistant.js's own actualizarMargen,
+   written only for a docked-open, non-"completo" panel). Every other state leaves main on the
+   plain rule above (margin:0 auto, centred) regardless of --asis-mr's own stylesheet default
+   (asistente.css :root, --asis-mr:0px), which a bare var(--asis-mr,auto) fallback could never
+   see past, since that default always resolves to a real (non-guaranteed-invalid) value. */
+html[data-asis-acoplado] main{margin-right:var(--asis-mr,0px)}
 .tabs{position:fixed;left:0;right:0;bottom:0;z-index:10;display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-top:1px solid var(--soft);height:64px;padding-bottom:env(safe-area-inset-bottom)}
 .tabs a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:12px;color:var(--muted);min-height:44px}
 .tabs a.on{color:var(--ink);font-weight:600}
@@ -246,6 +253,15 @@ form:has(input[name=kind][value=milestone]:checked) .milestone-only{display:bloc
 .ayuda-ctx{display:flex;justify-content:flex-end;align-items:center;min-height:44px;font-size:12.5px;font-weight:600;color:var(--ink2);text-decoration:underline;text-underline-offset:3px;margin-bottom:6px}
 .idioma-switch{display:flex;justify-content:flex-end;margin-bottom:6px}
 .idioma-switch-btn{all:unset;display:inline-flex;align-items:center;min-height:44px;font-size:12.5px;font-weight:600;color:var(--ink2);text-decoration:underline;text-underline-offset:3px;cursor:pointer;font-family:inherit}
+/* BODY-ANCHO-MEDIO-1 ruling 2: one top row on every screen that extends base.html -- the Duna
+   menu, the help link and the demo chip sit in `.fila-superior-izq` (the only piece allowed to
+   wrap, since the chip is its last child and the other two stay short), the language switch sits
+   outside it in the plain, never-wrapping `.fila-superior`, pinned to the end by its own
+   margin-left:auto so it can never drop to a second line with the chip. */
+.fila-superior{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.fila-superior-izq{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-width:0}
+.fila-superior .ayuda-ctx,.fila-superior .idioma-switch{margin-bottom:0}
+.fila-superior .idioma-switch{margin-left:auto;flex:none}
 .confirm-actions{display:flex;gap:8px;margin-top:12px}
 .confirm-actions form{flex:1}
 .confirm-actions .btn{width:100%}
