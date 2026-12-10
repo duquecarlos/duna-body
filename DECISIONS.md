@@ -51295,3 +51295,5 @@ DTO change. `ORCH-CARLOS-DELEGATES-TIER-1-1` authorises the merge. Reversible.
 
 **Open follow-ups:** none newly named by this slice; BODY-METAS-HOGAR-RECETAS-1 remains queued per
 the lane-2 entry above.
+
+Merged `--no-ff` into `main` at `dc0173632f22a54d6c60c9617d29d7ec09846c1f`.
