@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from .. import baselines, db, graficos_eje, household, identity, noche_rasgos, patron_turnos, profile, \
-    readiness, shift_import, turno_fc, turnos_costo
+    readiness, shift_import, turno_fc, turnos_alcance, turnos_costo
 from ..i18n import T
 from ..lector import Lector
 from . import comun
@@ -29,6 +29,18 @@ router = APIRouter()
 
 def _batch_date(t: T, received: str) -> str:
     return comun._short_date(t, datetime.fromisoformat(received).date())
+
+
+def _alcance_confirmado_ctx(t: T, conn, person_id: int, today_local: date) -> dict:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1: what the empty-inbox branch of /shifts says is how far the
+    confirmed schedule reaches (`turnos_alcance.alcance_confirmados`'s own `ultimo_dia`, which spans
+    every kind including days off), never the day a file happened to arrive. A day in the past adds
+    the honest second line; a day today or later adds nothing else."""
+    alcance = turnos_alcance.alcance_confirmados(conn, person_id)
+    if alcance is None:
+        return {"confirmed_through": None, "confirmed_stale": False}
+    ultimo_dia = date.fromisoformat(alcance["ultimo_dia"])
+    return {"confirmed_through": comun._short_date(t, ultimo_dia), "confirmed_stale": ultimo_dia < today_local}
 
 
 # BODY-GIRO-SOLO-3D-2 ruling 2, closed by BODY-GIRO-SISTEMAS-1 ruling 5: Turnos' own 3D spin,
@@ -925,11 +937,9 @@ def shifts(request: Request, person_id: int = Depends(identity.current_person_id
                        received_date=_batch_date(t, proposed["received"]), preview=prev,
                        historial=historial, result_msg=result_msg,
                        turnos=turnos_on, tiene_patron=tiene_patron, **costo_ctx)
-    confirmed = shift_import.latest_confirmed(conn, person_id)
     return comun._render("shifts.html", t=t, tab="shifts", batch=None, many=False,
-                   confirmed_date=_batch_date(t, confirmed["received"]) if confirmed else None,
                    historial=historial, result_msg=result_msg, turnos=turnos_on, tiene_patron=tiene_patron,
-                   **costo_ctx)
+                   **_alcance_confirmado_ctx(t, conn, person_id, today_local), **costo_ctx)
 
 
 def _patron_preview_ctx(t: T, prev: dict) -> dict:

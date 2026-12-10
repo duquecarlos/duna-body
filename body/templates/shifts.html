@@ -72,8 +72,11 @@
     </form>
   </div>
 </div>
-{% elif confirmed_date %}
-<p class="k mt-n4 mb-10">{{ t('shifts.last_confirmed', date=confirmed_date) }}</p>
+{% elif confirmed_through %}
+<p class="k mt-n4 mb-10">{{ t('shifts.loaded_through', date=confirmed_through) }}</p>
+{% if confirmed_stale %}
+<p class="k mt-n4 mb-10">{{ t('shifts.no_shifts_after') }}</p>
+{% endif %}
 {% else %}
 <div class="card">
   <p class="read mt-0">{{ t('patron.empty_intro') }}</p>
@@ -270,7 +273,7 @@
 </div>
 {% endif %}
 
-{% if many or batch or confirmed_date %}
+{% if many or batch or confirmed_through %}
 <p class="k mt-n4 mb-10"><a class="taplink" href="/shifts/patron">{{ t('patron.door_change') if tiene_patron else t('patron.door_new') }}</a></p>
 {% endif %}
 

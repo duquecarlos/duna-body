@@ -51390,3 +51390,65 @@ migration change, no new route, no cross-repo contract or DTO change.
 **Open follow-ups:** none newly named by this slice.
 
 Merged `--no-ff` into `main` at `1096107640b037299d62997f1ee22f53a63dbf99`.
+
+### BODY-TURNOS-HASTA-1 -- Shifts says how far the schedule reaches, not when a file arrived
+
+The desk saw, on live Shifts, "Your last confirmed shifts: 6 Nov 2026" (7 Dec) and asked whether
+Carlos must confirm something. He does not, and no real date is repeated here. The line
+(`body/rutas/turnos.py`, `body/templates/shifts.html`) filled `confirmed_date` from
+`shift_import.latest_confirmed(...)["received"]` -- the day the newest confirmed FILE arrived --
+under a sentence that reads as "your shifts end on that day". The truth was already computed
+elsewhere: `_reach_confirmados` (BODY-LEER-TURNOS-ALCANCE-1-M), reading every confirmed shift of
+every source and answering `ultimo_dia` (the schedule is known through that day, every kind
+included, days off too) and `desde_hoy`.
+
+**One computation (ruling 1).** `_reach_confirmados`'s body moved into a new module
+`body/turnos_alcance.py`, never `body/shift_import.py` (that file is Tier 1) as a public
+`alcance_confirmados(conn, person_id, desde=None)`, same answer shape. `body/agente/
+herramientas.py` keeps `_reach_confirmados` as a one-line call to it; its own tests
+(`tests/test_agente_leer_turnos.py`) stayed green unchanged. `body/rutas/turnos.py` calls the new
+module directly -- `tests/test_turnos_hasta.py`'s `RouteNeverImportsAgenteTest` parses the route's
+own AST and asserts no import mentions `agente`.
+
+**What the page says (ruling 2), in the branch that prints the empty-inbox line (no proposed batch
+waiting):** confirmed shifts reach today or later -> es "Tus turnos están cargados hasta el
+{date}." / en "Your shifts are loaded through {date}." with `{date}` = `ultimo_dia`. The last
+confirmed day is before today -> the same sentence, plus the honest flag es "Después de esa fecha
+no hay turnos: importa el siguiente cuadro cuando lo tengas." / en "No shifts after that date:
+import the next schedule when you have it." No confirmed shift at all -> the existing empty state,
+unchanged. The old key `shifts.last_confirmed` is gone from both catalogs (grepped: no other
+reader). New keys `shifts.loaded_through` and `shifts.no_shifts_after`.
+
+**The day a file arrived (ruling 3).** No longer shown on this line. The history list
+(`_historial_filas`) already shows, per batch, the day range its CURRENT rows cover
+(`_historial_rango`) -- it falls back to the batch's own `received` date only for a batch with no
+current rows left (fully superseded or undone). So the received date is still visible there in the
+common case, just never as "the" date the schedule reaches.
+
+**Tests** (`tests/test_turnos_hasta.py`, invented data, `date.today()`-relative): `turnos_alcance.
+alcance_confirmados` returns `None` with no confirmed shift, and a trailing `'off'` day still
+moves `ultimo_dia`. On `/shifts`: a future last day prints the one line with no second line (es
+and en); a past last day prints both (es and en); no confirmed shift keeps the old empty state. A
+batch confirmed with a LATER `received` but covering only a PAST day, built through the real
+`shift_import.propose_data`/`confirm` flow alongside an earlier-received batch covering a FUTURE
+day, leaves `shift_import.latest_confirmed` pointing at the newer file while `alcance_confirmados`
+(and the page) still read the schedule as reaching the future day -- the old code would have shown
+the newer file's own past date instead.
+
+**The gate.** `scripts/gate_paralelo.py`, nine `--grupo k/9` foreground calls on the clean
+committed tree: 459 + 818 + 894 + 1010 + 697 + 950 + 1170 + 877 + 957 = 7832, matching
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == 7832;
+`--estado` reports `b7eb92889ed2fe86461544d7e7e7073685a55f6c discover=7832 G=9: 9/9 grupos verdes
+(COMPLETO)`. No red anywhere.
+
+**Customer bytes.** True -- the /shifts page's own sentence changes for every viewer whose
+confirmed schedule has no pending proposal. Covered by this slice's own `approval-reason`
+(`ORCH-CARLOS-DELEGATES-TIER-1-1`): "a misleading sentence on one page replaced by a figure the
+assistant already computes; a read, no schema, no route, no data step; reversible." No schema or
+migration change (no new table or column, `shift`/`shift_batch` untouched); no cross-repo contract
+or DTO change; `body/shift_import.py` (Tier 1) untouched.
+
+**Open follow-ups:** none raised by this slice.
+
+**Lane 2: not merged.** Committed on `feat/body-turnos-hasta-1` (`fb22605`), branch left in place
+for an `-M` slice to merge `--no-ff` into `main`.
