@@ -51869,3 +51869,93 @@ and derivation; the merge itself is left to an `-M` slice in lane 1, per this la
 contract -- lane 2 never merges regardless of policy A.
 
 **Open follow-ups:** none newly named by this slice.
+
+### BODY-METAS-HOGAR-RECETAS-1-M -- landed
+
+Merged `feat/body-metas-hogar-recetas-1` (`b5ccd7ff0036fc63f58f948a67a59821268f4079`) into `main` on
+branch `merge/body-metas-hogar-recetas-1`, cut from `main` at
+`5089c3d4e2c173ebd55c55ea37531dc017c13b94` (merge-base with the feature branch:
+`0cb16c5edc3a6685e827e976a7163b8343f04dc0`). Main had moved since that merge-base through
+BODY-TURNOS-HASTA-1-M, BODY-ANCHO-MEDIO-1-M and BODY-RELOJ-HORA-DIA-1-M (i18n catalogs,
+`docs/DESIGN.md`, `DECISIONS.md`, `body/static/body.css`, `body/templates/base.html`,
+`body/static/assistant.js`, `body/rutas/turnos.py`, `body/templates/shifts.html`, `body/pull.py`,
+`body/agente/herramientas.py`); none of those three slices touched `body/demo.py`,
+`body/hogar_recetas_metas.py`, `body/rutas/metas.py`, `body/templates/goals.html`,
+`tests/test_demo.py`, `tests/test_hogar_recetas_metas.py` or `tests/test_rediseno_2_metas.py`, so
+the two sets of changes were independent.
+
+**Conflicts.** One file conflicted: `DECISIONS.md`, where both sides had appended entries after the
+same merge-base line -- resolved by deleting the `<<<<<<<`/`=======`/`>>>>>>>` marker lines, keeping
+both appended blocks in full, main's block first (`git diff 0cb16c5edc3a6685e827e976a7163b8343f04dc0
+-- DECISIONS.md` shows only added lines, confirmed by `grep -c "^-"` on that diff matching only the
+`---` file header). `body/i18n/en.json` and `body/i18n/es.json` auto-merged cleanly (git reported no
+conflict, `M` not `UU`): both catalogs still parse, and a per-key duplicate-key scan (a custom
+`object_pairs_hook`, since plain `json.loads` silently keeps the last of a repeated key) found no
+duplicate key in either file. `docs/DESIGN.md` also auto-merged cleanly: its diff against the
+merge-base shows BODY-ANCHO-MEDIO-1's rule-11 sentence and BODY-METAS-HOGAR-RECETAS-1's new rule 48
+both present, nothing else touched. `tests/test_rendimiento.py` auto-merged cleanly, carrying only
+this slice's own `/goals` ceiling change (134 -> 145); `tests/test_i18n_paridad.py` was not touched
+by the feature branch at all (it is a dynamic census, needed no change, as the lane-2 worker's own
+ledger entry above already said) and showed no diff from the merge-base either.
+
+**The card still sits where it should (step 3).** On the merged tree: `body/templates/goals.html`
+draws the Hogar recipes card (`{% if hogar_recetas %}`) immediately after the household card
+(`goals.household_title`), shown whether or not the household card itself renders. `git grep -n
+"hogar_recetas_metas" body/` finds exactly one module (`body/hogar_recetas_metas.py`) and its one
+caller (`body/rutas/metas.py`'s `_goals_hogar_recetas_ctx`). `tests.test_hogar_recetas_metas` and
+`tests.test_rediseno_2_metas` (30 tests total before step 3b) ran green on the merged tree, including
+`HogarRecetasCardTest`'s own placement, empty-form and hidden-for-another-member checks.
+
+**Three wording fixes from the 375px review (step 3b), own commit
+(`effe0a429463ecd425eda6d5daaf2012abf9d940`):** (1) the window is a rolling 7 days
+(`hogar_recetas_metas.MODELO["dias"]`), so `goals.hogar_recetas.resumen` and `goals.hogar_recetas
+.sin_comidas_semana` now say «en los últimos {ventana} días» / "in the last {ventana} days" in both
+catalogs, with `ventana` passed from `_goals_hogar_recetas_ctx` as `hogar_recetas_metas.MODELO
+["dias"]`, never typed into the string. (2) `meta_linea`'s metric label is lower-cased for its
+mid-sentence spot in the route (`etiqueta[:1].lower() + etiqueta[1:]`, the same pattern
+`hoy._enfoque_derivado_ctx` already uses), in both languages, `metric.*` itself untouched (still
+"Proteína"/"Protein" in the catalogs). (3) the day links now read day-and-month only (`_dia_mes_corto`,
+a new `body/rutas/metas.py` helper matching the pattern `hoy._dia_mes`/`experimentos._dia_mes`
+already use), never `comun._short_date`'s year-bearing form, which was noise inside a 7-day window.
+Pinned in `tests/test_hogar_recetas_metas.py`'s new `WordingTest` (4 tests, both languages, calling
+`metas._goals_hogar_recetas_ctx` directly with `T("es")`/`T("en")`) and in
+`tests/test_rediseno_2_metas.py`'s existing `HogarRecetasCardTest` (updated to the new ES wording).
+`tests.test_i18n_paridad` ran green unchanged (placeholders still match between catalogs).
+`tests.test_rendimiento`'s `RouteCostCeilingTest` ran green at the already-set 145 ceiling for
+`/goals` (unaffected by a wording-only change).
+
+**The gate**, on the merge branch's final clean tree (commit
+`effe0a429463ecd425eda6d5daaf2012abf9d940`, tree `d427bb7d7fe252cd552eefc6aa274ac665e8cd3a`), run
+fresh because main had moved since the lane-2 worker's own gate and this slice's own wording-fix
+commit followed: discover count `.venv/Scripts/python.exe -c "import unittest;print(unittest
+.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"` == **7901**.
+`gate_paralelo: 9 groups`, each its own foreground `.venv/Scripts/python.exe scripts/gate_paralelo.py
+--grupo k/9` call: group 1 466/466 (563.93s, carries `test_demo`), group 2 763/763 (988.27s, carries
+`test_rediseno_2_metas`, `test_turnos_hasta`), group 3 947/947 (709.24s, carries `test_idioma_hogar`),
+group 4 932/932 (735.02s, carries `test_garmin_host`, `test_asistente_aspecto`), group 5 817/817
+(892.58s, carries `test_reloj_hora_dia`, `test_estados_vacios`, `test_estados_vacios_hosted`), group 6
+998/998 (773.81s), group 7 1136/1136 (855.56s, carries `test_seguridad`, `test_tutoriales`), group 8
+863/863 (882.45s, carries `test_hogar_recetas_metas` (21), `test_static_version`), group 9 979/979
+(886.07s, carries `test_rendimiento`, `test_guardia_parches`). Sum
+466+763+947+932+817+998+1136+863+979 = **7901**, reconciled exactly against the discover count
+above -- every module exactly once, one clean pass, all nine green. `scripts/gate_paralelo.py
+--estado` confirms: `d427bb7d7fe252cd552eefc6aa274ac665e8cd3a discover=7901 G=9: 9/9 grupos verdes
+(COMPLETO)`. No red anywhere; three group calls (1, 2, 3 and 4 through 9 individually) were moved to
+the background by the harness past the 600s foreground cap and blocked on to completion rather than
+re-run or guessed.
+
+**Land it.** `git switch main` (unmoved at `5089c3d4e2c173ebd55c55ea37531dc017c13b94`), `git merge
+--no-ff merge/body-metas-hogar-recetas-1`. Branches `feat/body-metas-hogar-recetas-1` and
+`merge/body-metas-hogar-recetas-1` deleted after landing.
+
+**Customer bytes.** True -- one new card's strings and markup on `/goals`, unchanged in substance
+from the lane-2 slice's own diff plus this slice's own three wording fixes. Covered by the same
+`approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`), whose text authorises the merge: "You may
+merge." No schema or migration change (`comida.origen`/`origen_ref` already existed from
+BODY-DESPENSA-EN-CASA-1); no cross-repo contract or DTO change (nothing is sent to Hogar or anywhere
+off the PC); `body/garmin_adapter.py`, `body/login.py`, `body/config.py`, `body/db.py`,
+`body/vida_export.py`, `tests/_isolate.py`, `body/listen.py`, `body/shift_import.py`,
+`body/agente/cliente.py`, `body/cuenta.py` and `body/identity.py` (all Tier 1) untouched by this
+merge slice.
+
+**Open follow-ups.** None newly raised by this merge slice.
