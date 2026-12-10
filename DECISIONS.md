@@ -51670,3 +51670,5 @@ migration change; no cross-repo contract or DTO change; `body/garmin_adapter.py`
 
 **Open follow-ups.** BODY-UI-MODO-OSCURO-1, named by the lane-2 slice's own spec (not this slice),
 remains queued; nothing new raised by this merge slice.
+
+Merged `--no-ff` into `main` at `a506eda3177860f81585849c0b666e216ade7f8d`.
