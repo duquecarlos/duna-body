@@ -51672,3 +51672,85 @@ migration change; no cross-repo contract or DTO change; `body/garmin_adapter.py`
 remains queued; nothing new raised by this merge slice.
 
 Merged `--no-ff` into `main` at `a506eda3177860f81585849c0b666e216ade7f8d`.
+
+### BODY-HOY-ACCION-TURNO-1 -- Today's advice reads today's shift
+
+The desk's signed-in check of `a938401` on 10 Dec, on a night-shift day (22:00-06:00, shown two lines
+above): the readiness line said "Una noche mas temprano hoy es lo que mas ayuda." / "An earlier night
+tonight helps most." -- impossible advice that night. `body/readiness.py`'s `accion()` mapped the
+weakest part to a plain-word action with no knowledge of the day at all (sleep -> `sueno`, battery ->
+`bateria`, every other part -> `liviano`); `body/rutas/hoy.py`'s `_reading()` already had the shift in
+hand two lines above (`today()`'s own `turnos_costo.turno_de_hoy` call) but never passed it in.
+
+**The rule is data, not an `if` in the route (ruling 2).** A new override table,
+`_ACCION_TURNO = {"night": {"sleep": "siesta_turno", "battery": "siesta_turno"}}`, sits beside the
+existing `_ACCION_PARTE`. `accion(parte_key, turno_kind=None)` consults `_ACCION_TURNO.get(turno_kind,
+{})` first, falling back to `_ACCION_PARTE[parte_key]`. A night shift turns the sleep/battery advice
+into es "Una siesta antes del turno de esta noche es lo que mas ayuda." / en "A nap before tonight's
+shift helps most." (`today.accion.siesta_turno`, both catalogs). HRV/stress/resting_hr keep `liviano`
+on a night day too -- "Keep today easy" is not impossible advice the night before a shift. Any other
+shift kind, an `off` day, or no shift at all: unchanged. `ACCION_VERSION` bumped to `v2`.
+
+**One read of the shift (ruling 3).** `body/rutas/hoy.py`'s `today()` already reads
+`turnos_costo.turno_de_hoy(conn, person_id, today_local)` for the shift strip two lines above the
+readiness card; its own `["hoy"]` row (or `None`) is passed straight into `_reading(t, r, kind)` as a
+third, optional argument -- no second read, `turno_de_hoy` itself untouched. `_reading` forwards
+`turno_kind` into `readiness.accion(weakest.key, turno_kind)`, nothing else in it changed.
+
+**Paridad (ruling 4).** `tests/test_i18n_paridad.py`'s `today.accion.+` census now builds its expected
+set from both tables -- `set(readiness._ACCION_PARTE.values()) | {every value of every
+_ACCION_TURNO[...] dict}` -- so a future override row is caught by the census without a hand-edit
+here.
+
+**docs/DESIGN.md (ruling 5).** No sentence in DESIGN.md currently describes the readiness card's own
+weakest-part action line at all (rule 16 describes the score and its parts, never the action
+sentence; the only other "weakest"/"action" language found is Trends' unrelated biggest-mover
+sentence). Per the ruling's own fallback, nothing was added there -- recorded here instead.
+
+**Tests** (`tests/test_hoy_accion_turno.py`, invented data, no network): `AccionPureTest` --
+`accion()` alone for every part with no shift, `"night"`, `"morning"` and `"off"`. `ReadingTurnoPureTest`
+-- `hoy._reading()` direct, sleep/battery/hrv each weakest on a night day. `WebRenderTest` -- the
+route end to end: a night day with sleep weakest (es/en) and with battery weakest (es/en) shows the
+nap sentence and never the old one; a morning day and a no-shift day with sleep weakest keep the old
+sentence; a night day with HRV weakest keeps "Keep today easy." Three parts (sleep, battery, hrv) are
+always present so `readiness.MIN_PARTS` is met and `r.score` is actually computed -- with fewer than 3
+parts the template takes its honest-gap branch (`today.no_score`) and never renders `reading` at all,
+which is what the first draft of these tests missed. `tests/test_hoy.py`'s own `ReadingTest` (~350-363)
+needed no change: `_reading`'s new third argument is optional and those calls render with no shift,
+unaffected.
+
+**The gate.** `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover
+('tests', top_level_dir='.').countTestCases())"` == **7885** (main's own 7870 plus the 15 new
+`tests/test_hoy_accion_turno.py` cases). `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call: group 1 471/471 (815.34s,
+carries `test_demo`), group 2 711/711 (1001.33s, re-run with `--procesos 4` -- at the default 6
+processes this group's own two whole-group attempts each lost the same 5-6 short modules
+(`test_isolate_limpieza`, `test_tap_44`, `test_tutoriales_en`, `test_installer`, `test_fechas_semana`,
+`test_graficos_eje`) to subprocess crashes under concurrent load, confirmed as host resource
+contention and not a regression by running those exact 6 modules alone via `--modulos`, where all 82
+of their tests passed clean; the `--procesos 4` whole-group re-run then passed all 35 modules in one
+pass, the only way this script's own bookkeeping records a group verde), group 3 923/923 (975.88s),
+group 4 913/913 (697.83s), group 5 763/763 (759.72s), group 6 1031/1031 (838.49s), group 7 1200/1200
+(723.86s, carries `test_i18n_paridad`), group 8 905/905 (667.23s, carries this slice's own
+`test_hoy_accion_turno`), group 9 968/968 (1068.39s, carries `test_rendimiento`,
+`test_guardia_parches`). Sum 471+711+923+913+763+1031+1200+905+968 = **7885**, reconciled exactly
+against the discover count above -- every module exactly once, nine groups green. `scripts/
+gate_paralelo.py --estado` confirms: `e20c6c5045ab2e657d1791efecc15cec0e0550c7 discover=7885 G=9: 9/9
+grupos verdes (COMPLETO)`. No red anywhere once the one contested group was re-measured.
+
+**Customer bytes.** True -- Hoy's own readiness-card sentence, for every person whose confirmed
+shift today is a `night` and whose weakest part is sleep or battery. Covered by this slice's own
+`approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`): "One advice sentence chosen with today's shift
+in view; no schema, no route, no data step; reversible." No schema or migration change (no table or
+column touched); no cross-repo contract or DTO change; `body/config.py`, `body/db.py`,
+`body/garmin_adapter.py`, `body/login.py`, `body/vida_export.py`, `tests/_isolate.py`,
+`body/listen.py`, `body/shift_import.py`, `body/agente/cliente.py`, `body/cuenta.py` and
+`body/identity.py` (all Tier 1) are untouched by this diff.
+
+**Open follow-ups.** Should the assistant's own voice, or a person the day after a night block ends,
+get its own shift-aware advice word too (today's rule only reaches the readiness card's one
+sentence, only for a shift that is today)? Not raised as an ID here -- no ledger entry names it yet,
+so it is left as an observation for whoever next touches this line, not a numbered follow-up.
+
+**Lane 2: not merged.** Committed on `feat/body-hoy-accion-turno-1` (`dadb806`), branch left in place
+for an `-M` slice to merge `--no-ff` into `main`.
