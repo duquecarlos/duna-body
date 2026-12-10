@@ -540,6 +540,17 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     `cargado`, both with the molestia reason still shown beside it; `molestia` alone, deciding nothing else, reads
     `suave`.*
 
+48. **A cross-app card reads only what Body already stores, attributes honestly, and never sends a figure back**
+    (BODY-METAS-HOGAR-RECETAS-1, Carlos 4 Dec, relayed by the desk: "Body: yes, build the Hogar recipes card on
+    Goals"). *When another Duna app's own act (a meal Hogar logged, a shift Pedidos moved, ...) becomes a row Body
+    already stores under its own name, a card that tells the person what that relationship is doing is a pure,
+    read-only derivation over Body's own tables -- never a new write path, never a call out to the other app, and
+    never a number sent back to it. The sentence names the real relationship, never a stronger one: Hogar's own
+    meals are counted and the days they fell on are shown, but the card never claims that eating them is WHY a
+    goal was met that day -- it says the two things happened on the same days, in words that stay true even when
+    they didn't cause each other. A relationship with nothing to show (no act from the other app in a long enough
+    window) means no card at all, not an empty one.*
+
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,
 light + dark. Duna family look **approved by Carlos 2026-11-06**. Body's own marks:

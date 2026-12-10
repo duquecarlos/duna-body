@@ -126,8 +126,10 @@ ACTIVITY_TYPES = [
 ]
 
 _GOAL_TITLES = {
-    "es": {"sleep": "Dormir más", "resting_hr": "Bajar la frecuencia cardíaca en reposo", "steps": "Caminar más"},
-    "en": {"sleep": "Sleep more", "resting_hr": "Lower my resting heart rate", "steps": "Walk more"},
+    "es": {"sleep": "Dormir más", "resting_hr": "Bajar la frecuencia cardíaca en reposo", "steps": "Caminar más",
+           "protein": "Subir la proteína"},
+    "en": {"sleep": "Sleep more", "resting_hr": "Lower my resting heart rate", "steps": "Walk more",
+           "protein": "Increase my protein"},
 }
 _HABIT_TITLE = {"es": "Dormir antes de un turno nocturno", "en": "Sleep before a night shift"}
 
@@ -1593,6 +1595,26 @@ def _seed_ingesta(conn, db, rng: random.Random, all_days: list[date], person_id:
     return rows, comidas
 
 
+# BODY-METAS-HOGAR-RECETAS-1 ruling 5: a few invented Hogar meals over the last week, so the Goals
+# screen's own Hogar-recipes card has something to show on the demo (person 1, es and en alike).
+# Fixed amounts, no rng draw -- adding this never shifts any other seeded figure's own rng sequence.
+# NEVER day offset 0 (the anchor): BODY-HOY-PENDIENTES-REGISTRO-1 ruling 8 needs the anchor day's
+# own protein_g to stay absent, and a Hogar meal's protein would refill it right back in.
+_HOGAR_RECETAS_PROTEINA_G = {1: 150.0, 2: 40.0, 4: 120.0}
+
+
+def _seed_hogar_recetas_metas(conn, db, anchor: date, person_id: int) -> int:
+    comidas = 0
+    for dias_atras, protein_g in _HOGAR_RECETAS_PROTEINA_G.items():
+        dia = (anchor - timedelta(dias_atras)).isoformat()
+        db.crear_comida(conn, person_id, dia,
+                         [{"metric_key": "protein_g", "amount": protein_g, "estimado": False}],
+                         ts_local=f"{dia}T19:00:00", origen="hogar", origen_ref=f"demo-hogar-{dias_atras}")
+        comidas += 1
+    conn.commit()
+    return comidas
+
+
 # BODY-COMIDA-PRODUCTO-1: 4 invented manual products, each with label nutrition (fuente='etiqueta',
 # the demo's own honest best case -- never 'estimado'), so the picker and the assistant's
 # buscar_productos tool have something real to show on the demo server. One meal (on the EARLIEST
@@ -1757,7 +1779,14 @@ def _seed_goals_and_habits(conn, db, goals, rng: random.Random, all_days: list[d
     gid_steps = goals.propose(conn, person_id, titles["steps"], start_day, kind="metric", metric_key="steps",
                                direction="raise", target_value=round(base_steps + 2000, 1), baseline_value=base_steps,
                                deadline=deadline)
-    for gid in (gid_sleep, gid_rhr, gid_steps):
+    # BODY-METAS-HOGAR-RECETAS-1 ruling 5: an active intake goal, so the Goals screen's own
+    # Hogar-recipes card has a "meta" line to show -- no habit, no weekly checks (unlike the three
+    # above): this card reads the goal row directly, never goal_check.
+    base_protein = _avg_metric(conn, db, "protein_g", window, person_id) or 70.0
+    gid_protein = goals.propose(conn, person_id, titles["protein"], start_day, kind="metric",
+                                 metric_key="protein_g", direction="raise",
+                                 target_value=round(base_protein + 10, 1), baseline_value=base_protein)
+    for gid in (gid_sleep, gid_rhr, gid_steps, gid_protein):
         goals.activate(conn, gid)
 
     # "hora" (BODY-MOCK-R2-HOY-1 ruling 8, "a timed habit"): additive inside the cadence JSON blob,
@@ -2300,6 +2329,7 @@ def _seed(conn, *, dias: int, idioma: str, today: date | None = None) -> dict[st
     metric_rows += _seed_soreness(conn, db, rng, all_days, person_id)
     desplazamiento_dias = _seed_desplazamiento(conn, desplazamiento_import, rng, all_days, anchor, person_id)
     entradas_ingesta, comidas_ingesta = _seed_ingesta(conn, db, rng, all_days, person_id)
+    comidas_hogar = _seed_hogar_recetas_metas(conn, db, anchor, person_id)
     productos_demo, comidas_producto = _seed_productos(conn, db, productos_mod, all_days[0], person_id)
     objetivos_nutriente = _seed_nutriente_objetivo(conn, db, all_days, person_id)
     periodos = _seed_periodo(conn, db, all_days, person_id, idioma)
@@ -2370,12 +2400,15 @@ def _seed(conn, *, dias: int, idioma: str, today: date | None = None) -> dict[st
         "lotes_turnos_confirmados": 1 if confirmed_id is not None else 0,
         "lotes_turnos_propuestos": 1 if proposed_id is not None else 0,
         "semanas_nocturnas": night_weeks, "bloques_turno_noche": night_blocks,
-        "metas_activas": 4 + 1 + plan_horizonte["hijos"], "habitos": 4 + 2 + 1,
+        # BODY-METAS-HOGAR-RECETAS-1 ruling 5: sleep/resting_hr/steps/protein (4) plus the
+        # household's own shared goal (the 5th), plus the horizon's own milestone goal (the "+ 1"
+        # below) and its two child goals (plan_horizonte["hijos"]).
+        "metas_activas": 5 + 1 + plan_horizonte["hijos"], "habitos": 4 + 2 + 1,
         "plan_horizonte_metas_semanales": plan_horizonte["metas_semanales"],
         "plan_horizonte_checkpoints": plan_horizonte["checkpoints"],
         "verificaciones_semanales": checks + hogar_checks, "chequeos_habito": habit_checks + hogar_habit_checks,
         "racha_fuerza_sesiones": racha_sesiones,
-        "entradas_ingesta": entradas_ingesta, "comidas": comidas_ingesta,
+        "entradas_ingesta": entradas_ingesta, "comidas": comidas_ingesta, "comidas_hogar": comidas_hogar,
         "productos": productos_demo, "comidas_con_producto": comidas_producto,
         "metas_nutriente": objetivos_nutriente, "periodos": periodos,
         "checkins": checkins,

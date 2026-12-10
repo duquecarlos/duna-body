@@ -173,11 +173,12 @@ class SeededContentTest(unittest.TestCase):
         bloques = turnos_costo.bloques_noche(self.conn, 1, row[0], row[1])
         self.assertGreaterEqual(len(bloques), 3)
 
-    def test_has_seven_active_goals_with_checks(self):
+    def test_has_eight_active_goals_with_checks(self):
         # BODY-PLAN-PANTALLA-1 ruling 6: the four goals this test used to count, plus the horizon
-        # and its two child goals.
+        # and its two child goals. BODY-METAS-HOGAR-RECETAS-1 ruling 5: plus one more, the demo's
+        # new active protein goal (for the Goals screen's own Hogar-recipes card).
         goals = self.conn.execute("SELECT id FROM goal WHERE status = 'active'").fetchall()
-        self.assertEqual(len(goals), 7)
+        self.assertEqual(len(goals), 8)
         checks = self.conn.execute("SELECT COUNT(*) FROM goal_check").fetchone()[0]
         self.assertGreater(checks, 0)
 

@@ -231,5 +231,59 @@ class GoalWhyTest(unittest.TestCase):
         self.assertNotIn("Por qué:", page)
 
 
+# ------------------------------------------------------------------ BODY-METAS-HOGAR-RECETAS-1
+
+
+class HogarRecetasCardTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = _conn(self)
+        _as(PERSON_A)
+        self.client = TestClient(web.app, follow_redirects=False)
+        patcher = mock.patch.object(comun, "_today_local", return_value=HOY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_absent_with_no_hogar_meal(self):
+        page = self.client.get("/goals").text
+        self.assertNotIn("De Hogar:", page)
+
+    def test_shows_counts_and_the_metas_goal_line(self):
+        db.crear_comida(self.conn, PERSON_A, HOY.isoformat(),
+                         [{"metric_key": "protein_g", "amount": 150.0, "estimado": False}],
+                         origen="hogar", origen_ref="r1")
+        db.crear_comida(self.conn, PERSON_A, (HOY - timedelta(1)).isoformat(),
+                         [{"metric_key": "protein_g", "amount": 20.0, "estimado": False}],
+                         origen="hogar", origen_ref="r2")
+        gid = goals.propose(self.conn, PERSON_A, "Proteína", "2027-01-01", kind="metric",
+                            metric_key="protein_g", direction="raise", target_value=100.0)
+        goals.activate(self.conn, gid)
+        self.conn.commit()
+
+        page = self.client.get("/goals").text
+        self.assertIn("De Hogar:", page)
+        self.assertIn("2 comidas de Hogar esta semana, en 2 días.", page)
+        self.assertIn("meta de Proteína 1 de 2", page)
+        self.assertIn(f'href="/day/{HOY.isoformat()}"', page)
+
+    def test_shows_the_no_meals_this_week_line_when_the_relationship_is_older(self):
+        db.crear_comida(self.conn, PERSON_A, (HOY - timedelta(10)).isoformat(), [], origen="hogar", origen_ref="r1")
+        self.conn.commit()
+
+        page = self.client.get("/goals").text
+        self.assertIn("De Hogar:", page)
+        self.assertIn("Esta semana no hay comidas de Hogar.", page)
+
+    def test_hidden_for_another_household_members_own_view(self):
+        """Ruling 4: per-person -- another member's own Hogar meals never show on this person's
+        page."""
+        self.conn.execute("INSERT INTO person (id, display_name) VALUES (2, 'B')")
+        self.conn.commit()
+        db.crear_comida(self.conn, 2, HOY.isoformat(), [], origen="hogar", origen_ref="r1")
+        self.conn.commit()
+
+        page = self.client.get("/goals").text
+        self.assertNotIn("De Hogar:", page)
+
+
 if __name__ == "__main__":
     unittest.main()
