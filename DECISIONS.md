@@ -51712,3 +51712,31 @@ COMPLETO.
 
 Branch `feat/body-reloj-hora-dia-1` (base `main` at `a9384018cb1b7fd5be94be69bc8ed7fb9c6105c7`),
 commit `332ab4b4de3bd3dc13333e168d8c8f9510593b1c`.
+
+### BODY-RELOJ-HORA-DIA-1-M -- landed
+
+Merged `feat/body-reloj-hora-dia-1` into `main` with `git merge --no-ff`. Main had not moved
+since the branch's base (`git rev-parse main` still `a9384018cb1b7fd5be94be69bc8ed7fb9c6105c7`,
+equal to `git merge-base main feat/body-reloj-hora-dia-1`), so there were no conflicts.
+
+**No second gate, by measurement.** This slice's own first commit on the branch
+(`7daf5d5e86394b167f624b8bfb0287d05bce6011`) added only its own ledger entry (the one above) on
+top of the branch tip the lane-1 worker gated (`332ab4b4de3bd3dc13333e168d8c8f9510593b1c`) --
+`git diff --stat 332ab4b feat/body-reloj-hora-dia-1` showed only `DECISIONS.md` changed. Because
+main had not moved, the merge commit's tree equals the branch tip's tree exactly: both
+`git rev-parse HEAD^{tree}` (on the merge commit) and `git rev-parse
+feat/body-reloj-hora-dia-1^{tree}` printed `a8e033f51515b3278bc6eedcb739d45af32cce91`. A tree
+already measured green by the lane-1 worker's gate (discover 7876, `gate_paralelo: 9 groups`, all
+nine green, reconciled, `--estado` COMPLETO) carried forward unchanged except for the ledger text
+itself, so the full gate was not re-run on main.
+
+**Customer bytes.** True -- the three sentences naming the watch's last-contact day, covered by
+`ORCH-CARLOS-DELEGATES-TIER-1-1`, whose text authorises the merge: "You may merge." No schema or
+migration change; no cross-repo contract or DTO change; none of `body/garmin_adapter.py`,
+`body/login.py`, `body/config.py`, `body/db.py`, `body/vida_export.py`, `tests/_isolate.py`,
+`body/listen.py`, `body/shift_import.py`, `body/agente/cliente.py`, `body/cuenta.py` or
+`body/identity.py` (Tier 1) is touched by this merge slice's diff.
+
+**Open follow-ups.** None raised by this merge slice.
+
+Merged `--no-ff` into `main` at `63e1370bcc99db5f2c529610d1aae991486726ed`.
