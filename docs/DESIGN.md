@@ -46,6 +46,8 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
    "No comparison yet" (enough data to show, too little history to judge it against) is its own honest state, never
    folded into "no data" -- a muscle with sets in a 30/90-day window but too few prior weeks for a baseline reads
    "Not enough history to compare yet" (`historial_corto`), not "No training data" (BODY-DESPENSA-PULIDO-1).
+   While a day's own minute data is still arriving, Body says up to what time it has it, rather than reading an empty
+   stretch after that minute as the watch having nothing (ORCH-CARLOS-DELEGATES-TIER-1-1).
 7. **Shifts are the axis.** *Days are banded by shift kind (bar + tint + word: Día, Noche, Descanso), on every
    time chart.*
 8. **Simple by default, detail on demand** (Sencillo/Detallado). *Hoy shows 4 figures; "Ver todo" opens the rest.
@@ -451,6 +453,11 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     table with no sentence of its own. One sentence underneath says whether fasted sessions ran about the same,
     higher, or lower, by how much, and over how many sessions each side -- the only place that comparison is
     worded, in either language.*
+
+    **The figure never sets the height of the column beside it** (BODY-TENDENCIAS-COLUMNAS-1): it spans every
+    row of the grid instead, so a short mover sentence or measures grid never leaves an empty row beside a tall
+    figure, and a block with no placement rule of its own still lands beside the figure in DOM order, never
+    under it.
 43. **A sleep START can be corrected the same way the wake-up already was, by telling the assistant** (BODY-SUENO-
     INICIO-2, Carlos 6 Dec, relayed by the desk: he fell asleep around 20:00-21:00 the evening before, but the watch
     had no minute data from 19:30 to 23:28 and started his sleep session at 00:28). *"I fell asleep at HH:MM" is a

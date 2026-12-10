@@ -248,10 +248,13 @@ class HoyTopBlockCssTest(unittest.TestCase):
             ".hoy-top{display:grid;grid-template-columns:minmax(320px,1fr)"
             "clamp(var(--hoy-panel-min),var(--hoy-panel-parte),var(--hoy-panel-max))", self.compact)
 
-    def test_grid_sits_inside_the_768_query(self):
+    def test_grid_sits_inside_the_640px_container_query(self):
+        """BODY-HOY-COLUMNAS-ASISTENTE-1: the grid itself moved to a `@container (min-width:640px)`
+        query so a docked assistant's narrower CONTAINER (not just a narrower viewport) falls it
+        back to one column -- the figure's own height caps stay keyed to the viewport, below."""
         idx = self.compact.index(".hoy-top{display:grid")
-        media = self.compact.rindex("@media(min-width:768px){", 0, idx)
-        self.assertGreater(idx, media)
+        container = self.compact.rindex("@container(min-width:640px){", 0, idx)
+        self.assertGreater(idx, container)
 
     def test_image_is_never_cropped_on_hoy(self):
         # BODY-GIRO-SOLO-3D-2: the spin's own frames already render uncropped everywhere
