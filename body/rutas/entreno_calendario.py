@@ -17,7 +17,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
 
-from .. import db, entreno_calendario, giro, identity, musculo
+from .. import db, entreno_calendario, giro, history, identity, musculo
 from ..i18n import T
 from . import comun
 
@@ -131,6 +131,18 @@ def entreno_calendario_view(m: str | None = None, dias: int = 30,
                           colores=giro.COLORES, **ctx)
 
 
+def _etiqueta_sesion(t: T, titulo: str | None, tipo: str | None) -> str:
+    """Duplicated from body/rutas/metas.py's own `_etiqueta_sesion` (itself duplicated from
+    entreno_sesion.py's `_nombre`/hoy.py's `_activity_name`, DESIGN rule 10, BODY-METAS-SEMANA-1):
+    a nameless done session shows its translated kind when Garmin's own type code is one this app
+    knows, never the raw code."""
+    if titulo:
+        return titulo
+    if tipo in history.KNOWN_ACTIVITY_TYPES:
+        return t("activity.type." + tipo)
+    return t("activity.generic")
+
+
 def _panel_dia_html(t: T, day: str, datos: dict) -> str:
     d = date.fromisoformat(day)
     partes = [
@@ -144,7 +156,7 @@ def _panel_dia_html(t: T, day: str, datos: dict) -> str:
         partes.append(f'<p class="note m-0">{html.escape(t("calendario.panel.vacio"))}</p>')
     for s in datos["sesiones"]:
         partes.append('<div class="card">')
-        partes.append(f'<div class="q">{html.escape(s["titulo"])}</div>')
+        partes.append(f'<div class="q">{html.escape(_etiqueta_sesion(t, s["titulo"], s["tipo"]))}</div>')
         cifras = []
         if s["duration_s"]:
             cifras.append(t.minutes(s["duration_s"] / 60))

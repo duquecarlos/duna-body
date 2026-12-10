@@ -964,6 +964,15 @@
     "S",
     "S"
   ],
+  "date.days_short": [
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+    "Sat",
+    "Sun"
+  ],
   "date.months": [
     "January",
     "February",

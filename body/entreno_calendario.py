@@ -144,7 +144,11 @@ def mes(conn, person_id: int, anio: int, mes_n: int, dias_ventana: int, *, hoy: 
             cats = categorias_por_actividad.get(a["sets_source_id"], [])
             regiones = _regiones_de_categorias(cats) if cats else _regiones_de_actividad(a["type"])
             familia = _familia(a["type"], a["name"], con_set.get(a["sets_source_id"], False))
-            sesiones.append({"kind": "done", "familia": familia, "titulo": a["name"] or a["type"] or "—",
+            # BODY-METAS-SEMANA-1: titulo/tipo stay split -- this module has no `t`, so a nameless
+            # activity's raw type code is never folded into the display title here; the caller
+            # (metas.py, rutas/entreno_calendario.py) labels it (known type -> translated label,
+            # else the generic fallback), the same way hoy.py/entreno_sesion.py already do.
+            sesiones.append({"kind": "done", "familia": familia, "titulo": a["name"], "tipo": a["type"],
                               "href": f"/day/{day_iso}/entreno/{a['source_id']}",
                               "regiones": _con_estados(regiones, estados)})
             if en_mes:
@@ -161,8 +165,8 @@ def mes(conn, person_id: int, anio: int, mes_n: int, dias_ventana: int, *, hoy: 
                 if tiene_actividad or not p["ejercicios_json"]:
                     continue  # the day's own activity already speaks for it, or there is nothing to show
                 cats = [e.get("categoria") for e in json.loads(p["ejercicios_json"])]
-                sesiones.append({"kind": "done", "familia": "fuerza", "titulo": p["title"], "href": None,
-                                  "regiones": _con_estados(_regiones_de_categorias(cats), estados)})
+                sesiones.append({"kind": "done", "familia": "fuerza", "titulo": p["title"], "tipo": None,
+                                  "href": None, "regiones": _con_estados(_regiones_de_categorias(cats), estados)})
                 if en_mes:
                     n_sesiones += 1
                     n_fuerza += 1
@@ -210,7 +214,7 @@ def dia(conn, person_id: int, dia_iso: str) -> dict:
         productos = [s["reps"] * s["weight_value"] for s in activos
                      if s["reps"] is not None and s["weight_value"] is not None]
         sesiones.append({
-            "titulo": a["name"] or a["type"] or "—", "duration_s": a["duration_s"],
+            "titulo": a["name"], "tipo": a["type"], "duration_s": a["duration_s"],
             "n_sets": len(activos) or None, "volumen_kg": sum(productos) if productos else None,
             "avg_hr": a["avg_hr"], "training_effect": None, "nota_sesion": nota_sesion,
             "href": f"/day/{dia_iso}/entreno/{a['source_id']}",
@@ -221,9 +225,9 @@ def dia(conn, person_id: int, dia_iso: str) -> dict:
             "SELECT title, nota_sesion FROM plan WHERE person_id = ? AND day = ? AND status = 'done' "
             "AND ejercicios_json IS NOT NULL", (person_id, dia_iso),
         ):
-            sesiones.append({"titulo": p["title"], "duration_s": None, "n_sets": None, "volumen_kg": None,
-                              "avg_hr": None, "training_effect": None, "nota_sesion": p["nota_sesion"],
-                              "href": None})
+            sesiones.append({"titulo": p["title"], "tipo": None, "duration_s": None, "n_sets": None,
+                              "volumen_kg": None, "avg_hr": None, "training_effect": None,
+                              "nota_sesion": p["nota_sesion"], "href": None})
 
     planeadas = [dict(p) for p in conn.execute(
         "SELECT id, title, time, status FROM plan WHERE person_id = ? AND day = ? AND status IN "
