@@ -51297,3 +51297,113 @@ DTO change. `ORCH-CARLOS-DELEGATES-TIER-1-1` authorises the merge. Reversible.
 the lane-2 entry above.
 
 Merged `--no-ff` into `main` at `dc0173632f22a54d6c60c9617d29d7ec09846c1f`.
+
+### BODY-ANCHO-MEDIO-1 -- the page is centred between 769 and 1023 px, and the top controls share one row
+
+Two layout faults the desk saw live (7 Dec) and the orchestrator reproduced on `8c4c5de` with demo
+data (9 Dec, Browser pane).
+
+**(A) 769-1023px hugs the right edge.** `body/static/body.css:98`'s `main` rule carried `margin:0
+auto` (centring) immediately followed by its own `margin-right:var(--asis-mr,0px)`, which always
+overrides that centring with a real length. `assistant.js`'s `actualizarMargen` wrote `--asis-mr`
+to a literal `"0px"` for every width under 1024px (`esMovil()`, which covers 375-1023px, not just
+phone) -- so a closed assistant, which never docks below 1024px, still pinned `main` to the right in
+exactly the measured 769-1023px band. Measured re-running this slice's own tests on the base tip: a
+newer slice (ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 10, `tests/test_asistente_aspecto.py`'s
+`AssistantMarginWriterTest`) had, since this spec was written, added a SECOND non-"0px" write for
+the closed-DESKTOP state (>=1024px): it measures the collapsed assistant rail's own width so the
+rail does not sit under the page -- that feature is real, tested and unrelated to the measured bug,
+so it is kept unchanged rather than deleted by this slice's ruling 1.
+
+**Fix (ruling 1).** `main`'s own rule now carries no `margin-right` at all (`margin:0 auto` alone).
+A new rule, `html[data-asis-acoplado] main{margin-right:var(--asis-mr,0px)}`, is the only place
+`margin-right` is set on `main`, and it only matches while `<html>` carries the new
+`data-asis-acoplado` attribute. `assistant.js`'s `actualizarMargen` is still the ONE writer of both
+`--asis-mr` and that attribute: below 1024px it REMOVES both (never writes "0px"), so the plain
+centring rule governs unconditionally, including on first paint before any JS has run (the
+attribute is absent from `<html>` by default) -- this is what actually fixes the 769-1023px band,
+since `--asis-mr`'s own stylesheet default (`asistente.css` `:root{--asis-mr:0px}`, untouched,
+outside `touches`) would otherwise still resolve through a bare `var(--asis-mr,auto)` fallback (a
+custom property with ANY cascaded or inherited value, including that default, is never
+"guaranteed-invalid", so the fallback never fires -- measured, not assumed). From 1024px the two
+pre-existing desktop states are unchanged: closed still measures and reserves the rail's own width;
+an open panel reserves its own width only while docked (full-screen/overlay remove, same as mobile).
+Deviation from the spec's literal "removes -- so the CSS fallback auto applies": the mechanism is an
+attribute gate in body.css, not a bare fallback, because the real stylesheet default made a bare
+fallback ineffective, and because the already-shipped, already-tested rail-width reservation for
+the closed-desktop state had to survive unchanged (outside `touches`, not editable here).
+
+**(B) Three rows above the hero on the phone.** `base.html` rendered up to three separate blocks in
+source order -- the language switch (and, when hosted, the Duna menu beside it) in its own
+`.duna-fila-superior` div or alone; the demo chip (`class="chip mb-6"`) as its own block; the help
+link (`.ayuda-ctx`) as its own block -- each a block-level element, each forcing its own row.
+
+**Fix (ruling 2).** One container, `.fila-superior`, holds everything: `.fila-superior-izq` (menu,
+then the help link, then the demo chip -- the only piece that may wrap, since it is `flex-wrap:wrap`
+and the chip is its last child) and, outside it so it can never wrap with the chip, the language
+switch, pinned to the end by its own `margin-left:auto` on the plain, never-wrapping outer row. The
+old `.duna-fila-superior` wrapper (defined in `body/static/duna-menu.css`, outside `touches`, and
+only ever loaded when hosted) is dropped from `base.html` entirely -- its CSS rule is now unused but
+left in place, since that file is not in `touches`. `tarea_en_contexto()` and `es_demo()` are each
+now read once, before the row, into `tarea_ctx`/`demo_activo` (previously `es_demo()` was called
+once anyway; `tarea_ctx` moves earlier, no behaviour change). The help link and the switch keep
+their exact classes, forms and hrefs.
+
+**Tests.** `tests/test_ancho_medio.py` (new, 19 tests, `tests/_isolate.py` imported first): the
+plain `main` rule carries no `margin-right`; `margin-right:var(--asis-mr` appears exactly once,
+scoped to `html[data-asis-acoplado] main`; `assistant.js` carries no literal `setProperty("--asis-
+mr", "0px")`; the mobile branch and the full/overlay branch both remove the property and the
+attribute; the docked-open branch still writes the panel's own width; `<html>` carries no
+`data-asis-acoplado` by default; `base.html`'s one-row container's exact nesting and order (menu,
+help link, chip inside `.fila-superior-izq`; switch outside it); the old `duna-fila-superior`
+wrapper is gone from the source; only `.fila-superior-izq` carries `flex-wrap:wrap`, the outer row
+carries none; the switch carries `margin-left:auto`; the help link and the switch button still carry
+`min-height:44px`; rendered checks (not hosted, hosted via `tests/test_duna_menu.py`'s own
+`_MenuHostedTestCase`/`_consentir` fixtures, demo on, both languages) confirm the row's order:
+help link, then chip, then switch, and that `duna-fila-superior` never appears in rendered output.
+`tests/test_asistente_panel.py`'s own static guard (`AssistantJsFixesTest
+.test_completo_leaves_the_nav_rail_visible_and_docked_sizes_reflow_the_page`) is rewritten to match
+the new shape (the old literal ternary `panelAbierto && acoplado && !esCompleto ? px + "px" :
+"0px"` no longer exists) -- named here as the one test this slice changed, for the reason above.
+Every other test named in `touches` (`tests/test_ancho_completo.py`, `tests/test_css_cascada.py`,
+`tests/test_static_version.py`, `tests/test_tutoriales.py`, `tests/test_tutoriales_puertas.py`,
+`tests/test_idioma_hogar.py`, `tests/test_i18n_paridad.py`) ran green with no change needed, as did
+`tests/test_asistente_aspecto.py` (ruling 10's own test, confirming it still passes unmodified),
+`tests/test_duna_menu.py`, `tests/test_demo_modo_marca.py` and `tests/test_pulido_3.py` (none of
+these three are in `touches`; none needed a change).
+
+`docs/DESIGN.md` rule 11 gains one BODY-ANCHO-MEDIO-1 sentence for each fault: the page stays
+centred 769-1023px, and the menu/help link/chip/switch share one top row with only the chip
+wrapping.
+
+**The gate**, on this branch's final clean tree (commit `6d89b57f4afcc5cbff21d92ab5ac080074bf44bd`,
+tree `5862728032bda08edefd0b936ce76990e1f799c4`). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7851**.
+`gate_paralelo: 9 groups`, each its own foreground `.venv/Scripts/python.exe scripts/gate_paralelo.py
+--grupo k/9` call: group 1 612/612 (563.97s, carries `test_demo`, `test_ancho_medio`), group 2
+735/735 (710.53s), group 3 897/897 (796.12s, carries `test_ancho_completo`, `test_duna_menu`), group
+4 972/972 (721.46s, carries `test_asistente_aspecto`, `test_garmin_host`), group 5 778/778 (644.62s,
+carries `test_i18n_paridad`), group 6 964/964 (692.68s, carries `test_riel_calido`), group 7
+1095/1095 (793.33s, carries `test_idioma_hogar`, `test_seguridad`), group 8 832/832 (871.03s, carries
+`test_asistente_panel`, `test_css_cascada`), group 9 966/966 (735.13s, carries `test_rendimiento`,
+`test_guardia_parches`, `test_pulido_3`). Sum 612+735+897+972+778+964+1095+832+966 = **7851**,
+reconciled exactly against the discover count above -- every module exactly once, one clean pass,
+all nine green. `--estado` confirms: `5862728032bda08edefd0b936ce76990e1f799c4 discover=7851 G=9:
+9/9 grupos verdes (COMPLETO)`.
+
+**Customer bytes.** True -- every page's layout from 769 to 1023px, and the top row on every page.
+No schema or migration change, no route change, no cross-repo contract or DTO change. Reversible
+(a CSS/JS/template change behind no data). `ORCH-CARLOS-DELEGATES-TIER-1-1`'s own approval for this
+slice: "CSS placement and one row of existing controls, both measured in a browser on demo data; no
+schema, no route, no data step; reversible." This is lane 2 (`ORCH-WORKTREE-LANES-1`): this slice
+does not merge. It stops here, on its own branch, for an `-M` slice to merge.
+
+**Open follow-ups.** BODY-UI-MODO-OSCURO-1 (a branch, named by this spec, not this slice) will add a
+dark-mode switch to the same top row -- `.fila-superior`'s own layout already leaves room for one
+more 44px icon before the language switch. The orchestrator still measures 375, 900, 989, 1024 and
+1280px in a browser before merging, as this slice's own dispatch asked for; nothing a unit test can
+confirm about the rail's real-browser overlap at the closed-desktop width (unchanged from before this
+slice, ruling 10's own tradeoff) was re-litigated here.
+
+Branch `feat/body-ancho-medio-1` (base `main` at `c29bfe9077ec2a8936a2bb9fa9786aeca0acf630`), commit
+`6d89b57f4afcc5cbff21d92ab5ac080074bf44bd`.
