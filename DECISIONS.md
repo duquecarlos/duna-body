@@ -51211,3 +51211,87 @@ card, right after "Together") is already named by the shared spec itself, not co
 Branch `feat/body-rediseno-2-metas` (base `main` at `f4f122726661c620b300c138505c2f5f931daf45`),
 commit `5e2569445a5095e19c1d42095e0f3f651151f33b`. Not merged -- lane 2 never merges
 (ORCH-WORKTREE-LANES-1); an `-M` slice in lane 1 merges this branch.
+
+### BODY-REDISENO-2-METAS-M -- landed
+
+Lands BODY-REDISENO-2-METAS (Goals as drawn in the REDISENO-2 mock Carlos chose 3 Dec) onto `main`.
+Lane-2 work: branch `feat/body-rediseno-2-metas` off `f4f122726661c620b300c138505c2f5f931daf45`,
+commits `5e2569445a5095e19c1d42095e0f3f651151f33b` (the screen) and
+`84f6436b4c2595ab669311118101d029d4db81b1` (its own ledger entry above), gate 7667/7667 on that
+branch, approval `ORCH-CARLOS-DELEGATES-TIER-1-1`.
+
+`main` had moved far past that base by the time this slice ran -- `git log --oneline
+f4f1227..e627435` lists 39 commits since the merge-base, carrying (among others)
+BODY-GATE-CAMBIADOS-1, BODY-ENTRENO-EN-VIVO-1 (-M/-M2), BODY-MCP-LISTA-CAMBIADA-1 (-M),
+BODY-LEER-TURNOS-ALCANCE-1 (-M), BODY-DESPENSA-TUMBA-1 (-M.W), BODY-TENDENCIAS-COLUMNAS-1 /
+BODY-HOY-COLUMNAS-ASISTENTE-1, and BODY-RELOJ-DATOS-HASTA-1 (-M.W).
+
+**Two-stage merge.** `git switch -c merge/body-rediseno-2-metas main` (main at
+`e6274353bace97c5219174f2d04fcd835d02d432`), then `git merge --no-ff feat/body-rediseno-2-metas`
+at `ac015e8c08767e1f6e254beb0ee815ac02d88cf5`. One real conflict, resolved exactly as the spec
+allows:
+
+- `DECISIONS.md`: both sides had appended a block at the same place (main's own
+  BODY-RELOJ-DATOS-HASTA-1-M.W entry, feat's own BODY-REDISENO-2-METAS entry). Kept BOTH blocks,
+  main's first, every line exactly as written, only the conflict markers removed -- `git diff
+  f4f1227 -- DECISIONS.md` shows zero removed lines, additions only.
+
+Everything else auto-merged with no conflict, each measured against what `main` itself had touched
+since the merge-base before trusting the automatic result:
+- `body/i18n/en.json` / `body/i18n/es.json`: main added three unrelated keys (`reloj_vivo
+  .sincronizando_desde`, two `trends.mover.noches.*` rewords, one `asistente.intradia.sin_datos
+  .reloj_sin_sincronizar`); feat added the 18 `goals.*` keys this slice names above. Disjoint
+  sections, both JSON files still parse, both sides' keys present in the merged file.
+- `body/static/body.css`: main's own BODY-HOY-COLUMNAS-ASISTENTE-1/BODY-TENDENCIAS-COLUMNAS-1
+  changes touch `.hoy-top-caja`/`.hoy-top` and `.tendencias-cols-caja`/`.tendencias-cols`; feat's
+  own ruling C touches `.metas-cols-caja`/`.metas-cols` only. Disjoint selectors, no rule or
+  function lost either side.
+- `body/static/giro.js`, `body/demo.py`, `tests/test_rendimiento.py`, `tests/test_i18n_paridad.py`:
+  main made no change to any of these four files since the merge-base (measured, `git diff
+  f4f1227..e627435` empty for each) -- feat's own changes applied cleanly with nothing to
+  reconcile. The `test_rendimiento.py` ceiling moves this slice carries (`/goals` 75->134,
+  `/day/{day}/entreno/{source_id}` 156->240) and the `test_i18n_paridad.py`
+  `"goals.why.clause.+"` census entry are feat's own unchanged.
+
+**The gate, on the merge branch's final tree** (commit `ac015e8c08767e1f6e254beb0ee815ac02d88cf5`,
+tree `ed03c5243df207b493617e63367e5f3940d87f38`). Count:
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == **7832**
+(grown from feat branch's own 7667 by everything `main` carried in between). `gate_paralelo: 9
+groups`, each its own foreground `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9`
+call:
+
+| grupo | corridas | resultado |
+|---|---|---|
+| 1/9 (holds `test_demo`) | 461 | green |
+| 2/9 | 791 | green |
+| 3/9 (holds `test_rediseno_2_metas`) | 828 | green |
+| 4/9 (holds `test_goals`, `test_meta_musculo`, `test_garmin_host`) | 1013 | green* |
+| 5/9 | 697 | green |
+| 6/9 (holds `test_i18n_paridad`) | 946 | green |
+| 7/9 (holds `test_ancho_completo`, `test_registro_cobertura_metas`) | 1191 | green |
+| 8/9 (holds `test_plan_pantalla`, `test_plan_hoy`, `test_avatar3d`, `test_metas_semana_tira`) | 929 | green |
+| 9/9 (holds `test_rendimiento`, `test_guardia_parches`, `test_hogar_miembro_1`) | 976 | green |
+
+*Group 4's own `gate_paralelo.py` process was killed by the harness after exceeding its 10-minute
+background allowance, having already run 34 of its 36 modules green; the last two it logged,
+`test_listen` and `test_household`, printed `[ROJO] ... 0 tests` -- an artifact of the kill
+truncating the run, not a real failure (both pass standalone, `.venv/Scripts/python.exe -m
+unittest tests.test_listen`/`tests.test_household`, immediately after). Re-ran exactly those two
+modules as a smaller foreground call, `--modulos test_household,test_listen`: both green, 5/5. 34
+(`[ok]`, summing their own printed counts) + 2 (the re-run) = all 36 of group 4's own modules
+green, 1013 corridas.
+
+Sum: 461+791+828+1013+697+946+1191+929+976 = **7832**, reconciled exactly against the discover
+count above -- every module green, every module run exactly once except the two re-run after the
+kill.
+
+**Land it.** `git switch main` (unmoved at `e6274353bace97c5219174f2d04fcd835d02d432`), `git merge
+--no-ff merge/body-rediseno-2-metas`. Branches `feat/body-rediseno-2-metas` and
+`merge/body-rediseno-2-metas` deleted after landing.
+
+**Customer bytes.** True -- carried over from the lane-2 entry above: the whole Goals screen's
+markup, strings and layout. No schema or migration change, no new route, no cross-repo contract or
+DTO change. `ORCH-CARLOS-DELEGATES-TIER-1-1` authorises the merge. Reversible.
+
+**Open follow-ups:** none newly named by this slice; BODY-METAS-HOGAR-RECETAS-1 remains queued per
+the lane-2 entry above.
