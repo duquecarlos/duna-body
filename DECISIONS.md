@@ -51672,3 +51672,43 @@ migration change; no cross-repo contract or DTO change; `body/garmin_adapter.py`
 remains queued; nothing new raised by this merge slice.
 
 Merged `--no-ff` into `main` at `a506eda3177860f81585849c0b666e216ade7f8d`.
+
+### BODY-RELOJ-HORA-DIA-1 -- the watch's last sync names its day properly
+
+Three sentences that name the watch's last-contact instant used to splice an earlier day's date
+straight into "a las {hora}"/"at {hora}", reading like "a las 8 nov, 08:30." instead of "el 8 nov
+a las 08:30.": `reloj_vivo.ultimo_sync` and `reloj_vivo.sincronizando_desde` (both in
+`pull.texto_estado_vivo`) and the assistant's `asistente.intradia.sin_datos.reloj_sin_sincronizar`
+(in `herramientas._motivo_intradia_sin_datos`). Each now has two forms: the existing key, unchanged,
+for today (plain `HH:MM`), and a new `_dia` sibling for an earlier day that names the day up front
+-- `reloj_vivo.ultimo_sync_dia`, `reloj_vivo.sincronizando_desde_dia`, and
+`asistente.intradia.sin_datos.reloj_sin_sincronizar_dia` (es/en: "el {dia} a las {hora}." / "on
+{dia} at {hora}.").
+
+**One shared builder.** `pull._hora_reloj_vivo(t, momento, hoy_local)` used to return one
+pre-formatted string (plain `HH:MM` for today, else the date spliced into the old "D mon, HH:MM"
+shape). It now returns `(dia, hora)`: `dia` is `None` for the person's own local today (the caller
+then uses the hora-only key) or the day-and-short-month string ("8 nov"/"8 Nov") otherwise; `hora`
+is always `HH:MM`. Both `pull.texto_estado_vivo`'s two call sites and the assistant's
+`_motivo_intradia_sin_datos` (which gained a `t` parameter to call it) branch on `dia is None` to
+pick the hora-only key or the `_dia` key, so the card and the assistant can never spell the same
+instant two different ways. `herramientas.MOTIVOS_INTRADIA_SIN_DATOS` widens from four entries to
+five (`reloj_sin_sincronizar_dia` added, ordered right after `reloj_sin_sincronizar`) so
+`test_i18n_paridad.py`'s dynamic-prefix census covers the new key.
+
+**Tests.** `tests/test_reloj_datos_hasta.py`'s two earlier-day assertions on
+`sincronizando_desde` (es/en) now expect "el 8 nov a las 08:30."/"on 8 Nov at 08:30." instead of
+the old "a las 8 nov, 08:30."/"at 8 Nov, 08:30.", and its `RelojSinSincronizarMotivoTest` case now
+expects `motivo == "reloj_sin_sincronizar_dia"` where it used to expect
+`"reloj_sin_sincronizar"`, because that fixture's synced-at instant is an earlier day relative to
+the window it checks. `tests/test_sync_vivo.py`'s earlier-day `ultimo_sync` assertion is rewritten
+the same way (es) and gains a matching `en` assertion. New module `tests/test_reloj_hora_dia.py`
+(195 lines) covers all three sentences, today and an earlier day, both languages, including a
+regex guard (`_sin_fecha_tras_a_las`) that a day string never lands right after "a las"/"at".
+
+**Gate**, from the lane-1 worker's report (logs/worker-body-reloj-hora-dia-1-body-app-20261210T081231.json):
+discover count 7876, `gate_paralelo: 9 groups`, all nine green, reconciled exactly, `--estado`
+COMPLETO.
+
+Branch `feat/body-reloj-hora-dia-1` (base `main` at `a9384018cb1b7fd5be94be69bc8ed7fb9c6105c7`),
+commit `332ab4b4de3bd3dc13333e168d8c8f9510593b1c`.
