@@ -455,6 +455,10 @@ table.parts td.p-0{padding:0}
 .op-35{opacity:.35}
 .box-ghost{opacity:.4;border-style:dashed}
 .chev-low{top:auto;bottom:12px}
+/* BODY-METAS-SEMANA-1: a goal card with no bar (sub-goals under a plan) has nothing between its
+   last row and the card's own bottom edge, so .chev-low sits right over the right-aligned date --
+   reserve room for it on that row, with or without a bar below. */
+.card:has(>.chev-low)>.row.items-end{padding-right:20px}
 .list-decimal{list-style:decimal;padding-left:20px}
 .key-mono{font-family:monospace;word-break:break-all}
 .fs-12{font-size:12px}
@@ -1101,6 +1105,7 @@ svg.barra{display:block;width:100%;height:6px;margin-top:4px}
 .metas-dia:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 .metas-dia.noche{background:var(--night-tint);box-shadow:inset 0 -3px 0 0 var(--night)}
 .metas-dia-que{font-size:12px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.metas-dia-dow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%;min-width:0}
 .metas-dia-dots{display:flex;gap:2px}
 .metas-dot{width:6px;height:6px;border-radius:3px;background:var(--muted)}
 .metas-dot.sin-color{background:transparent;border:1px dashed var(--muted)}

@@ -964,6 +964,15 @@
     "S",
     "D"
   ],
+  "date.days_short": [
+    "lun",
+    "mar",
+    "mié",
+    "jue",
+    "vie",
+    "sáb",
+    "dom"
+  ],
   "date.months": [
     "enero",
     "febrero",

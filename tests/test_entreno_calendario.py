@@ -11,7 +11,7 @@ from tests._db import open_conn
 
 from fastapi.testclient import TestClient
 
-from body import db, entreno_calendario, garmin_adapter, giro, identity, web
+from body import config, db, entreno_calendario, garmin_adapter, giro, identity, web
 from body.i18n import T
 from body.rutas import entreno_calendario as ec_rutas
 
@@ -274,6 +274,18 @@ class DiaPanelTest(unittest.TestCase):
         self.assertEqual(d["sesiones"], [])
         self.assertEqual(d["planeadas"], [])
 
+    def test_nameless_session_carries_its_raw_type_separately_never_folded_into_titulo(self):
+        """BODY-METAS-SEMANA-1: this module has no `t`, so it stays pure -- a nameless activity's
+        titulo is None and its type sits in its own `tipo` field, for the caller to label."""
+        conn = _conn(self)
+        conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, source) "
+            "VALUES (1, 'a1', '2026-12-03', '2026-12-03T07:00:00', 'strength_training', NULL, 'garmin')")
+        conn.commit()
+        d = entreno_calendario.dia(conn, 1, "2026-12-03")
+        self.assertIsNone(d["sesiones"][0]["titulo"])
+        self.assertEqual(d["sesiones"][0]["tipo"], "strength_training")
+
 
 class RouteTest(unittest.TestCase):
     def setUp(self):
@@ -488,6 +500,47 @@ class CalendarioPulidoTest(unittest.TestCase):
             data = json.loads((self.root / "body" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
             self.assertIn("calendario.ver_figura", data)
             self.assertTrue(data["calendario.ver_figura"].strip())
+
+
+class SesionTituloFallbackTest(unittest.TestCase):
+    """BODY-METAS-SEMANA-1 defect 1: a nameless done session on the day panel never shows its raw
+    Garmin type key -- a known type gets its translated label, an unknown one the plain generic
+    label, the same as Día's own activity list (`_tipo_label`/`_nombre`).
+
+    Routes connect through `config.DB_PATH` (`db.connect()` with no path), never a test's own
+    private connection -- the `_conn` helper above opens its OWN file precisely so direct
+    `entreno_calendario.mes()/dia()` calls never touch it, so a route-content assertion needs
+    `config.DB_PATH` itself pointed at this test's own file, the same way
+    tests/test_rediseno_2_metas.py's own `_conn` already does."""
+
+    def setUp(self):
+        orig_db_path = config.DB_PATH
+        self.addCleanup(lambda: setattr(config, "DB_PATH", orig_db_path))
+        config.DB_PATH = Path(tempfile.mkdtemp(dir=TMP)) / "a.db"
+        self.conn = db.connect()
+        self.addCleanup(self.conn.close)
+        db.init(self.conn)
+        self.addCleanup(web.app.dependency_overrides.clear)
+        web.app.dependency_overrides[identity.current_person_id] = lambda: 1
+        self.client = TestClient(web.app, follow_redirects=False)
+
+    def _insert_nameless(self, source_id: str, day: str, type_: str) -> None:
+        self.conn.execute(
+            "INSERT INTO activity (person_id, source_id, day, start_local, type, name, source) "
+            "VALUES (1, ?, ?, ?, ?, NULL, 'garmin')", (source_id, day, f"{day}T07:00:00", type_))
+        self.conn.commit()
+
+    def test_known_type_with_no_name_shows_its_translated_label_not_the_raw_key(self):
+        self._insert_nameless("a1", "2026-12-03", "strength_training")
+        r = self.client.get("/entreno/calendario/dia/2026-12-03")
+        self.assertIn("Entrenamiento de fuerza", r.text)
+        self.assertNotIn("strength_training", r.text)
+
+    def test_unknown_type_with_no_name_shows_the_generic_label(self):
+        self._insert_nameless("a1", "2026-12-03", "made_up_type")
+        r = self.client.get("/entreno/calendario/dia/2026-12-03")
+        self.assertIn("Actividad", r.text)
+        self.assertNotIn("made_up_type", r.text)
 
 
 if __name__ == "__main__":

@@ -71,7 +71,7 @@
         {% for d in bloque.sesiones %}
         <a class="metas-dia{% if d.noche %} noche{% endif %}" href="{{ d.href }}" aria-label="{{ d.aria }}"
            {% if d.regiones %}data-regiones="{{ d.regiones | map(attribute='region') | join(',') }}"{% endif %}>
-          <span class="k">{{ d.dow }}</span>
+          <span class="k metas-dia-dow">{{ d.dow }}</span>
           <span class="metas-dia-que">{{ d.que }}</span>
           {% if d.regiones %}
           <span class="metas-dia-dots">{% for r in d.regiones %}<span class="metas-dot" data-estado="{{ r.estado }}"></span>{% endfor %}</span>

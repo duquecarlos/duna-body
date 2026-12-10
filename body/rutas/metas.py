@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 
 from .. import anatomia, cuenta, db, enlaces, entreno_calendario, entreno_racha, fechas, giro, goals, \
-    horizonte, household, identity, practicas, profile, registro_cobertura
+    history, horizonte, household, identity, practicas, profile, registro_cobertura
 from ..baselines import baselines
 from ..i18n import T, capitalizar
 from . import comun, experimentos
@@ -807,6 +807,19 @@ def _bloque_sentence(t: T, filas: list[dict], planeadas_regiones: dict[str, set]
     return None
 
 
+def _etiqueta_sesion(t: T, titulo: str | None, tipo: str | None) -> str:
+    """Duplicated from body/rutas/entreno_sesion.py's own `_nombre`/hoy.py's `_activity_name`
+    (DESIGN rule 10, BODY-METAS-SEMANA-1): a nameless done session shows its translated kind when
+    Garmin's own type code is one this app knows; an unknown code never prints the raw code, only
+    the plain generic label. `titulo`/`tipo` come from entreno_calendario.mes()'s own "sesiones"
+    entries, which stay pure and never do this labelling themselves."""
+    if titulo:
+        return titulo
+    if tipo in history.KNOWN_ACTIVITY_TYPES:
+        return t("activity.type." + tipo)
+    return t("activity.generic")
+
+
 def _bloque_activo_ctx(conn, t: T, person_id: int, today: date) -> dict | None:
     """BODY-REDISENO-2-METAS rulings 1-4: the Goals list's own active-block card (the figure lit
     by the block's per-muscle targets, this week's sets as bars, the block's own weeks strip, one
@@ -849,7 +862,8 @@ def _bloque_activo_ctx(conn, t: T, person_id: int, today: date) -> dict | None:
         cell = por_dia.get(iso)
         titulos = []
         if cell:
-            titulos = [s["titulo"] for s in cell["sesiones"]] + [p["titulo"] for p in cell["planeadas"]]
+            titulos = [_etiqueta_sesion(t, s["titulo"], s["tipo"]) for s in cell["sesiones"]] + \
+                [p["titulo"] for p in cell["planeadas"]]
         noche = iso in noches
         if noche and not titulos:
             que = t("goals.week.night")
@@ -860,7 +874,9 @@ def _bloque_activo_ctx(conn, t: T, person_id: int, today: date) -> dict | None:
         regiones = sorted(todas_regiones.get(iso, ()),
                           key=lambda r: _ORDEN_REGION_METAS.get(r, len(_ORDEN_REGION_METAS)))[:_DOTS_POR_DIA]
         sesiones.append({
-            "dow": t("date.days")[d.weekday()], "que": que, "noche": noche, "href": f"/day/{iso}",
+            # BODY-METAS-SEMANA-1: the visible cell uses the SHORT day name (375px cells have no
+            # room for "miércoles"/"sábado"); the aria-label keeps the full day name.
+            "dow": t("date.days_short")[d.weekday()], "que": que, "noche": noche, "href": f"/day/{iso}",
             "aria": t("goals.week.day_aria", dow=t("date.days")[d.weekday()], que=que),
             "regiones": [{"region": r, "estado": estados_modelo.get(r, "sin_datos")} for r in regiones],
         })
