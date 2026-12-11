@@ -17,8 +17,8 @@ from markupsafe import Markup
 
 from .. import (anatomia, captura_sueno, comida_compartida, compartir, cuenta, db, despensa_envio, despertar_real,
                 fechas, fuentes, garmin_cuenta, giro, goals, graficos_eje, history, horizonte, household, identity,
-                musculo, noche_inusual, nutriente_objetivo, pull, readiness, recuperacion, reentrada,
-                registro_cobertura, turnos_costo, tutoriales, ventana_comida, vence, viajes)
+                musculo, noche_inusual, nutriente_objetivo, profile, pull, readiness, recuperacion, reentrada,
+                registro_cobertura, sueno_grafico, turnos_costo, tutoriales, ventana_comida, vence, viajes)
 from ..agente import conversacion as agente_conversacion
 from ..agente import herramientas as agente_herramientas
 from ..agente import propuestas as agente_propuestas
@@ -1745,8 +1745,24 @@ def _despertar_dia_ctx(t: T, conn, person_id: int, zona: str, day: str, sleep_en
         return None
 
     ventana_fin = min(horizonte_fin_dt, (max(marcas) if marcas else sleep_end_dt) + timedelta(minutes=30))
-    puntos = _despertar_curva_puntos(conn, person_id, zona, sleep_end_dt - timedelta(minutes=30), ventana_fin)
-    curva = _despertar_curva_svg(t, puntos, sleep_end_dt - timedelta(minutes=30), ventana_fin, sleep_end_dt, marcas)
+    desde_curva = sleep_end_dt - timedelta(minutes=30)
+    puntos = _despertar_curva_puntos(conn, person_id, zona, desde_curva, ventana_fin)
+    curva_svg = _despertar_curva_svg(t, puntos, desde_curva, ventana_fin, sleep_end_dt, marcas)
+    curva = None
+    if curva_svg is not None:
+        # Ruling 3 (BODY-RONDA-A-SUENO-GRAFICO-1): a legend naming the drawn series, and a tap/
+        # drag value readout (DESIGN rule 9), wrapping `profile.chart_figure` around the curve's
+        # own svg string -- never touching a byte of `_despertar_curva_svg`'s own output, whose
+        # exact shape tests/test_despertar_pantalla.py's row-collision guards depend on (that file
+        # sits outside this slice's own touches). A drawn numeric axis would need to change that
+        # function's own markup instead; left for a slice that can widen touches to it (this
+        # slice's own ledger entry and open_followups).
+        span_s = (ventana_fin - desde_curva).total_seconds() or 1
+        lectura = [{"x": round(max(0.0, min(1.0, (dt - desde_curva).total_seconds() / span_s)), 4),
+                    "label": f'{dt.strftime("%H:%M")} · {t.num(v)} {t("unit.bpm")}'} for dt, v in puntos]
+        leyenda = (f'<div class="legend mt-4"><span><i class="c-body legend-line"></i>'
+                   f'{t("day.despertar.leyenda_pulso")}</span></div>')
+        curva = profile.chart_figure(curva_svg, lectura) + leyenda
     garmin_linea = t("day.despertar.garmin_linea", hora=sleep_end_dt.strftime("%H:%M")) if hay_correccion else None
     return {"garmin_linea": garmin_linea, "tarjetas": tarjetas, "curva": curva}
 
@@ -1864,12 +1880,18 @@ def day_view(day: str, person_id: int = Depends(identity.current_person_id)):
         start_local = win.get("start_local")
         end_display, start_display = end_local, start_local
         delta_fin_min = delta_inicio_min = 0
+        # Ruling 1 (BODY-RONDA-A-SUENO-GRAFICO-1): the hypnogram's own marks -- Garmin's raw end/
+        # start ("stroke-muted") beside the person's own corrected one ("stroke-body"), the same
+        # convention `_despertar_curva_svg` already uses -- collected only when a correction of
+        # that kind actually exists, never a bare Garmin edge with nothing to contrast it against.
+        marcas_hipno: list[tuple[datetime, str]] = []
         if sueno_corr is not None and end_local is not None:
             fin_garmin_dt = datetime.fromisoformat(end_local)
             corr_dt = datetime.combine(fin_garmin_dt.date(),
                                         datetime.strptime(sueno_corr["hora_local"], "%H:%M").time())
             delta_fin_min = max(0, round((corr_dt - fin_garmin_dt).total_seconds() / 60))
             end_display = corr_dt.isoformat()
+            marcas_hipno += [(fin_garmin_dt, "stroke-muted"), (corr_dt, "stroke-body")]
         if dormido_corr is not None and start_local is not None:
             inicio_garmin_dt = datetime.fromisoformat(start_local)
             fecha_inicio = date.fromisoformat(key) + timedelta(days=dormido_corr.get("dia_offset", 0))
@@ -1880,11 +1902,25 @@ def day_view(day: str, person_id: int = Depends(identity.current_person_id)):
             incluye_correccion_inicio = t("day.sueno.incluye_correccion_inicio",
                                            hora=corr_inicio_dt.strftime("%H:%M"),
                                            inicio=inicio_garmin_dt.strftime("%H:%M"))
+            marcas_hipno += [(inicio_garmin_dt, "stroke-muted"), (corr_inicio_dt, "stroke-body")]
         if sueno_corr is not None and end_local is not None:
             garmin_total = vals["sleep_minutes"] - delta_fin_min - delta_inicio_min
             incluye_correccion = t("day.sueno.incluye_correccion", total=t.minutes(garmin_total),
                                     fin=fin_garmin_dt.strftime("%H:%M"))
         window = " → ".join(x[11:16] for x in (start_display, end_display) if x)
+        # Ruling 1/4: the night as a timeline, from `db.sueno_minuto_a_minuto`'s own time-ordered
+        # 'stages' array -- None when the window or the array itself is missing (an old night with
+        # no sleep_session row, or no per-minute payload), so the template falls back to the honest
+        # "sin datos de etapas" line instead of an empty frame.
+        hipnograma = None
+        if start_display and end_display:
+            stage_puntos = db.sueno_minuto_a_minuto(conn, person_id, key, person["timezone"]).get("stages") or ()
+            fin_datos_dt = datetime.fromisoformat(end_local) if end_local else datetime.fromisoformat(end_display)
+            hipno_svg, hipno_lectura = sueno_grafico.hipnograma_svg(
+                t, stage_puntos, datetime.fromisoformat(start_display), datetime.fromisoformat(end_display),
+                fin_datos_dt, marcas_hipno)
+            if hipno_svg:
+                hipnograma = profile.chart_figure(hipno_svg, hipno_lectura)
         # BODY-NOCHE-SIN-REM-1: a capture gap, not a reading -- the bar itself already drops a
         # zero-minute stage from `stages` above (never a zero-width real segment); this only adds
         # the one muted line saying so, never touching what the bar itself draws.
@@ -1896,6 +1932,7 @@ def day_view(day: str, person_id: int = Depends(identity.current_person_id)):
         rem_no_capturado_linea = (t("day.sueno.rem_no_capturado")
                                    if captura and captura.get("rem_no_capturado") else None)
         sleep = {"total": t.minutes(vals["sleep_minutes"]), "window": window, "stages": stages,
+                 "hipnograma": hipnograma,
                  "incluye_correccion": incluye_correccion,
                  "incluye_correccion_inicio": incluye_correccion_inicio,
                  "rem_no_capturado_linea": rem_no_capturado_linea}

@@ -224,6 +224,11 @@ client = TestClient(web.app, follow_redirects=False)
 # ceil(36 * 1.3) = 47. /entreno/calendario/dia/{day} measured 12 (one activity read plus one
 # exercise_sets read per session that day, one plan-note read, one planned-sessions read),
 # ceil(12 * 1.3) = 16.
+# BODY-RONDA-A-SUENO-GRAFICO-1: /day/{day}'s own hypnogram reads the night's own time-ordered
+# stage array (db.sueno_minuto_a_minuto), one extra statement, only on a day with sleep_minutes.
+# Measured 82 statements on this file's own fixture (81 before -- this ceiling had drifted up to
+# its own margin with no room left, by some earlier slice that stayed under it without raising it),
+# ceil(82 * 1.3) = 107.
 _CEILINGS = {
     "/": 208,
     # BODY-AGENTE-USO-ADMIN-1: the admin plane's own GET, bearer-guarded outside the person session
@@ -255,7 +260,7 @@ _CEILINGS = {
     # measured 9, ceil(9 * 1.3) = 12.
     "/asistente/adjunto/{mensaje_id}/{n}": 12,
     "/ayuda": 15,
-    "/day/{day}": 81,
+    "/day/{day}": 107,
     # BODY-ENTRENO-VISTA-SESION-1: measured 12, ceil(12 * 1.3) = 16. BODY-PLAN-FASES-5
     # re-measured with the dolor card's own two new reads (zonas_en_recuperacion, dolor_de_sesion)
     # ON THE REAL PATH that shows the card (an open 'lesion' period over a watch strength set's own
