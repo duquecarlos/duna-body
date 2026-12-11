@@ -52362,3 +52362,5 @@ files `body/config.py`, `body/db.py`, `body/garmin_adapter.py`, `body/login.py`,
 diff.
 
 **Open follow-ups.** None newly raised by this merge slice.
+
+Merged `--no-ff` into `main` at `06144f2b4776fcad35d4032de146dccaf6e9af35`.
