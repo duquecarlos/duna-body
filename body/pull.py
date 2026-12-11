@@ -351,18 +351,25 @@ INICIO_DIA_HORA_MIN = dtime(3, 0)
 # 06:00 (QUIETA_HASTA_HORA), unchanged when there is no usable history at all.
 INICIO_DIA_HORA_MAX = dtime(QUIETA_HASTA_HORA, 0)
 
-# BODY-PULL-TURNO-1 ruling 2: the --hoy sweep's own per-person cadence once its timer fires every
-# 10 minutes (deploy/host/body-pull-hoy.timer) -- the same effective rate the old 30-minute timer
-# already gave every person, kept as the sweep's OWN constant since the on-demand trigger's
+# BODY-SUENO-SONDEO-1-TIMER ruling 2: the --hoy sweep's own per-person cadence, now a single
+# versioned table (replacing BODY-PULL-TURNO-1's loose CADENCIA_HOY_MIN/VENTANA_NOCHE_PENDIENTE_H
+# constants) since its own timer fires every 3 minutes (deploy/host/body-pull-hoy.timer,
+# BODY-SUENO-SONDEO-1-INV's own measured p90) and every cadence it enforces lives here, in code,
+# never in the timer. With today's sleep_session still missing or still open: the first
+# `denso_ventana_min` minutes after `inicio_dia` use `denso_min` (so Body's own hop to a freshly
+# landed night is bounded by the sweep's OWN tick, not by a wider floor); the rest of the
+# `urgente_ventana_h` hours after `inicio_dia` use `urgente_min` (BODY-PULL-TURNO-1's old rate).
+# Past that window, or once the night has landed (whichever comes first), `estable_min` -- the
+# same steady rate every person got before BODY-PULL-TURNO-1. The on-demand trigger's own
 # ESPACIO_MIN_HOY (15, unchanged) is a different floor for a different caller.
-CADENCIA_HOY_MIN = 30
-
-# Ruling 2: from `inicio_dia` and for this many hours, with today's sleep_session still missing
-# or still open, the sweep ignores CADENCIA_HOY_MIN and tries again on every tick instead -- the
-# night has very likely finally landed on the watch and Hoy's own card should not wait another
-# half hour to say so. Past this window the 30-minute cadence resumes even if the night never
-# arrives (ruling 2's own "whichever comes first").
-VENTANA_NOCHE_PENDIENTE_H = 3
+CADENCIA_HOY = {
+    "version": "cadencia-hoy-v2",
+    "denso_min": 3,
+    "denso_ventana_min": 90,
+    "urgente_min": 10,
+    "urgente_ventana_h": 3,
+    "estable_min": 30,
+}
 
 # BODY-SYNC-VIVO-2 ruling 1: person_ids with an on-demand (pull_hoy_ahora) or connect-triggered
 # (pull_persona_ahora) pull in flight right now -- ONE shared in-process guard, enough for one web
@@ -948,24 +955,31 @@ def _noche_llego(conn, person_id: int, dia: str) -> bool:
     return row is not None and row["end_local"] is not None
 
 
-def _noche_pendiente(ahora_local: datetime, inicio: dtime) -> bool:
-    """Ruling 2's own window test: `ahora_local` falls inside [inicio, inicio +
-    VENTANA_NOCHE_PENDIENTE_H) -- in minutes-of-day, never wall-clock timedelta arithmetic on a
-    bare `time` (which does not support it). `inicio` never exceeds INICIO_DIA_HORA_MAX (06:00,
-    the clamp), so `inicio` + 3h never crosses midnight either -- no wraparound to handle."""
-    inicio_min = inicio.hour * 60 + inicio.minute
-    fin_min = inicio_min + VENTANA_NOCHE_PENDIENTE_H * 60
-    ahora_min = ahora_local.hour * 60 + ahora_local.minute
-    return inicio_min <= ahora_min < fin_min
+def _piso_cadencia_hoy(conn, person_id: int, ahora_local: datetime, inicio: dtime) -> tuple[int, bool]:
+    """BODY-SUENO-SONDEO-1-TIMER ruling 2: CADENCIA_HOY's own per-tick floor (minutes) for this
+    person right now, as (piso_min, es_densa) -- its own function so a test can hold this one case
+    fixed without also fixing `datetime.now` (the BODY-PULL-TURNO-1 precedent `_sweep_urgente` set).
 
-
-def _sweep_urgente(conn, person_id: int, ahora_local: datetime, inicio: dtime) -> bool:
-    """Ruling 2's own "look more often" condition for the --hoy sweep: `ahora_local` is inside
-    the pre-night window (`_noche_pendiente`) AND today's night has not arrived yet
-    (`_noche_llego`). Its own function so a test can hold this one case fixed without also fixing
-    `datetime.now` (BODY-PULL-TURNO-1)."""
+    With today's sleep_session already landed (`_noche_llego`): always `estable_min`, es_densa
+    False -- ruling 2's own "whichever comes first" past either window, and the plain rate once
+    the night is in regardless of the clock. Still missing, by minutes-of-day distance from
+    `inicio` (never wall-clock timedelta arithmetic on a bare `time`, which does not support it;
+    `inicio` never exceeds INICIO_DIA_HORA_MAX (06:00), so `inicio` + 3h never crosses midnight
+    either -- no wraparound to handle): inside `denso_ventana_min` of `inicio`, `denso_min` and
+    es_densa True; inside `urgente_ventana_h` hours of `inicio`, `urgente_min`, es_densa False;
+    past that, `estable_min` even with the night still missing."""
     dia_local = ahora_local.date().isoformat()
-    return _noche_pendiente(ahora_local, inicio) and not _noche_llego(conn, person_id, dia_local)
+    if _noche_llego(conn, person_id, dia_local):
+        return CADENCIA_HOY["estable_min"], False
+    inicio_min = inicio.hour * 60 + inicio.minute
+    ahora_min = ahora_local.hour * 60 + ahora_local.minute
+    denso_fin_min = inicio_min + CADENCIA_HOY["denso_ventana_min"]
+    if inicio_min <= ahora_min < denso_fin_min:
+        return CADENCIA_HOY["denso_min"], True
+    urgente_fin_min = inicio_min + CADENCIA_HOY["urgente_ventana_h"] * 60
+    if denso_fin_min <= ahora_min < urgente_fin_min:
+        return CADENCIA_HOY["urgente_min"], False
+    return CADENCIA_HOY["estable_min"], False
 
 
 def _en_horas_quietas(ahora_local: datetime, inicio: dtime) -> bool:
@@ -1076,12 +1090,15 @@ def _pull_hoy_persona(conn, person_id: int, ahora_local: datetime, ahora_utc: da
     return True, vacios
 
 
-def pull_hoy_todos(conn) -> tuple[int, int, int, int, int, int, int | None]:
-    """BODY-SYNC-VIVO-TIMER-1 ruling 1, widened by BODY-PULL-TURNO-1 rulings 1-2: the --hoy
-    sweep's own per-person loop, for every connected person (`garmin_cuenta.every_person_id`),
-    sequential (PAUSE_S between people, the same politeness pause `_pull_one_person`'s own day
-    loop uses) -- never concurrent, so a slow Garmin reply from one person never piles calls up
-    for the next. Its own timer now fires every 10 minutes (deploy/host/body-pull-hoy.timer).
+def pull_hoy_todos(conn, *, detalle: dict | None = None) -> tuple[int, int, int, int, int, int, int | None]:
+    """BODY-SYNC-VIVO-TIMER-1 ruling 1, widened by BODY-PULL-TURNO-1 rulings 1-2 and narrowed to
+    one timer by BODY-SUENO-SONDEO-1-TIMER: the --hoy sweep's own per-person loop, for every
+    connected person (`garmin_cuenta.every_person_id`) -- never concurrent, so a slow Garmin reply
+    from one person never piles calls up for the next. Its own timer now fires every 3 minutes
+    (deploy/host/body-pull-hoy.timer); PAUSE_S (the same politeness pause `_pull_one_person`'s own
+    day loop uses) sleeps only BETWEEN two people this run actually pulled, never before a person
+    who is skipped below and never before the first actual pull -- so a tick that skips everyone,
+    or pulls only one person, stays well under the timer's own 3 minutes.
 
     Each person is skipped, with no Garmin call, when either is true:
       * it is NOT between `inicio_dia` (this person's own wake-based start, BODY-PULL-TURNO-1
@@ -1090,19 +1107,22 @@ def pull_hoy_todos(conn) -> tuple[int, int, int, int, int, int, int | None]:
         both) -- counted as `fuera_horario`.
       * a backoff `garmin_cuenta.registrar_intento` recorded has not yet expired (checked with
         `espacio_min=0`, the same convention the daily/backfill pulls use -- this never also
-        enforces a minimum spacing of its own; that is CADENCIA_HOY_MIN's job below) -- counted
+        enforces a minimum spacing of its own; that is CADENCIA_HOY's job below) -- counted
         as `en_espera`.
-      * CADENCIA_HOY_MIN minutes have not yet passed since this person's last attempt OF EITHER
-        KIND (the SAME `ultimo_intento_en` column the on-demand trigger's own ESPACIO_MIN_HOY
-        floor writes to -- so a person just pulled on demand is not immediately re-pulled by this
-        sweep either, and vice versa) AND ruling 2's own "look more often" exception
-        (`_sweep_urgente`: inside the VENTANA_NOCHE_PENDIENTE_H window after `inicio_dia`, with
-        today's night still missing) does NOT apply -- counted as `en_espera`.
+      * CADENCIA_HOY's own floor for this tick (`_piso_cadencia_hoy`: `denso_min` inside the
+        first `denso_ventana_min` minutes of `inicio_dia` with the night missing, `urgente_min`
+        for the rest of `urgente_ventana_h` hours, `estable_min` otherwise or once the night has
+        landed) has not yet passed since this person's last attempt OF EITHER KIND (the SAME
+        `ultimo_intento_en` column the on-demand trigger's own ESPACIO_MIN_HOY floor writes to --
+        so a person just pulled on demand is not immediately re-pulled by this sweep either, and
+        vice versa) -- counted as `en_espera`.
 
-    When CADENCIA_HOY_MIN has not passed but `_sweep_urgente` DOES apply, the sweep tries anyway
-    (ruling 2's own "every 10 minutes" until the night arrives or the window closes) -- counted
-    in `esperando_noche`, on top of (never instead of) `ok`/`fallidas` below, so the line also
-    says how many of this run's pulls were this early exception, never only that some were.
+    A pull that only happened because the floor was shorter than `estable_min` (the night still
+    missing) is counted in `esperando_noche`, on top of (never instead of) `ok`/`fallidas` below
+    -- and, when that shorter floor was specifically `denso_min`, ALSO in `detalle["densos"]`
+    (when `detalle` is a dict; left alone otherwise) -- so the sweep's own printed line can say
+    how many of this run's pulls were the early exception, and how many of those were the dense
+    opening phase, never only that some were.
 
     Otherwise runs the shared `_pull_hoy_persona` fetch -- counted as `ok` or `fallidas`, its own
     empty-day count carried into `vacios` (BODY-GARMIN-DIAGNOSTICO-1 ruling 3 -- VACIO-1 left this
@@ -1111,13 +1131,10 @@ def pull_hoy_todos(conn) -> tuple[int, int, int, int, int, int, int | None]:
     run or None -- ruling 2's own `_sufijo_reloj` input, read by `_run`'s own printed line). Never
     prints a health figure -- counts only, and never prints anything itself; the caller (`_run`)
     owns the one printed line for this whole sweep."""
-    ok = en_espera = fuera_horario = fallidas = vacios = esperando_noche = 0
+    ok = en_espera = fuera_horario = fallidas = vacios = esperando_noche = densos = 0
     ultima_persona = None
-    primero = True
+    hubo_pull = False
     for person_id in garmin_cuenta.every_person_id(conn):
-        if not primero:
-            time.sleep(PAUSE_S)
-        primero = False
         person = db.person(conn, person_id)
         tz = ZoneInfo(person.get("timezone") or "America/Bogota")
         ahora_local = datetime.now(tz)
@@ -1130,13 +1147,23 @@ def pull_hoy_todos(conn) -> tuple[int, int, int, int, int, int, int | None]:
             en_espera += 1
             continue
         ultimo_intento_en = garmin_cuenta.estado_sync(conn, person_id)["ultimo_intento_en"]
-        cadencia_cumplida = ultimo_intento_en is None or (
-            ahora_utc - datetime.fromisoformat(ultimo_intento_en) >= timedelta(minutes=CADENCIA_HOY_MIN))
-        if not cadencia_cumplida:
-            if not _sweep_urgente(conn, person_id, ahora_local, inicio):
+        if ultimo_intento_en is None:
+            es_override = es_densa = False
+        else:
+            piso_min, fase_densa = _piso_cadencia_hoy(conn, person_id, ahora_local, inicio)
+            transcurrido = ahora_utc - datetime.fromisoformat(ultimo_intento_en)
+            if transcurrido < timedelta(minutes=piso_min):
                 en_espera += 1
                 continue
+            es_override = piso_min < CADENCIA_HOY["estable_min"]
+            es_densa = es_override and fase_densa
+        if es_override:
             esperando_noche += 1
+            if es_densa:
+                densos += 1
+        if hubo_pull:
+            time.sleep(PAUSE_S)
+        hubo_pull = True
         exito, vacios_persona = _pull_hoy_persona(conn, person_id, ahora_local, ahora_utc, "hoy")
         _enviar_despensa_seguro(conn, person_id)
         vacios += vacios_persona
@@ -1145,6 +1172,8 @@ def pull_hoy_todos(conn) -> tuple[int, int, int, int, int, int, int | None]:
             ok += 1
         else:
             fallidas += 1
+    if detalle is not None:
+        detalle["densos"] = densos
     return ok, en_espera, fuera_horario, fallidas, vacios, esperando_noche, ultima_persona
 
 
@@ -1173,8 +1202,8 @@ def pull_hoy_ahora(person_id: int) -> str:
     (ESPACIO_MIN_HOY minutes since the last attempt, and outside any recorded backoff) before ever
     calling Garmin, plus ruling 4's quiet hours (`_en_horas_quietas`, in the person's own zone, its
     own end now `inicio_dia` -- BODY-PULL-TURNO-1 ruling 1 -- never the fixed 06:00 alone). Never
-    the 10-minute "night missing" exception (`_sweep_urgente`): that is the --hoy sweep's own
-    ruling 2, not this trigger's.
+    CADENCIA_HOY's own denso/urgente "night missing" exception (`_piso_cadencia_hoy`): that is the
+    --hoy sweep's own ruling 2, not this trigger's.
     Opens and closes its own connection (a BackgroundTask, or the thread a `lectura` tool starts,
     runs after the request's own connection may already be closing). Never raises into the
     caller: a Garmin failure is recorded the same way the daily pull records one
@@ -2165,9 +2194,11 @@ def _run(conn, a) -> int:
                 pull_backfill_hosted(conn)  # prints its own job line (ruling 2)
                 return 0
             if a.hoy:
-                ok, espera, fuera, fallidas, vacios, noche, ultima_persona = pull_hoy_todos(conn)
+                detalle: dict = {}
+                ok, espera, fuera, fallidas, vacios, noche, ultima_persona = pull_hoy_todos(conn, detalle=detalle)
                 print(f"hoy: {ok} ok, {espera} en espera, {fuera} fuera de horario, {fallidas} fallidas, "
-                      f"{noche} esperando noche, {vacios} vacios{_sufijo_reloj(conn, ultima_persona)}",
+                      f"{noche} esperando noche, {vacios} vacios{_sufijo_reloj(conn, ultima_persona)}, "
+                      f"{detalle.get('densos', 0)} densa",
                       flush=True)
                 return 0
             pull_hosted(conn, fecha=a.date, n_days=a.days)  # prints its own job line (ruling 2)

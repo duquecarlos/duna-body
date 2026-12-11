@@ -1,5 +1,5 @@
 [Unit]
-Description=Body app on-demand "today" sweep (BODY-SYNC-VIVO-TIMER-1)
+Description=Body app on-demand "today" sweep, timer tick every 3 min (BODY-SYNC-VIVO-TIMER-1, BODY-SUENO-SONDEO-1-TIMER)
 After=network-online.target
 Wants=network-online.target
 
