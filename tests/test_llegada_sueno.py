@@ -337,6 +337,29 @@ class ResumenTest(unittest.TestCase):
         self.assertEqual(r["por_via"], {"hoy": 1})
 
 
+# ------------------------------------------------- BODY-SUENO-SONDEO-1-HERRAMIENTA ruling 1: p90
+
+class P90Test(unittest.TestCase):
+    def test_nearest_rank_on_a_known_list(self):
+        # 10 values 1..10: rank = ceil(0.9 * 10) = 9 -> the 9th smallest, 9.
+        valores = [float(v) for v in range(1, 11)]
+        b = llegada_sueno._resumen_bloque(valores)
+        self.assertEqual(b["p90_min"], 9)
+        self.assertFalse(b["pocas_noches"])
+
+    def test_fewer_than_the_minimum_carries_none_and_pocas_noches(self):
+        valores = [10.0, 20.0, 30.0]  # 3 < MODELO["min_noches_p90"] (5)
+        b = llegada_sueno._resumen_bloque(valores)
+        self.assertIsNone(b["p90_min"])
+        self.assertTrue(b["pocas_noches"])
+
+    def test_exactly_the_minimum_gets_a_real_p90(self):
+        valores = [float(v) for v in range(1, 6)]  # 5 values: rank = ceil(4.5) = 5 -> the max, 5.
+        b = llegada_sueno._resumen_bloque(valores)
+        self.assertFalse(b["pocas_noches"])
+        self.assertEqual(b["p90_min"], 5)
+
+
 class ReportCliTest(unittest.TestCase):
     def test_runs_clean_with_no_connected_person(self):
         orig = config.DB_PATH
@@ -400,6 +423,90 @@ class LeerLlegadaSuenoToolTest(unittest.TestCase):
         with self.assertRaises(herramientas.ToolError):
             herramientas.ejecutar(self.conn, self.person_id, "leer_llegada_sueno",
                                    {"hasta": futuro}, "ninguno")
+
+    def test_noches_and_resumen_unchanged_alongside_the_new_fields(self):
+        salida = herramientas.ejecutar(self.conn, self.person_id, "leer_llegada_sueno", {}, "ninguno")
+        self.assertEqual(set(salida), {"noches", "resumen", "ventanas", "historial_desde"})
+        self.assertEqual(len(salida["noches"]), 1)
+        self.assertEqual(salida["noches"][0]["dia"], self.dia_1)
+        self.assertEqual(salida["resumen"], llegada_sueno.resumen(
+            self.conn, self.person_id,
+            (fechas.hoy_local(db.person(self.conn, self.person_id))
+             - timedelta(days=llegada_sueno.DIAS_DEFECTO - 1)).isoformat(),
+            fechas.hoy_local(db.person(self.conn, self.person_id)).isoformat()))
+
+
+# ------------------------------------- BODY-SUENO-SONDEO-1-HERRAMIENTA ruling 2/3: the two windows
+
+class VentanasTest(unittest.TestCase):
+    """40 invented nights ending today, one per day -- the 7-night window (offsets 0..6) a strict
+    subset of the 30-night window (offsets 0..29), both ending at the same `hasta`. offset 3 (inside
+    both windows) is a corrected night (a negative gap), so it must land in BOTH windows'
+    'descartadas', never counted in either window's jornada blocks."""
+
+    def setUp(self):
+        self.conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / "ventanas.db")
+        db.init(self.conn)
+        self.person_id = db.local_person_id(self.conn)
+        self.hoy = fechas.hoy_local(db.person(self.conn, self.person_id))
+        for offset in range(40):
+            dia = (self.hoy - timedelta(days=offset)).isoformat()
+            llegada = f"{dia}T05:00:00+00:00" if offset == 3 else f"{dia}T11:30:00+00:00"
+            db.registrar_llegada_sueno(self.conn, self.person_id, dia, f"{dia}T06:00",
+                                        datetime.fromisoformat(llegada), "diaria")
+        self.conn.commit()
+
+    def _leer(self, **kwargs):
+        return herramientas.ejecutar(self.conn, self.person_id, "leer_llegada_sueno", kwargs, "ninguno")
+
+    def test_both_windows_present_as_string_keys(self):
+        salida = self._leer()
+        self.assertEqual(set(salida["ventanas"]), {"7", "30"})
+
+    def test_counts_per_window_and_the_seven_night_window_is_a_subset_of_the_thirty(self):
+        salida = self._leer()
+        v7, v30 = salida["ventanas"]["7"], salida["ventanas"]["30"]
+        self.assertEqual(v7["noches"], 7)
+        self.assertEqual(v30["noches"], 30)
+        self.assertEqual(v7["descartadas"], 1)
+        self.assertEqual(v30["descartadas"], 1)
+        self.assertEqual(v7["total"]["desconocido"]["noches"], 6)
+        self.assertEqual(v30["total"]["desconocido"]["noches"], 29)
+        self.assertEqual(v7["noches_con_dato"], 6)
+        self.assertEqual(v30["noches_con_dato"], 29)
+        # every night counted in the 7-night window is also counted in the 30-night one.
+        self.assertLessEqual(v7["noches_con_dato"], v30["noches_con_dato"])
+        self.assertLessEqual(v7["noches"], v30["noches"])
+
+    def test_windows_split_by_jornada_same_as_resumen_de_filas(self):
+        self.conn.execute(
+            "INSERT INTO shift (person_id, day, kind, code, start_local) VALUES (?, ?, 'off', 'L', NULL)",
+            (self.person_id, (self.hoy - timedelta(days=1)).isoformat()))
+        self.conn.commit()
+        salida = self._leer()
+        self.assertEqual(salida["ventanas"]["7"]["total"]["libre"]["noches"], 1)
+        self.assertEqual(salida["ventanas"]["30"]["total"]["libre"]["noches"], 1)
+
+
+class HistorialDesdeTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = open_conn(self, Path(tempfile.mkdtemp(dir=TMP)) / "historial.db")
+        db.init(self.conn)
+        self.person_id = db.local_person_id(self.conn)
+        self.hoy = fechas.hoy_local(db.person(self.conn, self.person_id))
+
+    def test_none_with_no_rows_at_all(self):
+        salida = herramientas.ejecutar(self.conn, self.person_id, "leer_llegada_sueno", {}, "ninguno")
+        self.assertIsNone(salida["historial_desde"])
+
+    def test_the_earliest_day_with_rows(self):
+        for offset in (1, 20, 39):
+            dia = (self.hoy - timedelta(days=offset)).isoformat()
+            db.registrar_llegada_sueno(self.conn, self.person_id, dia, f"{dia}T06:00",
+                                        datetime.fromisoformat(f"{dia}T11:30:00+00:00"), "diaria")
+        self.conn.commit()
+        salida = herramientas.ejecutar(self.conn, self.person_id, "leer_llegada_sueno", {}, "ninguno")
+        self.assertEqual(salida["historial_desde"], (self.hoy - timedelta(days=39)).isoformat())
 
 
 # --------------------------------------------- BODY-SUENO-LLEGADA-1.W ruling 2: export/delete-all

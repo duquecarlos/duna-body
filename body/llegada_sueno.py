@@ -22,6 +22,7 @@ any of the three blocks above.
 from __future__ import annotations
 
 import argparse
+import math
 import statistics
 import sys
 from datetime import datetime, timedelta, timezone
@@ -33,6 +34,15 @@ DIAS_DEFECTO = 14
 
 _JORNADAS = ("trabajo", "libre", "desconocido")
 _BLOQUES = ("total", "reloj_a_nube", "nube_a_body")
+
+# BODY-SUENO-SONDEO-1-HERRAMIENTA ruling 1: versioned so a later change to the p90 method or the
+# window sizes is a traceable step, never a silent redefinition. `ventanas` is read by
+# herramientas._leer_llegada_sueno too, so the 7/30 split lives in exactly one place.
+MODELO = {
+    "version": "llegada-resumen-v2",
+    "min_noches_p90": 5,
+    "ventanas": (7, 30),
+}
 
 
 def _jornada(conn, person_id: int, day: str) -> str:
@@ -55,16 +65,26 @@ def _minutos(desde: datetime, hasta: datetime) -> float:
 
 
 def _resumen_bloque(valores: list[float]) -> dict:
-    """Median/fastest/slowest MINUTES for one gap, over whichever nights actually landed a value
-    in it -- {"noches": 0} (no figure at all) when none did, so the report never divides by zero
-    or prints a bogus median of an empty list."""
+    """Median/fastest/slowest/p90 MINUTES for one gap, over whichever nights actually landed a
+    value in it -- {"noches": 0} (no figure at all) when none did, so the report never divides by
+    zero or prints a bogus median of an empty list.
+
+    p90_min (ruling 1 of BODY-SUENO-SONDEO-1-HERRAMIENTA): nearest-rank on the sorted values --
+    the value at rank ceil(0.9 x n), 1-indexed. Below MODELO["min_noches_p90"] nights the rank
+    would sit on one of the last one or two nights, so the block carries `p90_min: None` and
+    `pocas_noches: True` rather than presenting a p90 of a handful of nights as settled."""
     if not valores:
         return {"noches": 0}
+    n = len(valores)
+    pocas = n < MODELO["min_noches_p90"]
+    ordenados = sorted(valores)
     return {
-        "noches": len(valores),
+        "noches": n,
         "mediana_min": round(statistics.median(valores)),
         "mas_rapido_min": round(min(valores)),
         "mas_lento_min": round(max(valores)),
+        "p90_min": None if pocas else round(ordenados[math.ceil(0.9 * n) - 1]),
+        "pocas_noches": pocas,
     }
 
 
@@ -125,9 +145,14 @@ def _texto_bloque(etiqueta: str, bloque: dict) -> list[str]:
         b = bloque[j]
         if b["noches"] == 0:
             out.append(f"    {j}: sin noches")
+        elif b["pocas_noches"]:
+            out.append(f"    {j}: {b['noches']} noches -- mediana {b['mediana_min']} min, "
+                        f"mas rapido {b['mas_rapido_min']} min, mas lento {b['mas_lento_min']} min, "
+                        f"p90 aun no (menos de {MODELO['min_noches_p90']} noches)")
         else:
             out.append(f"    {j}: {b['noches']} noches -- mediana {b['mediana_min']} min, "
-                        f"mas rapido {b['mas_rapido_min']} min, mas lento {b['mas_lento_min']} min")
+                        f"mas rapido {b['mas_rapido_min']} min, mas lento {b['mas_lento_min']} min, "
+                        f"p90 {b['p90_min']} min")
     return out
 
 

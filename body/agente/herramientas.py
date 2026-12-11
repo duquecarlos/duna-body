@@ -2495,7 +2495,15 @@ def _leer_llegada_sueno(conn: sqlite3.Connection, person_id: int, desde: str | N
     never be future; `desde` defaults to `llegada_sueno.DIAS_DEFECTO` nights back from `hasta`.
     'resumen' is the SAME minutes-and-counts `llegada_sueno.resumen_de_filas` the CLI report
     prints, built from the SAME rows 'noches' lists, never a second query or a second
-    arithmetic."""
+    arithmetic.
+
+    BODY-SUENO-SONDEO-1-HERRAMIENTA ruling 2/3: 'ventanas' adds the 7- and 30-night summaries
+    (median/p90/fastest/slowest by jornada) the assistant needs to answer "how long does a night
+    usually take" -- one query over the 30-day range (MODELO["ventanas"]'s own larger size),
+    filtered in Python for the 7, never a second query or a second arithmetic for the smaller
+    window. 'historial_desde' (ruling 3) is the first day this person has any row for, from its
+    own query, or None with no rows at all -- so the caller can say "only N nights so far" instead
+    of presenting a sparse window as settled."""
     person = db.person(conn, person_id)
     hoy = fechas.hoy_local(person)
     if hasta is not None:
@@ -2525,7 +2533,24 @@ def _leer_llegada_sueno(conn: sqlite3.Connection, person_id: int, desde: str | N
          "jornada": llegada_sueno._jornada(conn, person_id, f["day"])}
         for f in filas
     ]
-    return {"noches": noches, "resumen": llegada_sueno.resumen_de_filas(conn, person_id, filas)}
+
+    ventana_mayor = max(llegada_sueno.MODELO["ventanas"])
+    desde_ventana_mayor = (hasta_d - timedelta(days=ventana_mayor - 1)).isoformat()
+    filas_ventana_mayor = db.llegadas_sueno(conn, person_id, desde_ventana_mayor, hasta)
+    ventanas = {}
+    for n in llegada_sueno.MODELO["ventanas"]:
+        corte = (hasta_d - timedelta(days=n - 1)).isoformat()
+        filas_n = [f for f in filas_ventana_mayor if f["day"] >= corte]
+        resumen_n = llegada_sueno.resumen_de_filas(conn, person_id, filas_n)
+        resumen_n["noches_con_dato"] = sum(
+            resumen_n["total"][j]["noches"] for j in llegada_sueno._JORNADAS)
+        ventanas[str(n)] = resumen_n
+
+    primeras = db.llegadas_sueno(conn, person_id, "0001-01-01", hasta)
+    historial_desde = primeras[0]["day"] if primeras else None
+
+    return {"noches": noches, "resumen": llegada_sueno.resumen_de_filas(conn, person_id, filas),
+            "ventanas": ventanas, "historial_desde": historial_desde}
 
 
 def _hoy_local(conn: sqlite3.Connection, person_id: int) -> str:
@@ -5358,8 +5383,10 @@ HERRAMIENTAS = [
      "parametros": _SIN_PARAMETROS, "funcion": _leer_estado_reloj},
     {"nombre": "leer_llegada_sueno", "tipo": "lectura", "nivel": "ninguno",
      "descripcion": "Por cada noche: cuándo terminó según el reloj, cuándo la recibió Body por primera vez "
-                     "y por qué vía, y si era día de trabajo o libre. Solo horas y minutos, nunca cifras de "
-                     "sueño.",
+                     "y por qué vía, y si era día de trabajo o libre. También 'ventanas' con el resumen de "
+                     "las últimas 7 y 30 noches (mediana, p90, más rápida y más lenta, por día de trabajo o "
+                     "libre; 'pocas_noches' cuando aún hay muy pocas para el p90) y 'historial_desde', el "
+                     "primer día con dato. Solo minutos y conteos, nunca una hora del día ni cifras de sueño.",
      "parametros": _PARAM_LEER_LLEGADA_SUENO, "funcion": _leer_llegada_sueno},
     {"nombre": "leer_tutoriales", "tipo": "lectura", "nivel": "ninguno",
      "descripcion": "Los tutoriales del catálogo de Body: su capítulo, su pantalla, si el asistente ya lo hace "
