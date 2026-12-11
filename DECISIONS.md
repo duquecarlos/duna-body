@@ -52548,3 +52548,81 @@ merge slice's diff.
 and is not reopened here.
 
 Merged `--no-ff` into `main` at `9df5a002a4807abb0006c95247a7fdb39c45375d`.
+
+## BODY-PC-TAREAS-SIN-VENTANA-1 -- every PC task runs windowless; one outcome line per run (2026-12-11)
+
+`ORCH-CARLOS-DELEGATES-TIER-1-1`. Carlos, relayed by the desk 11 Dec: he had disabled the 5
+LOCAL-mode Body tasks on his PC because each launched a visible console `python.exe` window and
+failed anyway. The tasks that still matter on his PC -- the three `-Hosted` ones
+(`scripts/install-daily-sync.ps1` registers "Body app shift upload", "Body app commute upload" and
+"Body app weekly fetch") -- were also registered with `$py` (`.venv\Scripts\python.exe`), so each
+run opened a console too; only `$webPy` (pythonw when present) was used, and only for "Body app
+web". `body/vivo.py` already runs consoleless under pythonw, but under pythonw a task's printed
+counts are lost, so a failing upload would be invisible beyond Task Scheduler's exit code.
+
+**Ruling 1, every registered action runs windowless.** `$webPy` renamed to the mode-neutral
+`$taskPy` (`"$repo\.venv\Scripts\pythonw.exe"`, falling back to `$py` when `pythonw.exe` is
+missing from the venv), and every `New-ScheduledTaskAction -Execute` in both the local and
+`-Hosted` branches -- the daily sync's three actions, the weekly file's two, the morning file, the
+wake check, the web task, and the three hosted actions (shift upload, commute upload, weekly
+fetch) -- now uses `$taskPy` instead of the bare `$py`. The `$py` existence guard (~line 48) is
+unchanged: `pythonw.exe` ships beside `python.exe` in the same venv `Scripts` folder, so checking
+`$py` still proves the venv is there. Both the hosted and the local summary `Write-Host` lines
+now name the interpreter actually registered.
+
+**Ruling 2, one outcome line per run.** `body/vivo.py`'s `main()` now wraps the task invocation:
+after `runpy.run_module` returns normally, raises `SystemExit`, or raises any other exception, a
+new `_registrar_tarea()` appends ONE line to `<BODY_HOME>/tareas.log` --
+`<UTC ISO start>  <task name>  exit <code>  <seconds>s`, and for an uncaught exception the exit
+code is `1` followed by the exception's class name only (`exit 1 ValueError`), never its message,
+never a path argument's contents, never a figure. The exception is still re-raised unchanged
+after being logged. The file is read, the new line appended, and only its last 500 lines kept, on
+every write (`config.ensure_home()` + `config.BODY_HOME`, the same resolution `_escribir_estado`
+already used -- `config.py` itself untouched, Tier 1). Any `OSError` while reading or writing the
+log is swallowed; it never changes the task's own exit code, since pythonw has no console to show
+a write failure on either.
+
+**Docs.** README.md's "Lo que corre en tu PC / What runs on your PC" section (`docs/PC.md` does
+not exist) gained one short paragraph: every task runs windowless (pythonw, falling back to
+python.exe), and to see what a task did, read `tareas.log` in `BODY_HOME` or check Task
+Scheduler's "Last Run Result".
+
+**Tests.** `tests/test_installer.py` gained `InstallerWindowlessTaskTest`: no action executes the
+bare `$py`; every action executes `$taskPy`; no `$webPy` remains; `$taskPy`'s fallback to `$py`
+when `pythonw.exe` is missing is present; the `$py` existence guard is unchanged and still runs
+before the first registration; `$taskPy` is assigned before any action; both summary lines name
+`$taskPy`. `tests/test_vivo.py` gained `TareasLogTest`: a normal return appends one well-formed
+line with `exit 0`; `SystemExit(3)` logs `exit 3`; an uncaught `ValueError` logs `exit 1
+ValueError` (never its message) and still raises; `config.ensure_home` raising `OSError` leaves
+the task's exit code at `0` and writes nothing; 510 pre-existing lines plus one new one trims to
+exactly 500, dropping the oldest 11. `tests/test_pc_cliente.py`'s existing installer text
+assertions (`InstallerHostedTest`) needed no change -- task names, triggers, arguments, working
+directories and the `-Hosted` removals are all unchanged by this slice.
+
+**Gate.** Related first: `python -m unittest tests.test_installer tests.test_vivo
+tests.test_pc_cliente` -- 147/147 green. Then the whole suite via `scripts/gate_paralelo.py`, nine
+foreground `--grupo k/9` calls on the clean tree after committing (`e3b4207`): group 1 448/448,
+group 2 852/852, group 3 959/959, group 4 916/916, group 5 776/776, group 6 1036/1036 (carries
+`test_installer`'s 51 tests, all green), group 7 1132/1132, group 8 786/786, group 9 1060/1060
+(carries `test_pc_cliente`'s 39 tests, all green). Sum
+448+852+959+916+776+1036+1132+786+1060 = **7965**, reconciled exactly against
+`unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases()` == 7965 --
+every module exactly once, one clean pass, all nine groups green, no red anywhere. (Group 1's
+first attempt ran before the commit, on a dirty tree, so its green was not recorded against a
+tree sha; re-run after the commit, unchanged, 448/448 again, recorded.) `scripts/gate_paralelo.py
+--estado` reports `9/9 grupos verdes (COMPLETO)` on tree `9c9219870cbdcaeb762ed7bb1cd34576b32d753f`.
+
+**Customer bytes.** None -- this slice's whole diff is ops tooling (an installer script Carlos
+runs himself on his own PC) and an internal launcher's own log file; no screen, template, i18n
+string or API response a user, operator or owner reads changed. No schema or migration change; no
+cross-repo contract or DTO change. `body/config.py` (read through its existing `ensure_home()` /
+`BODY_HOME`, never edited), `body/db.py`, `body/garmin_adapter.py`, `body/login.py`,
+`body/vida_export.py`, `tests/_isolate.py`, `body/listen.py`, `body/shift_import.py`,
+`body/agente/cliente.py`, `body/cuenta.py` and `body/identity.py` (all Tier 1) untouched.
+
+**Open follow-ups.** None raised by this slice.
+
+Merge tree `9c9219870cbdcaeb762ed7bb1cd34576b32d753f` proven identical to the slice branch tip's
+own tree (`git diff` between the merge commit and the branch tip is empty), so the gate above --
+run on the branch tip before the merge -- carries forward without a second run. Merged `--no-ff`
+into `main` at `9422a0ce148ded1a22d9eefb2e3616fa930f3b0e`.
