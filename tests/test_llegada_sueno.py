@@ -454,6 +454,16 @@ class VentanasTest(unittest.TestCase):
             llegada = f"{dia}T05:00:00+00:00" if offset == 3 else f"{dia}T11:30:00+00:00"
             db.registrar_llegada_sueno(self.conn, self.person_id, dia, f"{dia}T06:00",
                                         datetime.fromisoformat(llegada), "diaria")
+            # registrar_llegada_sueno stamps primera_llegada_en with the real "now", which can
+            # land before this invented day's own reloj_en_llegada (a watch contact in the
+            # future from "now"'s point of view) depending on wall-clock time when the suite
+            # runs -- never true in production, where the arrival is never before the watch's
+            # own contact. Re-anchor each row to an invented same-day instant after its own
+            # reloj_en_llegada, so offset 3 stays the one corrected (negative-gap) night.
+            primera = f"{dia}T05:30:00+00:00" if offset == 3 else f"{dia}T11:45:00+00:00"
+            self.conn.execute(
+                "UPDATE llegada_sueno SET primera_llegada_en = ? WHERE person_id = ? AND day = ?",
+                (primera, self.person_id, dia))
         self.conn.commit()
 
     def _leer(self, **kwargs):
