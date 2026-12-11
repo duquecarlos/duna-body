@@ -52102,4 +52102,4 @@ touched); no cross-repo contract or DTO change; `body/config.py`, `body/db.py`,
 (whether the assistant's voice, or the day after a night block ends, should get shift-aware advice
 too) stands as recorded above, not repeated here.
 
-Merged `--no-ff` into `main` at `PENDING_LAND_SHA`.
+Merged `--no-ff` into `main` at `537e64f691dba2a1ba168e9486715d4ad8f66131`.
