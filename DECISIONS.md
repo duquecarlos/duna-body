@@ -52473,3 +52473,76 @@ re-running `--estado` to confirm COMPLETO) or an -M slice to pick up.
 checked against the real wall-clock `fechas.hoy_local(...)` with no mock; it will keep failing every
 day from now on until the test mocks "today" or picks a day relative to it. Outside this slice's
 `touches`, so left for a separate slice.
+
+### BODY-METAS-HOGAR-RECETAS-META-1-M -- landed
+
+Merged `feat/body-metas-hogar-recetas-meta-1` (base `main` at `3ee705f7552d1ec0b84a026201fc59007ba28b4e`,
+tip `ed00be6ff00c7f6e95786c5e458541889e9322b5`, two commits: `b91ab54` the change, `ed00be6` the
+lane-2 worker's own BLOCKED ledger entry) into `main` on branch
+`merge/body-metas-hogar-recetas-meta-1`, cut from `main` at its own tip
+`80d3a82209e696e8c2df7763abe06df389b98906`. Main had moved sixteen commits since the feature
+branch's base `3ee705f`, through BODY-SUENO-SONDEO-1-HERRAMIENTA-M (`943db26`) and
+BODY-SUENO-SONDEO-1-TIMER-M/-M2 (`06144f2`), none of which touched this slice's files except
+`DECISIONS.md` -- critically, among them `0eadb83` (BODY-TESTS-RELOJ-PRIVACIDAD-PLAN-FIX-1),
+which re-anchored `tests/test_privacidad.py`'s hardcoded `'2026-12-10'` `mover_sesion_plan` fixture
+to `fechas.hoy_local(...)` plus a fixed offset -- the exact pre-existing red the lane-2 worker's own
+BLOCKED stop was naming. With that fix already on `main`, the STOP condition in this slice's own
+spec ("if the gate is red in `tests/test_privacidad.py` ... and main does not carry its fix yet,
+STOP BLOCKED") did not apply.
+
+**Conflicts.** One file conflicted: `DECISIONS.md`, where both sides had appended entries after the
+same merge-base line -- resolved by keeping both appended blocks in full, main's block (ending in
+the BODY-SUENO-SONDEO-1-TIMER-M2 entry) first, then the feature branch's
+BODY-METAS-HOGAR-RECETAS-META-1 entry, every line exactly as written (`git diff
+3ee705f7552d1ec0b84a026201fc59007ba28b4e -- DECISIONS.md` shows zero removed non-header lines).
+`body/i18n/es.json` and `body/i18n/en.json` auto-merged cleanly (both valid JSON, confirmed by
+loading each with `json.load` after the merge) -- main had not added any i18n keys since `3ee705f`.
+No other file conflicted.
+
+**Step 3 checks, on the merged tree.** `git grep -n "desde=hogar_recetas" body/` finds both the
+link (`body/templates/goals.html:143`, the `goals.hogar_recetas.cta_meta` taplink) and the seed's
+own docstring (`body/hogar_recetas_metas.py:91`). `git grep -n "hogar_recetas"
+body/templates/goal_new.html` finds the source line
+(`{% if desde_hogar_recetas %}<p class="note mt-0">{{ t('goals.hogar_recetas.desde_nota') }}</p>{% endif %}`).
+
+**The gate**, on the merge branch's final clean tree (commit `be48e03194cf4ad4a12a51fbf085d59ba2c12e7f`,
+tree `9eeaf76312585f26331a988a39a35d7f11a31aea`), run fresh because main had moved sixteen commits
+since the lane-2 worker's own gate (and the discover count itself had moved, 7930 -> 7953, from
+those sixteen commits' own new tests). Discover count
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7953**. `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call: group 1 448/448 (590.02s,
+carries `test_demo`), group 2 852/852 (five modules -- `test_series_gramos`, `test_garmin_parse`,
+`test_viajes`, `test_host_deploy`, `test_listen` -- cut short by the harness's background ceiling,
+reconciled green via one `--modulos` rerun), group 3 954/954 (twelve modules similarly cut and
+reconciled via `--modulos`, including `test_goals_web` which ran clean in the group's own first
+pass -- 34/34), group 4 916/916 (one atomic call), group 5 776/776 (one atomic call), group 6
+1029/1029 (one atomic call, carries `test_host_backup` and `test_sync_vivo_timer`), group 7
+1132/1132 (carries `test_privacidad` -- ran green, 149/149, in the group's own first pass, proving
+main's `0eadb83` fix holds; fifteen other modules cut by the background ceiling, reconciled via
+`--modulos`), group 8 786/786 (carries `test_hogar_recetas_metas` -- green, 25/25, in the group's
+own first pass; eight modules cut and reconciled via `--modulos`), group 9 1060/1060 (one atomic
+call, carries `test_goal_new_errores` and `test_llegada_sueno`, both green). Sum
+448+852+954+916+776+1029+1132+786+1060 = **7953**, reconciled exactly against the discover count
+above -- every module exactly once, one clean pass, all nine groups green, no red anywhere.
+`scripts/gate_paralelo.py --estado` reports `5/9 grupos verdes (faltan 2,3,7,8)` because `--estado`
+only credits a group registered from a single atomic `--grupo` call, never a `--grupo` +
+`--modulos` combination (the same pattern recorded for groups 7-9 in the
+BODY-SUENO-SONDEO-1-HERRAMIENTA-M/-TIMER-M2 entries above) -- all nine groups ran to completion and
+all nine are green by direct count, five of them atomically.
+
+**Customer bytes.** True -- the Goals card's new taplink (`goals.hogar_recetas.cta_meta`, "Hacer
+una meta con estas comidas" / "Make a goal from these meals") and the new-goal form's source line
+(`goals.hogar_recetas.desde_nota`, "Desde tus comidas de Hogar." / "From your Hogar meals."), both
+unchanged in substance from the lane-2 worker's own diff. Covered by this slice's own
+`approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`), whose text authorises the merge: "You may
+merge." No schema or migration change (no table or column touched); no route added beyond the
+existing `/goals/new` form reading one new query parameter; no data step; no cross-repo contract or
+DTO change; `body/config.py`, `body/db.py`, `body/garmin_adapter.py`, `body/login.py`,
+`body/vida_export.py`, `tests/_isolate.py`, `body/listen.py`, `body/shift_import.py`,
+`body/agente/cliente.py`, `body/cuenta.py` and `body/identity.py` (all Tier 1) untouched by this
+merge slice's diff.
+
+**Open follow-ups.** None newly raised by this merge slice; `BODY-GATE-TEST-PRIVACIDAD-FECHA-DURA-1`
+(above) is already resolved on `main` by `0eadb83`, confirmed green in this slice's own group 7 run,
+and is not reopened here.
