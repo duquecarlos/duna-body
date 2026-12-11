@@ -52043,3 +52043,63 @@ so it is left as an observation for whoever next touches this line, not a number
 
 **Lane 2: not merged.** Committed on `feat/body-hoy-accion-turno-1` (`dadb806`), branch left in place
 for an `-M` slice to merge `--no-ff` into `main`.
+
+### BODY-HOY-ACCION-TURNO-1-M -- landed
+
+Merged `feat/body-hoy-accion-turno-1` (base `main` at `a9384018cb1b7fd5be94be69bc8ed7fb9c6105c7`, tip
+`a06e40b3e4e975d29e1a7666a2b0000509ae37af`) into `main` on branch `merge/body-hoy-accion-turno-1`, cut
+from `main` at `87964aed350fa76547c004782aca933867f55670`. Main had moved since the feature branch's base
+through BODY-RELOJ-HORA-DIA-1-M and BODY-METAS-HOGAR-RECETAS-1-M (nine commits, i18n catalogs,
+`DECISIONS.md`; neither touched `body/readiness.py`, `body/rutas/hoy.py` or
+`tests/test_hoy_accion_turno.py`).
+
+**Conflicts.** One file conflicted: `DECISIONS.md`, where both sides had appended entries after the
+same merge-base line -- resolved by deleting the `<<<<<<<`/`=======`/`>>>>>>>` marker lines, keeping
+both appended blocks in full, main's block (ending in the BODY-METAS-HOGAR-RECETAS-1-M entry) first,
+then the feature branch's BODY-HOY-ACCION-TURNO-1 entry, every line exactly as written (`git diff
+a9384018cb1b7fd5be94be69bc8ed7fb9c6105c7 -- DECISIONS.md` shows zero removed non-header lines).
+`body/i18n/en.json` and `body/i18n/es.json` auto-merged cleanly (git reported `M`, not `UU`): both
+catalogs still parse, and a per-object duplicate-key scan (a custom `object_pairs_hook`, checked
+fresh at every nesting level rather than accumulated across the whole file) found no duplicate key in
+either. `tests/test_i18n_paridad.py` also auto-merged cleanly, its `today.accion.+` census already
+reading `set(readiness._ACCION_PARTE.values()) | {every value of every _ACCION_TURNO[...] dict}` on
+the merged tree, so it needed no hand-edit.
+
+**Still one read of the shift (step 3).** On the merged tree: `git grep -n "turno_de_hoy(" body/
+rutas/hoy.py` finds exactly one call, in `today()` (line 1077); its `["hoy"]["kind"]` (or `None`)
+feeds `_reading(t, r, turno_kind)` (line 1133), whose third argument forwards into
+`readiness.accion(weakest.key, turno_kind)`. `git grep -n "_ACCION_TURNO" body/ tests/` finds the
+override table (`body/readiness.py:40`), its use inside `accion()` (`body/readiness.py:47`), and the
+paridad census (`tests/test_i18n_paridad.py:221`) -- three sites, nothing stray.
+
+**The gate**, on the merge branch's final clean tree (commit
+`7602e7cb26e87788bed1a759a5df395dbc9c4c2c`, tree `ccee6698ff847bdf66a678009bd22d64ed9c1fa0`), run
+fresh because main had moved since the lane-2 worker's own gate: discover count
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7916**. `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call: group 1 474/474 (610.29s, carries
+`test_demo`), group 2 819/819 (668.66s), group 3 976/976 (749.48s, carries `test_reloj_hora_dia`),
+group 4 926/926 (642.29s), group 5 771/771 (973.23s), group 6 991/991 (775.42s), group 7 1121/1121
+(630.42s, carries `test_i18n_paridad`, `test_rediseno_2_metas`, `test_seguridad`, `test_tap_44`,
+`test_installer`), group 8 841/841 (1062.72s, carries `test_hogar_recetas_metas`), group 9 997/997
+(751.53s, carries `test_hoy_accion_turno`, `test_rendimiento`, `test_guardia_parches`). Sum
+474+819+976+926+771+991+1121+841+997 = **7916**, reconciled exactly against the discover count above
+-- every module exactly once, one clean pass, all nine green. `scripts/gate_paralelo.py --estado`
+confirms: `ccee6698ff847bdf66a678009bd22d64ed9c1fa0 discover=7916 G=9: 9/9 grupos verdes (COMPLETO)`.
+No red anywhere; every group's own foreground call was moved to the background by the harness past the
+600s cap and blocked on to completion rather than re-run or guessed.
+
+**Customer bytes.** True -- Hoy's own readiness-card sentence, for every person whose confirmed shift
+today is a `night` and whose weakest part is sleep or battery, unchanged in substance from the lane-2
+slice's own diff. Covered by this slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`),
+whose text authorises the merge: "You may merge." No schema or migration change (no table or column
+touched); no cross-repo contract or DTO change; `body/config.py`, `body/db.py`,
+`body/garmin_adapter.py`, `body/login.py`, `body/vida_export.py`, `tests/_isolate.py`,
+`body/listen.py`, `body/shift_import.py`, `body/agente/cliente.py`, `body/cuenta.py` and
+`body/identity.py` (all Tier 1) untouched by this merge slice's diff.
+
+**Open follow-ups.** None newly raised by this merge slice; the lane-2 worker's own open question
+(whether the assistant's voice, or the day after a night block ends, should get shift-aware advice
+too) stands as recorded above, not repeated here.
+
+Merged `--no-ff` into `main` at `PENDING_LAND_SHA`.
