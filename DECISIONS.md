@@ -51739,6 +51739,68 @@ migration change; no cross-repo contract or DTO change; none of `body/garmin_ada
 
 **Open follow-ups.** None raised by this merge slice.
 
+### BODY-SUENO-SONDEO-1-HERRAMIENTA -- the usual time a night takes to reach Body, for the assistant
+
+Carlos, dictated 10 Dec, relayed by the desk: the assistant's `leer_llegada_sueno` should say how
+long a night usually takes to reach Body -- the 7-night and 30-night median and p90, split by work
+day and day off. The table has existed since 27 Nov (BODY-SUENO-LLEGADA-1), so there are at most
+~13 nights today; a 30-night window stays sparse until late December, which is exactly why
+`pocas_noches` exists.
+
+**Ruling 1: p90 joins every block.** `llegada_sueno._resumen_bloque` now carries `p90_min`:
+nearest-rank on the sorted gap values, the value at rank `ceil(0.9 * n)`, 1-indexed, rounded like
+the other figures. Below `MODELO["min_noches_p90"]` nights (5) the block carries `p90_min: None`
+and `pocas_noches: True` instead of presenting a p90 of a handful of nights as settled.
+`MODELO = {"version": "llegada-resumen-v2", "min_noches_p90": 5, "ventanas": (7, 30)}` sits at the
+top of `body/llegada_sueno.py`, versioned so a later change to the method or the window sizes is a
+traceable step. The CLI report (`_texto_bloque`) prints the p90 too, or "p90 aun no" when
+`pocas_noches`.
+
+**Ruling 2: two fixed windows, from one extra query.** `herramientas._leer_llegada_sueno` keeps
+`noches` and `resumen` exactly as they were (`desde`/`hasta` still work the same way) and adds
+`ventanas`: `{"7": ..., "30": ...}`, each a `llegada_sueno.resumen_de_filas` over the nights in the
+7 and 30 days ending `hasta`. One query of the 30-day range (`MODELO["ventanas"]`'s own larger
+size), filtered in Python for the 7 -- never a second query or a second arithmetic for the smaller
+window.
+
+**Ruling 3: how much history there is.** Each window also carries `noches_con_dato` (the sum,
+across `trabajo`/`libre`/`desconocido`, of the total block's own `noches` -- nights that actually
+landed a value, excluding both rows with no `noche_fin` and `descartadas`). The tool also returns
+`historial_desde`: this person's earliest `llegada_sueno` day (its own query, `desde="0001-01-01"`,
+first row of the ascending result), or `None` with no rows at all. The assistant can now say "only
+N nights so far" instead of presenting a sparse 30-night figure as settled.
+
+**Ruling 4: same privacy as today.** Still minutes and counts only, never a time of day; the
+tool's `nivel` stays `'ninguno'`. Its `HERRAMIENTAS` description (`body/agente/herramientas.py`)
+now names `ventanas`, the p90 and `pocas_noches` so the model knows they exist. No conformance test
+pins that description's exact text (checked `tests/test_agente_registro.py` and
+`tests/test_agente_conformidad.py` -- both only pin the tool's `nivel`/`tipo`/count, unchanged by
+this slice), so neither file needed an edit.
+
+**Tests**, all in `tests/test_llegada_sueno.py` (invented demo data only, `tests/_isolate.py`
+imported first as always): `P90Test` -- nearest-rank on a known 1..10 list, fewer than 5 values ->
+`None`/`pocas_noches`, exactly 5 values gets a real p90. `VentanasTest` -- 40 invented nights ending
+today, one per day, with one corrected (negative-gap) night at offset 3 inside both windows: the
+7-night window's counts (7 nights, 1 descartada, 6 `noches_con_dato`) are a strict subset of the
+30-night window's (30, 1, 29), both split correctly by jornada when a shift row is added.
+`HistorialDesdeTest` -- `None` with no rows, the earliest day with rows. A new assertion on the
+existing `LeerLlegadaSuenoToolTest` confirms `noches`/`resumen` are byte-for-byte the same as before
+this slice, alongside the two new top-level keys.
+
+**Gate.** Discover count (`unittest.defaultTestLoader.discover('tests', top_level_dir='.')
+.countTestCases()`): 7885. `gate_paralelo: 9 groups` (`scripts/gate_paralelo.py --grupo k/9` for
+k=1..9), each foreground, on commit `3f7831cf798f470ed22ed6fc03583a9da07e71b0`: 1/9 472 tests
+630.72s, 2/9 763 tests 784.68s, 3/9 955 tests 698.13s, 4/9 967 tests 911.95s, 5/9 732 tests 685.79s,
+6/9 1006 tests 797.19s, 7/9 1142 tests 850.78s, 8/9 896 tests 687.93s, 9/9 952 tests 820.38s --
+all nine green, reconciled exactly (472+763+955+967+732+1006+1142+896+952 = 7885), `--estado`
+COMPLETO against tree `430268d5f6e4e22addf958917443ba2b984385fc`.
+
+Branch `feat/body-sueno-sondeo-1-herramienta` (lane 2, base `main` at
+`5089c3d4e2c173ebd55c55ea37531dc017c13b94`), commit `3f7831cf798f470ed22ed6fc03583a9da07e71b0`.
+Lane 2 does not merge -- a lane-1 `-M` slice merges this branch.
+
+**Open follow-ups.** None raised by this slice.
+
 Merged `--no-ff` into `main` at `63e1370bcc99db5f2c529610d1aae991486726ed`.
 
 ## BODY-METAS-HOGAR-RECETAS-1 (ORCH-CARLOS-DELEGATES-TIER-1-1), lane 2, branch `feat/body-metas-hogar-recetas-1`, not merged
@@ -52103,3 +52165,59 @@ touched); no cross-repo contract or DTO change; `body/config.py`, `body/db.py`,
 too) stands as recorded above, not repeated here.
 
 Merged `--no-ff` into `main` at `537e64f691dba2a1ba168e9486715d4ad8f66131`.
+
+### BODY-SUENO-SONDEO-1-HERRAMIENTA-M -- landed
+
+Merged `feat/body-sueno-sondeo-1-herramienta` (base `main` at
+`5089c3d4e2c173ebd55c55ea37531dc017c13b94`, tip `0a609eaa819100426c1fbe3917d921249736de9e`) into
+`main` on branch `merge/body-sueno-sondeo-1-herramienta`, cut from `main` at
+`3ee705f7552d1ec0b84a026201fc59007ba28b4e`. Main had moved since the feature branch's base through
+BODY-METAS-HOGAR-RECETAS-1-M and BODY-HOY-ACCION-TURNO-1-M (eleven commits: Goals recipes card,
+readiness/Hoy shift-aware action line, i18n catalogs, `DECISIONS.md`); neither touched
+`body/llegada_sueno.py`, `body/agente/herramientas.py` or `tests/test_llegada_sueno.py`.
+
+**Conflicts.** One file conflicted: `DECISIONS.md`, where both sides had appended entries after the
+same merge-base line -- resolved by keeping both appended blocks in full, main's block (ending in
+the BODY-HOY-ACCION-TURNO-1-M entry) first, then the feature branch's BODY-SUENO-SONDEO-1-HERRAMIENTA
+entry, every line exactly as written (`git diff 5089c3d4e2c173ebd55c55ea37531dc017c13b94 --
+DECISIONS.md` shows zero removed non-header lines). No other file conflicted; `body/llegada_sueno.py`,
+`body/agente/herramientas.py` and `tests/test_llegada_sueno.py` all auto-merged cleanly since main
+never touched them.
+
+**The tool still reads only (step 3).** On the merged tree: `git grep -n "leer_llegada_sueno"
+body/agente/herramientas.py` shows it still registered as `{"nombre": "leer_llegada_sueno", "tipo":
+"lectura", "nivel": "ninguno", ...}`. `git grep -n "min_noches_p90" body/` finds it in
+`body/llegada_sueno.py`'s `MODELO` dict, in the docstring, in the `pocas` computation and in the
+CLI report's "p90 aun no" line -- one definition, three uses, nothing stray.
+
+**The gate**, on the merge branch's final clean tree (commit
+`f5eff568d43378ca9ca8f8742af065aca3552ded`, tree `e81a0f2cc437f2c0cfd135f2ecf9223e14351506`), run
+fresh because main had moved since the lane-2 worker's own gate: discover count
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7925**. `gate_paralelo: 9 groups`, each its own
+foreground `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call: group 1 474/474
+(530.09s, carries `test_demo`), group 2 819/819 (716.79s), group 3 976/976 (662.79s, carries
+`test_garmin_adapter`), group 4 926/926 (824.70s, carries `test_garmin_host`), group 5 771/771
+(759.49s), group 6 991/991 (631.65s), group 7 1121/1121 (726.73s, carries `test_i18n_paridad`,
+`test_rediseno_2_metas`, `test_readiness`), group 8 841/841 (833.56s, carries
+`test_hogar_recetas_metas`), group 9 1006/1006 (915.63s, carries `test_llegada_sueno`,
+`test_hoy_accion_turno`, `test_rendimiento`, `test_guardia_parches`). Sum
+474+819+976+926+771+991+1121+841+1006 = **7925**, reconciled exactly against the discover count
+above -- every module exactly once, one clean pass, all nine green. `scripts/gate_paralelo.py
+--estado` confirms: `e81a0f2cc437f2c0cfd135f2ecf9223e14351506 discover=7925 G=9: 9/9 grupos verdes
+(COMPLETO)`. No red anywhere; every group's own foreground call except group 1 was moved to the
+background by the harness past the 600s cap and blocked on to completion rather than re-run or
+guessed.
+
+**Customer bytes.** True -- the assistant's own `leer_llegada_sueno` tool description (in
+`body/agente/herramientas.py`'s `HERRAMIENTAS` table) now names `ventanas`, the p90 and
+`pocas_noches`, and the CLI report (`body/llegada_sueno.py`'s `_texto_bloque`) now prints the p90
+or "p90 aun no" -- unchanged in substance from the lane-2 slice's own diff. Covered by this slice's
+own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`), whose text authorises the merge: "You may
+merge." No schema or migration change (no table or column touched); no route added; no data step;
+no cross-repo contract or DTO change; `body/config.py`, `body/db.py`, `body/garmin_adapter.py`,
+`body/login.py`, `body/vida_export.py`, `tests/_isolate.py`, `body/listen.py`,
+`body/shift_import.py`, `body/agente/cliente.py`, `body/cuenta.py` and `body/identity.py` (all Tier
+1) untouched by this merge slice's diff.
+
+**Open follow-ups.** None newly raised by this merge slice.
