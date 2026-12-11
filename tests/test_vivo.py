@@ -470,6 +470,104 @@ class MainTest(_RepoFixture):
         self.assertEqual(codigo, 0)
 
 
+class TareasLogTest(_RepoFixture):
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: one outcome line per run in BODY_HOME/tareas.log,
+    since a task launched by pythonw has no console to show its result on."""
+
+    def setUp(self):
+        super().setUp()
+        self._argv_original = list(sys.argv)
+        self._path_original = list(sys.path)
+        self.addCleanup(lambda: setattr(sys, "argv", self._argv_original))
+        self.addCleanup(lambda: setattr(sys, "path", self._path_original))
+        _refrescar_baseline_modulos(self)
+        self.log_path = vivo.config.BODY_HOME / vivo.TAREAS_LOG_NOMBRE
+        if self.log_path.exists():
+            self.log_path.unlink()
+        self.addCleanup(lambda: self.log_path.unlink() if self.log_path.exists() else None)
+
+    def _lineas(self):
+        if not self.log_path.exists():
+            return []
+        return self.log_path.read_text(encoding="utf-8").splitlines()
+
+    def test_retorno_normal_agrega_una_linea_bien_formada_con_exit_0(self):
+        with patch.object(vivo, "arbol_vivo", return_value=self.live), \
+             patch.object(vivo, "refrescar", return_value="ya_al_dia"), \
+             patch.object(vivo.os, "chdir"), \
+             patch.object(vivo.runpy, "run_module", return_value=None), \
+             patch.dict(vivo.os.environ, {}, clear=False), \
+             contextlib.redirect_stdout(io.StringIO()):
+            codigo = vivo.main(["pull"])
+
+        self.assertEqual(codigo, 0)
+        lineas = self._lineas()
+        self.assertEqual(len(lineas), 1)
+        self.assertRegex(
+            lineas[0],
+            r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00  pull  exit 0  \d+\.\d+s$",
+        )
+
+    def test_systemexit_codigo_3_registra_exit_3(self):
+        with patch.object(vivo, "arbol_vivo", return_value=self.live), \
+             patch.object(vivo, "refrescar", return_value="ya_al_dia"), \
+             patch.object(vivo.os, "chdir"), \
+             patch.object(vivo.runpy, "run_module", side_effect=SystemExit(3)), \
+             patch.dict(vivo.os.environ, {}, clear=False), \
+             contextlib.redirect_stdout(io.StringIO()):
+            codigo = vivo.main(["pull"])
+
+        self.assertEqual(codigo, 3)
+        lineas = self._lineas()
+        self.assertEqual(len(lineas), 1)
+        self.assertIn("exit 3", lineas[0])
+
+    def test_excepcion_no_atrapada_registra_su_clase_y_se_relanza(self):
+        with patch.object(vivo, "arbol_vivo", return_value=self.live), \
+             patch.object(vivo, "refrescar", return_value="ya_al_dia"), \
+             patch.object(vivo.os, "chdir"), \
+             patch.object(vivo.runpy, "run_module", side_effect=ValueError("mensaje privado")), \
+             patch.dict(vivo.os.environ, {}, clear=False), \
+             contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(ValueError):
+                vivo.main(["pull"])
+
+        lineas = self._lineas()
+        self.assertEqual(len(lineas), 1)
+        self.assertIn("exit 1 ValueError", lineas[0])
+        self.assertNotIn("mensaje privado", lineas[0])
+
+    def test_log_no_escribible_no_cambia_el_codigo_de_salida(self):
+        with patch.object(vivo, "arbol_vivo", return_value=self.live), \
+             patch.object(vivo, "refrescar", return_value="ya_al_dia"), \
+             patch.object(vivo.os, "chdir"), \
+             patch.object(vivo.runpy, "run_module", return_value=None), \
+             patch.object(vivo.config, "ensure_home", side_effect=OSError("sin disco")), \
+             patch.dict(vivo.os.environ, {}, clear=False), \
+             contextlib.redirect_stdout(io.StringIO()):
+            codigo = vivo.main(["pull"])
+
+        self.assertEqual(codigo, 0)
+        self.assertEqual(self._lineas(), [])
+
+    def test_recorta_a_las_ultimas_500_lineas(self):
+        viejas = [f"vieja-{i}" for i in range(510)]
+        self.log_path.write_text("\n".join(viejas) + "\n", encoding="utf-8")
+        with patch.object(vivo, "arbol_vivo", return_value=self.live), \
+             patch.object(vivo, "refrescar", return_value="ya_al_dia"), \
+             patch.object(vivo.os, "chdir"), \
+             patch.object(vivo.runpy, "run_module", return_value=None), \
+             patch.dict(vivo.os.environ, {}, clear=False), \
+             contextlib.redirect_stdout(io.StringIO()):
+            vivo.main(["pull"])
+
+        lineas = self._lineas()
+        self.assertEqual(len(lineas), 500)
+        self.assertEqual(lineas[0], "vieja-11")
+        self.assertIn("pull", lineas[-1])
+        self.assertIn("exit 0", lineas[-1])
+
+
 class TareasVidaDiaTest(unittest.TestCase):
     """BODY-VIDA-DIA-1: the two new scheduled-task entries vivo dispatches through."""
 
