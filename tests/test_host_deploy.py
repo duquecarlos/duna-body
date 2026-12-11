@@ -421,7 +421,7 @@ class SystemdUnitTest(unittest.TestCase):
     def test_pull_hoy_unit_and_timer(self):
         """BODY-SYNC-VIVO-TIMER-1 ruling 2: the on-demand "today" sweep's own oneshot unit -- the
         same user/env/hardening shape as body-pull.service, ExecStart changed to --hoy -- and its
-        timer, widened by BODY-PULL-TURNO-1 ruling 2 to every 10 min, no catch-up
+        timer, narrowed by BODY-SUENO-SONDEO-1-TIMER ruling 1 to one timer every 3 min, no catch-up
         (Persistent=false) and spread out (RandomizedDelaySec)."""
         unit = _read(PULL_HOY_UNIT)
         self.assertIn("User=duna-body", unit)
@@ -436,9 +436,9 @@ class SystemdUnitTest(unittest.TestCase):
             self.assertIn(shared, unit, f"body-pull-hoy.service missing {shared}")
             self.assertIn(shared, pull_unit_text, f"body-pull.service missing {shared}")
         timer = _read(PULL_HOY_TIMER)
-        self.assertIn("OnCalendar=*-*-* *:00/10:00 UTC", timer)
+        self.assertIn("OnCalendar=*-*-* *:00/3:00 UTC", timer)
         self.assertIn("Persistent=false", timer)
-        self.assertIn("RandomizedDelaySec=60", timer)
+        self.assertIn("RandomizedDelaySec=30", timer)
 
     def test_pull_hoy_unit_installed_and_enabled(self):
         text = _read(PRODUCT)
@@ -764,10 +764,11 @@ class PullNowReadmeTest(unittest.TestCase):
         self.assertIn("updates itself", section)
 
     def test_ceiling_paragraph_gives_its_figures(self):
-        """BODY-PULL-TURNO-1 ruling 2 widened the timer to every 10 min and split the sweep's own
-        cadence in two (30 min normally, 10 min while the night is still missing) -- these figures
-        replace the plain-30-minute-timer math (34/68/476) this test checked before."""
-        for figure in ("40", "52", "15 minute", "7 Garmin", "364"):
+        """BODY-SUENO-SONDEO-1-TIMER ruling 1 narrows the timer to one every 3 min and splits the
+        sweep's own cadence in three (30 min stable, 10 min urgent, 3 min dense while the night is
+        still missing) -- these figures replace the two-cadence math (40/52/364) this test checked
+        before."""
+        for figure in ("30", "9", "34", "73", "511", "15 minute", "7 Garmin"):
             self.assertIn(figure, self.text, f"ceiling paragraph missing {figure!r}")
 
 

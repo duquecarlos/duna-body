@@ -30,7 +30,7 @@ RETIRED_UNITS=(body-vida.service body-vida.timer)
 declare -A JOB_BOUND_MIN=(
   [body-pull.service]=1560      # daily at 09:30 America/Bogota, Persistent=true -- 26h covers a missed wake
   [body-backup.service]=1560    # daily at 03:30 America/Bogota, Persistent=true -- 26h covers a missed wake
-  [body-pull-hoy.service]=75    # every 30 min UTC, Persistent=false, up to 2 min RandomizedDelaySec
+  [body-pull-hoy.service]=15    # every 3 min UTC, Persistent=false, up to 30s RandomizedDelaySec
   [body-backfill.service]=30    # every 10 min after boot (OnBootSec=2min, OnUnitActiveSec=10min)
 )
 

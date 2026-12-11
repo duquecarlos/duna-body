@@ -5,7 +5,7 @@ figures.
 import json
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
@@ -16,8 +16,8 @@ from fastapi.testclient import TestClient
 
 from body import comida_compartida as cc
 from body import (
-    compartir, config, cuenta, db, dispositivo, goals, identity, noche_inusual, practicas, privacidad,
-    productos as productos_mod, web,
+    compartir, config, cuenta, db, dispositivo, fechas, goals, identity, noche_inusual, practicas,
+    privacidad, productos as productos_mod, web,
 )
 from body.agente import conversacion as agente_conversacion
 from body.agente import propuestas as agente_propuestas
@@ -1783,7 +1783,12 @@ class PlanSesionNotaExportDeleteTest(unittest.TestCase):
 class PlanMoverCancelarExportDeleteTest(unittest.TestCase):
     """BODY-PLAN-MOVER-1 ruling 7: movido_desde_day/movido_desde_time/movido_en/movido_origen and
     cancelado_en/cancelado_motivo/cancelado_origen are ordinary plan columns -- they flow through
-    plan's existing export/delete, generically, with no code change to privacidad.py."""
+    plan's existing export/delete, generically, with no code change to privacidad.py.
+
+    BODY-TESTS-RELOJ-1 ruling 1 (BODY-TESTS-RELOJ-PRIVACIDAD-PLAN-FIX-1): every date here is
+    anchored to `fechas.hoy_local` plus fixed offsets, never a literal calendar date --
+    `db.mover_sesion_plan` refuses a target day before the person's real local today, so a pinned
+    day eventually falls behind that clock."""
 
     def setUp(self):
         orig_db_path = config.DB_PATH
@@ -1792,22 +1797,26 @@ class PlanMoverCancelarExportDeleteTest(unittest.TestCase):
         self.conn = db.connect()
         self.addCleanup(self.conn.close)
         db.init(self.conn)
+        anchor = fechas.hoy_local(db.person(self.conn, 1))
+        self.movido_day = (anchor + timedelta(days=1)).isoformat()
+        self.cancelado_day = (anchor + timedelta(days=2)).isoformat()
+        self.target_day = (anchor + timedelta(days=6)).isoformat()
         self.movido_id = self.conn.execute(
-            "INSERT INTO plan (person_id, day, title, status) VALUES (1, '2026-12-05', 'Gimnasio', "
-            "'proposed')"
+            "INSERT INTO plan (person_id, day, title, status) VALUES (1, ?, 'Gimnasio', "
+            "'proposed')", (self.movido_day,)
         ).lastrowid
         self.cancelado_id = self.conn.execute(
-            "INSERT INTO plan (person_id, day, title, status) VALUES (1, '2026-12-06', 'Natación', "
-            "'proposed')"
+            "INSERT INTO plan (person_id, day, title, status) VALUES (1, ?, 'Natación', "
+            "'proposed')", (self.cancelado_day,)
         ).lastrowid
         self.conn.commit()
-        db.mover_sesion_plan(self.conn, 1, self.movido_id, "2026-12-10", "07:00", origen="persona")
+        db.mover_sesion_plan(self.conn, 1, self.movido_id, self.target_day, "07:00", origen="persona")
         db.cancelar_sesion_plan(self.conn, 1, self.cancelado_id, "turno", origen="persona")
 
     def test_export_includes_the_move_and_cancel_columns(self):
         data = privacidad.export_person(self.conn, 1)
         movida = next(p for p in data["vida"]["plans"] if p["id"] == self.movido_id)
-        self.assertEqual(movida["movido_desde_day"], "2026-12-05")
+        self.assertEqual(movida["movido_desde_day"], self.movido_day)
         self.assertEqual(movida["movido_origen"], "persona")
         self.assertIsNotNone(movida["movido_en"])
         cancelada = next(p for p in data["vida"]["plans"] if p["id"] == self.cancelado_id)

@@ -343,9 +343,9 @@ class JobBoundTableTest(unittest.TestCase):
         self.assertIn("09:30", self.table)
         self.assertIn("03:30", self.table)
 
-    def test_pull_hoy_bound_is_75_minutes(self):
-        self.assertIn("[body-pull-hoy.service]=75", self.table)
-        self.assertIn("30 min", self.table)
+    def test_pull_hoy_bound_is_15_minutes(self):
+        self.assertIn("[body-pull-hoy.service]=15", self.table)
+        self.assertIn("3 min", self.table)
 
     def test_backfill_bound_is_30_minutes(self):
         self.assertIn("[body-backfill.service]=30", self.table)

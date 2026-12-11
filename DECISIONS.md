@@ -52223,3 +52223,142 @@ no cross-repo contract or DTO change; `body/config.py`, `body/db.py`, `body/garm
 **Open follow-ups.** None newly raised by this merge slice.
 
 Merged `--no-ff` into `main` at `89b0fd15709196b2dbae13a87c8804aad9dc48d2`.
+
+### BODY-SUENO-SONDEO-1-TIMER -- one timer every 3 minutes, the cadence as a table
+
+Branch `feat/body-sueno-sondeo-1-timer` (base `main` at `87964aed350fa76547c004782aca933867f55670`,
+tip `877bf303513c667fe79cf85acae5163eadcd7836`), a single commit. Lands BODY-SUENO-SONDEO-1-INV's
+option C in the one-timer shape, Carlos's own yes relayed by the desk 10 Dec: one
+`body-pull-hoy.timer` unit, `OnCalendar=*-*-* *:00/3:00 UTC`, `RandomizedDelaySec=30`; `body/pull.py`
+gets a versioned `CADENCIA_HOY` table (`"version": "cadencia-hoy-v2"`) read through
+`_piso_cadencia_hoy`: 3 min for the first 90 min after `inicio_dia` while the night is still
+missing, 10 min out to 3 h, 30 min otherwise or once the night has landed; `PAUSE_S` now sleeps only
+between people actually pulled; `JOB_BOUND_MIN[body-pull-hoy.service]=15`; `deploy/host/README.md`
+and `body-deploy.sh`/`body-pull-hoy.service`/`body-pull-hoy.timer` updated to match; new
+`tests/test_pull_cadencia_hoy.py`.
+
+**Two deviations, reviewed and accepted by the orchestrator.** (a) The printed sweep line keeps
+`«esperando noche, {vacios} vacios{reloj}»` byte-for-byte and appends `«, {densos} densa»` at its
+own end, because three `assertIn` calls in `tests/test_garmin_diagnostico.py` pin the contiguous
+old substring. (b) `pull_hoy_todos` keeps its exact 7-tuple return and surfaces the new dense count
+through a keyword-only `detalle: dict | None = None`, because five test modules unpack that
+7-tuple positionally.
+
+**Stopped BLOCKED** on its own branch (report
+`logs/worker-body-sueno-sondeo-1-timer-body-app-20261210T171022.json`, the only one): the whole gate
+on the committed tree found ONE red out of 7915 -- `tests/test_host_backup.py:347`
+`JobBoundTableTest.test_pull_hoy_bound_is_75_minutes`, pinning the old bound 75 that this ruling
+changes to 15, a file outside its own `touches`. Wrote no ledger entry; fixed on the merge branch
+below (BODY-SUENO-SONDEO-1-TIMER-M2).
+
+### BODY-TESTS-RELOJ-PRIVACIDAD-PLAN-FIX-1 -- three date fixtures anchored to today
+
+Branch `feat/body-tests-reloj-privacidad-plan-fix-1` (base `main` at
+`943db267bf7f925c96fee728f4d0b6aea6cb3ef8`, tip `0eadb8383e11eeb5a753f6433e95191e4f026983`), a
+single commit, test-only. Re-anchors three fixtures that hardcoded a literal calendar day as a
+`db.mover_sesion_plan` target -- found by BODY-SUENO-SONDEO-1-TIMER-M's GATE_RED and by
+BODY-GATE-FECHAS-RELOJ-INV (OBSERVED) -- to `fechas.hoy_local(...)` plus a fixed offset, so none of
+them goes stale as the real date moves forward:
+
+- `tests/test_privacidad.py` `PlanMoverCancelarExportDeleteTest` -- the hardcoded `'2026-12-10'`
+  `mover_sesion_plan` target (the one BODY-SUENO-SONDEO-1-TIMER-M's gate hit, refused as a past
+  day once the real date passed it).
+- `tests/test_agente_conformidad.py`'s `mover_sesion` day (was the literal `'2027-04-01'`).
+- `tests/test_mcp.py` `test_mover_sesion_is_offered_and_callable` (was the literal `'2027-01-20'`).
+
+**Stopped BLOCKED** on its own branch (report
+`logs/worker-body-tests-reloj-privacidad-plan-fix-1-body-app-20261211T004839.json`, the only one)
+only because its own whole gate met ONE red outside its touches: the hour-bound fixture in
+`tests/test_llegada_sueno.py`'s `VentanasTest` (not one of this branch's three files). Wrote no
+ledger entry; that fourth fixture is fixed on the merge branch below
+(BODY-SUENO-SONDEO-1-TIMER-M2).
+
+### BODY-SUENO-SONDEO-1-TIMER-M2 -- landed
+
+**Why a second landing attempt.** The first, BODY-SUENO-SONDEO-1-TIMER-M, merged
+`feat/body-sueno-sondeo-1-timer` cleanly, fixed the 75->15 pin, passed every ruling check and gate
+groups 1-6, then stopped GATE_RED in group 7 on `tests/test_privacidad.py`'s
+`PlanMoverCancelarExportDeleteTest`: its fixture's hardcoded `'2026-12-10'` `mover_sesion_plan`
+target was refused as a past day once the real clock date became 2026-12-11. Main was left
+unchanged and clean. BODY-GATE-FECHAS-RELOJ-INV (OBSERVED) then found two more fixtures reaching
+the same gate (`tests/test_agente_conformidad.py`'s `'2027-04-01'`, `tests/test_mcp.py`'s
+`'2027-01-20'`); lane 2 (BODY-TESTS-RELOJ-PRIVACIDAD-PLAN-FIX-1, above) fixed all three on its own
+branch, and its own gate found a fourth, hour-bound fixture in `tests/test_llegada_sueno.py`. This
+slice lands all of it in one pass.
+
+**Pre-flight.** `main` and this merge branch both sat at `943db267bf7f925c96fee728f4d0b6aea6cb3ef8`,
+tree clean. `feat/body-sueno-sondeo-1-timer` at `877bf303513c667fe79cf85acae5163eadcd7836`,
+`feat/body-tests-reloj-privacidad-plan-fix-1` at `0eadb8383e11eeb5a753f6433e95191e4f026983`, both
+matching the expected prefixes. Main had carried BODY-HOY-ACCION-TURNO-1-M (`3ee705f`) and
+BODY-SUENO-SONDEO-1-HERRAMIENTA-M (`943db26`) since `87964ae`; neither touches this slice's files
+except `DECISIONS.md`.
+
+**Two-stage merge, four commits on `merge/body-sueno-sondeo-1-timer-m2`.**
+
+1. `git merge --no-ff feat/body-sueno-sondeo-1-timer` (merge commit `31366be`) -- clean, no
+   conflicts, 8 files changed (`body/pull.py`, `deploy/host/README.md`,
+   `deploy/host/body-deploy.sh`, `deploy/host/body-pull-hoy.service`,
+   `deploy/host/body-pull-hoy.timer`, `tests/test_host_deploy.py`, new
+   `tests/test_pull_cadencia_hoy.py`, `tests/test_sync_vivo_timer.py`).
+2. The stale pin, its own commit `c313eb6`: in `tests/test_host_backup.py`, renamed
+   `JobBoundTableTest.test_pull_hoy_bound_is_75_minutes` to `test_pull_hoy_bound_is_15_minutes`,
+   asserting `"[body-pull-hoy.service]=15"` and `"3 min"` against the merged table's own comment.
+   Grepped `tests/` for every other literal pin of the old values (`=75`, `*:00/10:00`,
+   `RandomizedDelaySec=60`, `CADENCIA_HOY_MIN`, `VENTANA_NOCHE_PENDIENTE_H`, `_sweep_urgente`,
+   `_noche_pendiente`): no other hit. Ran `tests.test_host_backup` alone: green, 68 tests.
+3. `git merge --no-ff feat/body-tests-reloj-privacidad-plan-fix-1` (merge commit `7b3db62`) --
+   clean, no conflicts, 3 files changed (`tests/test_agente_conformidad.py`, `tests/test_mcp.py`,
+   `tests/test_privacidad.py`). Ran the three modules together: green, 229 tests (1 expected
+   failure, pre-existing).
+4. The fourth, hour-bound fixture, its own commit `816a035`: `tests/test_llegada_sueno.py`'s
+   `VentanasTest.setUp` writes 40 invented nights via `db.registrar_llegada_sueno`, which always
+   stamps `primera_llegada_en` with the real `datetime.now(timezone.utc)` -- so today's row
+   (offset 0) got an arrival before its own invented `11:30` watch contact whenever the suite ran
+   before 11:30 UTC, reading as a second corrected night. **Reproduced**: ran
+   `tests.test_llegada_sueno` at 2026-12-11T10:17Z (before 11:30 UTC) and saw exactly the
+   described red, `VentanasTest.test_counts_per_window_and_the_seven_night_window_is_a_subset_of_the_thirty`
+   failing with `v7["descartadas"]` == 2 instead of 1. Fix (test-only): after each
+   `registrar_llegada_sueno` call, one parameterised `UPDATE llegada_sueno SET primera_llegada_en =
+   ? WHERE person_id = ? AND day = ?` re-anchors that row's `primera_llegada_en` to an invented
+   same-day instant -- after the day's own `11:30` `reloj_en_llegada` for every offset but 3, and
+   after offset 3's own `05:00` `reloj_en_llegada` (but still before `noche_fin`) so offset 3 stays
+   the one corrected night the test means it to be. Grepped the rest of the file for any other
+   class whose expected counts depend on `primera_llegada_en` against an invented same-day clock
+   read: none -- `ResumenTest` and the others set `primera_llegada_en` with fixed literals or
+   direct SQL, never "now". Re-ran `tests.test_llegada_sueno`: green, 37 tests. No file under
+   `body/` changed; no assertion weakened.
+
+**Step 4, the checks the ruling makes, on the merged tree.** `git grep -n "OnCalendar"
+deploy/host/body-pull-hoy.timer` shows `*-*-* *:00/3:00 UTC`. `git grep -n "cadencia-hoy-v2"
+body/pull.py` finds the table. `git grep -n "CADENCIA_HOY_MIN\|VENTANA_NOCHE_PENDIENTE_H\|_sweep_urgente"
+body/` finds two hits, both in `body/pull.py` comments documenting what BODY-PULL-TURNO-1's own
+precedent used to be (one next to the new versioned table, one next to a `datetime.now` note) --
+no active code defines or calls any of those three names. Exactly one `.timer` unit for the hoy
+sweep exists under `deploy/host/` (`body-pull-hoy.timer`).
+
+**The gate**, on the merge branch's final clean tree (commit `816a035`, tree
+`6656bbc97ae394d05f5d3d7a2e67f6757dab2208`). Discover count
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7939**. `gate_paralelo: 9 groups`: group 1 444/444,
+group 2 852/852, group 3 948/948 (its one whole-group foreground+background attempt overran the
+harness's hard background ceiling twice running at default and at 4 processes, so re-run as four
+`--modulos` chunks of 9 modules each: 306+200+207+235), group 4 916/916, group 5 776/776, group 6
+1029/1029 (carries the fixed `test_host_backup` and `test_sync_vivo_timer`), group 7 1132/1132
+(carries the fixed `test_privacidad`; its own whole-group attempt was killed with 7 of 37 modules
+left, re-run as four `--modulos` chunks of 9/9/9/10: 245+257+234+396), group 8 782/782, group 9
+1060/1060 (carries the fixed `test_llegada_sueno` and `test_agente_conformidad`/`test_mcp`; its own
+whole-group attempt was killed with 11 of 37 modules left, re-run as three `--modulos` chunks of 12
+each plus one standalone module missed in the first chunking pass, `test_plan_propuestas`, caught
+and run separately: 379+309+298+74). Sum
+444+852+948+916+776+1029+1132+782+1060 = **7939**, reconciled exactly against the discover count
+above -- every module exactly once, one clean pass, all nine groups green, no red anywhere.
+
+**Customer bytes.** False -- no printed operator or user-facing line changed in this merge slice's
+own diff (the sweep-line and 7-tuple deviations were already in the feat branch's own diff, reviewed
+and accepted above). No schema or migration change; no cross-repo contract or DTO change. Tier 1
+files `body/config.py`, `body/db.py`, `body/garmin_adapter.py`, `body/login.py`,
+`body/vida_export.py`, `tests/_isolate.py`, `body/listen.py`, `body/shift_import.py`,
+`body/agente/cliente.py`, `body/cuenta.py` and `body/identity.py` untouched by this merge slice's
+diff.
+
+**Open follow-ups.** None newly raised by this merge slice.

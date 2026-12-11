@@ -185,6 +185,11 @@ def _seed_todo(conn) -> dict:
                                               "2020-01-01", "2020-01-31")
     conn.commit()
 
+    # mover_sesion (BODY-TESTS-RELOJ-PRIVACIDAD-PLAN-FIX-1): anchored to `fechas.hoy_local` plus a
+    # fixed offset, never a literal calendar date -- the proposal's own `dia_d < hoy` check
+    # (herramientas.py `_mover_sesion`) refuses a pinned day once the calendar passes it.
+    ids["dia_mover_sesion"] = (fechas.hoy_local(db.person(conn, 1)) + timedelta(days=1)).isoformat()
+
     # anotar_sesion: a real PLANNED session row (plan table), created and applied through the
     # ordinary planear_entreno propose/apply flow -- never a hand-typed row, same reasoning as the
     # plan-goal seeding just above.
@@ -250,7 +255,7 @@ def _argumentos(ids: dict) -> dict:
         "corregir_meta_plan": {"meta_id": ids["meta_semanal_id"], "valor": 2},
         "corregir_fase": {"fase_id": ids["fase_id"], "titulo": "Fase corregida"},
         "anotar_sesion": {"plan_id": ids["plan_id"], "nota": "Nota de conformidad"},
-        "mover_sesion": {"plan_id": ids["plan_id"], "day": "2027-04-01"},
+        "mover_sesion": {"plan_id": ids["plan_id"], "day": ids["dia_mover_sesion"]},
         "cancelar_sesion": {"plan_id": ids["plan_id"], "motivo": "turno"},
         "cambiar_sesion": {"plan_id": ids["plan_id"], "titulo": "Sesión swap conformidad"},
         "corregir_entreno": {"dia": ids["dia_a1"], "orden": 1, "reps": 9},
