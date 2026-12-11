@@ -158,6 +158,59 @@ class InstallerLiveCheckoutTest(unittest.TestCase):
         self.assertNotIn("C:\\Users", self.text)
 
 
+class InstallerWindowlessTaskTest(unittest.TestCase):
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: every registered task runs windowless -- Carlos's
+    complaint was a visible console window from every task, hosted or not."""
+
+    def setUp(self):
+        self.text = SCRIPT.read_text(encoding="utf-8")
+
+    def _actions(self):
+        return re.findall(r"New-ScheduledTaskAction[^\n]*", self.text)
+
+    def test_no_action_executes_the_bare_py_variable(self):
+        for action in self._actions():
+            self.assertNotRegex(
+                action, r"-Execute \$py\b", f"action still uses the console interpreter: {action}"
+            )
+
+    def test_every_action_executes_the_windowless_variable(self):
+        actions = self._actions()
+        self.assertTrue(actions, "no New-ScheduledTaskAction calls found")
+        for action in actions:
+            self.assertIn("-Execute $taskPy", action, f"action does not use $taskPy: {action}")
+
+    def test_no_webpy_variable_remains(self):
+        self.assertNotIn("$webPy", self.text)
+        self.assertNotIn("webPy", self.text)
+
+    def test_taskpy_falls_back_to_py_when_pythonw_is_missing(self):
+        m = re.search(r'\$taskPy\s*=\s*(.+)', self.text)
+        self.assertIsNotNone(m, "no $taskPy assignment found")
+        assignment = m.group(1)
+        self.assertIn("Test-Path $pyw", assignment)
+        self.assertIn("$pyw", assignment)
+        self.assertIn("$py", assignment)
+
+    def test_py_existence_guard_still_present(self):
+        self.assertIn("if (-not (Test-Path -LiteralPath $py))", self.text)
+
+    def test_taskpy_assigned_before_any_action(self):
+        assign_at = self.text.index("$taskPy = ")
+        first_action_at = self.text.index("New-ScheduledTaskAction")
+        self.assertLess(assign_at, first_action_at)
+
+    def test_both_summaries_name_the_registered_interpreter(self):
+        hosted_summary = next(
+            l for l in self.text.splitlines() if l.strip().startswith('Write-Host "Registradas:')
+        )
+        local_summary = next(
+            l for l in self.text.splitlines() if l.strip().startswith('Write-Host "Registered:')
+        )
+        self.assertIn("$taskPy", hosted_summary)
+        self.assertIn("$taskPy", local_summary)
+
+
 class InstallerWorktreeReuseTest(unittest.TestCase):
     """BODY-LIVE-CHECKOUT-1-M: the reuse decision asks git, not a text match on the path."""
 

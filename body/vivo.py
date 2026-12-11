@@ -102,6 +102,8 @@ _TIMEOUT_GIT = 10
 _TIMEOUT_CHECKOUT = 30
 
 ESTADO_NOMBRE = "vivo-estado.json"
+TAREAS_LOG_NOMBRE = "tareas.log"
+_TAREAS_LOG_MAX_LINEAS = 500
 
 
 def _modulos_body_actuales() -> set[str]:
@@ -218,6 +220,25 @@ def _escribir_estado(vivo: Path, resultado: str, tarea: str, sha: str) -> None:
         pass
 
 
+def _registrar_tarea(inicio: datetime, tarea: str, codigo: int, clase: str | None = None) -> None:
+    """Appends ONE outcome line to BODY_HOME/tareas.log -- under pythonw there is no console, so
+    this is the only trace a scheduled run leaves. Never a figure, a path argument's contents or
+    an exception message: only the exit code and, for an uncaught exception, its class name.
+    Trimmed to its last 500 lines on every write. A failure to write this must never change the
+    task's own exit code (swallow OSError; there is no console to print a warning to anyway)."""
+    duracion = (datetime.now(timezone.utc) - inicio).total_seconds()
+    sufijo_clase = f" {clase}" if clase else ""
+    linea = f"{inicio.isoformat(timespec='seconds')}  {tarea}  exit {codigo}{sufijo_clase}  {duracion:.1f}s"
+    try:
+        config.ensure_home()
+        ruta = config.BODY_HOME / TAREAS_LOG_NOMBRE
+        previas = ruta.read_text(encoding="utf-8").splitlines() if ruta.exists() else []
+        previas.append(linea)
+        ruta.write_text("\n".join(previas[-_TAREAS_LOG_MAX_LINEAS:]) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def _uso() -> None:
     print("uso: python -m body.vivo <tarea> [args...]", file=sys.stderr)
     print("tareas: " + ", ".join(sorted(TAREAS)), file=sys.stderr)
@@ -306,16 +327,24 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{modulo_previo} failed before {tarea}: {errores.texto_seguro(exc)}")
 
     sys.argv = [TAREAS[tarea], *PREFIJO_ARGV.get(tarea, []), *resto]
+    inicio_tarea = datetime.now(timezone.utc)
     try:
         runpy.run_module(TAREAS[tarea], run_name="__main__", alter_sys=True)
     except SystemExit as exc:
         if exc.code is None:
-            return 0
-        if isinstance(exc.code, int):
-            return exc.code
-        if sys.stdout is not None:
-            print(exc.code, file=sys.stderr)
-        return 1
+            codigo = 0
+        elif isinstance(exc.code, int):
+            codigo = exc.code
+        else:
+            if sys.stdout is not None:
+                print(exc.code, file=sys.stderr)
+            codigo = 1
+        _registrar_tarea(inicio_tarea, tarea, codigo)
+        return codigo
+    except Exception as exc:
+        _registrar_tarea(inicio_tarea, tarea, 1, type(exc).__name__)
+        raise
+    _registrar_tarea(inicio_tarea, tarea, 0)
     return 0
 
 

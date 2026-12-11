@@ -86,6 +86,12 @@ It creates the live checkout the first time (`<this folder>-live`), or reuses it
 there, and points every scheduled task's action at `python -m body.vivo <task>` running from it.
 Pass `-LiveDir "C:\path\you\want"` to put it somewhere else.
 
+Every task runs without opening a console window (`pythonw`, falling back to `python` only if
+`pythonw` is missing from the virtual environment). To see what a task actually did, since there
+is no console to read, check `tareas.log` in your Body home folder (`BODY_HOME`, default
+`%USERPROFILE%\.body-app`) -- one line per run, e.g. `2026-12-11T09:30:00+00:00  pull  exit 0
+1.2s` -- or open Task Scheduler and read that task's "Last Run Result".
+
 To undo: remove the scheduled tasks as shown above, then
 
 ```powershell

@@ -50,7 +50,7 @@ if (-not (Test-Path -LiteralPath $py)) {
     exit 1
 }
 $pyw = "$repo\.venv\Scripts\pythonw.exe"
-$webPy = if (Test-Path $pyw) { $pyw } else { $py }
+$taskPy = if (Test-Path $pyw) { $pyw } else { $py }
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable
 
 $repoGitDir = (Resolve-Path -LiteralPath "$repo\.git").Path
@@ -105,50 +105,50 @@ if ($Hosted) {
         }
     }
 
-    $uploadAction = New-ScheduledTaskAction -Execute $py -Argument "-m body.vivo subir_turnos --dir `"$ShiftsDir`"" -WorkingDirectory $LiveDir
+    $uploadAction = New-ScheduledTaskAction -Execute $taskPy -Argument "-m body.vivo subir_turnos --dir `"$ShiftsDir`"" -WorkingDirectory $LiveDir
     Register-ScheduledTask -TaskName "Body app shift upload" -Action $uploadAction -Trigger (New-ScheduledTaskTrigger -Daily -At $At) -Settings $settings -Description "Uploads new shift files to the hosted Body" -Force | Out-Null
 
     if ($CommuteFile) {
-        $commuteAction = New-ScheduledTaskAction -Execute $py -Argument "-m body.vivo subir_desplazamiento --file `"$CommuteFile`"" -WorkingDirectory $LiveDir
+        $commuteAction = New-ScheduledTaskAction -Execute $taskPy -Argument "-m body.vivo subir_desplazamiento --file `"$CommuteFile`"" -WorkingDirectory $LiveDir
         Register-ScheduledTask -TaskName "Body app commute upload" -Action $commuteAction -Trigger (New-ScheduledTaskTrigger -Daily -At $At) -Settings $settings -Description "Uploads Personal's daily commute summary to the hosted Body" -Force | Out-Null
     }
 
-    $fetchAction = New-ScheduledTaskAction -Execute $py -Argument "-m body.vivo traer_semana" -WorkingDirectory $LiveDir
+    $fetchAction = New-ScheduledTaskAction -Execute $taskPy -Argument "-m body.vivo traer_semana" -WorkingDirectory $LiveDir
     Register-ScheduledTask -TaskName "Body app weekly fetch" -Action $fetchAction -Trigger (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At $SundayAt) -Settings $settings -Description "Fetches this week's Body section from the hosted server for the Personal Sunday review" -Force | Out-Null
 
     $removedMsg = if ($removed.Count) { "Quitadas: $($removed -join ', ')." } else { "No habia tareas locales que quitar." }
     $commuteMsg = if ($CommuteFile) { "Body app commute upload a las $At (desde $CommuteFile)." } else { "Sin subida de desplazamiento (pasa -CommuteFile para activarla)." }
-    Write-Host "Registradas: Body app shift upload a las $At (desde $ShiftsDir), Body app weekly fetch los domingos a las $SundayAt. $commuteMsg $removedMsg"
+    Write-Host "Registradas: Body app shift upload a las $At (desde $ShiftsDir), Body app weekly fetch los domingos a las $SundayAt. $commuteMsg $removedMsg Interprete registrado: $taskPy (sin ventana)."
     exit 0
 }
 
 if (-not $At) { $At = "09:30" }
 
-$dailyActions = @(New-ScheduledTaskAction -Execute $py -Argument "-m body.vivo pull --days 2" -WorkingDirectory $LiveDir)
+$dailyActions = @(New-ScheduledTaskAction -Execute $taskPy -Argument "-m body.vivo pull --days 2" -WorkingDirectory $LiveDir)
 if ($ShiftsDir) {
-    $dailyActions += New-ScheduledTaskAction -Execute $py -Argument "-m body.vivo shift_import --dir `"$ShiftsDir`"" -WorkingDirectory $LiveDir
+    $dailyActions += New-ScheduledTaskAction -Execute $taskPy -Argument "-m body.vivo shift_import --dir `"$ShiftsDir`"" -WorkingDirectory $LiveDir
 }
 if ($CommuteFile) {
-    $dailyActions += New-ScheduledTaskAction -Execute $py -Argument "-m body.vivo importar_desplazamiento --file `"$CommuteFile`"" -WorkingDirectory $LiveDir
+    $dailyActions += New-ScheduledTaskAction -Execute $taskPy -Argument "-m body.vivo importar_desplazamiento --file `"$CommuteFile`"" -WorkingDirectory $LiveDir
 }
 Register-ScheduledTask -TaskName "Body app daily sync" -Action $dailyActions -Trigger (New-ScheduledTaskTrigger -Daily -At $At) -Settings $settings -Description "Pulls Garmin data into the local Body app database" -Force | Out-Null
 
-$pull = New-ScheduledTaskAction -Execute $py -Argument "-m body.vivo pull --days 2" -WorkingDirectory $LiveDir
-$file = New-ScheduledTaskAction -Execute $py -Argument "-m body.vivo vida_export --current" -WorkingDirectory $LiveDir
+$pull = New-ScheduledTaskAction -Execute $taskPy -Argument "-m body.vivo pull --days 2" -WorkingDirectory $LiveDir
+$file = New-ScheduledTaskAction -Execute $taskPy -Argument "-m body.vivo vida_export --current" -WorkingDirectory $LiveDir
 Register-ScheduledTask -TaskName "Body app weekly file" -Action @($pull, $file) -Trigger (New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At $SundayAt) -Settings $settings -Description "Writes Body's weekly vida-v1 file for the Personal Sunday review" -Force | Out-Null
 
-$morningAction = New-ScheduledTaskAction -Execute $py -Argument "-m body.vivo manana" -WorkingDirectory $LiveDir
+$morningAction = New-ScheduledTaskAction -Execute $taskPy -Argument "-m body.vivo manana" -WorkingDirectory $LiveDir
 $morningTriggers = @($MorningAt | ForEach-Object { New-ScheduledTaskTrigger -Daily -At $_ })
 Register-ScheduledTask -TaskName "Body app morning file" -Action $morningAction -Trigger $morningTriggers -Settings $settings -Description "Pulls today's Garmin data, then writes today's vida-v1 daily file for Personal's morning brief" -Force | Out-Null
 
-$wakeAction = New-ScheduledTaskAction -Execute $py -Argument "-m body.vivo despertar" -WorkingDirectory $LiveDir
+$wakeAction = New-ScheduledTaskAction -Execute $taskPy -Argument "-m body.vivo despertar" -WorkingDirectory $LiveDir
 $wakeTrigger = New-ScheduledTaskTrigger -Daily -At "04:00"
 $wakeTrigger.Repetition = (New-ScheduledTaskTrigger -Once -At "04:00" -RepetitionInterval (New-TimeSpan -Minutes 20) -RepetitionDuration (New-TimeSpan -Hours 9)).Repetition
 Register-ScheduledTask -TaskName "Body app wake check" -Action $wakeAction -Trigger $wakeTrigger -Settings $settings -Description "Checks last night's Garmin sleep every 20 minutes from 04:00 to 13:00 and writes the wake-time file for Personal's morning brief as soon as it is known" -Force | Out-Null
 
 $webArgs = "-m body.vivo web --port $Port"
 if ($Lan) { $webArgs += " --lan" }
-$webAction = New-ScheduledTaskAction -Execute $webPy -Argument $webArgs -WorkingDirectory $LiveDir
+$webAction = New-ScheduledTaskAction -Execute $taskPy -Argument $webArgs -WorkingDirectory $LiveDir
 $webTrigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
 $webSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName "Body app web" -Action $webAction -Trigger $webTrigger -Settings $webSettings -Description "Runs the Body app web server at logon, restarting it if it stops" -Force | Out-Null
@@ -163,4 +163,4 @@ $webMsg = if ($Lan) {
     "Body app web running at http://127.0.0.1:$Port."
 }
 $morningMsg = $MorningAt -join ', '
-Write-Host "Registered: daily sync at $At (shift import: $shiftMsg, commute import: $commuteMsg), weekly file on Sundays at $SundayAt, morning file at $morningMsg, wake check every 20 min from 04:00 to 13:00 (all run later if the PC was off). $webMsg"
+Write-Host "Registered: daily sync at $At (shift import: $shiftMsg, commute import: $commuteMsg), weekly file on Sundays at $SundayAt, morning file at $morningMsg, wake check every 20 min from 04:00 to 13:00 (all run later if the PC was off). $webMsg Interpreter registered: $taskPy (windowless)."
