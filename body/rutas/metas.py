@@ -909,7 +909,11 @@ def _dia_mes_corto(t: T, d: date) -> str:
 def _goals_hogar_recetas_ctx(conn, t: T, person_id: int, today) -> dict | None:
     """BODY-METAS-HOGAR-RECETAS-1: the mock's «De Hogar: comidas que alimentaron el bloque» card,
     right after the household card above -- None (so the template draws nothing) when this person
-    has had no Hogar meal in the last `hogar_recetas_metas.MODELO['relacion_dias']` days."""
+    has had no Hogar meal in the last `hogar_recetas_metas.MODELO['relacion_dias']` days.
+
+    ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 1: `mostrar_cta_meta` is true whenever this card shows
+    AND `r['metas']` is empty -- no active raise/lower intake goal -- so the template can offer
+    "make a goal from these meals"; with a qualifying goal the card stays exactly as it was."""
     r = hogar_recetas_metas.resumen(conn, person_id, today)
     if r is None:
         return None
@@ -924,7 +928,7 @@ def _goals_hogar_recetas_ctx(conn, t: T, person_id: int, today) -> dict | None:
             lineas.append(t("goals.hogar_recetas.meta_linea", metrica=etiqueta_frase,
                              m=m["cumplida_en"], d=r["dias_con_hogar"]))
     dias = [{"href": f"/day/{d}", "texto": _dia_mes_corto(t, date.fromisoformat(d))} for d in r["dias"]]
-    return {"lineas": lineas, "dias": dias}
+    return {"lineas": lineas, "dias": dias, "mostrar_cta_meta": not r["metas"]}
 
 
 def _nest_horizontes(rows, built_cards: list[dict]) -> list[dict]:
@@ -1060,16 +1064,24 @@ def _goal_new_values(f: dict | None) -> dict:
 def goal_new_form(request: Request, person_id: int = Depends(identity.current_person_id)):
     conn, person, t = comun._ctx(person_id)
     defs = comun._defs(conn)
-    today = comun._today_local(person).isoformat()
+    today_date = comun._today_local(person)
+    today = today_date.isoformat()
     hh = household.household_of(conn, person_id)
     practica_prefill = _practica_prefill(conn, person_id, request.query_params.get("practica_id"))
+    # ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: only this exact value does anything -- any other
+    # `desde` (or none) renders the plain form, never an error, same as a stale `practica_id`.
+    desde_hogar_recetas = request.query_params.get("desde") == "hogar_recetas"
     seed = {}
     if practica_prefill:
         seed = {"title": t("goals.retomar_titulo", titulo=practica_prefill["titulo"]),
                 "habit_title": practica_prefill["titulo"], "habit_practica_id": str(practica_prefill["id"])}
+    elif desde_hogar_recetas:
+        metric_key = hogar_recetas_metas.metrica_para_meta_nueva(conn, person_id, today_date)
+        seed = {"kind": "metric", "area": "body", "metric_key": metric_key or ""}
     return comun._render("goal_new.html", t=t, tab="goals", metrics=_goal_new_metrics(conn, t, defs, person_id, today),
                    areas=AREAS, directions=DIRECTIONS, has_household=bool(hh and len(hh.member_ids) > 1),
                    turnos=db.trabaja_turnos_si(conn, person_id), practica_prefill=practica_prefill,
+                   desde_hogar_recetas=desde_hogar_recetas,
                    values=_goal_new_values(seed), errors={}, bloque_semanas_preset=horizonte.BLOQUE_SEMANAS_PRESET)
 
 

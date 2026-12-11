@@ -160,6 +160,34 @@ class MetasTest(unittest.TestCase):
         self.assertEqual(r["metas"], [])
 
 
+class MetricaParaMetaNuevaTest(unittest.TestCase):
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: the derivation `/goals/new?desde=hogar_recetas`
+    seeds from -- catalogue order wins among keys with data, a value outside the window does not
+    count, and another person's data does not count."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+
+    def test_none_with_no_intake_data_at_all(self):
+        self.assertIsNone(hogar_recetas_metas.metrica_para_meta_nueva(self.conn, 1, HASTA))
+
+    def test_catalogue_order_wins_over_insertion_order(self):
+        # carbs_g inserted first but kcal sits earlier in db.INGESTA_METRIC_KEYS.
+        db.registrar_ingesta(self.conn, 1, _dia(1), "carbs_g", 200.0, False)
+        db.registrar_ingesta(self.conn, 1, _dia(1), "kcal", 1800.0, False)
+        self.assertEqual(hogar_recetas_metas.metrica_para_meta_nueva(self.conn, 1, HASTA), "kcal")
+
+    def test_a_value_outside_the_window_does_not_count(self):
+        db.registrar_ingesta(self.conn, 1, _dia(10), "kcal", 1800.0, False)
+        self.assertIsNone(hogar_recetas_metas.metrica_para_meta_nueva(self.conn, 1, HASTA))
+        db.registrar_ingesta(self.conn, 1, _dia(1), "protein_g", 90.0, False)
+        self.assertEqual(hogar_recetas_metas.metrica_para_meta_nueva(self.conn, 1, HASTA), "protein_g")
+
+    def test_another_persons_data_does_not_count(self):
+        db.registrar_ingesta(self.conn, 2, _dia(1), "kcal", 1800.0, False)
+        self.assertIsNone(hogar_recetas_metas.metrica_para_meta_nueva(self.conn, 1, HASTA))
+
+
 class SinRedODeEscrituraTest(unittest.TestCase):
     """Ruling 4: nothing here ever sends anything to Hogar, or writes anything at all -- a pure
     read over `conn`."""

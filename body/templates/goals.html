@@ -139,6 +139,9 @@
     {% for d in hogar_recetas.dias %}<a class="taplink" href="{{ d.href }}">{{ d.texto }}</a>{% if not loop.last %}&nbsp;·{% endif %} {% endfor %}
   </p>
   {% endif %}
+  {% if hogar_recetas.mostrar_cta_meta %}
+  <p class="k mt-8 mb-0"><a class="taplink" href="/goals/new?desde=hogar_recetas">{{ t('goals.hogar_recetas.cta_meta') }}</a></p>
+  {% endif %}
 </div>
 {% endif %}
 

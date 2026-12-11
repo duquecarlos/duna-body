@@ -488,6 +488,8 @@
   "goals.hogar_recetas.resumen": "{n} meals from Hogar in the last {ventana} days, on {d} days.",
   "goals.hogar_recetas.meta_linea": "On those days you met your {metrica} goal {m} of {d}.",
   "goals.hogar_recetas.sin_comidas_semana": "No meals from Hogar in the last {ventana} days.",
+  "goals.hogar_recetas.cta_meta": "Make a goal from these meals",
+  "goals.hogar_recetas.desde_nota": "From your Hogar meals.",
   "goals.history_title": "Weekly review",
   "goals.history_none": "No weeks reviewed yet.",
   "goals.history.metric": "{verdict} · average {value}",
