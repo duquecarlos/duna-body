@@ -29,7 +29,7 @@ leaves (ruling 4) is an honest "no stage data here", not an invented one."""
 from __future__ import annotations
 
 import html
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from . import graficos_eje
 
@@ -46,7 +46,10 @@ _FILAS = {
 N_FILAS = 4
 ALTO_FILA = 18.0
 GAP_FILA = 3.0
-N_TICKS_EJE = 4  # ruling 1: "3-5 clock labels" -- a fixed 4 (start, two even steps, end).
+# BODY-RONDA-A-SUENO-GRAFICO-1-M fix (a): whole-hour ticks strictly inside the window (the window's
+# own start/end are already printed above the chart, so a tick there would only repeat them) --
+# every hour up to this span, every 2h past it, so a normal night still gets 3-5 labels.
+PASO_1H_TECHO_H = 4
 
 # The two end markers' own label box, for the same row-collision rule body/rutas/hoy.py's own
 # `_despertar_curva_svg` already applies (BODY-DIA-MARCAS-SOLAPE-1) -- a bare HH:MM, so one shared
@@ -80,6 +83,23 @@ def _filas_colision(xs: list[float], label_w: float, gap: float) -> tuple[list[i
             bordes.append(der)
             filas[i] = len(bordes) - 1
     return filas, len(bordes)
+
+
+def _ticks_horas(inicio_eje: datetime, fin_eje: datetime) -> list[datetime]:
+    """Fix (a): every whole hour strictly between `inicio_eje` and `fin_eje` -- never AT either
+    edge, since the window's own start/end are already printed above the chart in plain text.
+    Step is 1h up to PASO_1H_TECHO_H hours of span, else 2h (a normal 6-8h night still gets 3-5
+    labels). A window under an hour may yield no ticks at all -- that is fine."""
+    paso_h = 1 if (fin_eje - inicio_eje) <= timedelta(hours=PASO_1H_TECHO_H) else 2
+    primera = inicio_eje.replace(minute=0, second=0, microsecond=0)
+    while primera <= inicio_eje:
+        primera += timedelta(hours=1)
+    out = []
+    t = primera
+    while t < fin_eje:
+        out.append(t)
+        t += timedelta(hours=paso_h)
+    return out
 
 
 def _segmentos(puntos: list[tuple[str, float]], fin_datos: datetime) -> list[tuple[datetime, datetime, int]]:
@@ -144,18 +164,24 @@ def hipnograma_svg(t, puntos: list[tuple[str, float]], inicio_eje: datetime, fin
                                 "label": f'{t(clave_label)} · {inicio_c.strftime("%H:%M")}'
                                          f'–{fin_c.strftime("%H:%M")}'})
 
-    for i in range(N_TICKS_EJE):
-        dt = inicio_eje + (fin_eje - inicio_eje) * (i / (N_TICKS_EJE - 1))
-        shapes.append(f'<text x="{x(dt):.1f}" y="{eje_y:.1f}" text-anchor="middle" class="tick">'
+    # Fix (a)/(b): marks win any collision with a tick's own label box -- its xs are needed before
+    # the ticks are drawn -- and every tick label, like the marks' own, is clamped inside 0..width
+    # (fix b) rather than left to clip past the svg's own edge.
+    marcas_xs = [x(dt) for dt, _ in marcas]
+    for dt in _ticks_horas(inicio_eje, fin_eje):
+        tx_cruda = x(dt)
+        if any(abs(tx_cruda - mx) < _MARCA_LABEL_W + _MARCA_LABEL_GAP for mx in marcas_xs):
+            continue
+        tx = max(_MARCA_LABEL_W / 2, min(width - _MARCA_LABEL_W / 2, tx_cruda))
+        shapes.append(f'<text x="{tx:.1f}" y="{eje_y:.1f}" text-anchor="middle" class="tick">'
                       f'{html.escape(dt.strftime("%H:%M"))}</text>')
 
     filas_extra = 0
     if marcas:
-        xs = [x(dt) for dt, _ in marcas]
-        filas_marca, filas_extra = _filas_colision(xs, _MARCA_LABEL_W, _MARCA_LABEL_GAP)
+        filas_marca, filas_extra = _filas_colision(marcas_xs, _MARCA_LABEL_W, _MARCA_LABEL_GAP)
         fila_base_y = eje_y + 16
         for i, (dt, cls) in enumerate(marcas):
-            xx = xs[i]
+            xx = marcas_xs[i]
             tx = max(_MARCA_LABEL_W / 2, min(width - _MARCA_LABEL_W / 2, xx))
             ty = fila_base_y + filas_marca[i] * 12
             shapes.append(f'<line x1="{xx:.1f}" y1="{top:.1f}" x2="{xx:.1f}" y2="{fin_filas:.1f}" '

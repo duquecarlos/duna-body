@@ -14,7 +14,7 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from fastapi.testclient import TestClient
 
-from body import config, db, garmin_adapter, identity, sueno_grafico, web
+from body import config, db, garmin_adapter, graficos_eje, identity, sueno_grafico, web
 from body.i18n import T
 from tests.test_despertar_pantalla import _propuesta_id, _seed_sueno_alta, _web_conn as _web_conn_despertar
 from tests.test_despertar_real import DAY, END_LOCAL, START_LOCAL, _sesion
@@ -91,8 +91,14 @@ class HipnogramaSvgUnitTest(unittest.TestCase):
         self.assertIn('role="img"', svg)
         self.assertIn("aria-label=", svg)
         self.assertIn('viewBox="0 0 320', svg)
-        # ruling 1: "3-5 clock labels" -- this module's own fixed 4, start and end included.
-        self.assertEqual(svg.count('class="tick"'), 4, "4 axis <text class=tick>, no marks here")
+        # Fix (a): whole-hour ticks strictly inside the 7h window (22:00-05:00, so >4h -> every 2h)
+        # -- 23:00, 01:00, 03:00, never the window's own edges.
+        self.assertEqual(svg.count('class="tick"'), 3, "3 whole-hour ticks, no marks here")
+        self.assertIn(">23:00<", svg)
+        self.assertIn(">01:00<", svg)
+        self.assertIn(">03:00<", svg)
+        self.assertNotIn(">22:00<", svg)
+        self.assertNotIn(">05:00<", svg)
 
     def test_etapa_desconocida_se_omite_sin_romper_el_resto(self):
         etapas = _ETAPAS_NOCHE + [("2026-11-11T03:00:00", 9)]  # 9 is not a known Garmin stage code
@@ -134,17 +140,55 @@ class HipnogramaSvgUnitTest(unittest.TestCase):
         self.assertIn("05:00", svg)
         self.assertIn("05:20", svg)
 
+    def test_tick_que_colisiona_con_una_marca_se_omite(self):
+        """Fix (a): a whole-hour tick that would land on top of a correction mark's own label is
+        dropped -- the mark wins. Window 22:00-04:00 (6h, >4h -> every 2h) would normally tick at
+        23:00/01:00/03:00; a mark placed exactly at 01:00 drops that one tick, leaving 23:00 and
+        03:00 plus the mark's own single "01:00" label -- never two overlapping copies of it."""
+        fin = _INICIO + timedelta(hours=6)
+        marcas = [(_INICIO + timedelta(hours=3), "stroke-body")]  # 01:00
+        svg, _ = sueno_grafico.hipnograma_svg(_T_ES, _ETAPAS_NOCHE, _INICIO, fin, fin, marcas)
+        self.assertEqual(svg.count('class="tick"'), 3, "2 ticks (23:00, 03:00) + the mark's own label")
+        self.assertEqual(svg.count("01:00"), 1, "the dropped tick must not double up the mark's own label")
+        self.assertIn("23:00", svg)
+        self.assertIn("03:00", svg)
+
+    def test_ningun_texto_se_recorta_en_los_bordes_del_svg(self):
+        """Fix (b): every <text> this function draws stays inside 0..width, clamped by half its
+        own label width -- on a window whose only whole-hour ticks sit within one label-width of
+        BOTH edges (21:59-23:01: 22:00 and 23:00), and on a mark sitting exactly at the axis's own
+        end (never at x=0 or x=width=320)."""
+        label_w = graficos_eje.label_px("00:00")
+        inicio = datetime(2026, 11, 10, 21, 59)
+        fin = datetime(2026, 11, 10, 23, 1)
+        etapas = [("2026-11-10T21:59:00", 0), ("2026-11-10T22:30:00", 1)]
+        svg, _ = sueno_grafico.hipnograma_svg(_T_ES, etapas, inicio, fin, fin, [])
+        xs = [float(v) for v in re.findall(r'<text x="([-\d.]+)"', svg)]
+        self.assertEqual(len(xs), 2, "both whole-hour ticks (22:00, 23:00) must still draw")
+        for v in xs:
+            self.assertGreaterEqual(v, label_w / 2 - 1e-6)
+            self.assertLessEqual(v, 320 - label_w / 2 + 1e-6)
+
+        inicio2, fin2 = datetime(2026, 11, 10, 22, 0), datetime(2026, 11, 10, 23, 0)
+        etapas2 = [("2026-11-10T22:00:00", 0)]
+        svg2, _ = sueno_grafico.hipnograma_svg(_T_ES, etapas2, inicio2, fin2, fin2, [(fin2, "stroke-body")])
+        x_marca = float(re.search(r'<text x="([-\d.]+)" y="[-\d.]+" text-anchor="middle" class="tick">23:00',
+                                   svg2).group(1))
+        self.assertLessEqual(x_marca, 320 - label_w / 2 + 1e-6, "the end-of-axis mark's label must not clip")
+
     def test_dos_marcas_cercanas_caen_en_filas_distintas(self):
         """The same row-collision rule body/rutas/hoy.py's own despertar curve already applies
         (BODY-DIA-MARCAS-SOLAPE-1), proven here at this module's own level."""
         marcas = [(_FIN, "stroke-muted"), (_FIN + timedelta(minutes=5), "stroke-body")]
         svg, _ = sueno_grafico.hipnograma_svg(_T_ES, _ETAPAS_NOCHE, _INICIO, _FIN + timedelta(minutes=30),
                                                _FIN, marcas)
-        # Document order: this module's own fixed 4 axis ticks first, then one text per mark --
-        # the last `len(marcas)` <text> elements are always the marks' own labels.
+        # Document order: this module's own whole-hour axis ticks first, then one text per mark --
+        # the last `len(marcas)` <text> elements are always the marks' own labels. The window here
+        # is 22:00-05:30 (>4h, every 2h): 23:00/01:00/03:00 would normally tick, plus a 4th at
+        # 05:00 -- dropped by fix (a) since it collides with the first mark, itself at 05:00.
         ys_all = [float(y) for y in re.findall(r'<text x="[-\d.]+" y="([-\d.]+)" text-anchor="middle" '
                                                 r'class="tick">', svg)]
-        self.assertEqual(len(ys_all), 4 + len(marcas))
+        self.assertEqual(len(ys_all), 3 + len(marcas))
         ys = ys_all[-len(marcas):]
         self.assertNotEqual(ys[0], ys[1], "two marks 5 minutes apart must not print on top of each other")
 
@@ -271,6 +315,73 @@ class SuenoCorrectionMarksIntegrationTest(unittest.TestCase):
         self.assertIn("Etapas del sueño desde las 22:00 hasta las 06:30", page)
         self.assertEqual(page.count('stroke-dasharray="2 3"'), 2 + 2,
                           "2 from the hypnogram's own Garmin/corrected marks, 2 from the despertar curve")
+
+
+class CNightLightContrastTest(unittest.TestCase):
+    """Fix (c): `.c-night-light` (light sleep) reads against `--card` and against `.c-night`'s own
+    fill in BOTH themes, and is lighter than deep sleep in the dark theme -- computed (WCAG
+    relative luminance) from body.css's/paleta-personal.css's own real token values and the real
+    color-mix percentages, never a hardcoded hex (tests/test_paleta_compartida.py forbids a new
+    custom property, and this test would drift from the CSS it is meant to pin otherwise)."""
+
+    @staticmethod
+    def _lin(c: float) -> float:
+        c = c / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    @classmethod
+    def _lum(cls, rgb: tuple) -> float:
+        r, g, b = rgb
+        return 0.2126 * cls._lin(r) + 0.7152 * cls._lin(g) + 0.0722 * cls._lin(b)
+
+    @classmethod
+    def _contrast(cls, a: tuple, b: tuple) -> float:
+        la, lb = cls._lum(a), cls._lum(b)
+        lighter, darker = max(la, lb), min(la, lb)
+        return (lighter + 0.05) / (darker + 0.05)
+
+    @staticmethod
+    def _hexrgb(h: str) -> tuple:
+        h = h.lstrip("#")
+        return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+    @staticmethod
+    def _mix(c1: tuple, c2: tuple, p: float) -> tuple:
+        return tuple(p * c1[i] + (1 - p) * c2[i] for i in range(3))
+
+    @classmethod
+    def setUpClass(cls):
+        root = Path(__file__).resolve().parent.parent
+        body_css = (root / "body" / "static" / "body.css").read_text(encoding="utf-8")
+        paleta_css = (root / "body" / "static" / "paleta-personal.css").read_text(encoding="utf-8")
+
+        cls.night = cls._hexrgb(re.search(r"--night:\s*(#[0-9A-Fa-f]{6})", body_css).group(1))
+        dark_block = re.search(r':root\[data-theme="dark"\]\{([^}]*)\}', body_css).group(1)
+        cls.ink2_dark = cls._hexrgb(re.search(r"--ink2:\s*(#[0-9A-Fa-f]{6})", dark_block).group(1))
+
+        paleta_light_block = re.search(r":root\{([^}]*)\}", paleta_css).group(1)
+        cls.card_light = cls._hexrgb(re.search(r"--card:\s*(#[0-9A-Fa-f]{6})", paleta_light_block).group(1))
+        paleta_dark_block = re.search(r':root\[data-theme="dark"\]\{([^}]*)\}', paleta_css).group(1)
+        cls.card_dark = cls._hexrgb(re.search(r"--card:\s*(#[0-9A-Fa-f]{6})", paleta_dark_block).group(1))
+
+        m_light = re.search(r"\.c-night-light\{background:color-mix\(in srgb, var\(--night\) (\d+)%, "
+                             r"var\(--card\)\)", body_css)
+        cls.light_pct = int(m_light.group(1)) / 100
+        m_dark = re.search(r':root\[data-theme="dark"\] \.c-night-light\{background:color-mix\(in srgb, '
+                            r"var\(--night\) (\d+)%, var\(--ink2\)\)", body_css)
+        cls.dark_pct = int(m_dark.group(1)) / 100
+
+    def test_light_theme_meets_both_floors(self):
+        mezcla = self._mix(self.night, self.card_light, self.light_pct)
+        self.assertGreaterEqual(self._contrast(mezcla, self.card_light), 3.0)
+        self.assertGreaterEqual(self._contrast(mezcla, self.night), 1.5)
+
+    def test_dark_theme_meets_both_floors_and_reads_lighter_than_deep_sleep(self):
+        mezcla = self._mix(self.night, self.ink2_dark, self.dark_pct)
+        self.assertGreaterEqual(self._contrast(mezcla, self.card_dark), 3.0)
+        self.assertGreaterEqual(self._contrast(mezcla, self.night), 1.5)
+        self.assertGreater(self._lum(mezcla), self._lum(self.night),
+                            "light sleep must read lighter than deep sleep in the dark theme")
 
 
 if __name__ == "__main__":

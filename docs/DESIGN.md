@@ -60,6 +60,12 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
    read: every label a chart needs is visible without it (a legend below, a clock tick, a marked line's own short
    label), and the SAME information answers a tap or a drag, through the shared `profile.chart_figure`/
    `body/static/charts.js` readout -- hover is an extra, on `(hover:hover)`, never the only way in.
+   **BODY-RONDA-A-SUENO-GRAFICO-1-M:** the hypnogram's own clock ticks land on whole hours strictly
+   inside the window, never at an edge the plain-text line above it already names, and a tick that
+   would collide with a correction mark's own label is dropped -- the mark wins; every label this
+   chart draws, tick or mark, is clamped inside the svg's own width so none ever clips at the edge;
+   and `.c-night-light` (light sleep) is tuned, in both themes, to read against `--card` and to
+   stay lighter than `.c-night` (deep sleep) rather than darker.
 10. **Plain Spanish, tú** (house voice). *Cuenta register (with «¿ ¡»). No "HRV" without a plain subtitle the first
     time ("variabilidad del pulso: más alto suele ser mejor descanso"). Units on every figure. Body speaks tú,
     everywhere, including the assistant's fixed answers; never usted (BODY-REGISTRO-TU-1). A link is never followed
