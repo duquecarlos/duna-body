@@ -52221,3 +52221,5 @@ no cross-repo contract or DTO change; `body/config.py`, `body/db.py`, `body/garm
 1) untouched by this merge slice's diff.
 
 **Open follow-ups.** None newly raised by this merge slice.
+
+Merged `--no-ff` into `main` at `89b0fd15709196b2dbae13a87c8804aad9dc48d2`.
