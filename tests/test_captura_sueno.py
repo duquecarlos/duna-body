@@ -15,7 +15,12 @@ from tests._db import open_conn
 
 from body import captura_sueno, config, db, identity, web
 
-_STAGE_BLOCK = re.compile(r'<svg class="stage".*?</div>', re.DOTALL)
+# BODY-RONDA-A-SUENO-GRAFICO-1-M re-anchor: the old `<svg class="stage">` bar is gone, replaced by
+# the hypnogram (or, with no per-minute array as here, the "sin datos de etapas" line) plus the
+# stage legend right after it -- from the sleep card's own stable id through the legend's own
+# closing div, non-greedy so it stops at the FIRST `</div>` (the legend's, never the despertar
+# curve's own later "legend mt-4" div, which `_web_conn`'s fixtures never reach anyway).
+_STAGE_BLOCK = re.compile(r'id="sleep_minutes".*?<div class="legend mt-4">.*?</div>', re.DOTALL)
 
 
 class TestEvaluar(unittest.TestCase):
