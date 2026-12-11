@@ -52546,3 +52546,5 @@ merge slice's diff.
 **Open follow-ups.** None newly raised by this merge slice; `BODY-GATE-TEST-PRIVACIDAD-FECHA-DURA-1`
 (above) is already resolved on `main` by `0eadb83`, confirmed green in this slice's own group 7 run,
 and is not reopened here.
+
+Merged `--no-ff` into `main` at `9df5a002a4807abb0006c95247a7fdb39c45375d`.
