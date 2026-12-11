@@ -52165,3 +52165,59 @@ touched); no cross-repo contract or DTO change; `body/config.py`, `body/db.py`,
 too) stands as recorded above, not repeated here.
 
 Merged `--no-ff` into `main` at `537e64f691dba2a1ba168e9486715d4ad8f66131`.
+
+### BODY-SUENO-SONDEO-1-HERRAMIENTA-M -- landed
+
+Merged `feat/body-sueno-sondeo-1-herramienta` (base `main` at
+`5089c3d4e2c173ebd55c55ea37531dc017c13b94`, tip `0a609eaa819100426c1fbe3917d921249736de9e`) into
+`main` on branch `merge/body-sueno-sondeo-1-herramienta`, cut from `main` at
+`3ee705f7552d1ec0b84a026201fc59007ba28b4e`. Main had moved since the feature branch's base through
+BODY-METAS-HOGAR-RECETAS-1-M and BODY-HOY-ACCION-TURNO-1-M (eleven commits: Goals recipes card,
+readiness/Hoy shift-aware action line, i18n catalogs, `DECISIONS.md`); neither touched
+`body/llegada_sueno.py`, `body/agente/herramientas.py` or `tests/test_llegada_sueno.py`.
+
+**Conflicts.** One file conflicted: `DECISIONS.md`, where both sides had appended entries after the
+same merge-base line -- resolved by keeping both appended blocks in full, main's block (ending in
+the BODY-HOY-ACCION-TURNO-1-M entry) first, then the feature branch's BODY-SUENO-SONDEO-1-HERRAMIENTA
+entry, every line exactly as written (`git diff 5089c3d4e2c173ebd55c55ea37531dc017c13b94 --
+DECISIONS.md` shows zero removed non-header lines). No other file conflicted; `body/llegada_sueno.py`,
+`body/agente/herramientas.py` and `tests/test_llegada_sueno.py` all auto-merged cleanly since main
+never touched them.
+
+**The tool still reads only (step 3).** On the merged tree: `git grep -n "leer_llegada_sueno"
+body/agente/herramientas.py` shows it still registered as `{"nombre": "leer_llegada_sueno", "tipo":
+"lectura", "nivel": "ninguno", ...}`. `git grep -n "min_noches_p90" body/` finds it in
+`body/llegada_sueno.py`'s `MODELO` dict, in the docstring, in the `pocas` computation and in the
+CLI report's "p90 aun no" line -- one definition, three uses, nothing stray.
+
+**The gate**, on the merge branch's final clean tree (commit
+`f5eff568d43378ca9ca8f8742af065aca3552ded`, tree `e81a0f2cc437f2c0cfd135f2ecf9223e14351506`), run
+fresh because main had moved since the lane-2 worker's own gate: discover count
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7925**. `gate_paralelo: 9 groups`, each its own
+foreground `.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call: group 1 474/474
+(530.09s, carries `test_demo`), group 2 819/819 (716.79s), group 3 976/976 (662.79s, carries
+`test_garmin_adapter`), group 4 926/926 (824.70s, carries `test_garmin_host`), group 5 771/771
+(759.49s), group 6 991/991 (631.65s), group 7 1121/1121 (726.73s, carries `test_i18n_paridad`,
+`test_rediseno_2_metas`, `test_readiness`), group 8 841/841 (833.56s, carries
+`test_hogar_recetas_metas`), group 9 1006/1006 (915.63s, carries `test_llegada_sueno`,
+`test_hoy_accion_turno`, `test_rendimiento`, `test_guardia_parches`). Sum
+474+819+976+926+771+991+1121+841+1006 = **7925**, reconciled exactly against the discover count
+above -- every module exactly once, one clean pass, all nine green. `scripts/gate_paralelo.py
+--estado` confirms: `e81a0f2cc437f2c0cfd135f2ecf9223e14351506 discover=7925 G=9: 9/9 grupos verdes
+(COMPLETO)`. No red anywhere; every group's own foreground call except group 1 was moved to the
+background by the harness past the 600s cap and blocked on to completion rather than re-run or
+guessed.
+
+**Customer bytes.** True -- the assistant's own `leer_llegada_sueno` tool description (in
+`body/agente/herramientas.py`'s `HERRAMIENTAS` table) now names `ventanas`, the p90 and
+`pocas_noches`, and the CLI report (`body/llegada_sueno.py`'s `_texto_bloque`) now prints the p90
+or "p90 aun no" -- unchanged in substance from the lane-2 slice's own diff. Covered by this slice's
+own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`), whose text authorises the merge: "You may
+merge." No schema or migration change (no table or column touched); no route added; no data step;
+no cross-repo contract or DTO change; `body/config.py`, `body/db.py`, `body/garmin_adapter.py`,
+`body/login.py`, `body/vida_export.py`, `tests/_isolate.py`, `body/listen.py`,
+`body/shift_import.py`, `body/agente/cliente.py`, `body/cuenta.py` and `body/identity.py` (all Tier
+1) untouched by this merge slice's diff.
+
+**Open follow-ups.** None newly raised by this merge slice.
