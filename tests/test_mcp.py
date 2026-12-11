@@ -14,7 +14,7 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 
 from fastapi.testclient import TestClient
 
-from body import config, db, garmin_adapter, identity, mcp, web
+from body import config, db, fechas, garmin_adapter, identity, mcp, web
 from body.agente import ajustes as agente_ajustes
 from body.agente import conversacion as agente_conversacion
 from body.agente import herramientas
@@ -351,12 +351,18 @@ class ToolsCallTest(_McpTestCase):
     def test_mover_sesion_is_offered_and_callable(self):
         """BODY-PLAN-MOVER-1 ruling 5: same generic `tipo: propuesta` path as anotar_sesion above --
         body.mcp needs no new code to list or call it. A call proposes the move, never writing it
-        on the call itself."""
+        on the call itself.
+
+        BODY-TESTS-RELOJ-PRIVACIDAD-PLAN-FIX-1: the move's target day is anchored to
+        `fechas.hoy_local` plus a fixed offset, never a literal calendar date -- the proposal's own
+        `dia_d < hoy` check (herramientas.py `_mover_sesion`) refuses a pinned day once the calendar
+        passes it. The plan's own seed day stays a plain literal: nothing checks it against today."""
         self.conn.execute(
             "INSERT INTO plan (person_id, day, title, status) VALUES (?, '2026-11-05', "
             "'Sesión de piernas', 'proposed')", (self.person_id,))
         self.conn.commit()
         plan_id = self.conn.execute("SELECT id FROM plan WHERE person_id = ?", (self.person_id,)).fetchone()["id"]
+        dia_mover = (fechas.hoy_local(db.person(self.conn, self.person_id)) + timedelta(days=1)).isoformat()
 
         _, listado = self._ejecutar([{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}])
         nombres = {t["name"] for t in listado[0]["result"]["tools"]}
@@ -364,7 +370,7 @@ class ToolsCallTest(_McpTestCase):
 
         _, respuestas = self._ejecutar([
             {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-             "params": {"name": "mover_sesion", "arguments": {"plan_id": plan_id, "day": "2027-01-20"}}},
+             "params": {"name": "mover_sesion", "arguments": {"plan_id": plan_id, "day": dia_mover}}},
         ])
         r = respuestas[0]["result"]
         self.assertNotIn("isError", r)
