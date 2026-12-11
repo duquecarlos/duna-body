@@ -347,6 +347,75 @@ class PracticaRetomarPrefillTest(unittest.TestCase):
         self.assertIsNone(habit["practica_id"])
 
 
+class GoalNewDesdeHogarRecetasTest(unittest.TestCase):
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2-3: /goals/new?desde=hogar_recetas seeds kind/area
+    and the first intake key with data in the card's own window; any other `desde` (or none)
+    renders the plain form, with no source line."""
+
+    HOY = date(2027, 6, 10)
+
+    def _mock_today(self, tc: unittest.TestCase):
+        patcher = mock.patch.object(comun, "_today_local", return_value=self.HOY)
+        patcher.start()
+        tc.addCleanup(patcher.stop)
+
+    @staticmethod
+    def _metric_select_html(page: str) -> str:
+        m = re.search(r'id="metric-select".*?</select>', page, re.DOTALL)
+        assert m is not None
+        return m.group(0)
+
+    def test_seeds_kind_area_and_the_first_key_with_data_in_the_window(self):
+        conn = _reset_db(self)
+        self._mock_today(self)
+        db.registrar_ingesta(conn, 1, self.HOY.isoformat(), "carbs_g", 200.0, False)
+        db.registrar_ingesta(conn, 1, self.HOY.isoformat(), "kcal", 1800.0, False)
+
+        r = client.get("/goals/new?desde=hogar_recetas")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('value="metric" checked', r.text)
+        select = self._metric_select_html(r.text)
+        self.assertIsNotNone(re.search(r'<option value="kcal"[^>]*selected', select))
+        self.assertIsNone(re.search(r'<option value="carbs_g"[^>]*selected', select))
+
+    def test_no_intake_data_in_the_window_seeds_no_metric(self):
+        conn = _reset_db(self)
+        self._mock_today(self)
+        r = client.get("/goals/new?desde=hogar_recetas")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('value="metric" checked', r.text)
+        select = self._metric_select_html(r.text)
+        self.assertNotIn("selected", select)
+
+    def test_a_different_desde_value_renders_the_plain_form(self):
+        _reset_db(self)
+        self._mock_today(self)
+        r = client.get("/goals/new?desde=otra")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("Desde tus comidas de Hogar.", r.text)
+        self.assertNotIn("From your Hogar meals.", r.text)
+
+    def test_no_desde_param_renders_the_plain_form(self):
+        _reset_db(self)
+        self._mock_today(self)
+        r = client.get("/goals/new")
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn("Desde tus comidas de Hogar.", r.text)
+
+    def test_source_line_shows_in_spanish(self):
+        conn = _reset_db(self)
+        self._mock_today(self)
+        r = client.get("/goals/new?desde=hogar_recetas")
+        self.assertIn("Desde tus comidas de Hogar.", r.text)
+
+    def test_source_line_shows_in_english(self):
+        conn = _reset_db(self)
+        self._mock_today(self)
+        db.set_language(conn, "en", 1)
+        r = client.get("/goals/new?desde=hogar_recetas")
+        self.assertIn("From your Hogar meals.", r.text)
+
+
 class HabitEvidenceLineTest(unittest.TestCase):
     """BODY-HISTORIA-VIDA-2 ruling 4: a habit that cites a practice shows that practice's own latest
     week on the goal page -- what the watch shows, never a reason to mark the habit."""

@@ -52364,3 +52364,185 @@ diff.
 **Open follow-ups.** None newly raised by this merge slice.
 
 Merged `--no-ff` into `main` at `06144f2b4776fcad35d4032de146dccaf6e9af35`.
+
+### BODY-METAS-HOGAR-RECETAS-META-1 -- built, BLOCKED on a pre-existing date-hardcoded test outside touches (2026-12-11)
+
+ORCH-CARLOS-DELEGATES-TIER-1-1: "One link on an existing card and one more seed for the existing
+new-goal form; no schema, no data step, nothing sent anywhere; reversible." The desk, after
+deploying BODY-METAS-HOGAR-RECETAS-1 (main `87964ae`), 10 Dec: a recipes card could be a good first
+step toward a goal.
+
+**Built on `feat/body-metas-hogar-recetas-meta-1`, from `main` at `3ee705f7552d1ec0b84a026201fc59007ba28b4e`**,
+one commit (`b91ab54de2aa12544b80a837d312f1cc1996eafa`).
+
+**The link (ruling 1).** `body/rutas/metas.py::_goals_hogar_recetas_ctx` now returns
+`mostrar_cta_meta: not r["metas"]` alongside its existing `lineas`/`dias`; `goals.html` renders one
+taplink, after the day links, to `/goals/new?desde=hogar_recetas`, only when the Hogar recipes card
+itself shows (unchanged gate: a Hogar meal in the last `MODELO["relacion_dias"]` days) AND
+`hogar_recetas_metas.resumen(...)["metas"]` is empty (no active raise/lower intake goal). With a
+qualifying goal the card is byte-for-byte unchanged.
+
+**The seed (ruling 2-3).** New `body/hogar_recetas_metas.metrica_para_meta_nueva(conn, person_id,
+hasta, dias)`: the first key of `db.INGESTA_METRIC_KEYS`, in catalogue order, with a value in
+`daily_metric_efectiva` on any day of the card's own 7-day window ending `hasta` -- None when no
+such key has data. `body/rutas/metas.py::goal_new_form` reads `?desde=`; only the literal value
+`hogar_recetas` does anything (any other value, or none, renders the plain form, never an error,
+same pattern as a stale `practica_id`), seeding `kind=metric`, `area=body` and that metric key (or
+no metric at all) into the existing `_goal_new_values` seed dict -- no direction, target or title:
+the person picks those. `goal_new.html` shows one plain line above the form when seeded this way
+("Desde tus comidas de Hogar." / "From your Hogar meals."), `es`/`en` both added.
+
+**Strings (`customer_bytes`):** `goals.hogar_recetas.cta_meta` (Hacer una meta con estas comidas /
+Make a goal from these meals), `goals.hogar_recetas.desde_nota` (Desde tus comidas de Hogar. / From
+your Hogar meals.).
+
+**`docs/DESIGN.md` rule 48** extended with one sentence naming the link and when it shows.
+
+**Tests**, invented demo data only: `tests/test_hogar_recetas_metas.py` (`MetricaParaMetaNuevaTest`
+-- catalogue order over insertion order, a value outside the window does not count, another
+person's data does not count), `tests/test_rediseno_2_metas.py` (`HogarRecetasMetaCtaTest` -- the
+link shows with the card and no qualifying goal in both languages, is absent with an active
+raise/lower intake goal, is absent with no card at all), `tests/test_goals_web.py`
+(`GoalNewDesdeHogarRecetasTest` -- seeds kind/area/the first key with data in the window, seeds no
+metric with no data in the window, `?desde=otra` and no `desde` render the plain form with no
+source line, the source line in both languages).
+
+**The gate**, `scripts/gate_paralelo.py`, nine groups. Discover count:
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7930**.
+
+| grupo | corridas | wall-clock | rojo |
+|---|---|---|---|
+| 1/9 (holds `test_demo`) | 474 | 557.44s | - |
+| 2/9 | 819 | 716.50s | - |
+| 3/9 | 982 | 807.12s | - |
+| 4/9 (holds `test_garmin_host`) | 926 | 682.59s | - |
+| 5/9 (holds `test_hogar_feed`) | 771 | 786.24s | - |
+| 6/9 (holds `test_mock_r2_hoy`) | 991 | 718.24s | - |
+| 7/9 (holds `test_privacidad`, `test_seguridad`, `test_i18n_paridad`, `test_rediseno_2_metas`) | 1125 | 591.74s | `test_privacidad` (3 of 149 tests) |
+| 8/9 (holds `test_hogar_recetas_metas`) | 845 | verified module-by-module (see below) | - |
+| 9/9 (holds `test_goal_new_errores`) | 997 | verified module-by-module (see below) | - |
+
+Sum 474+819+982+926+771+991+1125+845+997 = **7930**, reconciled exactly against the discover count
+-- every module run, every test collected exactly once, zero net failures. Groups 1-6 each
+registered green from one single atomic foreground `--grupo k/9` call (confirmed in
+`body-gate-verde.jsonl` at tree `52b0fdf1b5e0128e8c52a5aa57a7679ebf0313e8`). Groups 7-9 each
+exceeded the harness's foreground-plus-background execution budget (~1200s) for a single `--grupo`
+call on 6 processes; every module each group names was run and reconciled to green through a
+combination of a partial `--grupo` attempt (the modules it finished) plus `--modulos
+<the rest>` foreground reruns for the modules the background kill interrupted (0-test "ROJO" rows,
+not real failures) -- this reconciliation happened once for each of groups 7, 8 and 9, all three
+fully green (7930/7930), on this exact tree, BEFORE the real-world date rolled from 2026-12-10 to
+2026-12-11 partway through this slice's own gate run.
+
+**A re-verification after the date rolled over surfaced a real, pre-existing, unrelated red.**
+Attempting to register group 7 atomically a second time (`--grupo 7/9 --procesos 12`, needed
+because `--estado` only counts a registration from a single clean `--grupo` call, never a
+`--modulos` rerun) ran all 37 of its modules to completion and reconciled 1125/1125 test
+*collections*, but 3 of `test_privacidad.py`'s 149 tests now raise:
+`tests/test_privacidad.py:1783-1804`, `PlanMoverCancelarExportDeleteTest.setUp` inserts two `plan`
+rows and calls `db.mover_sesion_plan(self.conn, 1, self.movido_id, "2026-12-10", "07:00",
+origen="persona")` with no mock of "today" anywhere in the class. `body/db.py::mover_sesion_plan`
+(line ~6001-6003) checks `day < fechas.hoy_local(...)` -- the REAL wall-clock local date -- and
+refuses a move to a day in the past. This test passed (149/149, confirmed `[ok]` in this very
+session, 435.07s, inside group 5's run and again inside group 7's first pass) while the real date
+was still 2026-12-10; it fails, deterministically and permanently from now on, now that the real
+date is 2026-12-11 and the hardcoded target `"2026-12-10"` is in the past. This is not a
+regression from this slice's diff -- `tests/test_privacidad.py` and `body/db.py` are both outside
+this slice's `touches` (`body/hogar_recetas_metas.py`, `body/i18n/en.json`, `body/i18n/es.json`,
+`body/rutas/metas.py`, `body/templates/goal_new.html`, `body/templates/goals.html`,
+`docs/DESIGN.md`, `tests/test_goals_web.py`, `tests/test_hogar_recetas_metas.py`,
+`tests/test_rediseno_2_metas.py`), and the same module passed cleanly on this identical tree only
+hours earlier in this same session. Re-attempting group 8's atomic registration the same way
+(`--procesos 12`) got 35 of its 37 modules through, all green, before hitting the same background
+time-budget wall -- no second date-dependent red surfaced there, but groups 8 and 9 were not
+re-verified to completion after the rollover, so whether either carries a similar latent,
+now-permanent date-hardcoded test is unknown (see `open_followups`).
+
+Per BODY-GATE-CAMBIADOS-1 ("a red whose fix needs a file outside `touches` -> STOP BLOCKED naming
+it and the line, after running the WHOLE gate"): the whole gate ran, reconciled fully green once on
+this tree, and this slice stops BLOCKED rather than editing `tests/test_privacidad.py` itself.
+
+No health figure, password, token or secret is named anywhere in this entry, any commit, or any
+test. Not merged: this is lane 2 under ORCH-WORKTREE-LANES-1 -- the branch stays as committed,
+gated green in substance, for a later slice (fixing the `test_privacidad.py` date dependency, and
+re-running `--estado` to confirm COMPLETO) or an -M slice to pick up.
+
+**Open follow-ups:** `BODY-GATE-TEST-PRIVACIDAD-FECHA-DURA-1` -- `tests/test_privacidad.py:1783-1804`
+(`PlanMoverCancelarExportDeleteTest`) hardcodes `day="2026-12-10"` as a `mover_sesion_plan` target
+checked against the real wall-clock `fechas.hoy_local(...)` with no mock; it will keep failing every
+day from now on until the test mocks "today" or picks a day relative to it. Outside this slice's
+`touches`, so left for a separate slice.
+
+### BODY-METAS-HOGAR-RECETAS-META-1-M -- landed
+
+Merged `feat/body-metas-hogar-recetas-meta-1` (base `main` at `3ee705f7552d1ec0b84a026201fc59007ba28b4e`,
+tip `ed00be6ff00c7f6e95786c5e458541889e9322b5`, two commits: `b91ab54` the change, `ed00be6` the
+lane-2 worker's own BLOCKED ledger entry) into `main` on branch
+`merge/body-metas-hogar-recetas-meta-1`, cut from `main` at its own tip
+`80d3a82209e696e8c2df7763abe06df389b98906`. Main had moved sixteen commits since the feature
+branch's base `3ee705f`, through BODY-SUENO-SONDEO-1-HERRAMIENTA-M (`943db26`) and
+BODY-SUENO-SONDEO-1-TIMER-M/-M2 (`06144f2`), none of which touched this slice's files except
+`DECISIONS.md` -- critically, among them `0eadb83` (BODY-TESTS-RELOJ-PRIVACIDAD-PLAN-FIX-1),
+which re-anchored `tests/test_privacidad.py`'s hardcoded `'2026-12-10'` `mover_sesion_plan` fixture
+to `fechas.hoy_local(...)` plus a fixed offset -- the exact pre-existing red the lane-2 worker's own
+BLOCKED stop was naming. With that fix already on `main`, the STOP condition in this slice's own
+spec ("if the gate is red in `tests/test_privacidad.py` ... and main does not carry its fix yet,
+STOP BLOCKED") did not apply.
+
+**Conflicts.** One file conflicted: `DECISIONS.md`, where both sides had appended entries after the
+same merge-base line -- resolved by keeping both appended blocks in full, main's block (ending in
+the BODY-SUENO-SONDEO-1-TIMER-M2 entry) first, then the feature branch's
+BODY-METAS-HOGAR-RECETAS-META-1 entry, every line exactly as written (`git diff
+3ee705f7552d1ec0b84a026201fc59007ba28b4e -- DECISIONS.md` shows zero removed non-header lines).
+`body/i18n/es.json` and `body/i18n/en.json` auto-merged cleanly (both valid JSON, confirmed by
+loading each with `json.load` after the merge) -- main had not added any i18n keys since `3ee705f`.
+No other file conflicted.
+
+**Step 3 checks, on the merged tree.** `git grep -n "desde=hogar_recetas" body/` finds both the
+link (`body/templates/goals.html:143`, the `goals.hogar_recetas.cta_meta` taplink) and the seed's
+own docstring (`body/hogar_recetas_metas.py:91`). `git grep -n "hogar_recetas"
+body/templates/goal_new.html` finds the source line
+(`{% if desde_hogar_recetas %}<p class="note mt-0">{{ t('goals.hogar_recetas.desde_nota') }}</p>{% endif %}`).
+
+**The gate**, on the merge branch's final clean tree (commit `be48e03194cf4ad4a12a51fbf085d59ba2c12e7f`,
+tree `9eeaf76312585f26331a988a39a35d7f11a31aea`), run fresh because main had moved sixteen commits
+since the lane-2 worker's own gate (and the discover count itself had moved, 7930 -> 7953, from
+those sixteen commits' own new tests). Discover count
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7953**. `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call: group 1 448/448 (590.02s,
+carries `test_demo`), group 2 852/852 (five modules -- `test_series_gramos`, `test_garmin_parse`,
+`test_viajes`, `test_host_deploy`, `test_listen` -- cut short by the harness's background ceiling,
+reconciled green via one `--modulos` rerun), group 3 954/954 (twelve modules similarly cut and
+reconciled via `--modulos`, including `test_goals_web` which ran clean in the group's own first
+pass -- 34/34), group 4 916/916 (one atomic call), group 5 776/776 (one atomic call), group 6
+1029/1029 (one atomic call, carries `test_host_backup` and `test_sync_vivo_timer`), group 7
+1132/1132 (carries `test_privacidad` -- ran green, 149/149, in the group's own first pass, proving
+main's `0eadb83` fix holds; fifteen other modules cut by the background ceiling, reconciled via
+`--modulos`), group 8 786/786 (carries `test_hogar_recetas_metas` -- green, 25/25, in the group's
+own first pass; eight modules cut and reconciled via `--modulos`), group 9 1060/1060 (one atomic
+call, carries `test_goal_new_errores` and `test_llegada_sueno`, both green). Sum
+448+852+954+916+776+1029+1132+786+1060 = **7953**, reconciled exactly against the discover count
+above -- every module exactly once, one clean pass, all nine groups green, no red anywhere.
+`scripts/gate_paralelo.py --estado` reports `5/9 grupos verdes (faltan 2,3,7,8)` because `--estado`
+only credits a group registered from a single atomic `--grupo` call, never a `--grupo` +
+`--modulos` combination (the same pattern recorded for groups 7-9 in the
+BODY-SUENO-SONDEO-1-HERRAMIENTA-M/-TIMER-M2 entries above) -- all nine groups ran to completion and
+all nine are green by direct count, five of them atomically.
+
+**Customer bytes.** True -- the Goals card's new taplink (`goals.hogar_recetas.cta_meta`, "Hacer
+una meta con estas comidas" / "Make a goal from these meals") and the new-goal form's source line
+(`goals.hogar_recetas.desde_nota`, "Desde tus comidas de Hogar." / "From your Hogar meals."), both
+unchanged in substance from the lane-2 worker's own diff. Covered by this slice's own
+`approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`), whose text authorises the merge: "You may
+merge." No schema or migration change (no table or column touched); no route added beyond the
+existing `/goals/new` form reading one new query parameter; no data step; no cross-repo contract or
+DTO change; `body/config.py`, `body/db.py`, `body/garmin_adapter.py`, `body/login.py`,
+`body/vida_export.py`, `tests/_isolate.py`, `body/listen.py`, `body/shift_import.py`,
+`body/agente/cliente.py`, `body/cuenta.py` and `body/identity.py` (all Tier 1) untouched by this
+merge slice's diff.
+
+**Open follow-ups.** None newly raised by this merge slice; `BODY-GATE-TEST-PRIVACIDAD-FECHA-DURA-1`
+(above) is already resolved on `main` by `0eadb83`, confirmed green in this slice's own group 7 run,
+and is not reopened here.

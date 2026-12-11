@@ -552,7 +552,10 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     meals are counted and the days they fell on are shown, but the card never claims that eating them is WHY a
     goal was met that day -- it says the two things happened on the same days, in words that stay true even when
     they didn't cause each other. A relationship with nothing to show (no act from the other app in a long enough
-    window) means no card at all, not an empty one.*
+    window) means no card at all, not an empty one. When the card shows but the person has no active raise/lower
+    intake goal (ORCH-CARLOS-DELEGATES-TIER-1-1, BODY-METAS-HOGAR-RECETAS-META-1), it ends with one taplink, "make
+    a goal from these meals", to a new-goal form seeded (never guessed) from the person's own intake data -- with a
+    qualifying goal already active, the card stays exactly as it was.*
 
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,

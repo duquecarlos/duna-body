@@ -285,5 +285,56 @@ class HogarRecetasCardTest(unittest.TestCase):
         self.assertNotIn("De Hogar:", page)
 
 
+# ------------------------------------------------------------- ORCH-CARLOS-DELEGATES-TIER-1-1
+
+
+class HogarRecetasMetaCtaTest(unittest.TestCase):
+    """The "make a goal from these meals" taplink -- only when the card shows AND there is no
+    active raise/lower intake goal; no card means no link."""
+
+    def setUp(self):
+        self.conn = _conn(self)
+        _as(PERSON_A)
+        self.client = TestClient(web.app, follow_redirects=False)
+        patcher = mock.patch.object(comun, "_today_local", return_value=HOY)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _hogar_meal(self):
+        db.crear_comida(self.conn, PERSON_A, HOY.isoformat(),
+                         [{"metric_key": "protein_g", "amount": 20.0, "estimado": False}],
+                         origen="hogar", origen_ref="r1")
+        self.conn.commit()
+
+    def test_link_shows_when_the_card_shows_and_no_qualifying_goal_es(self):
+        self._hogar_meal()
+        page = self.client.get("/goals").text
+        self.assertIn('href="/goals/new?desde=hogar_recetas"', page)
+        self.assertIn("Hacer una meta con estas comidas", page)
+
+    def test_link_shows_when_the_card_shows_and_no_qualifying_goal_en(self):
+        self._hogar_meal()
+        db.set_language(self.conn, "en", PERSON_A)
+        page = self.client.get("/goals").text
+        self.assertIn('href="/goals/new?desde=hogar_recetas"', page)
+        self.assertIn("Make a goal from these meals", page)
+
+    def test_link_absent_with_an_active_raise_lower_intake_goal(self):
+        self._hogar_meal()
+        gid = goals.propose(self.conn, PERSON_A, "Proteína", "2027-01-01", kind="metric",
+                            metric_key="protein_g", direction="raise", target_value=100.0)
+        goals.activate(self.conn, gid)
+        self.conn.commit()
+
+        page = self.client.get("/goals").text
+        self.assertIn("De Hogar:", page)
+        self.assertNotIn('href="/goals/new?desde=hogar_recetas"', page)
+
+    def test_link_absent_with_no_card_at_all(self):
+        page = self.client.get("/goals").text
+        self.assertNotIn("De Hogar:", page)
+        self.assertNotIn('href="/goals/new?desde=hogar_recetas"', page)
+
+
 if __name__ == "__main__":
     unittest.main()
