@@ -214,9 +214,11 @@ _FIXED_DYNAMIC = {
     # body/agente/herramientas.py _resultado_emparejar_tiempos_reloj(): every honest reason
     # emparejar_tiempos_reloj can stage nothing (BODY-SERIES-REEMPAREJAR-1 ruling 6).
     "agente.resultado.emparejar_tiempos_reloj.+": list(herramientas.MOTIVOS_EMPAREJAR_TIEMPOS_RELOJ),
-    # body/rutas/hoy.py _reading() (BODY-REVISION-COPY-GAPS-1 ruling 5): the small, versioned
-    # action-per-part table in body/readiness.py -- every word it can hand back.
-    "today.accion.+": sorted(set(readiness._ACCION_PARTE.values())),
+    # body/rutas/hoy.py _reading() (BODY-REVISION-COPY-GAPS-1 ruling 5; overridden by shift kind
+    # per BODY-HOY-ACCION-TURNO-1 ruling 2): the small, versioned action-per-part table in
+    # body/readiness.py plus every shift-kind override -- every word either table can hand back.
+    "today.accion.+": sorted(set(readiness._ACCION_PARTE.values())
+                              | {v for tabla in readiness._ACCION_TURNO.values() for v in tabla.values()}),
     # body/templates/_musculo_detalle.html: t('musculo.ejercicio.' + e.clave) -- every exercise/
     # categoria key anatomia.EJERCICIO_REGIONES names a positive weight for (BODY-MUSCULO-DETALLE-1).
     "musculo.ejercicio.+": sorted(anatomia.CATEGORIA_GRUPOS),

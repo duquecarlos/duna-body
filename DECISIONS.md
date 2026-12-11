@@ -51961,3 +51961,145 @@ merge slice.
 **Open follow-ups.** None newly raised by this merge slice.
 
 Merged `--no-ff` into `main` at `b041912a0552405b9ee4f0e962ab8428ba1ebae5`.
+
+### BODY-HOY-ACCION-TURNO-1 -- Today's advice reads today's shift
+
+The desk's signed-in check of `a938401` on 10 Dec, on a night-shift day (22:00-06:00, shown two lines
+above): the readiness line said "Una noche mas temprano hoy es lo que mas ayuda." / "An earlier night
+tonight helps most." -- impossible advice that night. `body/readiness.py`'s `accion()` mapped the
+weakest part to a plain-word action with no knowledge of the day at all (sleep -> `sueno`, battery ->
+`bateria`, every other part -> `liviano`); `body/rutas/hoy.py`'s `_reading()` already had the shift in
+hand two lines above (`today()`'s own `turnos_costo.turno_de_hoy` call) but never passed it in.
+
+**The rule is data, not an `if` in the route (ruling 2).** A new override table,
+`_ACCION_TURNO = {"night": {"sleep": "siesta_turno", "battery": "siesta_turno"}}`, sits beside the
+existing `_ACCION_PARTE`. `accion(parte_key, turno_kind=None)` consults `_ACCION_TURNO.get(turno_kind,
+{})` first, falling back to `_ACCION_PARTE[parte_key]`. A night shift turns the sleep/battery advice
+into es "Una siesta antes del turno de esta noche es lo que mas ayuda." / en "A nap before tonight's
+shift helps most." (`today.accion.siesta_turno`, both catalogs). HRV/stress/resting_hr keep `liviano`
+on a night day too -- "Keep today easy" is not impossible advice the night before a shift. Any other
+shift kind, an `off` day, or no shift at all: unchanged. `ACCION_VERSION` bumped to `v2`.
+
+**One read of the shift (ruling 3).** `body/rutas/hoy.py`'s `today()` already reads
+`turnos_costo.turno_de_hoy(conn, person_id, today_local)` for the shift strip two lines above the
+readiness card; its own `["hoy"]` row (or `None`) is passed straight into `_reading(t, r, kind)` as a
+third, optional argument -- no second read, `turno_de_hoy` itself untouched. `_reading` forwards
+`turno_kind` into `readiness.accion(weakest.key, turno_kind)`, nothing else in it changed.
+
+**Paridad (ruling 4).** `tests/test_i18n_paridad.py`'s `today.accion.+` census now builds its expected
+set from both tables -- `set(readiness._ACCION_PARTE.values()) | {every value of every
+_ACCION_TURNO[...] dict}` -- so a future override row is caught by the census without a hand-edit
+here.
+
+**docs/DESIGN.md (ruling 5).** No sentence in DESIGN.md currently describes the readiness card's own
+weakest-part action line at all (rule 16 describes the score and its parts, never the action
+sentence; the only other "weakest"/"action" language found is Trends' unrelated biggest-mover
+sentence). Per the ruling's own fallback, nothing was added there -- recorded here instead.
+
+**Tests** (`tests/test_hoy_accion_turno.py`, invented data, no network): `AccionPureTest` --
+`accion()` alone for every part with no shift, `"night"`, `"morning"` and `"off"`. `ReadingTurnoPureTest`
+-- `hoy._reading()` direct, sleep/battery/hrv each weakest on a night day. `WebRenderTest` -- the
+route end to end: a night day with sleep weakest (es/en) and with battery weakest (es/en) shows the
+nap sentence and never the old one; a morning day and a no-shift day with sleep weakest keep the old
+sentence; a night day with HRV weakest keeps "Keep today easy." Three parts (sleep, battery, hrv) are
+always present so `readiness.MIN_PARTS` is met and `r.score` is actually computed -- with fewer than 3
+parts the template takes its honest-gap branch (`today.no_score`) and never renders `reading` at all,
+which is what the first draft of these tests missed. `tests/test_hoy.py`'s own `ReadingTest` (~350-363)
+needed no change: `_reading`'s new third argument is optional and those calls render with no shift,
+unaffected.
+
+**The gate.** `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover
+('tests', top_level_dir='.').countTestCases())"` == **7885** (main's own 7870 plus the 15 new
+`tests/test_hoy_accion_turno.py` cases). `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call: group 1 471/471 (815.34s,
+carries `test_demo`), group 2 711/711 (1001.33s, re-run with `--procesos 4` -- at the default 6
+processes this group's own two whole-group attempts each lost the same 5-6 short modules
+(`test_isolate_limpieza`, `test_tap_44`, `test_tutoriales_en`, `test_installer`, `test_fechas_semana`,
+`test_graficos_eje`) to subprocess crashes under concurrent load, confirmed as host resource
+contention and not a regression by running those exact 6 modules alone via `--modulos`, where all 82
+of their tests passed clean; the `--procesos 4` whole-group re-run then passed all 35 modules in one
+pass, the only way this script's own bookkeeping records a group verde), group 3 923/923 (975.88s),
+group 4 913/913 (697.83s), group 5 763/763 (759.72s), group 6 1031/1031 (838.49s), group 7 1200/1200
+(723.86s, carries `test_i18n_paridad`), group 8 905/905 (667.23s, carries this slice's own
+`test_hoy_accion_turno`), group 9 968/968 (1068.39s, carries `test_rendimiento`,
+`test_guardia_parches`). Sum 471+711+923+913+763+1031+1200+905+968 = **7885**, reconciled exactly
+against the discover count above -- every module exactly once, nine groups green. `scripts/
+gate_paralelo.py --estado` confirms: `e20c6c5045ab2e657d1791efecc15cec0e0550c7 discover=7885 G=9: 9/9
+grupos verdes (COMPLETO)`. No red anywhere once the one contested group was re-measured.
+
+**Customer bytes.** True -- Hoy's own readiness-card sentence, for every person whose confirmed
+shift today is a `night` and whose weakest part is sleep or battery. Covered by this slice's own
+`approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`): "One advice sentence chosen with today's shift
+in view; no schema, no route, no data step; reversible." No schema or migration change (no table or
+column touched); no cross-repo contract or DTO change; `body/config.py`, `body/db.py`,
+`body/garmin_adapter.py`, `body/login.py`, `body/vida_export.py`, `tests/_isolate.py`,
+`body/listen.py`, `body/shift_import.py`, `body/agente/cliente.py`, `body/cuenta.py` and
+`body/identity.py` (all Tier 1) are untouched by this diff.
+
+**Open follow-ups.** Should the assistant's own voice, or a person the day after a night block ends,
+get its own shift-aware advice word too (today's rule only reaches the readiness card's one
+sentence, only for a shift that is today)? Not raised as an ID here -- no ledger entry names it yet,
+so it is left as an observation for whoever next touches this line, not a numbered follow-up.
+
+**Lane 2: not merged.** Committed on `feat/body-hoy-accion-turno-1` (`dadb806`), branch left in place
+for an `-M` slice to merge `--no-ff` into `main`.
+
+### BODY-HOY-ACCION-TURNO-1-M -- landed
+
+Merged `feat/body-hoy-accion-turno-1` (base `main` at `a9384018cb1b7fd5be94be69bc8ed7fb9c6105c7`, tip
+`a06e40b3e4e975d29e1a7666a2b0000509ae37af`) into `main` on branch `merge/body-hoy-accion-turno-1`, cut
+from `main` at `87964aed350fa76547c004782aca933867f55670`. Main had moved since the feature branch's base
+through BODY-RELOJ-HORA-DIA-1-M and BODY-METAS-HOGAR-RECETAS-1-M (nine commits, i18n catalogs,
+`DECISIONS.md`; neither touched `body/readiness.py`, `body/rutas/hoy.py` or
+`tests/test_hoy_accion_turno.py`).
+
+**Conflicts.** One file conflicted: `DECISIONS.md`, where both sides had appended entries after the
+same merge-base line -- resolved by deleting the `<<<<<<<`/`=======`/`>>>>>>>` marker lines, keeping
+both appended blocks in full, main's block (ending in the BODY-METAS-HOGAR-RECETAS-1-M entry) first,
+then the feature branch's BODY-HOY-ACCION-TURNO-1 entry, every line exactly as written (`git diff
+a9384018cb1b7fd5be94be69bc8ed7fb9c6105c7 -- DECISIONS.md` shows zero removed non-header lines).
+`body/i18n/en.json` and `body/i18n/es.json` auto-merged cleanly (git reported `M`, not `UU`): both
+catalogs still parse, and a per-object duplicate-key scan (a custom `object_pairs_hook`, checked
+fresh at every nesting level rather than accumulated across the whole file) found no duplicate key in
+either. `tests/test_i18n_paridad.py` also auto-merged cleanly, its `today.accion.+` census already
+reading `set(readiness._ACCION_PARTE.values()) | {every value of every _ACCION_TURNO[...] dict}` on
+the merged tree, so it needed no hand-edit.
+
+**Still one read of the shift (step 3).** On the merged tree: `git grep -n "turno_de_hoy(" body/
+rutas/hoy.py` finds exactly one call, in `today()` (line 1077); its `["hoy"]["kind"]` (or `None`)
+feeds `_reading(t, r, turno_kind)` (line 1133), whose third argument forwards into
+`readiness.accion(weakest.key, turno_kind)`. `git grep -n "_ACCION_TURNO" body/ tests/` finds the
+override table (`body/readiness.py:40`), its use inside `accion()` (`body/readiness.py:47`), and the
+paridad census (`tests/test_i18n_paridad.py:221`) -- three sites, nothing stray.
+
+**The gate**, on the merge branch's final clean tree (commit
+`7602e7cb26e87788bed1a759a5df395dbc9c4c2c`, tree `ccee6698ff847bdf66a678009bd22d64ed9c1fa0`), run
+fresh because main had moved since the lane-2 worker's own gate: discover count
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests',
+top_level_dir='.').countTestCases())"` == **7916**. `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call: group 1 474/474 (610.29s, carries
+`test_demo`), group 2 819/819 (668.66s), group 3 976/976 (749.48s, carries `test_reloj_hora_dia`),
+group 4 926/926 (642.29s), group 5 771/771 (973.23s), group 6 991/991 (775.42s), group 7 1121/1121
+(630.42s, carries `test_i18n_paridad`, `test_rediseno_2_metas`, `test_seguridad`, `test_tap_44`,
+`test_installer`), group 8 841/841 (1062.72s, carries `test_hogar_recetas_metas`), group 9 997/997
+(751.53s, carries `test_hoy_accion_turno`, `test_rendimiento`, `test_guardia_parches`). Sum
+474+819+976+926+771+991+1121+841+997 = **7916**, reconciled exactly against the discover count above
+-- every module exactly once, one clean pass, all nine green. `scripts/gate_paralelo.py --estado`
+confirms: `ccee6698ff847bdf66a678009bd22d64ed9c1fa0 discover=7916 G=9: 9/9 grupos verdes (COMPLETO)`.
+No red anywhere; every group's own foreground call was moved to the background by the harness past the
+600s cap and blocked on to completion rather than re-run or guessed.
+
+**Customer bytes.** True -- Hoy's own readiness-card sentence, for every person whose confirmed shift
+today is a `night` and whose weakest part is sleep or battery, unchanged in substance from the lane-2
+slice's own diff. Covered by this slice's own `approval-reason` (`ORCH-CARLOS-DELEGATES-TIER-1-1`),
+whose text authorises the merge: "You may merge." No schema or migration change (no table or column
+touched); no cross-repo contract or DTO change; `body/config.py`, `body/db.py`,
+`body/garmin_adapter.py`, `body/login.py`, `body/vida_export.py`, `tests/_isolate.py`,
+`body/listen.py`, `body/shift_import.py`, `body/agente/cliente.py`, `body/cuenta.py` and
+`body/identity.py` (all Tier 1) untouched by this merge slice's diff.
+
+**Open follow-ups.** None newly raised by this merge slice; the lane-2 worker's own open question
+(whether the assistant's voice, or the day after a night block ends, should get shift-aware advice
+too) stands as recorded above, not repeated here.
+
+Merged `--no-ff` into `main` at `PENDING_LAND_SHA`.
