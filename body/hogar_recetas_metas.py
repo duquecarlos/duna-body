@@ -84,3 +84,24 @@ def resumen(conn: sqlite3.Connection, person_id: int, hasta: date, dias: int = M
 
     return {"comidas": len(dias_hogar_todos), "dias_con_hogar": len(dias_con_hogar), "dias": dias_con_hogar,
             "metas": metas}
+
+
+def metrica_para_meta_nueva(conn: sqlite3.Connection, person_id: int, hasta: date,
+                             dias: int = MODELO["dias"]) -> str | None:
+    """ORCH-CARLOS-DELEGATES-TIER-1-1 ruling 2: seeds `/goals/new?desde=hogar_recetas` -- the first
+    key of `db.INGESTA_METRIC_KEYS`, in catalogue order, for which this person has a value in
+    `daily_metric_efectiva` on any day of the `dias`-day window ending `hasta` (the card's own
+    window). None when no such key has any data, so the form seeds no metric rather than guess one."""
+    desde = (hasta - timedelta(days=dias - 1)).isoformat()
+    hasta_iso = hasta.isoformat()
+    marcadores = ",".join("?" * len(db.INGESTA_METRIC_KEYS))
+    filas = conn.execute(
+        f"SELECT DISTINCT metric_key FROM daily_metric_efectiva WHERE person_id = ? AND day >= ? "
+        f"AND day <= ? AND metric_key IN ({marcadores})",
+        (person_id, desde, hasta_iso, *db.INGESTA_METRIC_KEYS),
+    ).fetchall()
+    claves_con_datos = {r["metric_key"] for r in filas}
+    for clave in db.INGESTA_METRIC_KEYS:
+        if clave in claves_con_datos:
+            return clave
+    return None

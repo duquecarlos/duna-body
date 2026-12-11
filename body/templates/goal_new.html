@@ -3,6 +3,7 @@
 {% block main %}
 <div class="top"><div><h1>{{ t('goals.new_title') }}</h1></div></div>
 {% if practica_prefill %}<p class="note mt-0">{{ t('goals.retomar_nota', titulo=practica_prefill.titulo) }}</p>{% endif %}
+{% if desde_hogar_recetas %}<p class="note mt-0">{{ t('goals.hogar_recetas.desde_nota') }}</p>{% endif %}
 <form method="post" action="/goals/new">
   <div class="card">
     <div class="q">{{ t('goals.field_kind') }}</div>
