@@ -52363,6 +52363,135 @@ diff.
 
 **Open follow-ups.** None newly raised by this merge slice.
 
+## BODY-RONDA-A-SUENO-GRAFICO-1 (ORCH-CARLOS-DELEGATES-TIER-1-1)
+
+Surface: BODY-RONDA-2026-12-11 item 7b, Carlos's words relayed by the desk -- tapping Sleep on
+Today opened a sleep chart that "looked very bad": the night's own stage TOTALS laid end to end as
+one thin bar (`<svg class="stage">`), not the night in time order, no time axis, hover-only labels
+a phone cannot read; below it, after the wake correction, a second small chart showed a flat line
+with no axis or legend, reading as broken. Tier 2, no schema/route/data change.
+
+**(a) What's stored, measured.** `db.sueno_minuto_a_minuto(conn, person_id, day, zona)` (body/db.py:
+3891) reads the night's already-synced `raw_payload` row (`kind='sleep'`) and parses it through
+`garmin_adapter.parse_sleep_series` (body/garmin_adapter.py:1041), which returns a `'stages'` tuple
+of `(local_iso_timestamp, activityLevel_code)` pairs straight from Garmin's own `sleepLevels` array
+-- already time-ordered (sorted by timestamp when built into segments), no derived table, one
+statement per night. `body/noche_rasgos.py`'s own `_segmentos` and `body/agente/herramientas.py`'s
+own `_verificar_etapas` already turn this same array into point-to-next-point stage runs for other
+purposes -- so a time-ordered stage sequence for the night IS stored and derivable: rulings 1-2
+below use it directly, nothing in `body/garmin_adapter.py` or `body/db.py` needed widening.
+
+**(b) The second chart, measured.** `body/rutas/hoy.py`'s own `_despertar_curva_svg`/
+`_despertar_curva_puntos`/`_despertar_dia_ctx` draw the person's own heart-rate samples in a window
+from 30 minutes before Garmin's recorded sleep end to up to the furthest correction mark plus 30
+minutes (or the model's own horizon) -- a real heart-rate curve, with Garmin's own end and up to two
+correction marks already drawn as dashed lines with their own HH:MM label. It "reads as broken" not
+because the data is wrong (a line that stops where intraday heart-rate samples run out is an honest
+gap, rule 6) but because the svg carries no legend naming the series and no numeric axis, and (until
+this slice) no tap/drag readout -- `tests/test_despertar_pantalla.py`'s own row-collision guards
+(`MarcasSolapeTest`, `SinNoneTest` and the rest, lines ~414-626) assert this function's output
+BYTE-FOR-BYTE against a frozen pre-slice copy (`_curva_svg_vieja`) and exact `<text>`/`<polyline>`/
+`stroke-dasharray` counts -- that file is not in this slice's `touches`, so `_despertar_curva_svg`'s
+own markup could not be touched at all.
+
+**Rulings, as built.**
+1. **The night as a timeline.** New `body/sueno_grafico.py` (`hipnograma_svg`): one SVG, one band
+   per stage on its own row (despierto top, then rem, ligero, profundo -- the same four classes
+   body/rutas/hoy.py's own `STAGES` already uses), a clock axis below (4 evenly spaced HH:MM
+   labels -- a fixed count inside the ruling's own "3-5"), and, when a correction exists, Garmin's
+   own raw end/start plus the person's own corrected end/start as dashed lines with their own
+   HH:MM label (the same `stroke-muted`/`stroke-body` convention `_despertar_curva_svg` already
+   uses). The axis span is "the end Body uses" (the corrected display start/end `day_view` already
+   computes for the window text); every stage segment is clamped to BOTH the axis AND the array's
+   own real coverage (`fin_datos`, Garmin's raw session end) before it is drawn, so a correction
+   that stretches the axis past (or before) the real data never stretches a drawn band to fill
+   that time -- an honest gap (ruling 4), proven in `tests/test_sueno_grafico.py`'s own
+   `test_corte_al_final_de_los_datos_nunca_dibuja_mas_alla_de_fin_datos`/`test_corte_al_inicio_...`.
+   `body/rutas/hoy.py`'s `day_view` reads the array once (`db.sueno_minuto_a_minuto`, one extra
+   statement, only on a day with `sleep_minutes`) and passes it, the axis bounds and the marks
+   (collected right beside the existing correction math, reusing its own `fin_garmin_dt`/`corr_dt`/
+   `inicio_garmin_dt`/`corr_inicio_dt` locals) into the new module.
+2. **Labels visible without hover.** The stage legend (per-stage totals) stays below the chart,
+   unconditionally when stage totals exist -- unchanged markup, only moved out from under the old
+   bar. The hypnogram is wrapped in `profile.chart_figure` with one readout point per drawn stage
+   segment (label: stage name + its own HH:MM–HH:MM span), so a tap or drag answers through the
+   shared `body/static/charts.js` readout -- no change to that script.
+3. **The second chart.** Neither folded into ruling 1's chart (its heart-rate signal and its own
+   pending-proposal use continue past the hypnogram's own axis and exist even with no correction
+   yet to show) nor redrawn with its own numeric axis (blocked by the byte-exact test lock named in
+   (b) above, outside this slice's `touches`) -- instead, `_despertar_dia_ctx` now wraps
+   `_despertar_curva_svg`'s own UNCHANGED output in `profile.chart_figure` (tap/drag readout: time +
+   bpm) and appends a legend naming the drawn series ("Tu pulso"/"Your heart rate", the same
+   `.c-body.legend-line` swatch `body/rutas/entreno_sesion.py`'s own curve legend already uses) --
+   never touching a byte `_despertar_curva_svg` itself returns. A true drawn numeric axis on that
+   curve is `open_followups` below.
+4. **Empty and partial nights.** New i18n `day.sueno.sin_etapas` ("Sin datos de etapas esta
+   noche."/"No stage data for this night.") replaces silence: shown in place of the chart when the
+   per-minute array (or the session window) is missing but stage TOTALS still exist (legend stays),
+   and shown alone when neither exists at all.
+5. **docs/DESIGN.md** rule 9 gained one paragraph: a night is drawn in its own time order with a
+   clock axis (rule 7's "shifts are the axis," applied to one night), and a chart on a phone never
+   needs hover -- every label visible, the same information on a tap or drag.
+6. This entry.
+
+**Tests.** New `tests/test_sueno_grafico.py` (19 tests): `hipnograma_svg`'s own unit tests (no
+database) -- empty/inverted-axis early returns, four stages drawn in order with one readout point
+each, an unknown Garmin code dropped without breaking the rest, both clamping directions, dashed
+marks with their own HH:MM and the same row-collision rule (`_filas_colision`, tested standalone
+too); `/day/{day}` integration -- the hypnogram renders with the right aria-label in es/en, the
+honest fallback at both granularities (array missing vs. totals missing), the despertar curve's new
+legend/readout in es/en, and a `'sueno'` correction stretching the hypnogram's own axis while adding
+2+2 dashed marks across both charts. `tests/test_rendimiento.py`'s own `/day/{day}` ceiling raised
+81 -> 107 (measured 82 with the new one-statement `db.sueno_minuto_a_minuto` read, which had already
+drifted up to the old ceiling with no margin left by an earlier, unrelated slice; `ceil(82 * 1.3) =
+107`). No other file in `touches` needed a test change (confirmed by running every sibling sleep/
+despertar/accessibility/i18n/css/axis test module listed in `touches` plus `test_rendimiento` and
+`test_demo` before the whole gate).
+
+**The gate**, on this branch's tree (commit `d3247f25e9dea1a1babe192521d002cd0a4c1503`). Discover
+count `.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover(
+'tests', top_level_dir='.').countTestCases())"` == **7958**. `gate_paralelo: 9 groups` (group 1 and
+2's own whole-group foreground+background attempts each overran the harness's background ceiling
+with a handful of fast modules left, re-run as one `--modulos` call each):
+group 1 523/523 (21 of 27 modules in the main run, the remaining 6 -- `test_avatar_tema`,
+`test_baselines_lote`, `test_installer`, `test_listen`, `test_pc_cliente`, `test_periodo_analisis`
+-- re-run together, 103/103), group 2 723/723 (30 of 36 in the main run, the remaining 6 --
+`test_anatomia_regiones`, `test_ancho_completo`, `test_graficos_eje`, `test_propuestas_tabla`,
+`test_rem_efectiva`, `test_static_version` -- re-run together, 92/92), group 3 982/982, group 4
+946/946 **but 3 of them RED**, group 5 754/754, group 6 959/959, group 7 1200/1200, group 8 916/916,
+group 9 955/955. Sum 523+723+982+946+754+959+1200+916+955 = **7958**, reconciled exactly against
+the discover count above -- every module exactly once, one clean pass.
+
+**The 3 reds, all in `tests/test_captura_sueno.py::DiaMarkedNightTest`**
+(`test_marked_night_shows_the_line_in_spanish`, `test_marked_night_shows_the_line_in_english`,
+`test_unmarked_night_stage_block_is_byte_identical_to_captura_forced_none`) -- NOT a pre-existing
+red (confirmed absent from this branch's own base, and not named among the two known reds the
+dispatch named). Caused directly by this slice: that test file's own `_STAGE_BLOCK` regex (line 18,
+`re.compile(r'<svg class="stage".*?</div>', re.DOTALL)`) scrapes Día's sleep card by searching for
+the literal string `<svg class="stage"` ruling 1 above replaces with the hypnogram -- the regex now
+matches nothing, so `bloque`/`bloque_real`/`bloque_forzado` come back `None` at lines 101-103,
+113-115 and 125-129. Fixing this needs editing `tests/test_captura_sueno.py` (re-anchoring the
+scrape to something ruling 1's own markup still carries, e.g. the sleep card's own `id="sleep_
+minutes"` wrapper, and re-deriving the REM-exclusion assertion against the new per-stage `<rect
+class="...">` count instead of a `class="c-body"` substring check) -- that file is not in this
+slice's `touches`, so this slice does not edit it. STOPPING BLOCKED rather than widening touches or
+leaving a hidden, unused `<svg class="stage">` purely to keep an unrelated test's string match alive
+(which would also contradict ruling 1 the orchestrator approved).
+
+**Customer bytes.** True -- Día's sleep card changed for every reader (new hypnogram markup,
+fallback text, despertar-curve legend). No schema or migration change; no cross-repo contract or
+DTO change.
+
+**Open follow-ups.**
+- BODY-RONDA-A-SUENO-GRAFICO-1-TEST-FIX: update `tests/test_captura_sueno.py::DiaMarkedNightTest`'s
+  `_STAGE_BLOCK` scrape (and its REM-exclusion assertion) for the new hypnogram markup. Not done
+  here: that file sits outside this slice's own `touches`.
+- BODY-RONDA-A-SUENO-GRAFICO-1-CURVA-EJE: give the despertar heart-rate curve
+  (`body/rutas/hoy.py::_despertar_curva_svg`) its own drawn numeric/time axis, inside the function
+  itself. Not done here: that function's exact byte output is locked by
+  `tests/test_despertar_pantalla.py`'s row-collision guards, outside this slice's own `touches`;
+  this slice could only wrap it (chart_figure + a legend) without touching its markup.
+
 Merged `--no-ff` into `main` at `06144f2b4776fcad35d4032de146dccaf6e9af35`.
 
 ### BODY-METAS-HOGAR-RECETAS-META-1 -- built, BLOCKED on a pre-existing date-hardcoded test outside touches (2026-12-11)

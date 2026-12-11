@@ -53,7 +53,13 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
 8. **Simple by default, detail on demand** (Sencillo/Detallado). *Hoy shows 4 figures; "Ver todo" opens the rest.
    Plan presets come from your history ("De tus datos"); a value you change is marked "Tú" with reset.*
 9. **Charts explain themselves** (Finanzas). *Legend, scale, value on tap, "Toca un día…". One colour per series.
-   Card titles are questions (Paridad #33).*
+   Card titles are questions (Paridad #33).* A night is drawn in the night's own time order, not stage totals laid
+   end to end -- a clock axis under it, like every other time chart (rule 7's own "shifts are the axis," the same
+   idea applied to a single night) (BODY-RONDA-A-SUENO-GRAFICO-1, ORCH-CARLOS-DELEGATES-TIER-1-1: Carlos, relayed by
+   the desk, opened Día's own sleep chart and it "looked very bad"). A chart on a phone never needs hover to be
+   read: every label a chart needs is visible without it (a legend below, a clock tick, a marked line's own short
+   label), and the SAME information answers a tap or a drag, through the shared `profile.chart_figure`/
+   `body/static/charts.js` readout -- hover is an extra, on `(hover:hover)`, never the only way in.
 10. **Plain Spanish, tú** (house voice). *Cuenta register (with «¿ ¡»). No "HRV" without a plain subtitle the first
     time ("variabilidad del pulso: más alto suele ser mejor descanso"). Units on every figure. Body speaks tú,
     everywhere, including the assistant's fixed answers; never usted (BODY-REGISTRO-TU-1). A link is never followed
