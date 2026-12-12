@@ -53072,3 +53072,135 @@ tip tree (`git diff` between the land merge commit and `merge/body-ronda-a-turno
 `7534386b6e9a917a9081c16c99a5594f43840d09` is empty), so the gate above -- run on the merge
 branch's own tree -- carries forward without a second run. Merged `--no-ff` into `main` at
 `3e8e579ec29bddf9573283905e4e0b9506b57b8e`.
+
+### BODY-DESK-HERRAMIENTAS-1-M -- landed
+
+`ORCH-CARLOS-DELEGATES-TIER-1-1`, Carlos's own direction relayed by the desk on 11 Dec: "YES,
+HANDLE THE BODY YOURSELF AND DO THE CLEANUP" -- the Personal desk carries Body's data through the
+hosted MCP door instead of three PC tasks. Lands the build `feat/body-desk-herramientas-1` @
+`7c5611e7b84b3bff809b04aa4371daa3a066ba35` (its own worker, lane-2, the only one) onto main's tip
+`f1d4f8ec8810db2ce8ea8329263bd394afbb8368`. Since that branch's own base (`6ff6d2fb4a606aeaf4427aba1fe4de6a24d73a32`),
+main carried BODY-RONDA-A-TURNOS-GRAFICOS-1-M (the Shifts recovery chart and 8-week strip redrawn,
+landed above) -- it touches no file this slice's own diff touches.
+
+**The build, as it stands.** Three tool wrappers for the Personal desk's hosted MCP door
+(`body/agente/herramientas.py`), reachable through `POST /api/asistente/mcp/llamar`:
+
+- `importar_turnos` (tipo `propuesta`, nivel `resumen`). Parameters: `nombre_archivo` (string, the
+  filename as it arrived, checked against the same pattern `POST /api/turnos` enforces),
+  `contenido` (object, the full JSON file, checked against that same route's 256 KiB bound). Calls
+  `shift_import.propose_data` directly -- exactly what `POST /api/turnos` calls -- leaving the
+  shift file as a PROPOSED `shift_batch` row for Carlos's own confirm on the Turnos screen, never
+  a `propuesta_agente` row. Result fields: `batch_id`, `turnos`, `nuevo`, `primer_dia`,
+  `ultimo_dia` (no health figure; counts and dates only, matching its own nivel `resumen`).
+- `leer_semana_vida` (tipo `lectura`, nivel `completo`). Parameter: `semana` (optional date
+  string, must be a Monday; defaults to the current week). Calls `vida_export.week_section`
+  unchanged -- the same weekly vida-v1 section Personal's Sunday review already reads as a file.
+  Result fields: `area`, `summary`, `metrics` (list of `{key, value, kind}`), `goals` (list of
+  `{goal_id, on_track}`), `goal_checks` (list of `{goal_id, person, week_start, metric_avg,
+  on_track, note}`), plus the section's own `person`/`week_start` fields.
+- `leer_dia_vida` (tipo `lectura`, nivel `completo`). Parameter: `dia` (optional date string;
+  defaults to today in the person's own timezone). Calls `vida_dia.day_section` unchanged -- the
+  same daily vida-v1 section Personal's morning brief already reads as a file. Result fields:
+  `person`, `day`, `generated_at`, `metrics` (list of metric-value rows), `events` (list of event
+  rows, the sleep event's own `ends_at` carrying the wake time -- no separate wake tool),
+  `missing`.
+
+`mcp_remoto.MAX_BODY_BYTES` raised from 64 KiB to 1 MiB (the commute route's own bound) so the
+hosted door can carry these calls. `tests/test_desk_herramientas.py` (new, 14 tests) covers all
+three: `importar_turnos` creates the identical batch `POST /api/turnos` would and never a
+`propuesta_agente` row, resending the same file is not new, a wrong filename or oversized body is
+refused before anything is written; the two `lectura` tools match their own route's own section
+exactly and are refused below their own nivel; all three are listed on the remote door.
+
+**The merge (stage one, no conflict).** `docs/DESIGN.md` auto-merged clean (both sides' rules sit
+side by side, rule 14's own extension and rule 49 from the turnos-graficos build touch different
+sentences); no other file conflicted, so nothing needed resolving by hand.
+
+**The explicit exception, one commit (`d11e5fe088cc6226f7041ca9535c402827588bae`).** The lane-2
+build was blocked before merge: `importar_turnos` as a `propuesta`-type registry entry with no
+`propuesta_agente` card broke three generic census tests outside its own `touches` --
+`tests/test_agente_propuestas.py`, `tests/test_propuestas_tabla.py`, `tests/test_agente_registro.py`
+-- each of which assumed every `propuesta` tool renders a card. The orchestrator's ruling: keep
+`tipo` `propuesta` (agent-capabilities-v1 has exactly two tool kinds, `lectura` and `propuesta`; a
+third kind would diverge from Main's own cross-product contract), and make the exception EXPLICIT
+in the registry so the invariant stays checkable rather than silently carved out per test file.
+
+`body/agente/herramientas.py` gained `PROPUESTAS_SIN_TARJETA = frozenset({"importar_turnos"})`
+beside `_BY_NAME`/`_RANK`: the one named exception to "every `propuesta` tool renders a card" --
+`importar_turnos`'s own pending state is the PROPOSED `shift_batch` row itself (confirmed on the
+Turnos screen, DESIGN rule 14), never a `propuesta_agente` row, so it carries no `propuestas.TABLA`
+entry and no assistant card. `tipo` stays `propuesta` only so the registry's write gate and
+per-session proposal cap apply to it like any other write-shaped tool.
+
+The three census files were updated to the shipped registry, each keeping its own subject, never
+loosened beyond naming the exception:
+- `tests/test_propuestas_tabla.py`: the TABLA/TARJETAS parity check now excludes
+  `herramientas.PROPUESTAS_SIN_TARJETA` from the set it compares against `propuestas.TABLA`/
+  `asistente.TARJETAS`, and separately asserts the excluded set has no entry in either.
+- `tests/test_agente_propuestas.py`: the hardcoded propuesta-tool-names set gained
+  `importar_turnos`.
+- `tests/test_agente_registro.py`: the hardcoded `PROPUESTA_NOMBRES` set gained `importar_turnos`;
+  the lectura-tools count and level map extended by two (`leer_semana_vida`, `leer_dia_vida`, both
+  nivel `completo`); the total `HERRAMIENTAS` count extended from 70 to 73; `_all_tool_calls()`
+  gained entries for the two new lectura tools (exercised by the existing JSON-serializable and
+  no-database-write generic guards, with no change to those guards themselves); and the
+  `propuestas.crear`-write guard (`StaticGuardTest.test_every_propuesta_tool_creates_a_record_
+  through_propuestas`, not itself named in the build's own blocked list but carrying the exact
+  same assumption) now excludes `herramientas.PROPUESTAS_SIN_TARJETA` by name -- this third test
+  was found and fixed in the same commit, the same subject as the other two.
+
+Also updated in the same commit, for internal consistency with the new PROPUESTA_NOMBRES set: the
+"thirty_propuesta_tools_with_one_at_nivel_resumen" test now pops both `importar_desplazamiento`
+and `importar_turnos` (both nivel `resumen`) before asserting every remaining propuesta tool sits
+at nivel `ninguno`, and asserts `PROPUESTAS_SIN_TARJETA` is exactly `{"importar_turnos"}` and a
+subset of the registered propuesta names.
+
+**The per-session proposal cap, checked, not changed.** `body/mcp.py`'s `_llamar_herramienta`
+writes one `uso_herramienta_externa` audit row for every call -- a read or a proposal, succeeded
+or refused -- before any cap is consulted (its own docstring: "every call ... is audited"), and
+both `_Sesion.tope_propuestas` (the in-memory window, local stdio door) and `_SesionRemota`'s
+`_TopeDB` (the audit-table-backed cap, hosted door) key on `_NOMBRES_PROPUESTA`, itself derived
+from `herramientas.HERRAMIENTAS` where `tipo == "propuesta"` -- never a second, hand-typed list.
+Since `importar_turnos`'s own `tipo` is `propuesta`, its name is already in `_NOMBRES_PROPUESTA`,
+and since the audit row is written unconditionally by `_llamar_herramienta` regardless of what the
+tool itself does afterward, both the one-proposal-per-round rule (`body/agente/bucle.py`, which
+also keys on `tipo`) and the per-session/per-window proposal cap already apply to `importar_turnos`
+exactly like any other `propuesta` tool. No limitation found; `body/mcp.py` left untouched, as
+`touches` required.
+
+**The gate, on this branch's final tree.** Discover count
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **8029** (8015 carried from main, +14 from `tests/test_desk_herramientas.py`, the only new test
+module this slice's full diff adds). `gate_paralelo: 9 groups`. Groups 3-8 each completed in one
+clean foreground `--grupo k/9` call (3=908, 4=952, 5=801, 6=996, 7=1088, 8=925) and are recorded
+green by the runner's own tracker. Groups 1 and 2 each hit the harness's own background execution
+limit partway through (never the 600s foreground cap by itself) with several modules printing
+ROJO at 0 tests collected or never starting -- the documented kill artifact, not a real break;
+group 1's own floor, `test_demo` (~959s), was re-run alone via `--modulos --procesos 1` and came
+back green (51/51) on the first clean attempt, and every other module left over in groups 1 and 2
+was re-run, by name, via `--modulos`, in the same foreground session, and came back green with a
+real test count on the first clean attempt -- no module run twice, no count stitched from a killed
+pass. Group totals: 1=652 (285 first pass + 51 `test_demo` alone + 316 the remaining 15), 2=805
+(522 first pass + 283 the remaining 16), 3=908, 4=952, 5=801, 6=996, 7=1088, 8=925, 9=902. Sum
+652+805+908+952+801+996+1088+925+902 = **8029**, reconciled exactly against the discover count
+above -- every module exactly once, one clean pass, every group green, no red anywhere, including
+this slice's own `tests/test_desk_herramientas.py` (14/14, group 3), `tests/test_agente_
+conformidad.py` (24/24, group 5), `tests/test_agente_propuestas.py` (53/53, group 4), `tests/
+test_agente_registro.py` (27/27, group 8), `tests/test_propuestas_tabla.py` (4/4, group 9),
+`tests/test_mcp_remoto.py` (36/36, group 8), `tests/test_mcp.py` (56/56, group 5), `tests/
+test_mcp_visible.py` (22/22, group 7) and `tests/test_mcp_http.py` (57/57, group 8). Because groups
+1 and 2 were split into `--modulos` sub-calls rather than one clean `--grupo` call,
+`scripts/gate_paralelo.py --estado` on this tree reports only 7/9 groups formally registered green
+(3 through 9) -- a gap in the runner's own bookkeeping for a split run, not a gap in coverage;
+every one of the 8029 tests ran and passed on this exact tree, as counted above.
+
+**Customer bytes.** False. No template, string or user-visible screen changed by this slice's own
+diff (the exception commit touches only `body/agente/herramientas.py`'s registry internals and
+four test files); the build's own diff adds only MCP-door tool wrappers and raises an internal body
+byte cap, neither customer-facing. No schema or migration change; no cross-repo contract or DTO
+change -- `docs/contracts/` untouched.
+
+**Open follow-ups.** `BODY-PC-RETIRO-1`, carried forward (not raised or touched by this slice):
+retiring the three PC tasks this hosted-door path replaces is separate work, named here only so it
+is not lost.

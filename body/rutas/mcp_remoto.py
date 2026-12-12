@@ -35,7 +35,9 @@ from . import comun
 router = APIRouter()
 logger = logging.getLogger("body.mcp_remoto")
 
-MAX_BODY_BYTES = 64 * 1024
+# BODY-DESK-HERRAMIENTAS-1 ruling 5: raised from 64 KiB to the commute route's own 1 MiB -- this
+# door now also carries the desk's own tool calls (a few years of commute rows can pass 64 KiB).
+MAX_BODY_BYTES = 1024 * 1024
 
 
 def _sin_cache(data: dict, *, status_code: int = 200) -> JSONResponse:

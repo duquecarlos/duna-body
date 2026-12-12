@@ -4,6 +4,11 @@ asistente.py's TARJETAS, and the `propuesta`-kind tools in body/agente/herramien
 HERRAMIENTAS -- and every TABLA entry must carry all four of its callables, with "no undo writer"
 limited to exactly SIN_DESHACER -- EMPTY since BODY-TURNOS-DESHACER-LOTE-3-R gave
 `proponer_confirmar_turnos` (the set's only member) a real undo writer.
+
+BODY-DESK-HERRAMIENTAS-1-M: `herramientas.PROPUESTAS_SIN_TARJETA` is the one named exception --
+a `propuesta` tool whose pending state lives in its own domain table and screen, never a
+`propuesta_agente` row, so it carries no TABLA entry and no TARJETAS card. Every OTHER
+`propuesta` tool still must appear in both, unchanged.
 """
 import unittest
 
@@ -21,8 +26,12 @@ class PropuestasTablaTests(unittest.TestCase):
     def test_tabla_tarjetas_y_herramientas_nombran_el_mismo_conjunto(self):
         nombres_herramientas = _herramientas_propuesta()
         self.assertTrue(nombres_herramientas)
-        self.assertEqual(set(propuestas.TABLA.keys()), nombres_herramientas)
-        self.assertEqual(set(asistente.TARJETAS.keys()), nombres_herramientas)
+        self.assertTrue(herramientas.PROPUESTAS_SIN_TARJETA <= nombres_herramientas)
+        con_tarjeta = nombres_herramientas - herramientas.PROPUESTAS_SIN_TARJETA
+        self.assertEqual(set(propuestas.TABLA.keys()), con_tarjeta)
+        self.assertEqual(set(asistente.TARJETAS.keys()), con_tarjeta)
+        self.assertFalse(herramientas.PROPUESTAS_SIN_TARJETA & set(propuestas.TABLA.keys()))
+        self.assertFalse(herramientas.PROPUESTAS_SIN_TARJETA & set(asistente.TARJETAS.keys()))
 
     def test_cada_entrada_de_tabla_trae_sus_cuatro_funciones(self):
         for nombre, entrada in propuestas.TABLA.items():
