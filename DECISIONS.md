@@ -52755,3 +52755,81 @@ Merge tree `9c9219870cbdcaeb762ed7bb1cd34576b32d753f` proven identical to the sl
 own tree (`git diff` between the merge commit and the branch tip is empty), so the gate above --
 run on the branch tip before the merge -- carries forward without a second run. Merged `--no-ff`
 into `main` at `9422a0ce148ded1a22d9eefb2e3616fa930f3b0e`.
+
+### BODY-RONDA-A-SUENO-GRAFICO-1-M -- landed (second attempt, -M2)
+
+The first attempt at landing this (BODY-RONDA-A-SUENO-GRAFICO-1-M,
+`logs/worker-body-ronda-a-sueno-grafico-1-m-body-app-20261211T170051.json`) merged
+`feat/body-ronda-a-sueno-grafico-1` onto `merge/body-ronda-a-sueno-grafico-1` from main's tip
+`cc04214aa2674be5618a501e61ea9501b3a1853f` (`ca07766691246a55165f1a9f1f830926484f5d0a`, carrying
+forward BODY-METAS-HOGAR-RECETAS-META-1-M and BODY-PC-TAREAS-SIN-VENTANA-1, merged to main since
+this feature's own base at `80d3a82209e696e8c2df7763abe06df389b98906`), then committed the test
+re-anchor (`4d558481d6c4d6511024e58f7265241a929c385a`) and three legibility fixes
+(`27034fa51c2fe00061583a79105fabf76acafafc`), all green in their own modules, and stopped BLOCKED
+before the full gate: its backgrounded related-tests run was killed at the harness's background
+time limit and printed 6 modules ROJO with 0 tests collected -- `test_plan_mover`,
+`test_rediseno_2_tendencias`, `test_pulido_3`, `test_practicas_web`, `test_pulido_2`,
+`test_rediseno_2_turnos`. The orchestrator re-ran those six on a copy of `27034fa` in the
+foreground: 211/211, OK. This slice (-M2) finishes the land: re-confirms the six, runs the whole
+gate, writes this entry, and merges to main.
+
+**The test re-anchor (`4d55848`).** `tests/test_captura_sueno.py::DiaMarkedNightTest`'s own
+`_STAGE_BLOCK` regex scraped the old `<svg class="stage">` bar BODY-RONDA-A-SUENO-GRAFICO-1
+replaced with the hypnogram (or, with no per-minute array, the "sin datos de etapas" line) plus
+the stage legend. Re-anchored to the sleep card's own stable id through the legend's own closing
+div, non-greedy; each test's subject unchanged (a marked night still shows its one muted line in
+both languages, never a REM swatch in that block; an unmarked night's block stays byte-identical
+whether `captura_sueno.evaluar` runs for real or is forced to `None`).
+
+**The three legibility fixes (`27034fa`), from the orchestrator's own review at 375px, dark
+theme:**
+(a) Clock ticks now land on whole hours strictly inside the window (never at an edge the plain-text
+line above the chart already names), every hour up to a 4h span and every 2h past it -- a normal
+night still gets 3-5 labels; a tick that would collide with a correction mark's own label is
+dropped, the mark wins (new `_ticks_horas` helper in `body/sueno_grafico.py`).
+(b) Every `<text>` the chart draws, tick or mark, is clamped inside `0..width` by half its own
+label width, so none ever clips at the svg's own edge.
+(c) `.c-night-light` (light sleep) retuned in both themes against measured WCAG relative
+luminance, reusing only existing tokens (`tests/test_paleta_compartida.py` forbids a new hex):
+light theme's night/card mix moves from 45/55 to 75/25 -- **3.75:1 against `--card`, 1.79:1
+against `.c-night`'s own fill**. Dark theme's `--card` is darker than `--night`, so no night/card
+mix can read lighter than deep sleep there; a `:root[data-theme="dark"] .c-night-light` override
+mixes `--night` 70% with `--ink2` 30% instead -- **3.66:1 against `--card`, 1.63:1 against
+`.c-night`, luminance 0.188 vs 0.096** (lighter, as the name requires). `docs/DESIGN.md`'s
+hypnogram paragraph gained one sentence naming all three; `tests/test_sueno_grafico.py` gained
+updated tick-count assertions plus new tests for the collision drop, the edge clamp and both
+themes' contrast ratios.
+
+**Six modules, re-confirmed in the foreground, one call:** `test_plan_mover`,
+`test_rediseno_2_tendencias`, `test_pulido_3`, `test_practicas_web`, `test_pulido_2`,
+`test_rediseno_2_turnos` -- **211/211, OK**, confirming the first attempt's ROJO was the killed
+background runner, not the code.
+
+**The gate**, on this branch's final tree (`27034fa51c2fe00061583a79105fabf76acafafc`). Discover
+count == **7988**. `gate_paralelo: 9 groups`, every group run in the foreground; group 9 alone
+needed four re-runs of the WHOLE group (never stitched) before one completed inside the harness's
+background time limit -- the first (default 6 processes) printed a real reconciliation mismatch
+(5 modules returncode=1, no parseable failure) after a genuine 1057s run; the second (4 processes)
+and third (2 processes) were both cut off mid-run by the harness before printing a summary at all;
+the fourth, back at the default process count the fastest total wall-clock allows, completed
+clean. Every module named ROJO or cut off in an earlier attempt (`test_orden_contextvar`,
+`test_baselines`, `test_errores_texto`, `test_cuenta_vectores`, `test_household`,
+`test_esfuerzo_sesion`, `test_consentimiento_v4`, `test_backup`, `test_entreno_sueno`) ran green in
+the one clean pass actually reconciled, confirming all nine groups' ROJO this slice saw were the
+harness's own kill, never the code: group 1 534/534, group 2 723/723, group 3 993/993, group 4
+946/946, group 5 754/754, group 6 959/959, group 7 1204/1204, group 8 920/920, group 9 955/955.
+Sum 534+723+993+946+754+959+1204+920+955 = **7988**, reconciled exactly against the discover count
+above -- every module exactly once, one clean pass per group, all nine green, no red anywhere.
+`scripts/gate_paralelo.py --estado` reports `9/9 grupos verdes (COMPLETO)` on tree
+`ff0663da204c02bf28627654a5dec1679afc5020`.
+
+**Customer bytes.** True, carried from the base entry above (Día's sleep card changed for every
+reader) and this slice's own three legibility fixes (the hypnogram's tick placement, label
+clamping and light-sleep contrast). No schema or migration change; no cross-repo contract or DTO
+change.
+
+**Open follow-ups.** Carried forward, neither touched by `-M` nor `-M2`:
+- BODY-RONDA-A-SUENO-GRAFICO-1-CURVA-EJE: give the despertar heart-rate curve
+  (`body/rutas/hoy.py::_despertar_curva_svg`) its own drawn numeric/time axis, inside the function
+  itself. Blocked by `tests/test_despertar_pantalla.py`'s row-collision guards on that function's
+  exact byte output, outside this slice's `touches`.
