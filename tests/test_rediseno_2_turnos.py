@@ -4,6 +4,7 @@ the next-14-days strip (turnos_costo.costo_proximos), "nights like last night"
 (noche_rasgos.comparar) and the Hogar line (household-gated, level-only). Invented demo data only,
 no real health figures.
 """
+import re
 import tempfile
 import unittest
 from datetime import date, timedelta
@@ -553,6 +554,198 @@ class PerfilChartFigureTest(unittest.TestCase):
         for x in xs:
             self.assertGreaterEqual(x, 0.0)
             self.assertLessEqual(x, 1.0)
+
+
+class PerfilYLabelsCollisionTest(unittest.TestCase):
+    """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 1: at most three y labels, zero always kept and read
+    as words, a close candidate dropped rather than drawn on top of it."""
+
+    def test_zero_reads_as_tu_normal_in_both_languages(self):
+        for lang, word in (("es", "tu normal"), ("en", "your normal")):
+            t = T(lang)
+            labels = turnos._perfil_y_labels(t, "ms", -20.0, 10.0, lambda v: 100.0 - v)
+            self.assertEqual(t("shifts.perfil.normal"), word)
+            self.assertIn(word, [l["text"] for l in labels])
+
+    def test_three_well_spaced_ticks_are_all_kept(self):
+        t = T("es")
+        # y spacing of 50 per unit keeps every candidate far apart.
+        labels = turnos._perfil_y_labels(t, "ms", -20.0, 10.0, lambda v: 100.0 - v * 5.0)
+        self.assertEqual(len(labels), 3)
+
+    def test_a_close_high_tick_is_dropped_not_drawn_on_the_zero_label(self):
+        """The census defect: '+10 ms' sitting on top of '0' -- a y-scale that puts tick_alto's own
+        y within _PERFIL_Y_LABEL_GAP of zero's drops the high tick, keeping zero and the low one."""
+        t = T("es")
+
+        def y(v: float) -> float:
+            # zero at y=50; tick_alto=10 maps to y=40, inside the collision gap (diff 10 < gap 13);
+            # tick_bajo=-20 maps to y=70, clearly apart (diff 20 >= gap).
+            return 50.0 - v
+
+        labels = turnos._perfil_y_labels(t, "ms", -20.0, 10.0, y)
+        texts = [l["text"] for l in labels]
+        self.assertIn(t("shifts.perfil.normal"), texts)
+        self.assertEqual(len(labels), 2)
+        self.assertTrue(any("20" in x for x in texts))
+
+    def test_never_two_labels_closer_than_the_gap(self):
+        t = T("es")
+        for tick_bajo, tick_alto in ((-5.0, 3.0), (-40.0, 0.5), (-0.5, 60.0)):
+            def y(v: float, _b=tick_bajo, _a=tick_alto) -> float:
+                return 60.0 - v
+            labels = turnos._perfil_y_labels(t, "ms", tick_bajo, tick_alto, y)
+            ys = sorted(l["y"] for l in labels)
+            for a, b in zip(ys, ys[1:]):
+                self.assertGreaterEqual(b - a, turnos._PERFIL_Y_LABEL_GAP - 1e-6)
+
+
+class PerfilBandAndNightCalloutsTest(unittest.TestCase):
+    """Ruling 2/3: the band's own name and the night shading's own name are written ON the chart
+    (class="chart-callout"), never a legend square -- and the hero card's template no longer draws
+    one beside the chart."""
+
+    def _perfil(self) -> dict:
+        return {
+            "metric": "hrv_last_night", "motivo": None, "centro": 60.0,
+            "banda": {"bajo": -14.2, "alto": 12.3},
+            "offsets": [
+                {"offset": "antes", "media": 2.0, "n": 3},
+                {"offset": "noche_1", "media": -18.0, "n": 3},
+                {"offset": "noche_ultima", "media": -24.0, "n": 3},
+                {"offset": "post_1", "media": -16.0, "n": 3},
+            ],
+            "mas_bajo": "noche_ultima", "vuelta": None, "noches_tipicas": 2, "n_bloques": 3,
+        }
+
+    def test_band_name_and_night_name_are_drawn_as_chart_callouts(self):
+        for lang in ("es", "en"):
+            t = T(lang)
+            perfil = self._perfil()
+            caption = turnos._perfil_caption(t, perfil)
+            svg = turnos._perfil_svg(t, perfil, caption, "ms")
+            self.assertIn(f'class="chart-callout">{t("shifts.perfil.banda")}</text>', svg)
+            self.assertIn(f'class="chart-callout">{t("shifts.perfil.noche")}</text>', svg)
+
+    def test_shifts_html_carries_no_legend_squares_for_the_perfil_chart(self):
+        src = (Path(__file__).resolve().parent.parent / "body" / "templates" / "shifts.html").read_text(
+            encoding="utf-8")
+        self.assertNotIn("shifts.perfil.banda", src)
+        self.assertNotIn("shifts.perfil.noche", src)
+
+
+class PerfilVueltaMarkerTest(unittest.TestCase):
+    """Ruling 3: the day the line re-enters the band gets a ring and a short on-chart label."""
+
+    def _perfil(self, vuelta: str | None) -> dict:
+        return {
+            "metric": "hrv_last_night", "motivo": None, "centro": 60.0,
+            "banda": {"bajo": -14.2, "alto": 12.3},
+            "offsets": [
+                {"offset": "antes", "media": 2.0, "n": 3},
+                {"offset": "noche_1", "media": -18.0, "n": 3},
+                {"offset": "post_1", "media": -16.0, "n": 3},
+                {"offset": "post_2", "media": -4.0, "n": 3},
+            ],
+            "mas_bajo": "noche_1", "vuelta": vuelta, "noches_tipicas": 1, "n_bloques": 3,
+        }
+
+    def test_vuelta_offset_draws_a_ring_and_the_de_vuelta_label(self):
+        t = T("es")
+        perfil = self._perfil("post_2")
+        caption = turnos._perfil_caption(t, perfil)
+        svg = turnos._perfil_svg(t, perfil, caption, "ms")
+        self.assertIn(f'r="{turnos._PERFIL_CALLOUT_R:.1f}" fill="none"', svg)
+        self.assertIn(f'class="chart-callout">{t("shifts.perfil.de_vuelta")}</text>', svg)
+
+    def test_no_vuelta_draws_no_ring_or_label(self):
+        t = T("es")
+        perfil = self._perfil(None)
+        caption = turnos._perfil_caption(t, perfil)
+        svg = turnos._perfil_svg(t, perfil, caption, "ms")
+        self.assertNotIn(f'r="{turnos._PERFIL_CALLOUT_R:.1f}" fill="none"', svg)
+        self.assertNotIn(t("shifts.perfil.de_vuelta"), svg)
+
+
+class PerfilShortAxisLabelsTest(unittest.TestCase):
+    """Ruling 2: short single-line labels -- antes/before, N1, N{n}, +1..+4 -- that never wrap at
+    the normal 4-7 offset count, unlike the old two-word 'día antes'/'noche 1' pair."""
+
+    def _perfil(self) -> dict:
+        return {
+            "metric": "hrv_last_night", "motivo": None, "centro": 60.0,
+            "banda": {"bajo": -14.2, "alto": 12.3},
+            "offsets": [
+                {"offset": "antes", "media": 2.0, "n": 3},
+                {"offset": "noche_1", "media": -18.0, "n": 3},
+                {"offset": "noche_ultima", "media": -24.0, "n": 3},
+                {"offset": "post_1", "media": -16.0, "n": 3},
+                {"offset": "post_2", "media": -10.0, "n": 3},
+                {"offset": "post_3", "media": -4.0, "n": 3},
+                {"offset": "post_4", "media": -1.0, "n": 3},
+            ],
+            "mas_bajo": "noche_ultima", "vuelta": "post_4", "noches_tipicas": 2, "n_bloques": 3,
+        }
+
+    def test_axis_labels_are_short_and_never_wrap_in_either_language(self):
+        for lang, antes_word in (("es", "antes"), ("en", "before")):
+            t = T(lang)
+            perfil = self._perfil()
+            caption = turnos._perfil_caption(t, perfil)
+            svg = turnos._perfil_svg(t, perfil, caption, "ms")
+            self.assertNotIn("<tspan", svg)
+            self.assertIn(f'class="tick">{antes_word}</text>', svg)
+            self.assertIn('class="tick">N1</text>', svg)
+            self.assertIn('class="tick">N2</text>', svg)
+            self.assertIn('class="tick">+4</text>', svg)
+            # 7 x-axis labels plus at most 3 y labels (zero always, lowest/highest when kept).
+            self.assertGreaterEqual(svg.count('class="tick">'), 7 + 1)
+            self.assertLessEqual(svg.count('class="tick">'), 7 + 3)
+
+
+class PerfilSlotAggregationTest(unittest.TestCase):
+    """Ruling 5: past the floor pitch, interior offsets merge into fewer slots rather than shrink
+    -- exercised with a long synthetic post_N run (post_N's own short label is generic, needing no
+    i18n key), since the real OFFSETS tuple never carries more than seven entries."""
+
+    def _perfil_largo(self, n_offsets: int) -> dict:
+        offsets = [{"offset": "antes", "media": 1.0, "n": 3}]
+        for i in range(1, n_offsets - 1):
+            offsets.append({"offset": f"post_{i}", "media": float(-i), "n": 3})
+        offsets.append({"offset": f"post_{n_offsets - 1}", "media": 0.5, "n": 3})
+        return {"metric": "hrv_last_night", "motivo": None, "centro": 60.0,
+                "banda": {"bajo": -10.0, "alto": 5.0}, "offsets": offsets,
+                "mas_bajo": "post_1", "vuelta": None, "noches_tipicas": 1, "n_bloques": 3}
+
+    def test_many_offsets_aggregate_into_fewer_slots_at_the_fixed_width(self):
+        t = T("es")
+        perfil = self._perfil_largo(24)
+        caption = turnos._perfil_caption(t, perfil)
+        slots = turnos._perfil_slots(t, perfil["offsets"], perfil["noches_tipicas"], max_slots=10)
+        self.assertLessEqual(len(slots), 10)
+        self.assertLess(len(slots), len(perfil["offsets"]))
+        # the first and last offsets are never folded into a merged slot.
+        self.assertEqual(slots[0]["offsets"], [perfil["offsets"][0]])
+        self.assertEqual(slots[-1]["offsets"], [perfil["offsets"][-1]])
+        merged = [s for s in slots if len(s["offsets"]) > 1]
+        self.assertTrue(merged)
+        for s in merged:
+            self.assertIn(turnos._PERFIL_SLOT_JOIN, s["label"])
+
+    def test_the_viewbox_stays_the_fixed_width_even_with_many_offsets(self):
+        t = T("es")
+        perfil = self._perfil_largo(24)
+        caption = turnos._perfil_caption(t, perfil)
+        svg = turnos._perfil_svg(t, perfil, caption, "ms")
+        width = float(re.search(r'viewBox="0 0 ([\d.]+) [\d.]+"', svg).group(1))
+        self.assertEqual(width, turnos._PERFIL_WIDTH)
+
+    def test_at_or_under_the_cap_every_offset_keeps_its_own_slot(self):
+        t = T("es")
+        perfil = self._perfil_largo(5)
+        slots = turnos._perfil_slots(t, perfil["offsets"], perfil["noches_tipicas"], max_slots=10)
+        self.assertEqual(len(slots), len(perfil["offsets"]))
+        self.assertTrue(all(len(s["offsets"]) == 1 for s in slots))
 
 
 if __name__ == "__main__":

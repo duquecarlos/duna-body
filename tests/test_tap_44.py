@@ -141,6 +141,31 @@ class AsisAdjuntoQuitarCssTest(unittest.TestCase):
         self.assertIn("position:relative", boton)
 
 
+class CalTurnosDCssTest(unittest.TestCase):
+    """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 7: the 8-week heat-map's own ~34px cell reaches 44x44
+    through a self-contained inset-::before, same pattern as .asis-adjunto-quitar above -- -6px
+    each side exactly fills this grid's own 6px gap (body.css), so two neighbours' invisible hit
+    areas meet at the gap's own middle without reaching into each other's visible box."""
+
+    def setUp(self):
+        self.css = (_STATIC_DIR / "body.css").read_text(encoding="utf-8")
+
+    def test_cal_turnos_d_before_insets_6px_each_side(self):
+        inset = _block(self.css, ".cal-turnos-d::before")
+        self.assertIn("top:-6px", inset)
+        self.assertIn("bottom:-6px", inset)
+        self.assertIn("left:-6px", inset)
+        self.assertIn("right:-6px", inset)
+
+    def test_cal_turnos_d_rule_itself_is_position_relative(self):
+        celda = _block(self.css, ".cal-turnos-d")
+        self.assertIn("position:relative", celda)
+
+    def test_cal_turnos_fila_gap_matches_the_inset(self):
+        fila = _block(self.css, ".cal-turnos-fila")
+        self.assertIn("gap:6px", fila)
+
+
 class HitRuleRenderedTest(unittest.TestCase):
     """Each page that owns an under-44px target renders the selector the CSS rule relies on."""
 
@@ -182,6 +207,13 @@ class HitRuleRenderedTest(unittest.TestCase):
         r = client.get("/")
         self.assertEqual(r.status_code, 200)
         self.assertRegex(r.text, r'<p class="foot">.*<a href="/ayuda">.*</p>')
+
+    def test_shifts_renders_cal_turnos_d_for_the_heat_map(self):
+        db.set_trabaja_turnos(self.conn, True, 1)
+        self.conn.commit()
+        r = client.get("/shifts")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn('class="cal-turnos-d ', r.text)
 
     def _insert_activity(self, source_id, day, act_type):
         self.conn.execute(
