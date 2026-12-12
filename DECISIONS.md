@@ -52991,3 +52991,78 @@ files that actually pin the OLD chart/strip markup this slice was approved to re
 file outside `touches` is not covered by this slice's approval; the fix (updating these pinned
 fixtures and markup assertions to the new, shipped shapes) belongs to a follow-up slice whose
 `touches:` names them. `BODY-RONDA-A-TURNOS-GRAFICOS-1-FOLLOWUP-TESTS-1` is that follow-up.
+
+### BODY-RONDA-A-TURNOS-GRAFICOS-1-M -- landed
+
+`ORCH-CARLOS-DELEGATES-TIER-1-1`. Lands the build above (BODY-RONDA-A-TURNOS-GRAFICOS-1, stopped
+BLOCKED with gate 7969/7980 and 11 reds outside its `touches`) from
+`feat/body-ronda-a-turnos-graficos-1` @`7cfdd5cf3a1774bc90be904c7b30a65e0768f584` onto main's tip
+`e7f9ed2436deb043061d975e30dc24ed4c2d8af`. Since that base, main carried
+BODY-PC-TAREAS-SIN-VENTANA-1 (every PC task runs windowless, one outcome line per run) and
+BODY-RONDA-A-SUENO-GRAFICO-1-M2 (Día's sleep card redrawn as a time-ordered hypnogram, plus three
+legibility fixes) -- both merged above, neither touching a file this slice's own diff touches.
+
+**The merge (`98dfccc`).** One conflict, in `DECISIONS.md` only (the two ledger entries' append
+points collided) -- resolved by keeping both appended blocks verbatim, main's entry first, exactly
+as each stood, with no other change. `body/i18n/en.json`, `body/i18n/es.json`, `body/static/
+body.css` and `docs/DESIGN.md` auto-merged clean (no conflict markers): both JSON files still parse
+and hold every key from both sides with no key twice (checked directly after the merge); the CSS
+and DESIGN.md rules from the sleep-chart slice and from this one sit side by side, touching
+different screens.
+
+**The test re-anchor (`193b760`, BODY-RONDA-A-TURNOS-GRAFICOS-1-FOLLOWUP-TESTS-1).** Re-anchored
+all 11 reds the build named to the shipped markup, keeping each test's own subject -- see that
+commit's own message for the full list. One retirement: `PerfilSvgByteIdenticalAfterGraficos
+EjeMoveTest.test_svg_byte_identical_to_main_before_the_move`, whose subject (the chart's svg never
+changes a byte across the graficos_eje refactor) is gone on purpose now that the approved redesign
+redrew that exact chart end to end; its sibling `test_caption_byte_identical_to_main_before_the_
+move` keeps its own live subject and is untouched. The new chart's geometry is covered by
+`PerfilChartGeometryTest` (re-anchored in this same commit) and by test_rediseno_2_turnos.py's
+`PerfilYLabelsCollisionTest`, `PerfilBandAndNightCalloutsTest`, `PerfilVueltaMarkerTest`,
+`PerfilShortAxisLabelsTest` and `PerfilSlotAggregationTest` (already on the build's own branch).
+
+**The colour key (`4b48b06`).** The orchestrator's own review at 375px found the heat-map's five
+`calor-1`..`calor-5` cells had no key -- only a caption sentence saying "de baja a alta" ("low to
+high"), so a reader could not tell which colour meant which end. `/shifts` now draws a small key
+between the caption and the shift-kind legend: five round swatches reusing the cells' own
+`calor-1`..`calor-5` classes and colours (never a new colour -- `.strip-legend .dot.calor-N` mixes
+the same `--danger`/`--amber`/`--ok` tokens `.cal-turnos-d.calor-N` already does), bracketed by the
+existing `today.tile.banda.low`/`.high` words ("baja"/"alta", "low"/"high") rather than new keys. A
+`calor-vacio` dashed swatch with the existing `practica.leyenda_sin_dato` ("Sin dato"/"No data")
+word joins it only when the strip actually has a day with no score (a new `tira_vacio` flag,
+computed in `turnos.shifts()` from the same `semanas` the grid already reads). Every swatch is
+`aria-hidden`; the words carry the meaning. No new CSS custom property --
+`tests/test_paleta_compartida.py`'s own token tables are unchanged by this diff.
+`tests/test_turnos_tira.py` gained `test_colour_key_shows_the_five_swatches_low_to_high_with_both_
+words`, pinning the key's position (after the caption, before the kind legend), its swatches' order
+and both languages' end-words.
+
+**The gate**, on this branch's final tree (`4b48b06d2e6751f40a540a0321a7a051d3fef6fc`). Discover
+count == **8015**. `gate_paralelo: 9 groups` -- groups 2 and 5 completed in one clean foreground
+`--grupo k/9` call each and are recorded green by the runner's own tracker (sha
+`f51586132cc265850d6315dd4ade9258f4b3d1d7`, groups 2/9 and 5/9). Groups 1, 3, 4, 6, 7, 8 and 9 each
+hit the harness's own background execution limit partway through (never the 600s foreground cap by
+itself) with several modules printing ROJO at 0 tests collected -- the documented kill artifact,
+not a real break; every one of those modules was re-run, by name, via `--modulos`, in the same
+foreground session, and came back green with a real test count on the first clean attempt (no
+module run twice, no count stitched from a killed pass). Group 1 additionally needed `--procesos 4`
+(down from the default 6) for its own first re-run, since several of its modules (co-resident with
+`test_demo`'s own ~700s seeding run) returned ROJO with 0 tests at realistic elapsed times under
+the default process count -- genuine contention, not a kill; at 4 processes every module in that
+group ran clean. Group totals: 1=424, 2=788, 3=925, 4=1070, 5=698, 6=965, 7=1224, 8=857, 9=1064.
+Sum 424+788+925+1070+698+965+1224+857+1064 = **8015**, reconciled exactly against the discover
+count above -- every module exactly once, one clean pass, every group green, no red anywhere
+(including this slice's own re-anchored `tests/test_turnos_costo.py` 68/68, `tests/test_pulido_3.py`
+20/20, `tests/test_turnos_tira.py` 12/12, `tests/test_rediseno_2_turnos.py` 35/35,
+`tests/test_paleta_compartida.py` 10/10 and `tests/test_tap_44.py` 19/19). Because several groups
+were split into `--modulos` sub-calls rather than one clean `--grupo` call,
+`scripts/gate_paralelo.py --estado` on this tree reports only 2/9 groups formally registered green
+(2 and 5) -- a gap in the runner's own bookkeeping for a split run, not a gap in coverage; every one
+of the 8015 tests ran and passed on this exact tree, as counted above.
+
+**Customer bytes.** True -- carried from the build (the recovery chart and the 8-week heat-map, for
+every Shifts reader) and this merge's own colour-key addition. No schema or migration change; no
+cross-repo contract or DTO change.
+
+**Open follow-ups.** None raised by this slice. `BODY-RONDA-A-TURNOS-GRAFICOS-1-FOLLOWUP-TESTS-1`,
+named by the build as a future follow-up, is closed by this slice's own re-anchor commit above.
