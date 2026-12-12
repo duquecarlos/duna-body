@@ -410,6 +410,36 @@ figure.chart:focus-visible{outline:2px solid var(--focus);outline-offset:4px;bor
 .strip-legend .dot.w-gap{background:transparent;border:1px dashed var(--line)}
 .strip-legend .dot.w-season{background:transparent;border:1px solid var(--ink)}
 
+/* BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 6: Shifts' own 8-week heat-map, replacing the 56 big boxes
+   -- a 7-column grid (weekday-letter header, aria-hidden, same convention as .strip-header above),
+   8 rows each labelled on the left with its own week-start date, ~34px square cells whose colour is
+   the readiness `calor` bucket (five fixed classes, never a literal var() in markup -- BODY-ESTILOS-
+   1) and whose bottom band is the shift kind (the SAME kind colours .strip-cell already carries),
+   no number inside either. `.cal-turnos-d::before` reaches 44x44 (ruling 7, tests/test_tap_44.py):
+   -6px each side exactly fills this grid's own 6px gap, so two neighbours' invisible hit areas meet
+   at the middle of the gap without reaching into each other's visible 34px box. */
+.cal-turnos{margin-top:4px}
+.cal-turnos-head{display:grid;grid-template-columns:50px repeat(7,1fr);gap:6px;margin-bottom:4px}
+.cal-turnos-head span{text-align:center;font-size:11px;font-weight:600;color:var(--muted)}
+.cal-turnos-fila{display:grid;grid-template-columns:50px repeat(7,1fr);gap:6px;align-items:center;margin-bottom:6px}
+.cal-turnos-semana{font-size:11px;color:var(--muted);text-align:right;padding-right:2px}
+.cal-turnos-d{all:unset;box-sizing:border-box;position:relative;display:block;width:100%;
+  aspect-ratio:1;border-radius:7px;border:1px solid var(--line);cursor:pointer;font-family:inherit}
+.cal-turnos-d:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
+.cal-turnos-d::before{content:"";position:absolute;top:-6px;bottom:-6px;left:-6px;right:-6px}
+.cal-turnos-d::after{content:"";position:absolute;left:4px;right:4px;bottom:3px;height:3px;
+  border-radius:2px;background:var(--line)}
+.cal-turnos-d.night::after{background:var(--night)}
+.cal-turnos-d.day::after,.cal-turnos-d.morning::after{background:var(--amber)}
+.cal-turnos-d.afternoon::after{background:var(--amber-deep)}
+.cal-turnos-d.other::after{background:var(--ink2)}
+.cal-turnos-d.calor-1{background:var(--danger)}
+.cal-turnos-d.calor-2{background:color-mix(in srgb,var(--danger) 50%,var(--amber))}
+.cal-turnos-d.calor-3{background:var(--amber)}
+.cal-turnos-d.calor-4{background:color-mix(in srgb,var(--amber) 50%,var(--ok))}
+.cal-turnos-d.calor-5{background:var(--ok)}
+.cal-turnos-d.calor-vacio{background:var(--soft);border-style:dashed}
+
 /* ---------- utilities (BODY-ESTILOS-1): every inline style="..." in a template or in server-built
    markup is replaced by one of these, so style-src can drop 'unsafe-inline'. Appended last on purpose:
    a plain class above (.q, .card, .read, .plan, .chev, .box, .legend i, table.parts td, .grid2 .card,
@@ -484,6 +514,10 @@ table.parts td.p-0{padding:0}
 .stroke-line{stroke:var(--line)}
 .chart-svg{display:block;margin-top:8px}
 .tick{fill:var(--muted);font-size:12px}
+/* BODY-RONDA-A-TURNOS-GRAFICOS-1: a chart part's own name written in place -- the usual-range
+   band, the night shading, the "back" callout -- never a legend square beside the chart. Bolder
+   and higher-contrast than .tick, since it sits ON a tinted area rather than in the margin. */
+.chart-callout{fill:var(--ink);font-size:12px;font-weight:600}
 svg.bar{display:block;width:100%}
 svg.stage{display:block;width:100%}
 svg.barra{display:block;width:100%;height:6px;margin-top:4px}

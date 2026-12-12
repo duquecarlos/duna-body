@@ -66,6 +66,12 @@
       }
     }
 
+    function hide() {
+      marker.hidden = true;
+      while (caption.firstChild) caption.removeChild(caption.firstChild);
+      selected = -1;
+    }
+
     function fracFor(clientX) {
       var rect = svg.getBoundingClientRect();
       if (!rect.width) return 0;
@@ -120,6 +126,16 @@
     });
     fig.addEventListener("pointercancel", function () {
       dragging = false;
+    });
+    // BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 4: mouse hover on desktop reads the same readout, no
+    // click or drag needed -- mousemove and mouseleave fire only for a real mouse (never for touch,
+    // which has no hover), so they never fight the tap/drag handlers above.
+    fig.addEventListener("mousemove", function (e) {
+      if (dragging) return;
+      show(nearest(fracFor(e.clientX)));
+    });
+    fig.addEventListener("mouseleave", function () {
+      if (!dragging) hide();
     });
     fig.addEventListener("keydown", function (e) {
       if (e.key === "ArrowRight") {
