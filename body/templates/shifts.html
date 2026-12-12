@@ -108,10 +108,6 @@
   {% if perfil_hrv %}
   {{ perfil_hrv.svg|safe }}
   <p class="read mt-6">{{ perfil_hrv.caption }}</p>
-  <div class="legend mt-4">
-    <span><i class="c-inset"></i>{{ t('shifts.perfil.banda') }}</span>
-    <span><i class="c-night op-18"></i>{{ t('shifts.perfil.noche') }}</span>
-  </div>
   <p class="k mt-4">{{ perfil_hrv.n_bloques }}</p>
   {% endif %}
   {% else %}
@@ -225,14 +221,24 @@
 <h2>{{ t('shifts.strip_title') }}</h2>
 <p class="k mt-n4">{{ t('shifts.strip_hint') }}</p>
 <p class="k mt-n4 mb-6">{{ t('shifts.strip_medida') }}</p>
-{% for s in semanas %}
-<p class="k mt-8 mb-4">{{ s.label }}</p>
-<div class="strip">
-  {% for c in s.celdas %}
-  <a class="strip-cell {{ c.band }}" href="/day/{{ c.day }}" aria-label="{{ c.label }}">{% if c.score is not none %}<span class="approx">≈</span>{{ c.score }}{% else %}—{% endif %}</a>
+{% if tira_resumen %}
+<p class="read mt-0 mb-6">{{ tira_resumen }}</p>
+{% endif %}
+<div class="cal-turnos">
+  <div class="cal-turnos-head" aria-hidden="true">
+    <span class="cal-turnos-corner"></span>
+    {% for l in dias_letra %}<span>{{ l }}</span>{% endfor %}
+  </div>
+  {% for s in semanas %}
+  <div class="cal-turnos-fila">
+    <span class="cal-turnos-semana">{{ s.label }}</span>
+    {% for c in s.celdas %}
+    <a class="cal-turnos-d calor-{{ c.calor }} {{ c.band }}" href="/day/{{ c.day }}"
+       aria-label="{{ c.label }}" title="{{ c.label }}"></a>
+    {% endfor %}
+  </div>
   {% endfor %}
 </div>
-{% endfor %}
 <p class="k mt-8">{{ t('shifts.strip_caption') }}</p>
 <div class="strip-legend">
   {% for l in strip_legend %}

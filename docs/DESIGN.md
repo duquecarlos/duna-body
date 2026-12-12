@@ -556,6 +556,19 @@ comes from; the Body-specific reading is in *italics*. When a new rule arrives f
     intake goal (ORCH-CARLOS-DELEGATES-TIER-1-1, BODY-METAS-HOGAR-RECETAS-META-1), it ends with one taplink, "make
     a goal from these meals", to a new-goal form seeded (never guessed) from the person's own intake data -- with a
     qualifying goal already active, the card stays exactly as it was.*
+49. **A chart labels its own parts in place, never lets two labels collide, and never lets a long
+    history become a wall of numbers** (BODY-RONDA-A-TURNOS-GRAFICOS-1, Carlos's complaint relayed
+    by the desk, 11 Dec: "the chart is a mess" / "it doesn't make any sense that I put only big
+    boxes there per day"). *A band, a shaded region or a callout names itself with a short word or
+    two written ON the chart -- never a legend square sitting beside it, which the census found
+    barely visible and easy to miss. Two axis labels (or two y-tick labels) are measured against
+    each other before either is drawn; a pair that would overlap loses the less essential one
+    rather than rendering on top of it. A day-offset axis never shrinks its own slot pitch below a
+    legible floor to fit more points -- past that floor, the interior points merge into one wider
+    slot instead (the same rule Trends' own gap chart already follows: aggregate, never shrink past
+    legibility or grow the axis unbounded). Many days of history read as a compact heat-map --
+    colour carries the one value that matters, a small mark carries a second category, and no cell
+    carries a number -- rather than a grid of identical boxes each shouting its own digit.*
 
 ## Look
 Duna family tokens (`docs/research/03`): ink #121212, hairlines, Hanken Grotesk with tabular numerals, no shadows,

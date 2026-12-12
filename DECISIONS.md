@@ -52548,3 +52548,156 @@ merge slice's diff.
 and is not reopened here.
 
 Merged `--no-ff` into `main` at `9df5a002a4807abb0006c95247a7fdb39c45375d`.
+
+## BODY-RONDA-A-TURNOS-GRAFICOS-1 -- the Shifts recovery chart and 8-week strip redrawn (2026-12-11)
+
+Carlos, relayed by the desk from BODY-RONDA-2026-12-11 items 8-9: "the chart is a mess" (the
+recovery-after-nights chart) and "it doesn't make any sense that I put only big boxes there per
+day" (the 8-week strip). Measured by BODY-RONDA-2026-12-11-INV at 375px: the recovery chart's y
+labels collided ("+10 ms" sat on "0"), its x labels wrapped to two cramped lines ("día"/"antes",
+"noche"/"1"), the usual-range band and night shading were named only by barely-visible legend
+squares, and the line carried no on-screen values; the 8 weeks were 56 identical big boxes, each
+shouting its own "≈N" digit, a wall of numbers with no pattern visible at a glance. Both screens
+read from data `turnos_costo.py` already computes (`perfil_por_dia`'s offsets/banda/vuelta, and the
+same per-day `readiness.compute` score the old strip already read); neither this slice's touches
+nor its diff changed that model.
+
+**The recovery chart (`body/rutas/turnos.py` `_perfil_svg`/`_perfil_points`, item 8), ruling by
+ruling, as built:**
+
+1. Height grew from 128 to 180 (`_PERFIL_HEIGHT`). The zero line now reads as `shifts.perfil.normal`
+   ("tu normal"/"your normal") instead of a bare "0" -- the y-tick AT zero is replaced by this word,
+   never shown alongside it. `_perfil_y_labels` keeps the zero label always, and tests each of
+   lowest/highest against every already-kept label's own y position (`_PERFIL_Y_LABEL_GAP = 13.0`px):
+   a candidate within that gap is dropped rather than drawn on top of it -- the exact census defect
+   ("+10 ms" on "0") is now impossible by construction, confirmed by
+   `PerfilYLabelsCollisionTest.test_a_close_high_tick_is_dropped_not_drawn_on_the_zero_label`.
+2. `shifts.perfil.eje.antes`/`.noche_1`/`.noche_ultima` were shortened in place (same keys, same
+   dynamic-prefix coverage `test_i18n_paridad.py` already swept) -- "día antes"/"day before" ->
+   "antes"/"before", "noche 1"/"night 1" -> "N1"/"N1", "noche {n}"/"night {n}" -> "N{n}"/"N{n}".
+   `post_1..post_4` were already the literal "+1".."+4" and are unchanged. Every one now fits its
+   own slot without wrapping in the normal 4-7-offset case
+   (`PerfilShortAxisLabelsTest.test_axis_labels_are_short_and_never_wrap_in_either_language`). The
+   night block's two offset rects (`noche_1`, `noche_ultima`) merge into ONE shaded band spanning
+   both slots, with `shifts.perfil.noche` ("turno de noche"/"night shift" -- the exact words the
+   census asked for) written inside it in a new `.chart-callout` class, never the old legend-square
+   span in `shifts.html`.
+3. The usual-range band keeps its fill (`.c-inset`) and gains a visible edge (`.stroke-line`,
+   reusing the existing utility rather than a new colour), with `shifts.perfil.banda` ("tu rango
+   habitual"/"your usual range") written centred on the band as a `.chart-callout`, replacing the
+   second legend-square span. The day `perfil["vuelta"]` names gets a ring (`_PERFIL_CALLOUT_R =
+   5.5`, `stroke`, `fill="none"`) around its point and a `shifts.perfil.de_vuelta` ("de
+   vuelta"/"back", two new i18n keys) label above it -- the same day the caption sentence already
+   names, never a second computation.
+4. `_perfil_points` (the `profile.chart_figure`/charts.js tap-drag readout) now labels each point
+   with the offset's own fuller word (`_perfil_offset_palabra`, e.g. "la noche 1"/"night 1") plus its
+   ms-vs-usual value, rather than the new short axis code. `body/static/charts.js` gained
+   `mousemove`/`mouseleave` handlers (guarded `if (dragging) return`) so a real mouse hovering a
+   chart gets the same readout with no click or drag -- touch never fires these events, so they
+   never fight the existing tap/drag handlers. This is additive to every other `.chart` figure in
+   the app (Trends' window/month charts, the goal chart), not scoped to Shifts alone.
+5. `_perfil_slots` caps the slot count at whatever fits `_PERFIL_WIDTH` without a slot narrower than
+   `_PERFIL_MIN_SLOT = 24`px; past that, interior offsets merge evenly into fewer slots (n-weighted
+   mean, label `"first–last"`), never shrinking the pitch or growing the axis. The real `OFFSETS`
+   tuple (`turnos_costo.py`, untouched) never exceeds seven entries, so this never triggers on real
+   data at 313px -- it is exercised directly with a synthetic 24-offset `post_N` run
+   (`PerfilSlotAggregationTest`, two tests) and literally produces a merged "+N–+M" label and a
+   capped slot count while the viewBox stays the fixed width.
+
+**The 8-week heat-map (`_turnos_strip`/`_calor`/`_turnos_tira_resumen`, item 9), as built:**
+
+6. Each cell now carries a `calor` bucket (`_calor`, five fixed steps over the 0-100 readiness
+   score: `<20/<40/<60/<80/>=80`, "vacio" for no score) alongside its existing `band` (shift kind).
+   `shifts.html`'s old 56 `<a class="strip-cell ...">≈N</a>` boxes (one score digit each) are
+   replaced by a `.cal-turnos` grid: an `aria-hidden` weekday-letter header row
+   (`t('date.days_letter')`, the same convention `.strip-header`/the training calendar's own
+   `.cal-semana` already use), 8 rows each labelled on the left with its own week-start date
+   (`_strip_week_label`, unchanged), and `~34px` cells (`.cal-turnos-d`) whose `background` is one of
+   five fixed `calor-1..5`/`calor-vacio` classes (color-mixed from the existing `--danger`/`--amber`/
+   `--ok` tokens, never a literal `var()` in markup) and whose bottom band is the shift kind (reusing
+   `.strip-cell`'s own night/day/morning/afternoon colours). No number inside either, per the
+   ruling.
+7. `.cal-turnos-d::before` insets -6px every side, exactly filling this grid's own 6px gap
+   (`.cal-turnos-fila`'s `gap:6px`), so the ~34px cell reaches 44x44 without its invisible hit area
+   crossing into a neighbour's own visible box -- the same self-contained pattern
+   `.asis-adjunto-quitar` already uses, now also covered by `CalTurnosDCssTest` and a rendered check
+   in `test_tap_44.py`. The cell keeps its `href="/day/{day}"` (tap still opens the day) and now
+   carries both `aria-label` and `title` (the same `shifts.strip_cell`/`shifts.strip_cell_sin_dato`
+   text as before -- date, shift kind, readiness) for a native hover tooltip on desktop, since this
+   is a plain anchor grid rather than a `.chart` figure charts.js enhances.
+8. `_turnos_tira_resumen` builds one summary line above the grid from the scores and kinds
+   `_turnos_strip` already read: the lowest-scoring week always (`shifts.tira.resumen`, two new
+   i18n keys with `{fecha}`/`{score}`), plus `shifts.tira.resumen_noches` ("night-shift weeks read
+   lower than day-shift weeks") only when night weeks' mean sits at least 3 points below day weeks'
+   mean (`_RESUMEN_NOCHE_DIFERENCIA_MIN`) -- never a guess, and omitted entirely when no week has a
+   single score yet. `shifts.strip_caption`'s own wording was reworded in place (same key) to
+   describe the new colour-is-readiness / band-is-shift encoding instead of the old
+   colour-is-shift / number-is-readiness one.
+9. `docs/DESIGN.md` rule 49 records the general lesson: a chart's own parts are named in place
+   (never a legend square), two labels never collide (the later is dropped, not drawn on top), a
+   day-offset axis aggregates past its own legible floor rather than shrinking or growing unbounded,
+   and many days of history read as a heat-map (colour = the one value that matters, a small mark =
+   a second category, no cell carries a number) rather than a wall of identical boxes.
+
+**Tests.** `tests/test_turnos_tira.py` (new): `_calor`'s boundaries, `_turnos_tira_resumen`'s three
+behaviours (no scores -> None, names the lowest week, adds the night-clause only past the
+threshold), and five route-level checks on the real `/shifts` page (56 `.cal-turnos-d` cells each
+with `aria-label`+`title`, the weekday header's own letters, a cell's href still opens `/day/...`,
+real `calor-1..5` classes alongside `calor-vacio`, the summary line's own position above the grid).
+`tests/test_rediseno_2_turnos.py` gained five new classes exercising the recovery chart's redesign
+directly (`PerfilYLabelsCollisionTest`, `PerfilBandAndNightCalloutsTest`,
+`PerfilVueltaMarkerTest`, `PerfilShortAxisLabelsTest`, `PerfilSlotAggregationTest`) --
+`PerfilChartFigureTest` (pre-existing) stayed green unchanged, confirming the chart_figure/points
+wiring survived the rewrite. `tests/test_tap_44.py` gained `CalTurnosDCssTest` and one rendered
+check. No change was needed in `tests/test_turnos_perfil.py` (it tests `turnos_costo.perfil_por_dia`
+itself, untouched), `body/profile.py` or `body/graficos_eje.py` (reused as they stood).
+
+**The gate.** Discover count
+`.venv/Scripts/python.exe -c "import unittest;print(unittest.defaultTestLoader.discover('tests', top_level_dir='.').countTestCases())"`
+== **7980**. `gate_paralelo: 9 groups`, each its own foreground
+`.venv/Scripts/python.exe scripts/gate_paralelo.py --grupo k/9` call, one atomic call each: group 1
+531/531 (731s, carries `test_demo`), group 2 723/723, group 3 992/992, group 4 948/948 (carries
+`test_turnos_tira`, 11/11), group 5 754/754, group 6 971/971 (carries `test_rediseno_2_turnos`,
+35/35), group 7 1186/1186, group 8 920/920, group 9 955/955. Sum
+531+723+992+948+754+971+1186+920+955 = **7980**, reconciled exactly against the discover count
+above, every module exactly once, one clean pass.
+
+Two modules outside this slice's `touches` went RED, both as a direct, foreseeable and (given the
+rulings above) unavoidable consequence of the approved redesign, never a defect in the diff itself:
+
+- **`tests/test_turnos_costo.py`** (group 9), 9 failures: `PerfilChartGeometryTest`'s
+  `test_chart_height_grows_by_one_line_only_when_a_label_wraps` (the OLD two-word labels wrapped at
+  seven offsets; the new short ones, by design, do not),
+  `test_each_x_axis_label_x_equals_its_points_cx` and
+  `test_every_label_lines_anchor_x_equals_its_points_cx` (both count every `<circle>` against every
+  `<text class="tick">`; the new "back" callout ring is an extra circle with no axis-label
+  counterpart, by design), `test_y_ticks_are_whole_numbers_include_zero_and_sit_left_of_the_plot`
+  (the zero tick is now the word "tu normal", not a parseable integer, by design; its own regex also
+  no longer matches once `dominant-baseline` sits between `y=` and `class=`);
+  `PerfilSvgByteIdenticalAfterGraficosEjeMoveTest.test_svg_byte_identical_to_main_before_the_move`
+  (a literal byte pin of the OLD svg -- any visual change breaks it, and this slice's whole point was
+  a visual change); `StripBandsTest`'s `test_morning_and_afternoon_cells_carry_their_kind_classes`
+  and `test_day_without_readiness_shows_em_dash_and_a_label`, and `StripWeekLabelsTest`'s
+  `test_eight_week_labels_and_caption_appear_once_per_week` (all three assert the OLD
+  `class="strip-cell ..."` / em-dash / "≈N" markup the heat-map replaces by design;
+  `test_year_shown_only_when_the_range_crosses_one`, a pure test of the unchanged
+  `_strip_week_label` helper, stayed green).
+- **`tests/test_pulido_3.py`** (group 5), 2 failures: `TurnosStripApproxTest`'s
+  `test_scored_cell_carries_the_same_approx_marker_as_hoy` and
+  `test_a_day_with_no_score_still_shows_a_plain_dash` (both assert the old `<span
+  class="approx">≈</span>`/em-dash markup inside a strip cell; ruling 6 explicitly removes the
+  number from the cell).
+
+Every other module stayed green, including `tests/test_turnos_perfil.py`, `tests/test_rendimiento_turnos.py`
+(the Lector-equality harness, confirming this redesign changed no figure the strip/chart reads) and
+`tests/test_pulido_2.py` (confirming `charts.js`'s own no-fetch/literal-URL guard still holds after
+the hover addition). `docs/contracts` untouched; no schema, no migration, no route added, no data
+step -- exactly the approval's own bound (`ORCH-CARLOS-DELEGATES-TIER-1-1`).
+
+**Why this is BLOCKED, not fixed here.** Both red files sit outside this slice's `touches:` list,
+which names `tests/test_turnos_perfil.py` (the `turnos_costo.py` data-model tests, genuinely
+untouched by this diff) but not `tests/test_turnos_costo.py` or `tests/test_pulido_3.py` -- the two
+files that actually pin the OLD chart/strip markup this slice was approved to replace. Editing a
+file outside `touches` is not covered by this slice's approval; the fix (updating these pinned
+fixtures and markup assertions to the new, shipped shapes) belongs to a follow-up slice whose
+`touches:` names them. `BODY-RONDA-A-TURNOS-GRAFICOS-1-FOLLOWUP-TESTS-1` is that follow-up.

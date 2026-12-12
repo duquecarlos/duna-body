@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import math
+import statistics
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -258,8 +259,11 @@ def _turnos_ultima_ctx(t: T, defs: dict, resumen: dict, hoy: date) -> dict | Non
 # RouteModuleAttrReadGuardTest only recognises a plain `NAME = value` as "defined at this
 # module's own top level", so a test reading either constant needs it written this way.
 _PERFIL_WIDTH = 313
-_PERFIL_HEIGHT = 128
-_PERFIL_TOP = 10
+# BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 1: "about 180 px tall" at 375px -- taller than the old 128,
+# room enough for the zero line's own "tu normal" label and the night band's own "turno de noche"
+# label to sit inside the chart rather than crowd a legend square outside it.
+_PERFIL_HEIGHT = 180
+_PERFIL_TOP = 16
 _PERFIL_LABEL_DY = 13      # baseline offset below the plot area for the x-axis labels
 _PERFIL_BOTTOM_PAD = 6
 _PERFIL_WRAP_LINE_HEIGHT = 13  # px a wrapped label's second line sits below its first, and how much
@@ -271,6 +275,19 @@ _PERFIL_TICK_DIVISIONS = 4  # target divisions for the nice-number y-tick step
 _PERFIL_POINT_R = 3.0      # the offset points' own radius (also the <circle> r attribute below) --
                            # part of the first/last point's own edge inset (BODY-TURNOS-PERFIL-
                            # LEGIBLE-1-M), since a circle has no neighbour on its outer side
+# BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 1: the smallest vertical gap kept between two y-axis
+# labels (the census defect this fixes: "+10 ms" sitting on top of "0") -- a candidate tick closer
+# to an already-kept one than this is dropped rather than drawn on top of it.
+_PERFIL_Y_LABEL_GAP = 13.0
+# Ruling 5: the floor pitch a day-offset slot never shrinks below -- past it, interior offsets
+# aggregate into fewer slots instead (the same "no unbounded axis" lesson Trends' own gap chart
+# already follows), never the axis growing or the slots shrinking past legibility.
+_PERFIL_MIN_SLOT = 24.0
+_PERFIL_SLOT_JOIN = "–"  # en dash: a merged slot's own "first–last" label
+# Ruling 3: the "back" marker's own ring radius (bigger than a plain point's, so it reads as a
+# callout) and the gap kept between a point and its own label above it.
+_PERFIL_CALLOUT_R = 5.5
+_PERFIL_CALLOUT_GAP = 10.0
 
 
 def _perfil_offset_palabra(t: T, offset: str) -> str:
@@ -335,28 +352,91 @@ def _perfil_ticks(rango_bajo: float, rango_alto: float) -> tuple[float, float]:
     return bajo, alto
 
 
-def _perfil_svg(t: T, perfil: dict, caption: str, unit: str, *, color_cls: str = "body") -> str:
-    """Server-rendered SVG (Body's CSP forbids inline style/script): the band as a light rect, the
-    night offsets shaded, a line through each offset's own mean with a point per offset, an x-axis
-    label under each point -- drawn INSIDE the svg, centred on that point's own x by construction
-    (BODY-TURNOS-PERFIL-DIA-1-M fix 2, replacing the independent HTML label row that never lined up
-    with it) -- and at most three y ticks in a left gutter the plotted line and its points never
-    enter: whole numbers, on one shared nice step (`_perfil_ticks`), the unit carried once on
-    whichever tick is not zero.
+def _perfil_tick_textos(t: T, unit: str, tick_bajo: float, tick_alto: float) -> list[str]:
+    """The candidate y-axis texts -- lowest, zero (as words, `shifts.perfil.normal`), highest if
+    above zero -- read for the left gutter's own width by both `_perfil_svg` and `_perfil_points`,
+    BEFORE `_perfil_y_labels`'s own collision check: the gutter, and therefore every x position,
+    must never depend on which of the three a particular chart ends up actually drawing."""
+    textos = [t("shifts.perfil.normal")]
+    if tick_bajo != 0:
+        textos.append(_perfil_tick(t, tick_bajo, unit))
+    if tick_alto != 0:
+        textos.append(_perfil_tick(t, tick_alto, unit))
+    return textos
 
-    The viewBox width is FIXED at _PERFIL_WIDTH (ruling 1) -- it never grows with a label's length.
-    The point pitch is therefore fixed too; a label wider than its own slot (the pitch minus
-    _PERFIL_LABEL_GAP) wraps into two lines instead (`graficos_eje.wrap_label`, ruling 2), so two
-    labels' approximate boxes -- `graficos_eje.label_px`, a character-count estimate, shared with
-    profile.py's end-of-range labels and tendencias.py's racha chart (ORCH-CARLOS-DELEGATES-TIER-1-1)
-    -- still never overlap, whatever language or offsets are in play. The chart's own height grows
-    by _PERFIL_WRAP_LINE_HEIGHT only when at least one label actually wrapped.
+
+def _perfil_y_labels(t: T, unit: str, tick_bajo: float, tick_alto: float, y) -> list[dict]:
+    """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 1: at most three y-axis labels -- the lowest value,
+    the zero line (read as `shifts.perfil.normal`, "tu normal"/"your normal", never a bare "0"),
+    and the highest if it sits above zero -- never two closer together than _PERFIL_Y_LABEL_GAP.
+    The zero line is always kept; a lowest/highest candidate close enough to collide with an
+    already-kept label is dropped instead of drawn on top of it (the census defect this fixes:
+    "+10 ms" sitting on "0")."""
+    kept = [{"y": y(0.0), "text": t("shifts.perfil.normal")}]
+    for v in (tick_alto, tick_bajo):
+        if v == 0:
+            continue
+        yy = y(v)
+        if all(abs(yy - k["y"]) >= _PERFIL_Y_LABEL_GAP for k in kept):
+            kept.append({"y": yy, "text": _perfil_tick(t, v, unit)})
+    return kept
+
+
+def _perfil_slots(t: T, offsets: list[dict], n: int, max_slots: int) -> list[dict]:
+    """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 5: one slot per offset, unless there are more offsets
+    than `max_slots` fit at the floor pitch (_PERFIL_MIN_SLOT) -- then the interior offsets (never
+    the first or the last, which anchor the chart's own edges) merge evenly into however few
+    interior slots remain, each carrying an n-weighted mean and a "first–last" label built
+    from its own members' own short axis labels. At or under the cap, every offset keeps its own
+    slot, and this is the only place that decides it -- `_perfil_svg` and `_perfil_points` both
+    call it, so they can never disagree on which offsets share a slot."""
+    labels = [_perfil_eje_label(t, o["offset"], n) for o in offsets]
+    if len(offsets) <= max_slots or max_slots < 3:
+        return [{"media": o["media"], "n": o["n"], "label": lab, "offsets": [o]}
+                for o, lab in zip(offsets, labels)]
+    primero, ultimo = offsets[0], offsets[-1]
+    interior, interior_labels = offsets[1:-1], labels[1:-1]
+    n_grupos = max(1, max_slots - 2)
+    slots = [{"media": primero["media"], "n": primero["n"], "label": labels[0], "offsets": [primero]}]
+    for i in range(n_grupos):
+        lo = i * len(interior) // n_grupos
+        hi = (i + 1) * len(interior) // n_grupos
+        bloque, bloque_labels = interior[lo:hi], interior_labels[lo:hi]
+        if not bloque:
+            continue
+        total_n = sum(o["n"] for o in bloque)
+        media = sum(o["media"] * o["n"] for o in bloque) / total_n
+        etiqueta = (bloque_labels[0] if len(bloque_labels) == 1
+                    else f"{bloque_labels[0]}{_PERFIL_SLOT_JOIN}{bloque_labels[-1]}")
+        slots.append({"media": media, "n": total_n, "label": etiqueta, "offsets": bloque})
+    slots.append({"media": ultimo["media"], "n": ultimo["n"], "label": labels[-1], "offsets": [ultimo]})
+    return slots
+
+
+def _perfil_svg(t: T, perfil: dict, caption: str, unit: str, *, color_cls: str = "body") -> str:
+    """Server-rendered SVG (Body's CSP forbids inline style/script), redrawn end to end by
+    BODY-RONDA-A-TURNOS-GRAFICOS-1 against the census's own measured defects: a zero line labelled
+    in place ("tu normal"/"your normal", never a bare "0"), at most three y labels that never
+    overlap (`_perfil_y_labels`), one usual-range band with a visible edge and its own name written
+    on it (never a legend square), the night offsets shaded as ONE band with "turno de noche"
+    written inside it, a short single-line label under each slot (`_perfil_eje_label`, ruling 2 --
+    interior slots merge rather than shrink past _PERFIL_MIN_SLOT, `_perfil_slots`, ruling 5), and
+    the day the line re-enters the band marked with a ring and a short "de vuelta"/"back" callout
+    (ruling 3) -- the same day the caption sentence already names.
+
+    The viewBox width is FIXED at _PERFIL_WIDTH (BODY-TURNOS-PERFIL-LEGIBLE-1 ruling 1) -- it never
+    grows with a label's length. The point pitch is therefore fixed too; a label wider than its own
+    slot (the pitch minus _PERFIL_LABEL_GAP) wraps into two lines instead (`graficos_eje.wrap_label`,
+    ruling 2), so two labels' approximate boxes -- `graficos_eje.label_px`, a character-count
+    estimate -- still never overlap. The chart's own height grows by _PERFIL_WRAP_LINE_HEIGHT only
+    when at least one label actually wrapped.
 
     The first and last point sit INSET from the viewBox's own left/right edge (BODY-TURNOS-PERFIL-
     LEGIBLE-1-M): unlike an interior point, neither has a neighbour on its outer side for the
     slot/gap rule to keep its label (or its own circle) off the edge, so each gets its own margin --
-    half its widest wrapped line, or the point's radius, whichever is larger, plus the edge's small
-    pad -- and the point pitch shrinks to fit."""
+    half its widest wrapped line, its own point radius, or (when the "back" callout ring sits there)
+    that ring's larger radius, whichever is largest, plus the edge's small pad -- and the point
+    pitch shrinks to fit."""
     offsets = perfil["offsets"]
     if len(offsets) < 2:
         return ""
@@ -375,30 +455,32 @@ def _perfil_svg(t: T, perfil: dict, caption: str, unit: str, *, color_cls: str =
         return top + h - (v - lo) / (hi - lo) * h
 
     n = perfil["noches_tipicas"]
-    labels = [_perfil_eje_label(t, o["offset"], n) for o in offsets]
     tick_bajo, tick_alto = _perfil_ticks(rango_bajo, rango_alto)
-    texto_alto = _perfil_tick(t, tick_alto, unit if tick_alto != 0 else "")
-    texto_bajo = _perfil_tick(t, tick_bajo, unit if tick_alto == 0 and tick_bajo != 0 else "")
-    texto_cero = _perfil_tick(t, 0.0, unit if tick_alto == 0 and tick_bajo == 0 else "")
-    gutter = (_PERFIL_EDGE_PAD + max(graficos_eje.label_px(s) for s in (texto_alto, texto_cero, texto_bajo))
+    gutter = (_PERFIL_EDGE_PAD + max(graficos_eje.label_px(s) for s in _perfil_tick_textos(t, unit, tick_bajo, tick_alto))
               + _PERFIL_GUTTER_PAD)
 
     plot_left = gutter + _PERFIL_EDGE_PAD
     plot_right = width - _PERFIL_EDGE_PAD
-    step = (plot_right - plot_left) / (len(offsets) - 1)
+    max_slots = max(2, int((plot_right - plot_left) / _PERFIL_MIN_SLOT) + 1)
+    slots = _perfil_slots(t, offsets, n, max_slots)
+    vuelta = perfil.get("vuelta")
+    vuelta_i = next((i for i, s in enumerate(slots) if any(o["offset"] == vuelta for o in s["offsets"])), None)
+    labels = [s["label"] for s in slots]
+    step = (plot_right - plot_left) / (len(slots) - 1)
     slot = step - _PERFIL_LABEL_GAP
     lineas = [graficos_eje.wrap_label(label, slot) for label in labels]
 
     # First pass's slot is the widest the pitch will ever be, so the wrap it produced is a safe
     # upper bound on the first/last label's final width -- wrapping only ever narrows a label, so
     # sizing the edge inset from this pass is never an underestimate once the pitch shrinks below.
-    def _borde(lineas_label: list[str]) -> float:
+    def _borde(lineas_label: list[str], callout: bool) -> float:
         ancho = max(graficos_eje.label_px(linea) for linea in lineas_label)
-        return max(ancho / 2, _PERFIL_POINT_R) + _PERFIL_EDGE_PAD
+        r = _PERFIL_CALLOUT_R if callout else _PERFIL_POINT_R
+        return max(ancho / 2, r) + _PERFIL_EDGE_PAD
 
-    plot_right = width - _borde(lineas[-1])
-    plot_left = max(plot_left, _borde(lineas[0]))
-    step = (plot_right - plot_left) / (len(offsets) - 1)
+    plot_right = width - _borde(lineas[-1], vuelta_i == len(slots) - 1)
+    plot_left = max(plot_left, _borde(lineas[0], vuelta_i == 0))
+    step = (plot_right - plot_left) / (len(slots) - 1)
     slot = step - _PERFIL_LABEL_GAP
 
     def cx(i: int) -> float:
@@ -406,20 +488,32 @@ def _perfil_svg(t: T, perfil: dict, caption: str, unit: str, *, color_cls: str =
 
     lineas = [graficos_eje.wrap_label(label, slot) for label in labels]
     height = _PERFIL_HEIGHT + (_PERFIL_WRAP_LINE_HEIGHT if any(len(ls) > 1 for ls in lineas) else 0.0)
+    y_labels = _perfil_y_labels(t, unit, tick_bajo, tick_alto, y)
 
     out = [f'<rect x="0" y="{y(banda["alto"]):.1f}" width="{width:.1f}" '
-           f'height="{max(1.0, y(banda["bajo"]) - y(banda["alto"])):.1f}" class="c-inset"/>']
-    for i, o in enumerate(offsets):
-        if o["offset"] in ("noche_1", "noche_ultima"):
-            out.append(f'<rect x="{max(0.0, cx(i) - step / 2):.1f}" y="0" width="{step:.1f}" '
-                       f'height="{height:.1f}" class="c-night op-18"/>')
+           f'height="{max(1.0, y(banda["bajo"]) - y(banda["alto"])):.1f}" class="c-inset stroke-line" '
+           f'stroke-width="1"/>']
+    banda_y = (y(banda["alto"]) + y(banda["bajo"])) / 2
+    out.append(f'<text x="{(plot_left + plot_right) / 2:.1f}" y="{banda_y:.1f}" text-anchor="middle" '
+               f'dominant-baseline="middle" class="chart-callout">{html.escape(t("shifts.perfil.banda"))}</text>')
+
+    noche_idx = [i for i, s in enumerate(slots) if any(o["offset"] in ("noche_1", "noche_ultima")
+                                                        for o in s["offsets"])]
+    if noche_idx:
+        x0 = max(0.0, cx(noche_idx[0]) - step / 2)
+        x1 = min(width, cx(noche_idx[-1]) + step / 2)
+        out.append(f'<rect x="{x0:.1f}" y="0" width="{x1 - x0:.1f}" height="{height:.1f}" '
+                   f'class="c-night op-18"/>')
+        out.append(f'<text x="{(x0 + x1) / 2:.1f}" y="{top + 9:.1f}" text-anchor="middle" '
+                   f'class="chart-callout">{html.escape(t("shifts.perfil.noche"))}</text>')
+
     out.append(f'<line x1="0" y1="{y(0):.1f}" x2="{width:.1f}" y2="{y(0):.1f}" class="stroke-line" '
                f'stroke-width="1" stroke-dasharray="2 3"/>')
-    line_pts = " ".join(f"{cx(i):.1f},{y(o['media']):.1f}" for i, o in enumerate(offsets))
+    line_pts = " ".join(f"{cx(i):.1f},{y(s['media']):.1f}" for i, s in enumerate(slots))
     out.append(f'<polyline fill="none" class="stroke-{color_cls}" stroke-width="2.2" '
                f'vector-effect="non-scaling-stroke" stroke-linejoin="round" points="{line_pts}"/>')
-    for i, o in enumerate(offsets):
-        out.append(f'<circle cx="{cx(i):.1f}" cy="{y(o["media"]):.1f}" r="{_PERFIL_POINT_R:.1f}" '
+    for i, s in enumerate(slots):
+        out.append(f'<circle cx="{cx(i):.1f}" cy="{y(s["media"]):.1f}" r="{_PERFIL_POINT_R:.1f}" '
                    f'class="c-{color_cls}"/>')
     for i, lineas_label in enumerate(lineas):
         x = cx(i)
@@ -431,21 +525,30 @@ def _perfil_svg(t: T, perfil: dict, caption: str, unit: str, *, color_cls: str =
                 f'<tspan x="{x:.1f}" dy="{0 if j == 0 else _PERFIL_WRAP_LINE_HEIGHT:.1f}">'
                 f'{html.escape(line)}</tspan>' for j, line in enumerate(lineas_label))
             out.append(f'<text x="{x:.1f}" y="{label_y:.1f}" text-anchor="middle" class="tick">{spans}</text>')
-    if tick_bajo != 0:
-        out.append(f'<text x="{_PERFIL_EDGE_PAD:.1f}" y="{y(tick_bajo) - 3:.1f}" class="tick">{texto_bajo}</text>')
-    out.append(f'<text x="{_PERFIL_EDGE_PAD:.1f}" y="{y(0) - 3:.1f}" class="tick">{texto_cero}</text>')
-    if tick_alto != 0:
-        out.append(f'<text x="{_PERFIL_EDGE_PAD:.1f}" y="{y(tick_alto) + 9:.1f}" class="tick">{texto_alto}</text>')
+    for lbl in y_labels:
+        out.append(f'<text x="{_PERFIL_EDGE_PAD:.1f}" y="{lbl["y"]:.1f}" dominant-baseline="middle" '
+                   f'class="tick">{html.escape(lbl["text"])}</text>')
+    if vuelta_i is not None:
+        vx, vy = cx(vuelta_i), y(slots[vuelta_i]["media"])
+        out.append(f'<circle cx="{vx:.1f}" cy="{vy:.1f}" r="{_PERFIL_CALLOUT_R:.1f}" fill="none" '
+                   f'class="stroke-{color_cls}" stroke-width="1.5"/>')
+        callout_y = max(top + 8.0, vy - _PERFIL_CALLOUT_GAP)
+        out.append(f'<text x="{vx:.1f}" y="{callout_y:.1f}" text-anchor="middle" '
+                   f'class="chart-callout">{html.escape(t("shifts.perfil.de_vuelta"))}</text>')
     aria = html.escape(caption)
-    return (f'<svg viewBox="0 0 {width:.1f} {height:.1f}" width="100%" height="120" role="img" aria-label="{aria}" '
+    return (f'<svg viewBox="0 0 {width:.1f} {height:.1f}" width="100%" height="180" role="img" aria-label="{aria}" '
             f'preserveAspectRatio="none" class="chart-svg">{"".join(out)}</svg>')
 
 
 def _perfil_points(t: T, perfil: dict, unit: str) -> list[dict]:
-    """BODY-REDISENO-2-TURNOS ruling 3: one chart_figure point per offset _perfil_svg actually
-    draws, at the SAME x fraction -- geometry mirrored from `_perfil_svg` rather than shared with
-    it (that function's own byte output must never change, PerfilSvgByteIdenticalAfterGraficosEje
-    MoveTest), so a future change to one must be checked against the other by hand."""
+    """BODY-REDISENO-2-TURNOS ruling 3, slotting added by BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 4:
+    one chart_figure point per slot _perfil_svg actually draws (`_perfil_slots`, the SAME grouping
+    both functions call so they can never disagree), at the SAME x fraction -- the rest of the
+    geometry is mirrored from `_perfil_svg` rather than shared with it (that function's own byte
+    output must never change, PerfilSvgByteIdenticalAfterGraficosEjeMoveTest), so a future change to
+    one must be checked against the other by hand. Each point's label names the offset in words
+    (`_perfil_offset_palabra`, the fuller phrase a tap/hover readout has room for, never the short
+    axis label) and its value in `unit` against usual (ruling 4)."""
     offsets = perfil["offsets"]
     if len(offsets) < 2:
         return []
@@ -455,32 +558,40 @@ def _perfil_points(t: T, perfil: dict, unit: str) -> list[dict]:
     rango_bajo = min(min(vals), banda["bajo"], 0.0)
     rango_alto = max(max(vals), banda["alto"], 0.0)
     n = perfil["noches_tipicas"]
-    labels = [_perfil_eje_label(t, o["offset"], n) for o in offsets]
     tick_bajo, tick_alto = _perfil_ticks(rango_bajo, rango_alto)
-    texto_alto = _perfil_tick(t, tick_alto, unit if tick_alto != 0 else "")
-    texto_bajo = _perfil_tick(t, tick_bajo, unit if tick_alto == 0 and tick_bajo != 0 else "")
-    texto_cero = _perfil_tick(t, 0.0, unit if tick_alto == 0 and tick_bajo == 0 else "")
-    gutter = (_PERFIL_EDGE_PAD + max(graficos_eje.label_px(s) for s in (texto_alto, texto_cero, texto_bajo))
+    gutter = (_PERFIL_EDGE_PAD + max(graficos_eje.label_px(s) for s in _perfil_tick_textos(t, unit, tick_bajo, tick_alto))
               + _PERFIL_GUTTER_PAD)
     plot_left = gutter + _PERFIL_EDGE_PAD
     plot_right = width - _PERFIL_EDGE_PAD
-    step = (plot_right - plot_left) / (len(offsets) - 1)
+    max_slots = max(2, int((plot_right - plot_left) / _PERFIL_MIN_SLOT) + 1)
+    slots = _perfil_slots(t, offsets, n, max_slots)
+    vuelta = perfil.get("vuelta")
+    vuelta_i = next((i for i, s in enumerate(slots) if any(o["offset"] == vuelta for o in s["offsets"])), None)
+    labels = [s["label"] for s in slots]
+    step = (plot_right - plot_left) / (len(slots) - 1)
     slot = step - _PERFIL_LABEL_GAP
     lineas = [graficos_eje.wrap_label(label, slot) for label in labels]
 
-    def _borde(lineas_label: list[str]) -> float:
+    def _borde(lineas_label: list[str], callout: bool) -> float:
         ancho = max(graficos_eje.label_px(linea) for linea in lineas_label)
-        return max(ancho / 2, _PERFIL_POINT_R) + _PERFIL_EDGE_PAD
+        r = _PERFIL_CALLOUT_R if callout else _PERFIL_POINT_R
+        return max(ancho / 2, r) + _PERFIL_EDGE_PAD
 
-    plot_right = width - _borde(lineas[-1])
-    plot_left = max(plot_left, _borde(lineas[0]))
-    step = (plot_right - plot_left) / (len(offsets) - 1)
+    plot_right = width - _borde(lineas[-1], vuelta_i == len(slots) - 1)
+    plot_left = max(plot_left, _borde(lineas[0], vuelta_i == 0))
+    step = (plot_right - plot_left) / (len(slots) - 1)
 
     def cx(i: int) -> float:
         return plot_left + i * step
 
-    return [{"x": round(cx(i) / width, 4), "label": f"{labels[i]}: {_perfil_tick(t, o['media'], unit)}"}
-            for i, o in enumerate(offsets)]
+    def _etiqueta(s: dict) -> str:
+        if len(s["offsets"]) == 1:
+            palabra = _perfil_offset_palabra(t, s["offsets"][0]["offset"])
+        else:
+            palabra = s["label"]
+        return f"{palabra}: {_perfil_tick(t, s['media'], unit)}"
+
+    return [{"x": round(cx(i) / width, 4), "label": _etiqueta(s)} for i, s in enumerate(slots)]
 
 
 def _perfil_hrv_ctx(t: T, perfil: dict | None, defs: dict) -> dict | None:
@@ -597,12 +708,33 @@ def _turno_fc_ctx(t: T, est: dict) -> dict | None:
     return {"filas": filas, "hallazgos": hallazgos, "nota": t("shifts.pulso.horario_publicado")}
 
 
+# BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 6: the heat-map's own sequential colour scale, five steps
+# low to high over the readiness score's own 0-100 range -- fixed CSS classes (DESIGN's own
+# BODY-ESTILOS-1 rule: a chart's colours come from a class, never a literal var() in markup), never
+# a number inside the cell.
+_CALOR_CORTES = (20, 40, 60, 80)  # the upper bound (exclusive) of calor-1..calor-4; calor-5 is the rest
+_SEMANA_NOCHE_KINDS = frozenset({"night"})
+_SEMANA_DIA_KINDS = frozenset({"morning", "afternoon", "day"})
+# Ruling 8: the smallest gap (score points) between night weeks' own mean and day weeks' own mean
+# before the summary line calls night weeks "lower" -- never a guess, a floor against noise.
+_RESUMEN_NOCHE_DIFERENCIA_MIN = 3
+
+
+def _calor(score: int | None) -> str:
+    if score is None:
+        return "vacio"
+    for i, corte in enumerate(_CALOR_CORTES, start=1):
+        if score < corte:
+            return str(i)
+    return "5"
+
+
 def _turnos_strip(conn, person_id: int, today_local: date, t: T) -> tuple[list[dict], list[dict]]:
     """BODY-REVISION-TURNOS-TARJETAS-1 ruling 4: the 56 days grouped into _STRIP_WEEKS weeks of 7,
-    each carrying its own starting-date label (`_strip_week_label`) -- a header per week instead of
-    one flat, unlabelled strip. The year is shown only when the 8-week range crosses one. Each
-    week's own 7 cells keep the existing .strip CSS grid (7 equal columns), so nothing new scrolls
-    sideways at 375px -- only the label rows add height."""
+    each carrying its own starting-date label (`_strip_week_label`). BODY-RONDA-A-TURNOS-GRAFICOS-1
+    ruling 6: each cell also carries its own `calor` bucket (`_calor`, five steps over the 0-100
+    readiness score) -- the heat-map's colour -- while `band` (the shift kind) stays the small
+    marker a template draws separately, never mixed into the same colour."""
     start = today_local - timedelta(_STRIP_DAYS - 1)
     rows = conn.execute(
         "SELECT day, kind FROM shift WHERE person_id = ? AND day BETWEEN ? AND ?",
@@ -630,12 +762,38 @@ def _turnos_strip(conn, person_id: int, today_local: date, t: T) -> tuple[list[d
         turno = t("shift.kind." + kind)
         label = (t("shifts.strip_cell", fecha=fecha, turno=turno, n=score) if score is not None
                  else t("shifts.strip_cell_sin_dato", fecha=fecha, turno=turno))
-        celdas.append({"day": d, "band": kind, "score": score, "label": label})
+        celdas.append({"day": d, "band": kind, "score": score, "calor": _calor(score), "label": label})
     semanas = [{"label": _strip_week_label(t, start + timedelta(w * 7), con_anio),
                 "celdas": celdas[w * 7:(w + 1) * 7]}
                for w in range(_STRIP_WEEKS)]
     legend = [{"kind": k, "label": t("shift.kind." + k)} for k in _STRIP_KIND_ORDER if k in present]
     return semanas, legend
+
+
+def _turnos_tira_resumen(t: T, semanas: list[dict]) -> str | None:
+    """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 8: one summary line, built only from the scores and
+    shift kinds `_turnos_strip` already read -- the lowest week always, and whether night weeks
+    read lower than day weeks only when the person's own figures actually show it by at least
+    _RESUMEN_NOCHE_DIFERENCIA_MIN points. None when not one week has a single score yet."""
+    medias = []
+    for s in semanas:
+        vals = [c["score"] for c in s["celdas"] if c["score"] is not None]
+        if not vals:
+            continue
+        kinds = {c["band"] for c in s["celdas"]}
+        es_noche = bool(kinds & _SEMANA_NOCHE_KINDS)
+        medias.append({"label": s["label"], "media": statistics.fmean(vals), "noche": es_noche,
+                       "dia": bool(kinds & _SEMANA_DIA_KINDS) and not es_noche})
+    if not medias:
+        return None
+    peor = min(medias, key=lambda m: m["media"])
+    texto = t("shifts.tira.resumen", fecha=peor["label"], score=round(peor["media"]))
+    medias_noche = [m["media"] for m in medias if m["noche"]]
+    medias_dia = [m["media"] for m in medias if m["dia"]]
+    if medias_noche and medias_dia:
+        if statistics.fmean(medias_dia) - statistics.fmean(medias_noche) >= _RESUMEN_NOCHE_DIFERENCIA_MIN:
+            texto += " " + t("shifts.tira.resumen_noches")
+    return texto
 
 
 # ---------------------------------------------------------------------------------------------
@@ -869,6 +1027,7 @@ def shifts(request: Request, person_id: int = Depends(identity.current_person_id
     today_local = comun._today_local(person)
     resumen = turnos_costo.resumen(conn, person_id, hoy=today_local)
     semanas, strip_legend = _turnos_strip(conn, person_id, today_local, t)
+    tira_resumen = _turnos_tira_resumen(t, semanas)
     defs = comun._defs(conn)
     filas = _turnos_filas(t, defs, resumen)
     # BODY-SHIFTS-REDUNDANT-EMPTY-TABLE-1: the hero card above already names the one reason there is
@@ -902,6 +1061,7 @@ def shifts(request: Request, person_id: int = Depends(identity.current_person_id
                  "hero_no_vuelve": hero_no_vuelve, "hero_no_vuelve_offset": hero_no_vuelve_offset,
                  "hero_cost_sentence": _hero_cost_sentence(t, hero_dias) if hero_dias is not None else None,
                  "filas": filas, "costo_vacio": costo_vacio, "semanas": semanas, "strip_legend": strip_legend,
+                 "tira_resumen": tira_resumen, "dias_letra": t("date.days_letter"),
                  "ultima": ultima, "pulso": pulso, "perfil_hrv": perfil_hrv, "cuerpo": cuerpo_ctx,
                  "figura": figura, "proximos": proximos, "noches_like": noches_like,
                  "hogar_linea": hogar_linea, "hero_img": _HERO_TURNOS}
