@@ -328,14 +328,16 @@ class BodySizeTest(_HostedTestCase):
         super().setUp()
         self.key = dispositivo.crear(self.conn, 1, "PC de Carlos", {"asistente:mcp"})
 
-    def test_over_64kb_413(self):
+    def test_over_the_bound_413(self):
         body = ("x" * (mcp_remoto_max() + 1)).encode()
         r = self.client.post("/api/asistente/mcp/llamar", headers={"Authorization": f"Bearer {self.key}"},
                               content=body)
         self.assertEqual(r.status_code, 413)
 
     def test_oversized_content_length_413_without_reading_the_body(self):
-        headers = {"Authorization": f"Bearer {self.key}", "Content-Length": str(300 * 1024)}
+        # BODY-DESK-HERRAMIENTAS-1 ruling 5: the bound is now 1 MiB (was 64 KiB) -- the claimed
+        # length must exceed THAT, never a hand-typed number that could drift below it again.
+        headers = {"Authorization": f"Bearer {self.key}", "Content-Length": str(mcp_remoto_max() + 1)}
         r = self.client.post("/api/asistente/mcp/llamar", headers=headers, content=b"{}")
         self.assertEqual(r.status_code, 413)
 

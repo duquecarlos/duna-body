@@ -67,6 +67,15 @@ itself shown at (Tendencias' own `leer_tendencias`) -- counts and dates only, ne
 figure, matching `ajustes.py`'s own definition of 'resumen'. It validates with the SAME
 `desplazamiento_import.validar` the device route (POST /api/desplazamiento) calls, before any
 proposal exists, so a refused file never becomes a card.
+
+`importar_turnos`, `leer_semana_vida` and `leer_dia_vida` (BODY-DESK-HERRAMIENTAS-1,
+ORCH-CARLOS-DELEGATES-TIER-1-1) are the Personal desk's own door onto Body, through the hosted MCP
+door (body/rutas/mcp_remoto.py) instead of three separate PC tasks. `importar_turnos` is `propuesta`
+only for the write gate and proposal cap -- it calls `shift_import.propose_data` directly, the same
+as POST /api/turnos, and leaves the shift file waiting in Turnos for the person's own confirm,
+never a `propuesta_agente` card. `leer_semana_vida`/`leer_dia_vida` answer with the SAME vida-v1
+sections (`vida_export.week_section`/`vida_dia.day_section`) Personal already reads as files, at
+`nivel` 'completo' like `leer_hoy`/`leer_noche`.
 """
 from __future__ import annotations
 
@@ -88,7 +97,7 @@ from .. import anatomia, ayuno_entreno, baselines, captura_sueno, catalogo_tende
     llegada_sueno, \
     noche_rasgos, \
     nutriente_objetivo, practicas, profile, pull, readiness, reentrada, registro_cobertura, shift_import, \
-    sueno_fc, turnos_alcance, turnos_costo, tutoriales, viajes
+    sueno_fc, turnos_alcance, turnos_costo, tutoriales, viajes, vida_dia, vida_export
 from .. import productos as productos_mod
 from ..i18n import LANGS, T
 from . import ajustes, conversacion as agente_conversacion, propuestas
@@ -5208,6 +5217,91 @@ def _importar_desplazamiento(conn: sqlite3.Connection, person_id: int, conversac
     return {"propuesta_id": registro["id"], "estado": registro["estado"], "_registro": registro}
 
 
+_PARAM_IMPORTAR_TURNOS = {
+    "type": "object",
+    "properties": {
+        "nombre_archivo": {"type": "string"},
+        "contenido": {"type": "object"},
+    },
+    "required": ["nombre_archivo", "contenido"],
+    "additionalProperties": False,
+}
+
+
+def _importar_turnos(conn: sqlite3.Connection, person_id: int, conversacion_id: int,
+                      nombre_archivo: str, contenido: dict) -> dict:
+    """BODY-DESK-HERRAMIENTAS-1 ruling 1: the desk's own door onto Personal's shift-schedule mail,
+    calling `shift_import.propose_data` DIRECTLY -- exactly the same call POST /api/turnos makes --
+    rather than `propuestas.crear`/`aplicar_propuesta`. `tipo` is 'propuesta' only so the registry's
+    write gate and per-session proposal cap apply to it like any other write-shaped tool; it never
+    creates a `propuesta_agente` row, because the PROPOSED `shift_batch` row IS the pending state
+    already: the person confirms it on the Turnos screen itself (docs/DESIGN.md rule 1), the same
+    confirm a PC upload would need. `conversacion_id` is accepted (every `propuesta`-type tool is
+    called with it) and unused. `nombre_archivo` is checked against the SAME filename pattern POST
+    /api/turnos enforces, and `contenido`'s serialized size against that same route's own 256 KiB
+    bound -- never copied, re-imported locally to avoid a module cycle (rutas.dispositivos imports
+    rutas.mcp_remoto, which imports this module)."""
+    from ..rutas.dispositivos import _TURNOS_FILENAME_RE, MAX_TURNOS_BODY_BYTES
+    if not _TURNOS_FILENAME_RE.match(nombre_archivo):
+        raise ToolError(f"nombre de archivo inválido: {nombre_archivo!r}")
+    serializado = json.dumps(contenido, ensure_ascii=False).encode("utf-8")
+    if len(serializado) > MAX_TURNOS_BODY_BYTES:
+        raise ToolError("archivo demasiado grande")
+    antes = conn.execute(
+        "SELECT COUNT(*) AS n FROM shift_batch WHERE person_id = ?", (person_id,)
+    ).fetchone()["n"]
+    try:
+        batch_id = shift_import.propose_data(conn, contenido, nombre_archivo, person_id)
+    except shift_import.ImportRefused as e:
+        motivo = shift_import.refusal_motivo(e)
+        raise ToolError(motivo, codigo=motivo) from None
+    despues = conn.execute(
+        "SELECT COUNT(*) AS n FROM shift_batch WHERE person_id = ?", (person_id,)
+    ).fetchone()["n"]
+    dias = [r["day"] for r in conn.execute(
+        "SELECT day FROM shift_batch_item WHERE batch_id = ? ORDER BY day", (batch_id,))]
+    return {"batch_id": batch_id, "turnos": len(dias), "nuevo": despues > antes,
+            "primer_dia": dias[0] if dias else None, "ultimo_dia": dias[-1] if dias else None}
+
+
+_PARAM_LEER_SEMANA_VIDA = {
+    "type": "object",
+    "properties": {"semana": {"type": "string", "format": "date"}},
+    "additionalProperties": False,
+}
+
+
+def _leer_semana_vida(conn: sqlite3.Connection, person_id: int, semana: str | None = None) -> dict:
+    """BODY-DESK-HERRAMIENTAS-1 ruling 3: the SAME weekly vida-v1 section GET /api/vida/semana
+    answers, unchanged -- the object Personal's own Sunday review already reads as a file.
+    'semana' not given defaults to the current week, the SAME Monday
+    `vida_export.current_week_monday` picks for that route's own default."""
+    if semana is not None:
+        monday = date.fromisoformat(semana)
+        if monday.weekday() != 0:
+            raise ToolError(f"'semana' debe ser un lunes: {semana!r}")
+    else:
+        monday = vida_export.current_week_monday(hoy=fechas.hoy_local(db.person(conn, person_id)))
+    return vida_export.week_section(conn, monday, person_id)
+
+
+_PARAM_LEER_DIA_VIDA = {
+    "type": "object",
+    "properties": {"dia": {"type": "string", "format": "date"}},
+    "additionalProperties": False,
+}
+
+
+def _leer_dia_vida(conn: sqlite3.Connection, person_id: int, dia: str | None = None) -> dict:
+    """BODY-DESK-HERRAMIENTAS-1 ruling 4: the SAME daily vida-v1 section Personal's morning brief
+    already reads as a file (`vida_dia.day_section`), unchanged. 'dia' not given defaults to today
+    in the person's own timezone. Its 'events' already carry the wake time as the sleep event's own
+    'ends_at' -- there is no separate wake tool."""
+    if dia is None:
+        dia = fechas.hoy_local(db.person(conn, person_id)).isoformat()
+    return vida_dia.day_section(conn, dia, person_id)
+
+
 # BODY-MINUTO-ANALISIS-3 ruling 3: every filterable rasgo's name and unit, read straight from
 # body/noche_rasgos.py's own MODELO (figuras_guardadas, then figuras_forma) so this sentence can
 # never drift from what buscar_noches actually accepts -- never a second, hand-typed list.
@@ -5853,6 +5947,34 @@ HERRAMIENTAS = [
                      "cuántos días cubre, desde cuándo hasta cuándo, y cuántos días cambiarían (0 si es el mismo "
                      "archivo que ya se importó).",
      "parametros": _PARAM_IMPORTAR_DESPLAZAMIENTO, "funcion": _importar_desplazamiento},
+    # BODY-DESK-HERRAMIENTAS-1 ruling 1: tagged 'propuesta' only so the registry's write gate and
+    # per-session proposal cap apply like any other write-shaped tool -- it creates no
+    # `propuesta_agente` row, because the shift_batch it leaves in 'proposed' status is itself the
+    # pending state the person confirms on the Turnos screen (docs/DESIGN.md rule 1), so it is
+    # excluded from every generic "every propuesta tool has a propuesta_id" test.
+    {"nombre": "importar_turnos", "tipo": "propuesta", "nivel": "resumen",
+     "descripcion": "Propone importar el archivo de turnos que entrega el escritorio personal de la persona "
+                     "(un correo 'TURNOS <MES> A <MES>' ya extraído a JSON). 'nombre_archivo' es el nombre del "
+                     "archivo tal cual llegó (turnos-*.json); 'contenido' es el objeto JSON completo del "
+                     "archivo, sin cambios. Rechaza el archivo COMPLETO si tiene cualquier defecto (un turno mal "
+                     "formado, un día repetido, o el archivo mismo demasiado grande) -- nombrando solo el "
+                     "motivo, nunca guarda nada en ese caso. No lo confirma: deja el lote como propuesto, "
+                     "visible en la pantalla de Turnos, para que la persona lo confirme ahí -- reenviar el "
+                     "mismo archivo no crea un lote nuevo ('nuevo': false). Devuelve solo cuántos turnos trae, "
+                     "si es nuevo, y desde cuándo hasta cuándo.",
+     "parametros": _PARAM_IMPORTAR_TURNOS, "funcion": _importar_turnos},
+    {"nombre": "leer_semana_vida", "tipo": "lectura", "nivel": "completo",
+     "descripcion": "La misma sección semanal que lee el resumen semanal de Personal (sueño, pulso en reposo, "
+                     "variabilidad, estrés, pasos, minutos de intensidad, puntaje de preparación, turnos y "
+                     "metas de la semana). 'semana' es el lunes de esa semana (AAAA-MM-DD); sin darla, la "
+                     "semana actual.",
+     "parametros": _PARAM_LEER_SEMANA_VIDA, "funcion": _leer_semana_vida},
+    {"nombre": "leer_dia_vida", "tipo": "lectura", "nivel": "completo",
+     "descripcion": "La misma sección diaria que lee el resumen matutino de Personal: las métricas del día "
+                     "(sueño, puntaje de preparación) y sus eventos. El evento de sueño trae su propia hora de "
+                     "despertar como 'ends_at' -- no existe una herramienta separada para la hora de despertar. "
+                     "'dia' es AAAA-MM-DD; sin darlo, hoy en la zona de la persona.",
+     "parametros": _PARAM_LEER_DIA_VIDA, "funcion": _leer_dia_vida},
     {"nombre": "leer_practicas", "tipo": "lectura", "nivel": "resumen",
      "descripcion": "Sin id: las prácticas activas de la persona (lo que el reloj muestra que hace, nunca lo "
                      "que se comprometió a hacer) con su racha actual y la semana más reciente, más sugerencias "

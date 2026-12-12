@@ -4,6 +4,7 @@ contract section it proves. Invented demo data only, no network, no real provide
 in this file is `body.agente.cliente`'s own pure selection logic or `body.agente.uso`'s metering,
 never a live call.
 """
+import json
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
@@ -15,6 +16,8 @@ from tests._isolate import TMP  # noqa: F401  (must come before any body import)
 from body import anatomia, config, db, desplazamiento_import as di_commute, fechas, garmin_adapter, goals
 from body.agente import ajustes, cliente, herramientas, propuestas, uso
 from body.agente import conversacion as agente_conversacion
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 # ---- shared fixtures -----------------------------------------------------------------------
 
@@ -38,6 +41,12 @@ def _commute_csv() -> str:
     `desplazamiento_import.HEADER` rather than a hand-typed header that could drift from it."""
     header = ",".join(di_commute.HEADER)
     return f"{header}\n2020-02-20,20,1,5,0,2020-02-20T06:00:00+00:00\n"
+
+
+def _turnos_json() -> dict:
+    """BODY-DESK-HERRAMIENTAS-1-W: the `importar_turnos` tool's own `contenido` argument, the
+    same invented fixture tests/test_desk_herramientas.py reads."""
+    return json.loads((FIXTURES / "turnos-demo-a.json").read_text())
 
 
 def _actividad(conn, source: str, source_id: str, day: str, tipo: str = "strength_training") -> None:
@@ -260,6 +269,7 @@ def _argumentos(ids: dict) -> dict:
         "cambiar_sesion": {"plan_id": ids["plan_id"], "titulo": "Sesión swap conformidad"},
         "corregir_entreno": {"dia": ids["dia_a1"], "orden": 1, "reps": 9},
         "importar_desplazamiento": {"contenido": _commute_csv()},
+        "importar_turnos": {"nombre_archivo": "turnos-demo-a.json", "contenido": _turnos_json()},
         "proponer_practica": {"titulo": "Práctica conformidad", "fuente": "actividad",
                                "regla": {"tipos": ["running"]}},
         "corregir_despertar": {"fecha": ids["dia_sueno"], "tipo": "levantado", "hora": "07:00"},
@@ -271,6 +281,13 @@ def _argumentos(ids: dict) -> dict:
 
 
 NOMBRES_PROPUESTA = sorted(h["nombre"] for h in herramientas.HERRAMIENTAS if h["tipo"] == "propuesta")
+
+# BODY-DESK-HERRAMIENTAS-1: importar_turnos is tipo 'propuesta' for the write gate and
+# per-session proposal cap only -- ruling 1, it calls shift_import.propose_data directly and
+# never creates a propuesta_agente row, so the four generic clause (2) loops below (which assume
+# every propuesta tool's own output carries a propuesta_id for a card) exclude it by name.
+SIN_TARJETA_PROPUESTA = frozenset({"importar_turnos"})
+NOMBRES_PROPUESTA_CON_TARJETA = [n for n in NOMBRES_PROPUESTA if n not in SIN_TARJETA_PROPUESTA]
 
 
 def _tabla_conteos(conn) -> dict[str, int]:
@@ -295,7 +312,8 @@ def _reloj_data(dia: str) -> garmin_adapter.ExerciseSetsData:
 
 class ConformidadTestCase(unittest.TestCase):
     """Shared setUp for every clause (2) test: one fresh database, the full demo seed, and the
-    42-tool arguments table built from it."""
+    43-tool arguments table built from it (BODY-DESK-HERRAMIENTAS-1: extended from 42 with
+    importar_turnos, excluded from the generic card loops below -- see NOMBRES_PROPUESTA_CON_TARJETA)."""
 
     def setUp(self):
         self.conn, self.orig = _reset_db()
@@ -369,7 +387,7 @@ class Clause2WritesOnlyByProposalTest(ConformidadTestCase):
 
     def test_every_propuesta_tool_writes_only_propuesta_agente(self):
         cid = _cid(self.conn, 1)
-        for nombre in NOMBRES_PROPUESTA:
+        for nombre in NOMBRES_PROPUESTA_CON_TARJETA:
             antes = _tabla_conteos(self.conn)
             herramientas.ejecutar(self.conn, 1, nombre, self.argumentos[nombre], "completo", cid)
             despues = _tabla_conteos(self.conn)
@@ -387,7 +405,7 @@ class Clause2ApplyOnceTest(ConformidadTestCase):
 
     def test_applying_each_proposal_twice_the_second_is_ya_resuelta(self):
         cid = _cid(self.conn, 1)
-        for nombre in NOMBRES_PROPUESTA:
+        for nombre in NOMBRES_PROPUESTA_CON_TARJETA:
             out = herramientas.ejecutar(self.conn, 1, nombre, self.argumentos[nombre], "completo", cid)
             r1 = propuestas.aplicar(self.conn, 1, out["propuesta_id"])
             self.assertEqual(r1["estado"], "aplicada", f"{nombre} did not apply cleanly: {r1}")
@@ -402,7 +420,7 @@ class Clause2AnotherPersonTest(ConformidadTestCase):
 
     def test_applying_as_another_person_is_refused_for_every_tool(self):
         cid = _cid(self.conn, 1)
-        for nombre in NOMBRES_PROPUESTA:
+        for nombre in NOMBRES_PROPUESTA_CON_TARJETA:
             out = herramientas.ejecutar(self.conn, 1, nombre, self.argumentos[nombre], "completo", cid)
             with self.assertRaises(propuestas.PropuestaAjena, msg=f"{nombre} let person 2 apply it"):
                 propuestas.aplicar(self.conn, 2, out["propuesta_id"])
@@ -416,7 +434,7 @@ class Clause2ExpiredTest(ConformidadTestCase):
     def test_an_expired_proposal_is_refused_for_every_tool(self):
         cid = _cid(self.conn, 1)
         vencido = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(timespec="seconds")
-        for nombre in NOMBRES_PROPUESTA:
+        for nombre in NOMBRES_PROPUESTA_CON_TARJETA:
             out = herramientas.ejecutar(self.conn, 1, nombre, self.argumentos[nombre], "completo", cid)
             self.conn.execute("UPDATE propuesta_agente SET expira_en = ? WHERE id = ?",
                               (vencido, out["propuesta_id"]))
