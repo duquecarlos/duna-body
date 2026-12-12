@@ -240,6 +240,14 @@
   {% endfor %}
 </div>
 <p class="k mt-8">{{ t('shifts.strip_caption') }}</p>
+<div class="strip-legend calor-legend">
+  <span>{{ t('today.tile.banda.low') }}</span>
+  <span class="dot calor-1" aria-hidden="true"></span><span class="dot calor-2" aria-hidden="true"></span><span class="dot calor-3" aria-hidden="true"></span><span class="dot calor-4" aria-hidden="true"></span><span class="dot calor-5" aria-hidden="true"></span>
+  <span>{{ t('today.tile.banda.high') }}</span>
+  {% if tira_vacio %}
+  <span><span class="dot calor-vacio" aria-hidden="true"></span>{{ t('practica.leyenda_sin_dato') }}</span>
+  {% endif %}
+</div>
 <div class="strip-legend">
   {% for l in strip_legend %}
   <span><span class="dot {{ l.kind }}"></span>{{ l.label }}</span>

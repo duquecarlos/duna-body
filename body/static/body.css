@@ -439,6 +439,19 @@ figure.chart:focus-visible{outline:2px solid var(--focus);outline-offset:4px;bor
 .cal-turnos-d.calor-4{background:color-mix(in srgb,var(--amber) 50%,var(--ok))}
 .cal-turnos-d.calor-5{background:var(--ok)}
 .cal-turnos-d.calor-vacio{background:var(--soft);border-style:dashed}
+/* BODY-RONDA-A-TURNOS-GRAFICOS-1-M: the heat-map's own colour key -- five small round swatches,
+   the SAME calor-1..5 classes and colours the cells above already carry (never a new colour),
+   sized like .strip-legend's own .dot rather than the 34px cell box. The words ("low"/"high",
+   "no data") carry the meaning; each swatch is aria-hidden. */
+.strip-legend .dot.calor-1{background:var(--danger)}
+.strip-legend .dot.calor-2{background:color-mix(in srgb,var(--danger) 50%,var(--amber))}
+.strip-legend .dot.calor-3{background:var(--amber)}
+.strip-legend .dot.calor-4{background:color-mix(in srgb,var(--amber) 50%,var(--ok))}
+.strip-legend .dot.calor-5{background:var(--ok)}
+.strip-legend .dot.calor-vacio{background:var(--soft);border:1px dashed var(--line)}
+.calor-legend{align-items:center}
+.calor-legend .dot{margin-right:2px}
+.calor-legend .dot+.dot{margin-left:2px}
 
 /* ---------- utilities (BODY-ESTILOS-1): every inline style="..." in a template or in server-built
    markup is replaced by one of these, so style-src can drop 'unsafe-inline'. Appended last on purpose:

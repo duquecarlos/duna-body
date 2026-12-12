@@ -1028,6 +1028,9 @@ def shifts(request: Request, person_id: int = Depends(identity.current_person_id
     resumen = turnos_costo.resumen(conn, person_id, hoy=today_local)
     semanas, strip_legend = _turnos_strip(conn, person_id, today_local, t)
     tira_resumen = _turnos_tira_resumen(t, semanas)
+    # ORCH-CARLOS-DELEGATES-TIER-1-1 (the merge's own colour-key fix): the "no data" swatch in the
+    # heat-map's colour key only when the strip actually has a calor-vacio cell to explain.
+    tira_vacio = any(c["calor"] == "vacio" for s in semanas for c in s["celdas"])
     defs = comun._defs(conn)
     filas = _turnos_filas(t, defs, resumen)
     # BODY-SHIFTS-REDUNDANT-EMPTY-TABLE-1: the hero card above already names the one reason there is
@@ -1061,7 +1064,7 @@ def shifts(request: Request, person_id: int = Depends(identity.current_person_id
                  "hero_no_vuelve": hero_no_vuelve, "hero_no_vuelve_offset": hero_no_vuelve_offset,
                  "hero_cost_sentence": _hero_cost_sentence(t, hero_dias) if hero_dias is not None else None,
                  "filas": filas, "costo_vacio": costo_vacio, "semanas": semanas, "strip_legend": strip_legend,
-                 "tira_resumen": tira_resumen, "dias_letra": t("date.days_letter"),
+                 "tira_resumen": tira_resumen, "tira_vacio": tira_vacio, "dias_letra": t("date.days_letter"),
                  "ultima": ultima, "pulso": pulso, "perfil_hrv": perfil_hrv, "cuerpo": cuerpo_ctx,
                  "figura": figura, "proximos": proximos, "noches_like": noches_like,
                  "hogar_linea": hogar_linea, "hero_img": _HERO_TURNOS}
