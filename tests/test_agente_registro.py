@@ -137,6 +137,7 @@ def _all_tool_calls():
         "leer_altitudes": {}, "leer_pendientes_registro": {},
         "buscar_productos": {"texto": "pollo"},
         "leer_llegada_sueno": {},
+        "leer_semana_vida": {}, "leer_dia_vida": {},
     }
 
 
@@ -208,7 +209,10 @@ PROPUESTA_NOMBRES = {"proponer_meta", "proponer_cambio_meta", "proponer_confirma
                      "proponer_plan", "corregir_meta_plan", "ampliar_plan", "anotar_sesion",
                      "importar_desplazamiento", "proponer_practica", "corregir_despertar", "registrar_dolor",
                      "corregir_fase", "registrar_altitud", "proponer_meta_musculo", "proponer_tipo_bloque",
-                     "mover_sesion", "cancelar_sesion", "cambiar_sesion", "emparejar_tiempos_reloj"}
+                     "mover_sesion", "cancelar_sesion", "cambiar_sesion", "emparejar_tiempos_reloj",
+                     # BODY-DESK-HERRAMIENTAS-1-M: the one new entry -- herramientas.PROPUESTAS_SIN_TARJETA's
+                     # own only member, excluded from the card-bearing set below by name, never by count.
+                     "importar_turnos"}
 # Privacy and account controls deliberately NEVER become proposal tools (BODY-ASISTENTE-PROPUESTAS-1
 # approval reason): nivel_datos, consent, export, delete-all, device keys, Garmin connection,
 # household membership all stay on their own screens.
@@ -261,9 +265,13 @@ class RegistryShapeTest(unittest.TestCase):
             # new entry, at nivel 'completo' like comparar_noche (it reads the same per-session
             # strength/effort detail leer_entreno does).
             "comparar_entreno": "completo",
+            # BODY-DESK-HERRAMIENTAS-1-M: extended from twenty-eight -- leer_semana_vida and
+            # leer_dia_vida are the two new entries, both at nivel 'completo' like leer_dia (the
+            # same vida-v1 sections Personal already reads as files carry the same figures).
+            "leer_semana_vida": "completo", "leer_dia_vida": "completo",
         }
         lectura = [h for h in herramientas.HERRAMIENTAS if h["tipo"] == "lectura"]
-        self.assertEqual(len(lectura), 28)
+        self.assertEqual(len(lectura), 30)
         self.assertEqual({h["nombre"]: h["nivel"] for h in lectura}, expected_levels)
 
     def test_thirty_propuesta_tools_with_one_at_nivel_resumen(self):
@@ -291,12 +299,19 @@ class RegistryShapeTest(unittest.TestCase):
         # cambiar_sesion are the three new entries, also at nivel 'ninguno'.
         # BODY-SERIES-REEMPAREJAR-1: extended from 41 -- emparejar_tiempos_reloj is the one new
         # entry, also at nivel 'ninguno'.
+        # BODY-DESK-HERRAMIENTAS-1-M: extended from 42 -- importar_turnos is the one new entry,
+        # the second `propuesta` tool not gated at 'ninguno' (its own nivel 'resumen', counts and
+        # dates only, same as importar_desplazamiento's). It is also
+        # herramientas.PROPUESTAS_SIN_TARJETA's only member, asserted here too.
         propuesta = [h for h in herramientas.HERRAMIENTAS if h["tipo"] == "propuesta"]
         self.assertEqual({h["nombre"] for h in propuesta}, PROPUESTA_NOMBRES)
         niveles = {h["nombre"]: h["nivel"] for h in propuesta}
         self.assertEqual(niveles.pop("importar_desplazamiento"), "resumen")
+        self.assertEqual(niveles.pop("importar_turnos"), "resumen")
         self.assertTrue(all(nivel == "ninguno" for nivel in niveles.values()))
         self.assertFalse(PROPUESTA_NOMBRES & NUNCA_PROPUESTA)
+        self.assertEqual(herramientas.PROPUESTAS_SIN_TARJETA, {"importar_turnos"})
+        self.assertTrue(herramientas.PROPUESTAS_SIN_TARJETA <= PROPUESTA_NOMBRES)
 
     def test_every_entry_has_a_known_tipo(self):
         self.assertTrue(all(h["tipo"] in ("lectura", "propuesta") for h in herramientas.HERRAMIENTAS))
@@ -327,7 +342,9 @@ class RegistryShapeTest(unittest.TestCase):
         # cambiar_sesion are the three new entries.
         # BODY-ENTRENO-COMPARAR-1: extended from 68 -- comparar_entreno is the one new entry.
         # BODY-SERIES-REEMPAREJAR-1: extended from 69 -- emparejar_tiempos_reloj is the one new entry.
-        self.assertEqual(len(herramientas.HERRAMIENTAS), 70)
+        # BODY-DESK-HERRAMIENTAS-1-M: extended from 70 -- importar_turnos, leer_semana_vida and
+        # leer_dia_vida are the three new entries.
+        self.assertEqual(len(herramientas.HERRAMIENTAS), 73)
 
     def test_every_entry_carries_the_reserved_plan_field_unset(self):
         # BODY-ASISTENTE-CONFORMIDAD-1 ruling 2 (agent-capabilities-v1 section 5): the field
@@ -380,8 +397,11 @@ class StaticGuardTest(unittest.TestCase):
             self.assertNotIn("propuestas", src, f"{h['nombre']} (lectura) references propuestas")
 
     def test_every_propuesta_tool_creates_a_record_through_propuestas(self):
+        # BODY-DESK-HERRAMIENTAS-1-M: herramientas.PROPUESTAS_SIN_TARJETA's own member is the one
+        # named exception -- its pending state is a PROPOSED row in its own domain table, never a
+        # propuesta_agente row, so it never calls propuestas.crear.
         for h in herramientas.HERRAMIENTAS:
-            if h["tipo"] != "propuesta":
+            if h["tipo"] != "propuesta" or h["nombre"] in herramientas.PROPUESTAS_SIN_TARJETA:
                 continue
             src = textwrap.dedent(inspect.getsource(h["funcion"]))
             self.assertIn("propuestas.crear", src, f"{h['nombre']} (propuesta) never calls propuestas.crear")

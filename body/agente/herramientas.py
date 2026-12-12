@@ -6028,6 +6028,16 @@ del _h
 _BY_NAME = {h["nombre"]: h for h in HERRAMIENTAS}
 _RANK = {"ninguno": 0, "resumen": 1, "completo": 2}
 
+# BODY-DESK-HERRAMIENTAS-1-M: the explicit exception to "every `propuesta` tool renders a card" --
+# `importar_turnos`'s pending state is the PROPOSED `shift_batch` row itself, confirmed on the
+# Turnos screen (docs/DESIGN.md rule 14), never a `propuesta_agente` row, so it has no
+# `propuestas.TABLA` entry and no assistant card. `tipo` stays `propuesta` (agent-capabilities-v1
+# has exactly two tool kinds, `lectura` and `propuesta`; this is not a third kind) only so the
+# registry's write gate and per-session proposal cap apply to it like any other write-shaped
+# tool. A test asserts every name here is a registered `propuesta` tool, so this can never name a
+# tool that does not exist or that is not actually `propuesta`.
+PROPUESTAS_SIN_TARJETA = frozenset({"importar_turnos"})
+
 
 class ToolError(Exception):
     """A lectura tool was unknown, unavailable at this nivel_datos, or given invalid parameters.
