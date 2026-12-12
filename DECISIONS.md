@@ -53204,3 +53204,9 @@ change -- `docs/contracts/` untouched.
 **Open follow-ups.** `BODY-PC-RETIRO-1`, carried forward (not raised or touched by this slice):
 retiring the three PC tasks this hosted-door path replaces is separate work, named here only so it
 is not lost.
+
+Merge tree `ef926d86f0a011ae10eab60ea8ff540b3230ecbc` proven identical to the merge branch's own
+tip tree (`git diff` between the land merge commit and `merge/body-desk-herramientas-1` at
+`dc972eed959897cc64c6780f10d78a67fc9f7cee` is empty), so the gate above -- run on the merge
+branch's own tree -- carries forward without a second run. Merged `--no-ff` into `main` at
+`93dcf4e1b8f065dae1de35a2ec854109c313a8cf`.
