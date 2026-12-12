@@ -155,16 +155,28 @@ class TurnosStripApproxTest(unittest.TestCase):
         _as(self, 1)
 
     def test_scored_cell_carries_the_same_approx_marker_as_hoy(self):
+        """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 6 moved the strip to a heat-map with no number or
+        marker drawn inside the cell itself -- the "≈" estimate marker Hoy also uses now lives only
+        in the cell's own aria-label/title (shifts.strip_cell), never a visible <span> in the cell."""
         with mock.patch.object(comun, "_today_local", return_value=_TODAY):
             r = client.get("/shifts")
         self.assertEqual(r.status_code, 200)
-        self.assertIn('<span class="approx">≈</span>', r.text)
+        self.assertNotIn('<span class="approx">≈</span>', r.text)
+        self.assertRegex(r.text, r'<a class="cal-turnos-d calor-[1-5][^"]*" href="/day/[^"]*"\s+'
+                                  r'aria-label="[^"]*≈[^"]*"')
 
     def test_a_day_with_no_score_still_shows_a_plain_dash(self):
+        """Ruling 6: no cell carries a visible dash or number any more -- a day with no score
+        still reads honestly, now through its own aria-label's "sin datos del reloj" wording
+        (never a fabricated "≈" estimate) rather than a literal "—" drawn inside the cell."""
         with mock.patch.object(comun, "_today_local", return_value=_TODAY):
             r = client.get("/shifts")
-        cells = re.findall(r'<a class="strip-cell[^"]*"[^>]*>(.*?)</a>', r.text)
-        self.assertTrue(any(c == "—" for c in cells))
+        cells = re.findall(r'<a class="cal-turnos-d[^"]*"[^>]*></a>', r.text)
+        self.assertTrue(cells)
+        self.assertFalse(any(">—<" in c or ">≈" in c for c in cells))  # nothing visible inside any cell
+        sin_dato = re.findall(r'<a class="cal-turnos-d calor-vacio[^"]*"[^>]*aria-label="([^"]*)"', r.text)
+        self.assertTrue(sin_dato)
+        self.assertTrue(all("sin datos del reloj" in label and "≈" not in label for label in sin_dato))
 
     def test_scored_cell_aria_label_states_the_estimate_in_words_in_spanish(self):
         with mock.patch.object(comun, "_today_local", return_value=_TODAY):

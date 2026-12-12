@@ -551,6 +551,10 @@ class StripBandsTest(unittest.TestCase):
         return conn
 
     def test_morning_and_afternoon_cells_carry_their_kind_classes(self):
+        """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 6: the band (shift kind) is still drawn on every
+        cell -- now as the `.cal-turnos-d`'s own class, read by `.cal-turnos-d.<kind>::after`'s
+        colour, rather than `.strip-cell <kind>`'s whole-cell background. The kind word itself still
+        appears only for kinds actually present, in the kind legend below."""
         conn = self._reset_db("strip1.db")
         today = date.today()
         _insert_shift(conn, 1, (today - timedelta(5)).isoformat(), kind="morning")
@@ -558,30 +562,35 @@ class StripBandsTest(unittest.TestCase):
         conn.commit()
         r = self.client.get("/shifts")
         self.assertEqual(r.status_code, 200)
-        self.assertIn('class="strip-cell morning"', r.text)
-        self.assertIn('class="strip-cell afternoon"', r.text)
+        self.assertRegex(r.text, r'class="cal-turnos-d calor-[1-5vacio]+ morning"')
+        self.assertRegex(r.text, r'class="cal-turnos-d calor-[1-5vacio]+ afternoon"')
         self.assertIn(_t("es", "shift.kind.morning"), r.text)
         self.assertIn(_t("es", "shift.kind.afternoon"), r.text)
         self.assertNotIn(_t("es", "shift.kind.off"), r.text)  # legend lists only the kinds present
 
     def test_day_without_readiness_shows_em_dash_and_a_label(self):
+        """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 6: the heat-map draws no number, mark or dash
+        inside any cell -- the honest gap now lives only in the cell's own aria-label/title
+        ("sin datos del reloj", `shifts.strip_cell_sin_dato`'s trailing wording, unchanged), never a
+        literal "—" inside the `<a>`."""
         conn = self._reset_db("strip2.db")  # no shifts, no metrics at all
         # a shift worker whose shifts have not arrived yet (ruling BODY-TURNOS-OPCIONAL-1)
         db.set_trabaja_turnos(conn, True, 1)
         r = self.client.get("/shifts")
         self.assertEqual(r.status_code, 200)
-        cells = re.findall(r'<a class="strip-cell[^"]*"[^>]*>', r.text)
+        cells = re.findall(r'<a class="cal-turnos-d[^"]*"[^>]*></a>', r.text)
         self.assertEqual(len(cells), 56)
         self.assertTrue(all('aria-label="' in c for c in cells))
-        self.assertIn('class="strip-cell none"', r.text)
+        self.assertIn('class="cal-turnos-d calor-vacio none"', r.text)
         self.assertIn(_t("es", "shifts.sin_dato_corto"), r.text)  # trailing segment of every cell's label
-        self.assertIn(">—</a>", r.text)
+        self.assertNotIn(">—</a>", r.text)  # no dash drawn inside the cell any more
 
 
 class StripWeekLabelsTest(unittest.TestCase):
     """BODY-REVISION-TURNOS-TARJETAS-1 ruling 4: the 8-week grid gets a header per week (its own
     starting date), a label naming what the numbers are, and a caption saying what a cell is --
-    still 56 cells, still the existing 7-column .strip grid (no new horizontal scroll)."""
+    still 56 cells, now the `.cal-turnos` heat-map grid (BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 6),
+    still no new horizontal scroll."""
 
     client = TestClient(web.app, follow_redirects=False)
 
@@ -607,7 +616,7 @@ class StripWeekLabelsTest(unittest.TestCase):
             self.assertIn(_esc(label), r.text)
         self.assertIn(_t("es", "shifts.strip_medida"), r.text)
         self.assertIn(_t("es", "shifts.strip_caption"), r.text)
-        cells = re.findall(r'<a class="strip-cell[^"]*"[^>]*>', r.text)
+        cells = re.findall(r'<a class="cal-turnos-d[^"]*"[^>]*></a>', r.text)
         self.assertEqual(len(cells), 56)
 
     def test_year_shown_only_when_the_range_crosses_one(self):
@@ -946,24 +955,38 @@ class PerfilChartGeometryTest(unittest.TestCase):
                                           f"{lang} n={n_noches}: two label boxes overlap")
 
     def test_each_x_axis_label_x_equals_its_points_cx(self):
+        """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 3 added a second circle (the "back" callout ring,
+        class `stroke-*`, no axis label of its own) alongside each point's own circle (class
+        `c-*`) -- only the latter is one-per-slot and matches the axis labels."""
         svg, _ = self._render()
-        cxs = [float(x) for x in re.findall(r'<circle cx="([\d.]+)"', svg)]
+        cxs = [float(x) for x in re.findall(r'<circle cx="([\d.]+)" cy="[\d.]+" r="[\d.]+" class="c-\w+"/>', svg)]
         label_xs = [float(x) for x in
                     re.findall(r'<text x="([\d.]+)" y="[\d.]+" text-anchor="middle" class="tick">', svg)]
         self.assertEqual(cxs, label_xs)
 
     def test_y_ticks_are_whole_numbers_include_zero_and_sit_left_of_the_plot(self):
+        """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 1: the zero line is now read as a word
+        (`shifts.perfil.normal`, "tu normal") rather than a bare "0" -- the other y-labels (at
+        most two more) stay whole numbers with their unit. `dominant-baseline="middle"` now sits
+        between the y and class attributes on every y-label's own <text>."""
         svg, _ = self._render()
-        plot_left = min(float(x) for x in re.findall(r'<circle cx="([\d.]+)"', svg))
-        yticks = re.findall(r'<text x="([\d.]+)" y="[\d.]+" class="tick">([^<]*)</text>', svg)
+        plot_left = min(float(x) for x in
+                         re.findall(r'<circle cx="([\d.]+)" cy="[\d.]+" r="[\d.]+" class="c-\w+"/>', svg))
+        yticks = re.findall(
+            r'<text x="([\d.]+)" y="[\d.]+" dominant-baseline="middle" class="tick">([^<]*)</text>', svg)
         self.assertTrue(yticks)
+        normal_word = T("es")("shifts.perfil.normal")
+        saw_normal = False
         values = []
         for x, text in yticks:
             self.assertLess(float(x), plot_left, "a y-tick is drawn inside the plot area")
+            if text == normal_word:
+                saw_normal = True
+                continue
             num = text.split(" ")[0]
             self.assertNotIn(".", num, f"tick {text!r} is not a whole number")
             values.append(int(num))
-        self.assertIn(0, values)
+        self.assertTrue(saw_normal, "the zero line is no longer labelled with the word 'tu normal'")
         self.assertIn("ms", " ".join(text for _, text in yticks))  # the unit, carried once
 
     def test_adjacent_x_axis_labels_never_overlap_in_either_language(self):
@@ -1030,9 +1053,17 @@ class PerfilChartGeometryTest(unittest.TestCase):
         self.assertEqual(graficos_eje.wrap_label(label, narrow_slot), ["noche", "1"])
 
     def test_chart_height_grows_by_one_line_only_when_a_label_wraps(self):
-        svg7, _ = self._render()  # seven long labels -- at least one wraps
+        """BODY-RONDA-A-TURNOS-GRAFICOS-1 ruling 2 shortened every axis label on purpose to fix the
+        census's own defect (two-word labels wrapping into cramped lines) -- none of them carries a
+        space to wrap at any more (`graficos_eje.wrap_label` only ever breaks on one, restated at
+        the unit level by `test_labels_wrap_only_when_they_do_not_fit_their_own_slot` above), so the
+        chart's height now stays fixed at `_PERFIL_HEIGHT` for the full seven-offset set exactly as
+        it already did for a short one -- the direct, observable proof the fix holds. The height
+        still only grows by `_PERFIL_WRAP_LINE_HEIGHT` when `lineas` genuinely holds a wrapped
+        label; nothing in this slice's diff touches that arithmetic in `_perfil_svg`."""
+        svg7, _ = self._render()  # seven short labels now -- none wraps
         height7 = float(re.search(r'viewBox="0 0 [\d.]+ ([\d.]+)"', svg7).group(1))
-        self.assertEqual(height7, turnos._PERFIL_HEIGHT + turnos._PERFIL_WRAP_LINE_HEIGHT)
+        self.assertEqual(height7, turnos._PERFIL_HEIGHT)
 
         t = T("es")
         perfil_corto = {**self._perfil(), "offsets": [
@@ -1047,10 +1078,12 @@ class PerfilChartGeometryTest(unittest.TestCase):
     def test_every_label_lines_anchor_x_equals_its_points_cx(self):
         """BODY-TURNOS-PERFIL-LEGIBLE-1 ruling 2: a wrapped label's own <tspan> lines share its
         <text>'s x, which is also its point's cx (restates the single-line case above for the
-        wrapped markup)."""
+        wrapped markup). Only the one point circle per slot (class `c-*`) counts -- ruling 3's
+        extra "back" callout ring (class `stroke-*`) carries no axis label of its own."""
         for lang in ("es", "en"):
             svg, _ = self._render(lang)
-            cxs = [float(x) for x in re.findall(r'<circle cx="([\d.]+)"', svg)]
+            cxs = [float(x) for x in
+                   re.findall(r'<circle cx="([\d.]+)" cy="[\d.]+" r="[\d.]+" class="c-\w+"/>', svg)]
             label_blocks = re.findall(
                 r'<text x="([\d.]+)" y="[\d.]+" text-anchor="middle" class="tick">(.*?)</text>', svg)
             self.assertEqual(len(cxs), len(label_blocks))
@@ -1071,7 +1104,17 @@ class PerfilSvgByteIdenticalAfterGraficosEjeMoveTest(unittest.TestCase):
     body/graficos_eje.py must not change a single byte of the perfil chart's own SVG. The expected
     string below was captured by running turnos.py's own OLD code (label_px/wrap_label inlined, as
     they stood at c7d6e8d7179ecb923e3124e1368504e32408dee7 -- this slice's base commit, before the
-    move) against this exact fixed, invented perfil dict -- never a real reading."""
+    move) against this exact fixed, invented perfil dict -- never a real reading.
+
+    BODY-RONDA-A-TURNOS-GRAFICOS-1-M retires `test_svg_byte_identical_to_main_before_the_move`:
+    its subject (the chart's svg never changes a byte) is gone on purpose -- the approved redesign
+    redrew this exact chart (new height, a word zero-line, one merged night band, usual-range and
+    night callouts, short axis labels, a "back" ring). The caption test below is untouched and
+    stays, since BODY-RONDA-A-TURNOS-GRAFICOS-1's diff never touched `_perfil_caption`. The new
+    chart's own geometry is covered by `PerfilChartGeometryTest` above (re-anchored to the shipped
+    markup in this same slice) and by test_rediseno_2_turnos.py's `PerfilYLabelsCollisionTest`,
+    `PerfilBandAndNightCalloutsTest`, `PerfilVueltaMarkerTest`, `PerfilShortAxisLabelsTest` and
+    `PerfilSlotAggregationTest` (added by the build this merges)."""
 
     _PERFIL = {"metric": "hrv_last_night", "motivo": None, "centro": 60.0,
                "banda": {"bajo": -14.2, "alto": 12.3},
@@ -1087,46 +1130,9 @@ class PerfilSvgByteIdenticalAfterGraficosEjeMoveTest(unittest.TestCase):
     _EXPECTED_CAPTION = ("Variabilidad de la frecuencia cardiaca, en ms frente a lo usual, alrededor de 5 noches. "
                           "El punto más bajo es la última noche; el el día +4 después vuelves a tu rango.")
 
-    _EXPECTED_SVG = (
-        '<svg viewBox="0 0 313.0 141.0" width="100%" height="120" role="img" '
-        f'aria-label="{_EXPECTED_CAPTION}" preserveAspectRatio="none" class="chart-svg">'
-        '<rect x="0" y="21.4" width="313.0" height="55.6" class="c-inset"/>'
-        '<rect x="74.1" y="0" width="41.8" height="141.0" class="c-night op-18"/>'
-        '<rect x="115.9" y="0" width="41.8" height="141.0" class="c-night op-18"/>'
-        '<line x1="0" y1="47.2" x2="313.0" y2="47.2" class="stroke-line" stroke-width="1" stroke-dasharray="2 3"/>'
-        '<polyline fill="none" class="stroke-body" stroke-width="2.2" vector-effect="non-scaling-stroke" '
-        'stroke-linejoin="round" points="53.2,43.0 95.0,85.0 136.7,97.6 178.5,80.8 220.3,68.2 262.0,55.6 303.8,49.3"/>'
-        '<circle cx="53.2" cy="43.0" r="3.0" class="c-body"/>'
-        '<circle cx="95.0" cy="85.0" r="3.0" class="c-body"/>'
-        '<circle cx="136.7" cy="97.6" r="3.0" class="c-body"/>'
-        '<circle cx="178.5" cy="80.8" r="3.0" class="c-body"/>'
-        '<circle cx="220.3" cy="68.2" r="3.0" class="c-body"/>'
-        '<circle cx="262.0" cy="55.6" r="3.0" class="c-body"/>'
-        '<circle cx="303.8" cy="49.3" r="3.0" class="c-body"/>'
-        '<text x="53.2" y="122.0" text-anchor="middle" class="tick">'
-        '<tspan x="53.2" dy="0.0">día</tspan><tspan x="53.2" dy="13.0">antes</tspan></text>'
-        '<text x="95.0" y="122.0" text-anchor="middle" class="tick">'
-        '<tspan x="95.0" dy="0.0">noche</tspan><tspan x="95.0" dy="13.0">1</tspan></text>'
-        '<text x="136.7" y="122.0" text-anchor="middle" class="tick">'
-        '<tspan x="136.7" dy="0.0">noche</tspan><tspan x="136.7" dy="13.0">5</tspan></text>'
-        '<text x="178.5" y="122.0" text-anchor="middle" class="tick">+1</text>'
-        '<text x="220.3" y="122.0" text-anchor="middle" class="tick">+2</text>'
-        '<text x="262.0" y="122.0" text-anchor="middle" class="tick">+3</text>'
-        '<text x="303.8" y="122.0" text-anchor="middle" class="tick">+4</text>'
-        '<text x="2.0" y="86.2" class="tick">-20</text>'
-        '<text x="2.0" y="44.2" class="tick">0</text>'
-        '<text x="2.0" y="35.2" class="tick">+10 ms</text></svg>'
-    )
-
     def test_caption_byte_identical_to_main_before_the_move(self):
         t = T("es")
         self.assertEqual(turnos._perfil_caption(t, self._PERFIL), self._EXPECTED_CAPTION)
-
-    def test_svg_byte_identical_to_main_before_the_move(self):
-        t = T("es")
-        caption = turnos._perfil_caption(t, self._PERFIL)
-        svg = turnos._perfil_svg(t, self._PERFIL, caption, "ms")
-        self.assertEqual(svg, self._EXPECTED_SVG)
 
 
 class FragSingularTest(unittest.TestCase):
