@@ -52833,3 +52833,8 @@ change.
   (`body/rutas/hoy.py::_despertar_curva_svg`) its own drawn numeric/time axis, inside the function
   itself. Blocked by `tests/test_despertar_pantalla.py`'s row-collision guards on that function's
   exact byte output, outside this slice's `touches`.
+
+Merge tree `9463fbc4b19c4c596452c9a70268a558f0499389` proven identical to the slice branch tip's
+own tree (`git diff` between the merge commit and the branch tip is empty), so the gate above --
+run on the branch tip before the merge -- carries forward without a second run. Merged `--no-ff`
+into `main` at `ebab9fa28a755e3c124523366744df76ecfef035`.
