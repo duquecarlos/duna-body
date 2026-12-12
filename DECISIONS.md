@@ -53066,3 +53066,9 @@ cross-repo contract or DTO change.
 
 **Open follow-ups.** None raised by this slice. `BODY-RONDA-A-TURNOS-GRAFICOS-1-FOLLOWUP-TESTS-1`,
 named by the build as a future follow-up, is closed by this slice's own re-anchor commit above.
+
+Merge tree `98f3dd515058db45470e016ffbf4c0fb090943cc` proven identical to the merge branch's own
+tip tree (`git diff` between the land merge commit and `merge/body-ronda-a-turnos-graficos-1` at
+`7534386b6e9a917a9081c16c99a5594f43840d09` is empty), so the gate above -- run on the merge
+branch's own tree -- carries forward without a second run. Merged `--no-ff` into `main` at
+`3e8e579ec29bddf9573283905e4e0b9506b57b8e`.
